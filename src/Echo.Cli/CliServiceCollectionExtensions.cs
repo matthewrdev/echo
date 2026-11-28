@@ -18,6 +18,7 @@ public static class CliServiceCollectionExtensions
 {
     public static IServiceCollection AddCli(this IServiceCollection services)
     {
+        Echo.Handoff.HandoffServiceCollectionExtensions.AddHandoff(services);
         services.AddSingleton<IArgumentParser, ArgumentParser>();
         services.AddSingleton<ICommandApplication, CommandApplication>();
         services.AddSingleton<ICommandOutput, CommandOutput>();
@@ -33,6 +34,7 @@ public static class CliServiceCollectionExtensions
         services.AddSingleton<IHintFactory, HintFactory>();
         services.AddSingleton<ICliCommand, HintsCommand>();
         services.AddSingleton<ICliCommand, ImagesCommand>();
+        services.AddSingleton<ICliCommand, MobileCommand>();
         services.AddSingleton<ICliCommand, InspectCommand>();
         services.AddSingleton<ICliCommand, MappingCommand>();
         services.AddSingleton<ICliCommand, MappingMosaicCommand>();

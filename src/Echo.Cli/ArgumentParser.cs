@@ -17,6 +17,7 @@ public sealed class ArgumentParser : IArgumentParser
             "json",
             "summary",
             "headless",
+            "stdio",
             "known-project",
             "known-snapshot",
             "all",
@@ -108,7 +109,7 @@ public sealed class ArgumentParser : IArgumentParser
                 throw new EchoException("Unknown option: " + arg, 2);
             }
 
-            var flag = key is "help" or "json" or "copy" or "summary" or "headless" or "apply" or "all" or "unused" or "relative-heights";
+            var flag = key is "help" or "json" or "copy" or "summary" or "headless" or "apply" or "all" or "unused" or "relative-heights" or "stdio";
             var value = flag ? "true" : ++i < args.Length ? args[i] : throw new EchoException("Missing value for " + arg, 2);
             if (key == "events" && value is not ("ndjson" or "none"))
             {

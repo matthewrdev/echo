@@ -6,6 +6,8 @@ public static class TestServiceCollectionExtensions
 {
     public static IServiceCollection AddTests(this IServiceCollection services)
     {
+        services.AddSingleton<HandoffTests>();
+        services.AddSingleton<MobileReviewFixture>();
         services.AddSingleton<AlignmentVerificationTests>();
         services.AddSingleton<ArtifactStorageTests>();
         services.AddSingleton<CommandHelpTests>();

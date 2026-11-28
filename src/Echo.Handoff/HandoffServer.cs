@@ -1,0 +1,149 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Echo.Models;
+using Echo.Projects;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
+namespace Echo.Handoff;
+
+public sealed class HandoffServer : IHandoffServer
+{
+    private readonly IProjectStoreFactory stores;
+    private readonly IHandoffImporter importer;
+    private readonly IHandoffReviews reviews;
+
+    public HandoffServer(IProjectStoreFactory stores, IHandoffImporter importer, IHandoffReviews reviews)
+    {
+        this.stores = stores;
+        this.importer = importer;
+        this.reviews = reviews;
+    }
+
+    public async Task RunAsync(string project, Action<HandoffPairing> ready, CancellationToken cancellation)
+    {
+        var data = stores.Open(project).Load();
+        var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        using var key = RSA.Create(2048);
+        var certificateRequest = new CertificateRequest("CN=Echo Mobile Handoff", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
+        using var transferGate = new SemaphoreSlim(1);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(server =>
+        {
+            server.Limits.MaxRequestBodySize = HandoffImporter.MaximumPhotoBytes;
+            server.Limits.MaxConcurrentConnections = 8;
+            server.Listen(IPAddress.Any, 0, listener => listener.UseHttps(certificate));
+        });
+        await using var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            var supplied = context.Request.Headers.Authorization.ToString();
+            var expected = "Bearer " + token;
+            var authenticated = supplied.Length == expected.Length
+                && CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(supplied), System.Text.Encoding.UTF8.GetBytes(expected));
+            if (!authenticated)
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+
+            context.Response.Headers.CacheControl = "no-store";
+            try
+            {
+                await next(context);
+            }
+            catch (EchoException error) when (!context.Response.HasStarted)
+            {
+                context.Response.StatusCode = error.ExitCode == 6 ? 409 : 400;
+                await context.Response.WriteAsJsonAsync(error.Message);
+            }
+            catch (Exception error) when ((error is IOException or UnauthorizedAccessException) && !context.Response.HasStarted)
+            {
+                context.Response.StatusCode = 409;
+                await context.Response.WriteAsJsonAsync("The saved result is unavailable or the project is busy. Retry when processing finishes.");
+            }
+        });
+        app.MapGet("/v1/project", () =>
+        {
+            var current = stores.Open(project).Load();
+            if (current.Id != data.Id)
+            {
+                throw new EchoException("The desktop project changed. Pair again.", 6);
+            }
+
+            return Results.Json(new HandoffProject { Id = current.Id, Name = current.Name });
+        });
+        app.MapGet("/v1/runs", () => Results.Json(reviews.Runs(project, data.Id)));
+        app.MapGet("/v1/runs/{runId}/review", (string runId) => Results.Json(reviews.Review(project, data.Id, runId)));
+        app.MapGet("/v1/runs/{runId}/model", (string runId) => Results.File(
+            reviews.Model(project, data.Id, runId), "model/gltf-binary"));
+        app.MapGet("/v1/runs/{runId}/photos/{imageId}", (string runId, string imageId) => Results.File(
+            reviews.Thumbnail(project, data.Id, runId, imageId), "image/jpeg"));
+        app.MapPost("/v1/photos", async (HttpContext context) =>
+        {
+            if (!await transferGate.WaitAsync(0, context.RequestAborted))
+            {
+                return Results.Conflict("Another photo is being imported. Retry shortly.");
+            }
+
+            try
+            {
+                var receipt = await importer.ImportAsync(project, data.Id, context.Request.Body, context.Request.ContentLength ?? -1,
+                    context.Request.Headers["X-Echo-Sha256"].ToString(),
+                    context.Request.Headers["X-Echo-Extension"].ToString(),
+                    context.Request.Query["set"].ToString(), context.RequestAborted);
+                return Results.Json(receipt);
+            }
+            catch (EchoException error)
+            {
+                return Results.Json(error.Message, statusCode: error.ExitCode == 6 ? 409 : 400);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                return Results.Json("Could not import this photo. Check that it is readable and the Mac has free disk space.", statusCode: 400);
+            }
+            finally
+            {
+                transferGate.Release();
+            }
+        });
+        await app.StartAsync(cancellation);
+        var port = new Uri(app.Urls.Single()).Port;
+        ready(new HandoffPairing
+        {
+            ProjectId = data.Id,
+            ProjectName = data.Name,
+            Token = token,
+            CertificateSha256 = Convert.ToHexStringLower(SHA256.HashData(certificate.RawData)),
+            Addresses = Addresses(port)
+        });
+        try
+        {
+            await Task.Delay(Timeout.Infinite, cancellation);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            await app.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private string[] Addresses(int port)
+    {
+        return NetworkInterface.GetAllNetworkInterfaces()
+            .Where(network => network.OperationalStatus == OperationalStatus.Up && network.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+            .SelectMany(network => network.GetIPProperties().UnicastAddresses)
+            .Where(address => address.Address.AddressFamily == AddressFamily.InterNetwork)
+            .Select(address => $"https://{address.Address}:{port}")
+            .Distinct().ToArray();
+    }
+}
