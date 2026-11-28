@@ -1,0 +1,202 @@
+using System.Security.Cryptography;
+using Echo.DenseCloud;
+using Echo.Depth;
+using Echo.Export;
+using Echo.Fusion;
+using Echo.Meshing;
+using Echo.Meshing.Visibility;
+using Echo.Geometry;
+using Echo.Models;
+using Echo.Simplification;
+using Echo.SurfaceCompletion;
+using Echo.Texturing;
+
+namespace Echo.Mobile;
+
+public sealed class MobileSurfaceProcessor : IMobileProcessor
+{
+    private readonly MobileAlignmentProcessor alignment;
+    private readonly IDepthEstimator depth;
+    private readonly ICloudBuilder clouds;
+    private readonly IDepthFusion fusion;
+    private readonly IMeshBuilder meshes;
+    private readonly IEdgeCollapse simplification;
+    private readonly ITextureBaker textures;
+    private readonly IGlbWriter exporter;
+    private readonly MobileStageWriter stages;
+    private readonly ISurfaceReconstructor completion;
+    private readonly ISurfaceDetailRefitter detailRefitter;
+    private readonly IMobileProcessingCache cache;
+    private readonly MobileStageRunner timing;
+
+    public MobileSurfaceProcessor(MobileAlignmentProcessor alignment, IDepthEstimator depth, ICloudBuilder clouds,
+        IDepthFusion fusion, IMeshBuilder meshes, IEdgeCollapse simplification, ITextureBaker textures, IGlbWriter exporter, MobileStageWriter stages,
+        ISurfaceReconstructor completion, ISurfaceDetailRefitter detailRefitter, IMobileProcessingCache cache, MobileStageRunner timing)
+    {
+        this.alignment = alignment;
+        this.depth = depth;
+        this.clouds = clouds;
+        this.fusion = fusion;
+        this.meshes = meshes;
+        this.simplification = simplification;
+        this.textures = textures;
+        this.exporter = exporter;
+        this.stages = stages;
+        this.completion = completion;
+        this.detailRefitter = detailRefitter;
+        this.cache = cache;
+        this.timing = timing;
+    }
+
+    public MobilePreview Process(MobileAlignmentRequest request, Action<MobileJobStatus> progress, CancellationToken cancellation)
+    {
+        var capture = alignment.Align(request, progress, cancellation);
+        stages.Review(request.InputDirectory, "alignment", capture.Preview, cancellation);
+        var paths = new MobileImagePaths(request.InputDirectory);
+        var maps = timing.Run("depth", () => EstimateDepth(request, capture, paths, progress, cancellation));
+        var cloud = timing.Run("cloud", () => BuildCloud(request, capture, paths, maps, progress, cancellation));
+        var volume = timing.Run("fusion", () => Fuse(request, capture, maps, cloud, progress, cancellation));
+        var mesh = timing.Run("mesh", () =>
+        {
+            var result = BuildMesh(capture, maps, volume, progress, cancellation);
+            stages.Mesh(request.InputDirectory, result);
+            return result;
+        });
+        var texturePath = Path.Combine(request.InputDirectory, "texture.jpg");
+        var texture = timing.Run("texture", () =>
+        {
+            progress(new MobileJobStatus("running", "Baking photographic texture", Stage: "texture"));
+            var result = textures.Bake(paths, capture.Project, capture.Scene, mesh, texturePath, cancellation,
+                operationProgress: update => progress(new MobileJobStatus("texture", update)), writeAtlasVariants: false);
+            File.Copy(texturePath, Path.Combine(request.InputDirectory, "stages", "texture.jpg"));
+            cancellation.ThrowIfCancellationRequested();
+            return result;
+        });
+        return timing.Run("export", () => Export(request, capture, texture, texturePath, progress, cancellation));
+    }
+
+    private DenseCloudData BuildCloud(MobileAlignmentRequest request, MobileAlignedCapture capture, MobileImagePaths paths,
+        List<DepthMap> maps, Action<MobileJobStatus> progress, CancellationToken cancellation)
+    {
+        progress(new MobileJobStatus("running", "Building dense point cloud", Stage: "cloud"));
+        var cloud = clouds.Build(paths, capture.Project, capture.Scene, maps, cancellation,
+            progress: update => progress(new MobileJobStatus("running", $"Photo {update.ImageNumber}/{update.TotalImages} · {update.RetainedPoints:N0} supported points", update.CompletedRows, update.TotalRows, "cloud", "rows")));
+        cancellation.ThrowIfCancellationRequested();
+        if (cloud.Samples.Count == 0)
+        {
+            throw new EchoException("No consistent surface was found. Select more overlapping photographs or use desktop processing.", 2);
+        }
+
+        stages.Cloud(request.InputDirectory, capture.Preview, cloud, cancellation);
+        return cloud;
+    }
+
+    private FusedVolume Fuse(MobileAlignmentRequest request, MobileAlignedCapture capture, List<DepthMap> maps,
+        DenseCloudData cloud, Action<MobileJobStatus> progress, CancellationToken cancellation)
+    {
+        progress(new MobileJobStatus("running", "Fusing depth maps into a surface", Stage: "fusion"));
+        var resources = new FusionResourcePlan((long)request.Settings.FusionMemoryBudgetMb * 1024 * 1024, request.Settings.FusionSamples);
+        var volume = fusion.Fuse(capture.Project, capture.Scene, maps, cloud, resources, cancellation,
+            operationProgress: update => progress(new MobileJobStatus("fusion", update)));
+        stages.Fusion(request.InputDirectory, capture.Preview, volume, cancellation);
+        return volume;
+    }
+
+    private MobilePreview Export(MobileAlignmentRequest request, MobileAlignedCapture capture, TextureResult texture,
+        string texturePath, Action<MobileJobStatus> progress, CancellationToken cancellation)
+    {
+        progress(new MobileJobStatus("running", "Exporting textured model", Stage: "export"));
+        var modelPath = Path.Combine(request.InputDirectory, "model.glb");
+        var texturedMesh = texture.Surface ?? throw new EchoException("Texture baking did not produce a mesh.", 2);
+        using (var image = File.OpenRead(texturePath))
+        {
+            exporter.Write(modelPath, texturedMesh, texture.Uvs, image);
+        }
+
+        cancellation.ThrowIfCancellationRequested();
+        var preview = capture.Preview;
+        preview.ModelBytes = new FileInfo(modelPath).Length;
+        using (var model = File.OpenRead(modelPath))
+        {
+            preview.ModelSha256 = Convert.ToHexStringLower(SHA256.HashData(model));
+        }
+
+        preview.TriangleCount = texturedMesh.Faces.Count;
+        preview.CompletedStages = ["features", "matching", "alignment", "depth", "cloud", "fusion", "mesh", "texture", "export"];
+        return preview;
+    }
+
+    private List<DepthMap> EstimateDepth(MobileAlignmentRequest request, MobileAlignedCapture capture, MobileImagePaths paths,
+        Action<MobileJobStatus> progress, CancellationToken cancellation)
+    {
+        var maps = new List<DepthMap>();
+        var featureKeys = request.Photos.ToDictionary(photo => photo.Id, photo => cache.FeatureKey(request, photo));
+        var depthKey = MobileCacheFingerprint.Depth(request, MobileCacheFingerprint.Scene(capture.Scene), featureKeys);
+        foreach (var camera in capture.Scene.Cameras)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            progress(new MobileJobStatus("running", "Estimating depth maps", maps.Count, capture.Scene.Cameras.Count, "depth", "photos"));
+            var key = MobileCacheFingerprint.Hash(depthKey + camera.ImageId);
+            var cached = request.FinalRefinement ? null : cache.Read<DepthMap>(request, key);
+            if (cached != null)
+            {
+                capture.Preview.Reuse.DepthMaps++;
+                maps.Add(cached);
+                stages.Depth(paths.Root, cached, cancellation);
+                progress(new MobileJobStatus("running", "Reused unchanged depth map", maps.Count, capture.Scene.Cameras.Count, "depth", "photos"));
+                continue;
+            }
+            maps.Add(depth.Estimate(paths, capture.Project, capture.Scene, camera, cancellation,
+                maxWorkers: MobileProcessingPolicy.MaximumWorkers,
+                progress: message => progress(new MobileJobStatus("running", $"Photo {maps.Count + 1}/{capture.Scene.Cameras.Count} · {message}", maps.Count, capture.Scene.Cameras.Count, "depth", "photos")),
+                execution: execution =>
+                {
+                    capture.Preview.DepthExecutions.Add(execution);
+                    progress(new MobileJobStatus("running", $"{execution.LevelWidth}px depth · {execution.ActualBackend} · {execution.AcceleratedSearches:N0} GPU searches"
+                        + (execution.FallbackReason == null ? "" : $" · {execution.FallbackReason}"), Stage: "depth"));
+                }));
+            cache.Write(request, key, maps[^1], cancellation);
+            stages.Depth(paths.Root, maps[^1], cancellation);
+        }
+
+        return maps;
+    }
+
+    private Surface BuildMesh(MobileAlignedCapture capture, List<DepthMap> maps, FusedVolume volume,
+        Action<MobileJobStatus> progress, CancellationToken cancellation)
+    {
+        progress(new MobileJobStatus("running", "Extracting surface mesh", Stage: "mesh"));
+        var mesh = meshes.Extract(volume, cancellation, operationProgress: update => progress(new MobileJobStatus("mesh", update)), backend: capture.Project.Settings.ComputeBackend);
+        var crop = new RegionCropFilter(capture.Project.Settings.ExclusionRegions, capture.Project.Settings.GpsPolygons, capture.Scene.Origin);
+        mesh = SurfaceExclusionFilter.Filter(mesh, crop, cancellation);
+        progress(new MobileJobStatus("running", "Reducing mesh detail", Stage: "mesh"));
+        mesh = simplification.Reduce(mesh, capture.Project.Settings.FaceLimit, cancellation, progress: update => progress(new MobileJobStatus("mesh", update)));
+        progress(new MobileJobStatus("running", "Repairing observed surface holes", Stage: "mesh"));
+        meshes.FillHoles(capture.Project, capture.Scene, maps, mesh, volume.VoxelSize, cancellation);
+        mesh = SurfaceVisibilityFilter.Filter(mesh, capture.Project, capture.Scene, maps, cancellation);
+        if (capture.Project.Settings.MeshCompleteSurface && SurfaceSupportFilter.HasGaps(mesh, cancellation))
+        {
+            var observed = meshes.AssignCameras(capture.Project, capture.Scene, maps, mesh, cancellation, forCompletion: true);
+            mesh = completion.Reconstruct(observed, capture.Scene, volume.VoxelSize, cancellation,
+                message => progress(new MobileJobStatus("running", message, Stage: "mesh")));
+            mesh = SurfaceExclusionFilter.Filter(mesh, crop, cancellation);
+            mesh = SurfaceSupportFilter.Filter(mesh, observed, volume.VoxelSize * 24, cancellation);
+            mesh = detailRefitter.Refit(mesh, observed, volume.VoxelSize * 6.5, cancellation);
+            mesh = simplification.Reduce(mesh, capture.Project.Settings.FaceLimit, cancellation, volume.VoxelSize * .15);
+            mesh = SurfaceVisibilityFilter.Filter(mesh, capture.Project, capture.Scene, maps, cancellation);
+            capture.Preview.Warnings.Add("Surface gaps were completed from surrounding observations; completed regions are inferred geometry.");
+        }
+
+        meshes.RepairFinalHoles(capture.Project, capture.Scene, maps, mesh, volume.VoxelSize, cancellation);
+        mesh = SurfaceExclusionFilter.Filter(mesh, crop, cancellation);
+        mesh = simplification.Reduce(mesh, capture.Project.Settings.FaceLimit, cancellation);
+        progress(new MobileJobStatus("running", "Selecting photographs for mesh faces", Stage: "mesh"));
+        mesh = meshes.AssignCameras(capture.Project, capture.Scene, maps, mesh, cancellation, operationProgress: update => progress(new MobileJobStatus("mesh", update)));
+        if (mesh.Faces.Count == 0)
+        {
+            throw new EchoException("No reliably photographed surface remains. Try a tighter overlapping photo selection.", 2);
+        }
+
+        return mesh;
+    }
+}

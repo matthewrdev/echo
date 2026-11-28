@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Echo.Mobile/Echo.Mobile.csproj" />
     <ProjectReference Include="../../tools/Echo.Validation/Echo.Validation.csproj" />
     <ProjectReference Include="../../tools/Echo.Migrate/Echo.Migrate.csproj" />
     <None Update="Fixtures/reference-datasets.json" CopyToOutputDirectory="PreserveNewest" />

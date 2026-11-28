@@ -22,6 +22,8 @@
     <Project Path="src/Echo.Lines/Echo.Lines.csproj" />
     <Project Path="src/Echo.Logging/Echo.Logging.csproj" />
     <Project Path="src/Echo.Matching/Echo.Matching.csproj" />
+    <Project Path="src/Echo.Mobile/Echo.Mobile.csproj" />
+    <Project Path="src/Echo.Mobile.Native/Echo.Mobile.Native.csproj" />
     <Project Path="src/Echo.Meshing/Echo.Meshing.csproj" />
     <Project Path="src/Echo.Metadata/Echo.Metadata.csproj" />
     <Project Path="src/Echo.Optimization/Echo.Optimization.csproj" />

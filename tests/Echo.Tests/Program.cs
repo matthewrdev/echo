@@ -68,6 +68,12 @@ services
 
 using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
 
+if (args.Length == 2 && args[0] == "--mobile-alignment-fixture")
+{
+    provider.GetRequiredService<MobileAlignmentFixture>().Create(args[1]);
+    return 0;
+}
+
 if (args.Length == 2 && args[0] == "--mobile-review-fixture")
 {
     provider.GetRequiredService<MobileReviewFixture>().Create(args[1]);
@@ -93,6 +99,12 @@ if (args.Contains("--reconstruction", StringComparer.Ordinal))
     return provider.GetRequiredService<ReconstructionTests>().Run();
 }
 var scaleTests = new TestSuite();
+provider.GetRequiredService<MobileAlignmentTests>().Run(scaleTests);
+if (args.Contains("--mobile", StringComparer.Ordinal))
+{
+    return scaleTests.Finish();
+}
+
 provider.GetRequiredService<HandoffTests>().Run(scaleTests);
 if (args.Contains("--handoff", StringComparer.Ordinal))
 {

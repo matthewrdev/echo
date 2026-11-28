@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NativeLib>Shared</NativeLib>
+    <PublishAot>true</PublishAot>
+    <PublishAotUsingRuntimePack Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))">true</PublishAotUsingRuntimePack>
+    <RuntimeFrameworkVersion>11.0.0</RuntimeFrameworkVersion>
+    <IlcPackageVersion>11.0.0</IlcPackageVersion>
+    <AppleMinOSVersion Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))">17.0</AppleMinOSVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Echo.Mobile/Echo.Mobile.csproj" />
+    <PackageDownload Include="SkiaSharp.NativeAssets.iOS" Version="[3.119.2]" />
+  </ItemGroup>
+  <PropertyGroup>
+    <SkiaApplePlatform Condition="'$(RuntimeIdentifier)' == 'ios-arm64'">ios</SkiaApplePlatform>
+    <SkiaApplePlatform Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('iossimulator'))">iossimulator</SkiaApplePlatform>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(SkiaApplePlatform)' != ''">
+    <DirectPInvoke Include="EchoPoisson" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)../../ios/Build/Poisson/$(RuntimeIdentifier)/libEchoPoisson.a" />
+    <LinkerArg Include="-lc++" />
+    <DirectPInvoke Include="libSkiaSharp" />
+    <DirectPInvoke Include="EchoComputeMetal" />
+    <DirectPInvoke Include="EchoDepthMetal" />
+    <NativeLibrary Include="$(MSBuildThisFileDirectory)../../ios/Build/Metal/$(RuntimeIdentifier)/EchoMetal" />
+    <NativeLibrary Include="$(NuGetPackageRoot)skiasharp.nativeassets.ios/3.119.2/runtimes/$(SkiaApplePlatform)/native/libSkiaSharp.framework/libSkiaSharp" />
+  </ItemGroup>
+</Project>

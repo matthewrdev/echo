@@ -1,0 +1,14 @@
+using System.Text.Json.Serialization;
+
+namespace Echo.Mobile;
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(MobileAlignmentRequest))]
+[JsonSerializable(typeof(MobileAlignmentCheckpoint))]
+[JsonSerializable(typeof(Echo.Models.ReconstructionScene))]
+[JsonSerializable(typeof(MobileJobStatus))]
+[JsonSerializable(typeof(MobilePreview))]
+[JsonSerializable(typeof(MobileGuidanceResult))]
+public partial class MobileJsonContext : JsonSerializerContext
+{
+}

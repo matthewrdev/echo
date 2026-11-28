@@ -1,0 +1,204 @@
+using Echo.Features;
+using Echo.Matching;
+using Echo.Models;
+using Echo.Reconstruction;
+using Echo.Compute;
+
+namespace Echo.Mobile;
+
+public sealed class MobileAlignmentProcessor : IMobileProcessor
+{
+    private readonly MobileProcessingPolicy policy;
+    private readonly IFeatureMatcher matcher;
+    private readonly MobileIncrementalAlignment alignment;
+    private readonly IMobileProcessingCache cache;
+    private readonly MobileStageWriter stages;
+    private readonly MobileStageRunner timing;
+    private readonly IComputeService? compute;
+
+    public MobileAlignmentProcessor(MobileProcessingPolicy policy, IFeatureMatcher matcher, MobileIncrementalAlignment alignment, IMobileProcessingCache cache, MobileStageWriter stages, MobileStageRunner timing, IComputeService? compute = null)
+    {
+        this.policy = policy;
+        this.matcher = matcher;
+        this.alignment = alignment;
+        this.cache = cache;
+        this.stages = stages;
+        this.timing = timing;
+        this.compute = compute;
+    }
+
+    public MobilePreview Process(MobileAlignmentRequest request, Action<MobileJobStatus> progress, CancellationToken cancellation)
+    {
+        return Align(request, progress, cancellation).Preview;
+    }
+
+    public MobileAlignedCapture Align(MobileAlignmentRequest request, Action<MobileJobStatus> progress, CancellationToken cancellation)
+    {
+        policy.Validate(request);
+        cancellation.ThrowIfCancellationRequested();
+        var settings = policy.Settings(request.Settings);
+        settings.GpsPolygons = request.Polygon == null ? [] : [request.Polygon];
+        var reuse = new MobileReuseReport();
+        var featureKeys = request.Photos.ToDictionary(photo => photo.Id, photo => cache.FeatureKey(request, photo));
+        var features = timing.Run("features", () =>
+        {
+            var result = Extract(request, featureKeys, reuse, progress, cancellation);
+            stages.Features(request.InputDirectory, result, cancellation);
+            return result;
+        });
+        var pairs = timing.Run("matching", () =>
+        {
+            var result = Match(request, features, featureKeys, settings, reuse, progress, cancellation);
+            stages.Matches(request.InputDirectory, result, cancellation);
+            return result;
+        });
+        var project = new ProjectData
+        {
+            Id = "mobile-" + request.CaptureId,
+            Name = request.Name,
+            Settings = settings,
+            Images = request.Photos.Select(photo => new Photo
+            {
+                Id = photo.Id,
+                Name = photo.Name,
+                Source = photo.Id + ".jpg",
+                Hash = photo.Id,
+                Width = photo.Width,
+                Height = photo.Height,
+                FocalPixels = photo.FocalPixels,
+                Gps = request.Settings.LocalReconstruction ? null : photo.Gps,
+                FocalSource = "mobile EXIF or field-of-view estimate",
+                Camera = "mobile"
+            }).ToList()
+        };
+        progress(new MobileJobStatus("running", "Aligning cameras and sparse points", Stage: "alignment"));
+        return timing.Run("alignment", () => AlignCapture(request, project, pairs, featureKeys, reuse, progress, cancellation));
+    }
+
+    private MobileAlignedCapture AlignCapture(MobileAlignmentRequest request, ProjectData project, List<ImagePair> pairs,
+        IReadOnlyDictionary<string, string> featureKeys, MobileReuseReport reuse, Action<MobileJobStatus> progress, CancellationToken cancellation)
+    {
+        var scene = alignment.Align(request, project, pairs, featureKeys, reuse, progress, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        if (scene.Cameras.Count < 3 || scene.Points.Count == 0)
+        {
+            throw new EchoException("Not enough overlap for a sparse preview. Add more angles or process this capture on the Mac.", 2);
+        }
+
+        var preview = Preview(project, scene);
+        preview.Reuse = reuse;
+        if (request.Settings.LocalReconstruction)
+        {
+            preview.Warnings.Add("Local reconstruction: GPS was not used. Scale is arbitrary; distances are not measured metres.");
+        }
+        if (scene.Cameras.Count < project.Images.Count)
+        {
+            preview.Warnings.Add($"Incomplete alignment: {scene.Cameras.Count} of {project.Images.Count} photos registered. Unregistered photos do not contribute to the model.");
+        }
+        preview.ProcessingSettings = request.Settings;
+        preview.Georeferenced = scene.Origin != null;
+        if (request.Polygon != null && scene.Origin == null)
+        {
+            throw new EchoException("The processing polygon needs a GPS-referenced reconstruction. Select at least three photos with reliable GPS or remove the polygon.", 2);
+        }
+        return new MobileAlignedCapture(project, scene, preview);
+    }
+
+    private List<FeatureSet> Extract(MobileAlignmentRequest request, IReadOnlyDictionary<string, string> keys, MobileReuseReport reuse, Action<MobileJobStatus> progress, CancellationToken cancellation)
+    {
+        var sets = new List<FeatureSet>(request.Photos.Count);
+        foreach (var photo in request.Photos)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            progress(new MobileJobStatus("running", "Detecting image features", sets.Count, request.Photos.Count, "features", "photos"));
+            var cached = cache.Read<FeatureSet>(request, keys[photo.Id]);
+            if (cached != null)
+            {
+                reuse.FeaturePhotos++;
+                sets.Add(cached);
+                progress(new MobileJobStatus("running", "Reused saved image features", sets.Count, request.Photos.Count, "features", "photos"));
+                continue;
+            }
+            var bytes = File.ReadAllBytes(Path.Combine(request.InputDirectory, photo.Id + ".gray"));
+            var pixels = new float[bytes.Length];
+            for (var index = 0; index < pixels.Length; index++)
+            {
+                pixels[index] = bytes[index] / 255f;
+            }
+
+            sets.Add(new FeatureSet
+            {
+                ImageId = photo.Id,
+                Features = ScaleSpaceFeatures.Detect(pixels, photo.Width, photo.Height,
+                    request.Settings.FeatureLimit, cancellation, compute: compute, backend: ComputeBackend.Auto)
+            });
+            cache.Write(request, keys[photo.Id], sets[^1], cancellation);
+        }
+
+        return sets;
+    }
+
+    private List<ImagePair> Match(MobileAlignmentRequest request, List<FeatureSet> features, IReadOnlyDictionary<string, string> keys, Settings settings, MobileReuseReport reuse, Action<MobileJobStatus> progress, CancellationToken cancellation)
+    {
+        var pairs = new List<ImagePair>();
+        var total = Enumerable.Range(0, features.Count).Sum(index => (settings.MatchAllPairs ? features.Count - index - 1 : Math.Min(settings.PairWindow, features.Count - index - 1)));
+        var completed = 0;
+        for (var first = 0; first < features.Count; first++)
+        {
+            var end = settings.MatchAllPairs ? features.Count : Math.Min(features.Count, first + settings.PairWindow + 1);
+            for (var second = first + 1; second < end; second++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                progress(new MobileJobStatus("running", "Matching neighbouring photographs", completed, total, "matching", "pairs"));
+                var key = MobileCacheFingerprint.Pair(keys[features[first].ImageId], keys[features[second].ImageId], request.Settings);
+                var pair = cache.Read<ImagePair>(request, key);
+                if (pair == null)
+                {
+                    pair = matcher.Match(features[first], features[second], settings, cancellation);
+                    cache.Write(request, key, pair, cancellation);
+                }
+                else
+                {
+                    reuse.MatchedPairs++;
+                    progress(new MobileJobStatus("running", "Reused saved photo matches", completed + 1, total, "matching", "pairs"));
+                }
+                if (pair.Matches.Count >= 20)
+                {
+                    pairs.Add(pair);
+                }
+
+                completed++;
+            }
+        }
+
+        return pairs;
+    }
+
+    private MobilePreview Preview(ProjectData project, ReconstructionScene scene)
+    {
+        var placed = scene.Cameras.Select(camera => camera.ImageId).ToHashSet(StringComparer.Ordinal);
+        var result = new MobilePreview
+        {
+            ProjectId = project.Id,
+            ProjectName = project.Name + " · on-device",
+            RunId = Guid.NewGuid().ToString("N"),
+            Frame = scene.Frame,
+            Cameras = scene.Cameras,
+            Photos = project.Images.Select(photo => new MobilePreviewPhoto
+            {
+                Id = photo.Id,
+                Name = photo.Name,
+                Hash = photo.Hash,
+                Placed = placed.Contains(photo.Id)
+            }).ToList(),
+            Warnings = ["Phone preview: reduced images, estimated calibration, arbitrary scale. Use desktop processing for final results.", .. scene.Warnings]
+        };
+        var count = Math.Min(20000, scene.Points.Count);
+        for (var index = 0; index < count; index++)
+        {
+            result.Points.Add(scene.Points[(int)((long)index * scene.Points.Count / count)].Position);
+        }
+
+        return result;
+    }
+}

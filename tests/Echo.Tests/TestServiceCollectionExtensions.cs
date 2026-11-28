@@ -8,6 +8,9 @@ public static class TestServiceCollectionExtensions
     {
         services.AddSingleton<HandoffTests>();
         services.AddSingleton<MobileReviewFixture>();
+        services.AddSingleton<MobileAlignmentFixture>();
+        services.AddSingleton<Echo.Mobile.MobileEngineComposition>();
+        services.AddSingleton<MobileAlignmentTests>();
         services.AddSingleton<AlignmentVerificationTests>();
         services.AddSingleton<ArtifactStorageTests>();
         services.AddSingleton<CommandHelpTests>();
