@@ -1,0 +1,68 @@
+name: EchoMobile
+options:
+  bundleIdPrefix: com.alphaoutdoors.echo
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  AnsightSDK:
+    url: https://github.com/ansight-ai/ansight-sdk.git
+    from: 1.11.0
+  EchoMobile:
+    path: ../shared
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    DEVELOPMENT_TEAM: 65MZ7WPY52
+targets:
+  EchoMobileApp:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - Assets.xcassets
+      - path: ../../assets/echo-icon.png
+        buildPhase: resources
+      - path: ../../licenses/Osmosis.txt
+        buildPhase: resources
+    dependencies:
+      - package: EchoMobile
+        product: EchoMobile
+      - package: EchoMobile
+        product: EchoQuickTransfer
+      - package: AnsightSDK
+        product: Ansight
+      - framework: Frameworks/EchoMobileEngine.xcframework
+        embed: true
+      - framework: Frameworks/libSkiaSharp.xcframework
+        embed: true
+      - framework: Frameworks/EchoMetal.xcframework
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alphaoutdoors.echo.mobile
+        PRODUCT_MODULE_NAME: EchoMobileApp
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "22"
+        INFOPLIST_FILE: Info.plist
+        CODE_SIGN_ENTITLEMENTS: EchoMobile.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  EchoMobileUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: EchoMobileApp
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  EchoMobile:
+    build:
+      targets:
+        EchoMobileApp: all
+    run:
+      config: Debug
+    test:
+      targets: [EchoMobileUITests]

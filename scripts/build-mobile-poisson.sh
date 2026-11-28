@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-work="$repo_dir/ios/Build/Poisson"
+work="$repo_dir/source/ios/Build/Poisson"
 for rid in ios-arm64 iossimulator-arm64 iossimulator-x64; do
     case "$rid" in
         ios-arm64) sdk=iphoneos; target=arm64-apple-ios17.0 ;;
@@ -12,6 +12,6 @@ for rid in ios-arm64 iossimulator-arm64 iossimulator-x64; do
     xcrun --sdk "$sdk" clang++ -std=c++17 -O3 -DNDEBUG -DFAST_COMPILE -DSANITIZED_PR \
         -target "$target" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" \
         -Wno-deprecated -Wno-invalid-offsetof -Wno-dangling-else -fPIC \
-        -c "$repo_dir/src/Echo.SurfaceCompletion/Native/EchoPoisson.cpp" -o "$work/$rid/EchoPoisson.o"
+        -c "$repo_dir/source/engine/Echo.SurfaceCompletion/Native/EchoPoisson.cpp" -o "$work/$rid/EchoPoisson.o"
     xcrun ar rcs "$work/$rid/libEchoPoisson.a" "$work/$rid/EchoPoisson.o"
 done

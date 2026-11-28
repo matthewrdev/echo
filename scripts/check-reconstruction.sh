@@ -22,12 +22,12 @@ if [[ -e "$output_root" ]]; then
   echo "Output already exists; choose a fresh directory." >&2
   exit 2
 fi
-dotnet build "$repo_dir/tools/Echo.Validation" -c Release --nologo -m:1
+dotnet build "$repo_dir/source/tools/Echo.Validation" -c Release --nologo -m:1
 mkdir -p "$output_root"
 status=0
 for name in "${cases[@]}"; do
   # One process per case keeps peak memory and runtime measurements independent.
-  dotnet "$repo_dir/tools/Echo.Validation/bin/Release/net11.0/Echo.Validation.dll" run \
+  dotnet "$repo_dir/source/tools/Echo.Validation/bin/Release/net11.0/Echo.Validation.dll" run \
     "$repo_dir/tests/Echo.Tests/Fixtures/reconstruction/$name.json" \
     "$assets_root" "$output_root/$name" "$@" || status=$?
   if [[ "$status" == 130 ]]; then

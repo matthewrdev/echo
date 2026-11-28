@@ -1,31 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-dotnet_executable=""
-for candidate in "${DOTNET_ROOT:-}/dotnet" "$(command -v dotnet || true)" \
-    "$HOME/.dotnet/dotnet" /usr/local/share/dotnet/dotnet /opt/homebrew/opt/dotnet/libexec/dotnet; do
-    if [[ -x "$candidate" ]] && sdk_version="$(cd "$repo_dir" && "$candidate" --version 2>/dev/null)"; then
-        dotnet_executable="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$candidate")"
-        break
-    fi
-done
-if [[ -z "$dotnet_executable" ]]; then
-    echo "Echo requires the .NET SDK specified in $repo_dir/global.json." >&2
-    echo 'Install that SDK in ~/.dotnet or set DOTNET_ROOT to a compatible installation.' >&2
-    exit 1
-fi
-
-# The desktop starts the framework-dependent CLI, whose apphost also needs
-# this runtime even when Terminal's default dotnet points to an older install.
-export DOTNET_ROOT="$(dirname "$dotnet_executable")"
-export PATH="$DOTNET_ROOT:$PATH"
-case "$(uname -m)" in
-    arm64) export DOTNET_ROOT_ARM64="$DOTNET_ROOT" ;;
-    x86_64) export DOTNET_ROOT_X64="$DOTNET_ROOT" ;;
-esac
+source "$repo_dir/scripts/dotnet-environment.sh"
 echo "Using .NET SDK $sdk_version ($DOTNET_ROOT)" >&2
-(cd "$repo_dir" && "$dotnet_executable" build src/Echo.Cli/Echo.Cli.csproj -c Release --nologo -m:1) >&2
-swift build --package-path "$repo_dir/macos" -c release >&2
-native_bin="$(swift build --package-path "$repo_dir/macos" -c release --show-bin-path)"
+(cd "$repo_dir" && "$dotnet_executable" build source/engine/Echo.Cli/Echo.Cli.csproj -c Release --nologo -m:1) >&2
+swift build --package-path "$repo_dir/source/macos" -c release >&2
+native_bin="$(swift build --package-path "$repo_dir/source/macos" -c release --show-bin-path)"
 export ECHO_RENDERER="$native_bin/EchoRender"
-exec "$native_bin/EchoDesktop" --cli "$repo_dir/src/Echo.Cli/bin/Release/net11.0/echo" "$@"
+exec "$native_bin/EchoDesktop" --cli "$repo_dir/source/engine/Echo.Cli/bin/Release/net11.0/echo" "$@"

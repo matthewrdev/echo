@@ -17,6 +17,7 @@ fi
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo_dir"
+source "$repo_dir/scripts/dotnet-environment.sh"
 runtime="${1:-osx-arm64}"
 case "$runtime" in osx-arm64|osx-x64) ;; *) echo 'Use osx-arm64 or osx-x64' >&2; exit 2 ;; esac
 if [[ $# -gt 2 || "$(uname -s)" != "Darwin" ]]; then
@@ -70,8 +71,8 @@ fi
 
 architecture="arm64"
 if [[ "$runtime" == "osx-x64" ]]; then architecture="x86_64"; fi
-swift build --package-path macos -c release --arch "$architecture"
-native_bin="$(swift build --package-path macos -c release --arch "$architecture" --show-bin-path)"
+swift build --package-path source/macos -c release --arch "$architecture"
+native_bin="$(swift build --package-path source/macos -c release --arch "$architecture" --show-bin-path)"
 bash scripts/build-icon.sh
 staging_dir="$(mktemp -d)"
 trap 'rm -rf "$staging_dir"' EXIT
@@ -99,7 +100,7 @@ info = {
 with open(sys.argv[1], "w") as file:
     json.dump(info, file, indent=2)
 PY
-dotnet publish src/Echo.Cli -c Release -r "$runtime" --self-contained true -p:PublishSingleFile=false -p:PublishAot=false -o "$processor_dir" --nologo -m:1
+dotnet publish source/engine/Echo.Cli -c Release -r "$runtime" --self-contained true -p:PublishSingleFile=false -p:PublishAot=false -o "$processor_dir" --nologo -m:1
 
 stage_processor() {
     local source
@@ -132,7 +133,6 @@ stage_processor
 cp "$native_bin/EchoDesktop" "$staged_app/Contents/MacOS/EchoDesktop"
 cp "$native_bin/EchoRender" "$staged_app/Contents/MacOS/EchoRender"
 ln -s "../../MacOS/EchoRender" "$processor_dir/EchoRender"
-cp THIRD_PARTY_NOTICES.md "$staged_app/Contents/Resources/THIRD_PARTY_NOTICES.md"
 cp -R licenses "$staged_app/Contents/Resources/licenses"
 cp scripts/Info.plist "$staged_app/Contents/Info.plist"
 cp assets/Echo.icns "$staged_app/Contents/Resources/Echo.icns"

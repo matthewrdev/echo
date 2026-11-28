@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-cli_executable="$repo_dir/src/Echo.Cli/bin/Release/net11.0/echo"
+source "$repo_dir/scripts/dotnet-environment.sh"
+cli_executable="$repo_dir/source/engine/Echo.Cli/bin/Release/net11.0/echo"
 if [[ ! -x "$cli_executable" ]]; then
-  dotnet build "$repo_dir/src/Echo.Cli/Echo.Cli.csproj" -c Release --nologo -m:1 >&2
+  dotnet build "$repo_dir/source/engine/Echo.Cli/Echo.Cli.csproj" -c Release --nologo -m:1 >&2
 fi
 if [[ "$(uname -s)" == "Darwin" && -z "${ECHO_RENDERER:-}" ]]; then
   preview_action=false
@@ -19,8 +20,8 @@ if [[ "$(uname -s)" == "Darwin" && -z "${ECHO_RENDERER:-}" ]]; then
     esac
     if [[ "$argument" =~ ^(render|export-gis|export-map|geo-probe|drone)$ ]] ||
       { $preview_action && [[ "$argument" =~ ^(mesh|texture|export)$ ]]; }; then
-      swift build --package-path "$repo_dir/macos" -c release --product EchoRender >&2
-      native_bin="$(swift build --package-path "$repo_dir/macos" -c release --show-bin-path)"
+      swift build --package-path "$repo_dir/source/macos" -c release --product EchoRender >&2
+      native_bin="$(swift build --package-path "$repo_dir/source/macos" -c release --show-bin-path)"
       export ECHO_RENDERER="$native_bin/EchoRender"
       break
     fi

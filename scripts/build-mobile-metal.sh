@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-work="$repo_dir/ios/Build/Metal"
-output="$repo_dir/ios/Frameworks/EchoMetal.xcframework"
+work="$repo_dir/source/ios/Build/Metal"
+output="$repo_dir/source/ios/Frameworks/EchoMetal.xcframework"
 mkdir -p "$work" "$(dirname "$output")"
 for rid in ios-arm64 iossimulator-arm64 iossimulator-x64; do
     case "$rid" in
@@ -14,8 +14,8 @@ for rid in ios-arm64 iossimulator-arm64 iossimulator-x64; do
     xcrun --sdk "$sdk" swiftc -O -emit-library -module-name EchoMetal \
         -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" -target "$target" \
         -module-cache-path "$work/module-cache" \
-        "$repo_dir"/src/Echo.Compute.Metal/Native/*.swift \
-        "$repo_dir"/src/Echo.Depth.Metal/Native/*.swift \
+        "$repo_dir"/source/engine/Echo.Compute.Metal/Native/*.swift \
+        "$repo_dir"/source/engine/Echo.Depth.Metal/Native/*.swift \
         -Xlinker -install_name -Xlinker @rpath/EchoMetal.framework/EchoMetal \
         -o "$work/$rid/EchoMetal"
 done

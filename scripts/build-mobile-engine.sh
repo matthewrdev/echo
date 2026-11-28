@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-project="$repo_dir/src/Echo.Mobile.Native/Echo.Mobile.Native.csproj"
-work="$repo_dir/ios/Build/Engine"
-output="$repo_dir/ios/Frameworks/EchoMobileEngine.xcframework"
+project="$repo_dir/source/engine/Echo.Mobile.Native/Echo.Mobile.Native.csproj"
+work="$repo_dir/source/ios/Build/Engine"
+output="$repo_dir/source/ios/Frameworks/EchoMobileEngine.xcframework"
 mkdir -p "$work" "$(dirname "$output")"
 bash "$repo_dir/scripts/build-mobile-metal.sh"
 bash "$repo_dir/scripts/build-mobile-poisson.sh"
@@ -13,16 +13,16 @@ done
 for platform in ios iossimulator; do
     framework="$work/$platform/EchoMobileEngine.framework"
     mkdir -p "$framework/Headers" "$framework/Modules"
-    binary="$repo_dir/src/Echo.Mobile.Native/bin/Release/net11.0/$platform-arm64/publish/libEcho.Mobile.Native.dylib"
+    binary="$repo_dir/source/engine/Echo.Mobile.Native/bin/Release/net11.0/$platform-arm64/publish/libEcho.Mobile.Native.dylib"
     if [[ "$platform" == iossimulator ]]; then
-        xcrun lipo -create "$binary" "$repo_dir/src/Echo.Mobile.Native/bin/Release/net11.0/iossimulator-x64/publish/libEcho.Mobile.Native.dylib" -output "$framework/EchoMobileEngine"
+        xcrun lipo -create "$binary" "$repo_dir/source/engine/Echo.Mobile.Native/bin/Release/net11.0/iossimulator-x64/publish/libEcho.Mobile.Native.dylib" -output "$framework/EchoMobileEngine"
         supported_platform="iPhoneSimulator"
     else
         cp "$binary" "$framework/EchoMobileEngine"
         supported_platform="iPhoneOS"
     fi
     xcrun install_name_tool -id @rpath/EchoMobileEngine.framework/EchoMobileEngine "$framework/EchoMobileEngine"
-    cp "$repo_dir/ios/Native/EchoMobileEngine.h" "$framework/Headers/EchoMobileEngine.h"
+    cp "$repo_dir/source/ios/Native/EchoMobileEngine.h" "$framework/Headers/EchoMobileEngine.h"
     cat > "$framework/Modules/module.modulemap" <<'MODULE'
 framework module EchoMobileEngine {
     umbrella header "EchoMobileEngine.h"
@@ -60,7 +60,7 @@ for platform in ios iossimulator; do
         cp "$skia_root/$platform/native/libSkiaSharp.framework/libSkiaSharp" "$framework/libSkiaSharp"
     fi
 done
-skia_output="$repo_dir/ios/Frameworks/libSkiaSharp.xcframework"
+skia_output="$repo_dir/source/ios/Frameworks/libSkiaSharp.xcframework"
 rm -rf "$skia_output"
 xcodebuild -create-xcframework -framework "$work/ios/libSkiaSharp.framework" \
     -framework "$work/iossimulator/libSkiaSharp.framework" -output "$skia_output"
