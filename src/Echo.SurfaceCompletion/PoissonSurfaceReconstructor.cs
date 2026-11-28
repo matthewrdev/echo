@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Globalization;
 using Echo.Geometry;
 using Echo.Models;
 using Echo.Storage.Resources;
@@ -10,10 +8,16 @@ namespace Echo.SurfaceCompletion;
 public sealed class PoissonSurfaceReconstructor : ISurfaceReconstructor
 {
     private readonly IPoissonSurfaceCodec codec;
+    private readonly IPoissonWorker worker;
+    private readonly int maximumDepth;
 
-    public PoissonSurfaceReconstructor(IPoissonSurfaceCodec codec)
+    public PoissonSurfaceReconstructor(IPoissonSurfaceCodec codec, IPoissonWorker worker, int maximumDepth = 12)
     {
         this.codec = codec;
+        this.worker = worker;
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumDepth, 5);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maximumDepth, 12);
+        this.maximumDepth = maximumDepth;
     }
 
     public Surface Reconstruct(Surface measured, ReconstructionScene scene, double voxelSize,
@@ -23,12 +27,6 @@ public sealed class PoissonSurfaceReconstructor : ISurfaceReconstructor
         if (!(voxelSize > 0) || !double.IsFinite(voxelSize))
         {
             throw new ArgumentOutOfRangeException(nameof(voxelSize));
-        }
-
-        var executable = Path.Combine(AppContext.BaseDirectory, "echo-poisson");
-        if (!File.Exists(executable))
-        {
-            throw new EchoException("The screened Poisson reconstruction worker is missing. Rebuild the processing application.", 5);
         }
 
         using var sampleWork = work?.CreateScope();
@@ -53,7 +51,7 @@ public sealed class PoissonSurfaceReconstructor : ISurfaceReconstructor
 
         var extent = maximum - minimum;
         var width = Math.Max(extent.X, Math.Max(extent.Y, extent.Z));
-        var depth = Math.Clamp((int)Math.Ceiling(Math.Log2(Math.Max(width * 1.25 / voxelSize, 1))), 5, 12);
+        var depth = Math.Clamp((int)Math.Ceiling(Math.Log2(Math.Max(width * 1.25 / voxelSize, 1))), 5, maximumDepth);
         var directory = Path.Combine(Path.GetTempPath(), "echo-poisson-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
@@ -62,49 +60,7 @@ public sealed class PoissonSurfaceReconstructor : ISurfaceReconstructor
             var output = Path.Combine(directory, "surface.bin");
             codec.WriteSamples(input, samples, cancellation);
             sampleWork?.Dispose();
-            var start = new ProcessStartInfo(executable)
-            {
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-            start.ArgumentList.Add(input);
-            start.ArgumentList.Add(output);
-            start.ArgumentList.Add(depth.ToString(CultureInfo.InvariantCulture));
-            using var process = new Process { StartInfo = start };
-            process.OutputDataReceived += (_, message) =>
-            {
-                if (!string.IsNullOrWhiteSpace(message.Data))
-                {
-                    progress?.Invoke(message.Data);
-                }
-            };
-            process.Start();
-            using var registration = memory?.RegisterWorker(process.Id);
-            process.BeginOutputReadLine();
-            var error = process.StandardError.ReadToEndAsync(cancellation);
-            try
-            {
-                process.WaitForExitAsync(cancellation).GetAwaiter().GetResult();
-            }
-            catch (OperationCanceledException)
-            {
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-
-                process.WaitForExit();
-                throw;
-            }
-
-            var details = error.GetAwaiter().GetResult();
-            if (process.ExitCode != 0)
-            {
-                throw new EchoException($"Surface completion failed: {details.Trim()}", 5);
-            }
-
+            worker.Execute(input, output, depth, cancellation, progress, memory);
             return codec.Read(output, cancellation, work);
         }
         finally

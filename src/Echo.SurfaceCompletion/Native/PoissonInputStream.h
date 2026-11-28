@@ -6,6 +6,7 @@
 class PoissonInputStream : public PoissonRecon::Reconstructor::InputOrientedSampleStream<double, 3>
 {
     std::ifstream input;
+    int (*cancelled)();
     std::array<std::array<double, 6>, 4096> buffer;
     uint64_t count = 0;
     uint64_t current = 0;
@@ -13,7 +14,7 @@ class PoissonInputStream : public PoissonRecon::Reconstructor::InputOrientedSamp
     size_t position = 0;
 
 public:
-    explicit PoissonInputStream(const char* path) : input(path, std::ios::binary)
+    explicit PoissonInputStream(const char* path, int (*cancelled)() = nullptr) : input(path, std::ios::binary), cancelled(cancelled)
     {
         uint32_t magic = 0;
         uint32_t version = 0;
@@ -60,6 +61,7 @@ public:
         }
         if (position == buffered)
         {
+            if (cancelled && cancelled()) throw std::runtime_error("Surface completion cancelled.");
             buffered = size_t(std::min<uint64_t>(buffer.size(), count - current));
             input.read(reinterpret_cast<char*>(buffer.data()), buffered * sizeof(buffer[0]));
             if (!input)

@@ -346,6 +346,15 @@ public sealed class SurfaceCompletionTests
             Check(completed.Vertices.Max(point => point[2]) > measured.Vertices.Max(point => point[2]) + .04, "The missing cap extends beyond the observed boundary");
             Check(completed.Vertices.All(point => Math.Abs(new V3(point).Length - 1) < .2), "Completion stays within a bounded error of the known curved shape");
             Expect<OperationCanceledException>(() => reconstructor.Reconstruct(measured, scene, .08, new CancellationToken(true)));
+            var embedded = new PoissonSurfaceReconstructor(codec, new EmbeddedPoissonWorker(), maximumDepth: 8);
+            var inProcess = embedded.Reconstruct(measured, scene, .08, default);
+            Check(inProcess.Faces.Count == completed.Faces.Count && inProcess.Vertices.Count == completed.Vertices.Count,
+                "The embedded solver must preserve the desktop worker's surface topology.");
+            Check(inProcess.Vertices.Select((point, index) => (new V3(point) - new V3(completed.Vertices[index])).Length < 1e-9).All(equal => equal),
+                "Embedding must preserve the reconstructed geometry.");
+            using var cancelled = new CancellationTokenSource();
+            Expect<OperationCanceledException>(() => embedded.Reconstruct(measured, scene, .08, cancelled.Token,
+                progress: _ => cancelled.Cancel()));
         });
     }
 

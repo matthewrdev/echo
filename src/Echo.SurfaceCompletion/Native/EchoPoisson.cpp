@@ -1,29 +1,22 @@
 #include "PoissonInputStream.h"
 #include "PoissonVertexStream.h"
 #include "PoissonFaceStream.h"
-#include <iostream>
+#include <cstring>
+#include <cstdio>
 #include <memory>
 
-int main(int argc, char** argv)
+extern "C" int echo_poisson_reconstruct(const char* inputPath, const char* outputPath, int depth,
+    char* error, int errorCapacity, int (*cancelled)(), void (*progress)(const char*))
 {
     try
     {
-        if (argc != 4)
-        {
-            throw std::runtime_error("Expected input, output and octree depth.");
-        }
-        const int depth = std::stoi(argv[3]);
         if (depth < 5 || depth > 12)
         {
             throw std::runtime_error("Unsupported octree depth.");
         }
 
         using namespace PoissonRecon;
-        PoissonInputStream input(argv[1]);
-        // Keep upstream ARM64 extraction serial and avoid allocating a scratch
-        // array for every hardware thread when only one worker is active.
-        ThreadPool::SetNumThreads(1);
-        ThreadPool::ParallelizationType = ThreadPool::NONE;
+        PoissonInputStream input(inputPath, cancelled);
         using Algorithm = Reconstructor::Poisson;
         // A zero boundary condition closes the implicit surface inside the
         // padded domain, instead of clipping missing caps at the cube boundary.
@@ -36,16 +29,18 @@ int main(int argc, char** argv)
         parameters.pointWeight = 4;
         parameters.alignDir = 2;
 
-        std::cout << "Solving screened Poisson surface…" << std::endl;
+        if (progress) progress("Solving screened Poisson surface…");
         std::unique_ptr<Reconstructor::Implicit<double, 3, Signatures>> surface(
             Algorithm::Solver<double, 3, Signatures>::Solve(input, parameters));
-        PoissonVertexStream vertices;
-        PoissonFaceStream faces;
+        PoissonVertexStream vertices((std::string(outputPath) + ".vertices").c_str());
+        PoissonFaceStream faces((std::string(outputPath) + ".faces").c_str());
         Reconstructor::LevelSetExtractionParameters extraction;
-        std::cout << "Extracting the completed surface…" << std::endl;
+        if (cancelled && cancelled()) throw std::runtime_error("Surface completion cancelled.");
+        if (progress) progress("Extracting the completed surface…");
         surface->extractLevelSet(vertices, faces, extraction);
 
-        std::ofstream output(argv[2], std::ios::binary);
+        if (cancelled && cancelled()) throw std::runtime_error("Surface completion cancelled.");
+        std::ofstream output(outputPath, std::ios::binary);
         const uint32_t magic = 0x4f504345;
         const uint32_t version = 1;
         const uint64_t vertexCount = vertices.size();
@@ -63,9 +58,9 @@ int main(int argc, char** argv)
         }
         return 0;
     }
-    catch (const std::exception& error)
+    catch (const std::exception& exception)
     {
-        std::cerr << error.what() << std::endl;
+        if (error && errorCapacity > 0) std::snprintf(error, size_t(errorCapacity), "%s", exception.what());
         return 1;
     }
 }

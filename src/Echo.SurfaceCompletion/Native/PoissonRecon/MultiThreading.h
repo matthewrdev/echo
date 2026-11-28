@@ -60,8 +60,8 @@ namespace PoissonRecon
 
 		static unsigned int NumThreads( void ){ return _NumThreads; }
 		// Echo configures this isolated worker before solving.
-		static void SetNumThreads( unsigned int count ){ _NumThreads = std::max(1u, count); }
-		static ParallelType ParallelizationType;
+		static void SetNumThreads( unsigned int count ){ if(count!=1) throw std::runtime_error("Echo Poisson uses one worker."); }
+		static const ParallelType ParallelizationType;
 		static size_t ChunkSize;
 		static ScheduleType Schedule;
 
@@ -157,7 +157,7 @@ namespace PoissonRecon
 		}
 
 	private:
-		static unsigned int _NumThreads;
+		static const unsigned int _NumThreads;
 
 		template< typename Function , typename ... Functions >
 		static void _ParallelSections( std::vector< std::future< void > > &futures , const Function &function , const Functions & ... functions )
@@ -174,8 +174,8 @@ namespace PoissonRecon
 		}
 	};
 
-	inline ThreadPool::ParallelType ThreadPool::ParallelizationType = ThreadPool::ParallelType::NONE;
-	inline unsigned int ThreadPool::_NumThreads = std::thread::hardware_concurrency();
+	inline const ThreadPool::ParallelType ThreadPool::ParallelizationType = ThreadPool::ParallelType::NONE;
+	inline const unsigned int ThreadPool::_NumThreads = 1;
 	inline ThreadPool::ScheduleType ThreadPool::Schedule = ThreadPool::DYNAMIC;
 	inline size_t ThreadPool::ChunkSize = 128;
 

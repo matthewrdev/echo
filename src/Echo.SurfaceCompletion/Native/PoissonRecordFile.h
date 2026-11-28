@@ -13,11 +13,16 @@ class PoissonRecordFile
     size_t used = 0;
 
 public:
-    PoissonRecordFile() : file(std::tmpfile())
+    explicit PoissonRecordFile(const char* path) : file(std::fopen(path, "w+b"))
     {
         if (!file)
         {
             throw std::runtime_error("Cannot create surface spool.");
+        }
+        if (std::remove(path) != 0)
+        {
+            std::fclose(file);
+            throw std::runtime_error("Cannot unlink surface spool.");
         }
     }
     PoissonRecordFile(const PoissonRecordFile&) = delete;

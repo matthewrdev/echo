@@ -9,6 +9,7 @@ class PoissonFaceStream : public PoissonRecon::Reconstructor::OutputFaceStream<2
     size_t count = 0;
 
 public:
+    explicit PoissonFaceStream(const char* path) : records(path) {}
     size_t size() const override
     {
         return count;

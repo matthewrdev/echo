@@ -9,6 +9,7 @@ class PoissonVertexStream : public PoissonRecon::Reconstructor::OutputLevelSetVe
     size_t count = 0;
 
 public:
+    explicit PoissonVertexStream(const char* path) : records(path) {}
     size_t size() const override
     {
         return count;
