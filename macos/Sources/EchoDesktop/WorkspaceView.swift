@@ -5,6 +5,8 @@ struct WorkspaceView: View {
     @ObservedObject var artifacts: ArtifactViewModel
     let droneImport: DroneImportViewModel
     var showRuntimeInfo: () -> Void
+    let canReceiveFromPhone: Bool
+    let showMobileReceiver: () -> Void
     @AppStorage("workspace.sidebarWidth") private var sidebarWidth = 280.0
 
     var body: some View {
@@ -85,7 +87,9 @@ struct WorkspaceView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar {
-            WorkspaceToolbar(workspace: workspace, showRuntimeInfo: showRuntimeInfo)
+            WorkspaceToolbar(
+                workspace: workspace, showRuntimeInfo: showRuntimeInfo,
+                canReceiveFromPhone: canReceiveFromPhone, showMobileReceiver: showMobileReceiver)
         }
     }
 }

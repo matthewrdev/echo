@@ -9,6 +9,8 @@ struct EchoApplication: App {
     @StateObject private var artifacts: ArtifactViewModel
     @StateObject private var runtimeInfo: RuntimeInfoViewModel
     @StateObject private var droneImport: DroneImportViewModel
+    @StateObject private var mobileReceiver: MobileReceiverModel
+    @State private var showsMobileReceiver = false
     private let terrainCLI: CLIClient
     @State private var showsTerrainInput = false
     @State private var showsRuntimeInfo = false
@@ -16,6 +18,7 @@ struct EchoApplication: App {
 
     init() {
         let options = LaunchOptions(arguments: CommandLine.arguments, bundle: .main)
+        _mobileReceiver = StateObject(wrappedValue: MobileReceiverModel(executable: options.cli))
         let commandLog = CLICommandLog()
         let cli = ProcessCLIClient(executable: options.cli, commandLog: commandLog)
         terrainCLI = cli
@@ -51,11 +54,16 @@ struct EchoApplication: App {
         Window("Projects", id: "echo") {
             WorkspaceView(
                 workspace: workspace, artifacts: artifacts, droneImport: droneImport,
-                showRuntimeInfo: { showsRuntimeInfo = true }
+                showRuntimeInfo: { showsRuntimeInfo = true },
+                canReceiveFromPhone: canReceiveFromPhone,
+                showMobileReceiver: { showsMobileReceiver = true }
             )
             .disclosureGroupStyle(ClickableDisclosureStyle())
             .sheet(isPresented: $showsRuntimeInfo) { RuntimeInfoView(model: runtimeInfo) }
             .sheet(isPresented: $showsTerrainInput) { TerrainInputView(cli: terrainCLI) }
+            .sheet(isPresented: $showsMobileReceiver) {
+                MobileReceiverView(model: mobileReceiver, project: workspace.root)
+            }
             .sheet(isPresented: $showsAttribution) { AttributionView() }
         }
         .defaultSize(width: 1500, height: 960)
@@ -67,8 +75,14 @@ struct EchoApplication: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Project…") { workspace.createProject() }.keyboardShortcut("n")
                 Button("Open Project…") { workspace.openProject() }.keyboardShortcut("o")
+                Button("Receive from iPhone…") { showsMobileReceiver = true }
+                    .disabled(!canReceiveFromPhone)
                 Button("Build Terrain from Input…") { showsTerrainInput = true }
             }
         }
+    }
+
+    private var canReceiveFromPhone: Bool {
+        workspace.inspection != nil && workspace.canEdit && !mobileReceiver.running
     }
 }

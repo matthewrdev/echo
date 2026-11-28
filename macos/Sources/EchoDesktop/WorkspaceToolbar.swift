@@ -3,6 +3,8 @@ import SwiftUI
 struct WorkspaceToolbar: ToolbarContent {
     @ObservedObject var workspace: WorkspaceViewModel
     var showRuntimeInfo: () -> Void
+    let canReceiveFromPhone: Bool
+    let showMobileReceiver: () -> Void
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
@@ -15,7 +17,9 @@ struct WorkspaceToolbar: ToolbarContent {
         }
         switch workspace.destination {
         case .images:
-            ImagesToolbar(workspace: workspace)
+            ImagesToolbar(
+                workspace: workspace, canReceiveFromPhone: canReceiveFromPhone,
+                showMobileReceiver: showMobileReceiver)
         case .artifact:
             ArtifactToolbar(workspace: workspace)
         }

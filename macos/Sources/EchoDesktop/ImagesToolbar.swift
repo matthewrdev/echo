@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ImagesToolbar: ToolbarContent {
     @ObservedObject var workspace: WorkspaceViewModel
+    let canReceiveFromPhone: Bool
+    let showMobileReceiver: () -> Void
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
@@ -23,9 +25,16 @@ struct ImagesToolbar: ToolbarContent {
                 Label("Image actions", systemImage: "ellipsis")
             }
             .menuIndicator(.hidden).accessibilityLabel("Image actions").help("Image actions")
-            Button("Import photos", systemImage: "plus") { workspace.importPhotos() }
-                .disabled(!workspace.canEdit)
-                .help("Import photos")
+            Menu {
+                Button("Import photos from folder…", systemImage: "folder") { workspace.importPhotos() }
+                Button("Receive from iPhone…", systemImage: "iphone", action: showMobileReceiver)
+                    .disabled(!canReceiveFromPhone)
+            } label: {
+                Label("Add photos", systemImage: "plus")
+            }
+            .menuIndicator(.hidden).accessibilityLabel("Add photos")
+            .disabled(!workspace.canEdit)
+            .help("Add photos from a folder or iPhone")
         }
     }
 }
