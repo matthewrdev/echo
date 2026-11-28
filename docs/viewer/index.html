@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Explore an outdoor space reconstructed from photographs with Echo.">
+  <title>Echo · Model viewer</title>
+  <link rel="icon" href="echo-icon.png">
+  <link rel="stylesheet" href="viewer.css">
+  <script type="module" src="viewer.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./" aria-label="Echo"><img src="echo-icon.png" alt="" width="44" height="44"><span>Echo</span></a>
+    <label class="button" for="open-model">Open GLB<input id="open-model" type="file" accept=".glb,model/gltf-binary"></label>
+  </header>
+  <main>
+    <section class="intro">
+      <h1 id="model-name">Siuranella Centre</h1>
+    </section>
+    <section class="viewport" id="viewport" aria-label="Interactive 3D model viewer">
+      <model-viewer id="model" src="models/siuranella-centre.glb" poster="models/siuranella-centre.png"
+        alt="Textured reconstruction of the Siuranella Centre cliff" camera-controls touch-action="pan-y"
+        camera-orbit="0deg 80deg 105%" field-of-view="35deg" min-camera-orbit="auto 5deg auto"
+        max-camera-orbit="auto 175deg auto" shadow-intensity="0" tone-mapping="neutral" exposure="1"
+        loading="eager" interaction-prompt="none">
+        <progress id="progress" slot="progress-bar" max="1" value="0" aria-label="Loading model"></progress>
+      </model-viewer>
+      <div class="status" id="status" role="status" aria-live="polite">Loading sample model…</div>
+      <div class="controls" role="group" aria-label="View controls">
+        <button id="reset" disabled>Reset view</button>
+        <button id="rotate" aria-pressed="false" disabled>Auto rotate</button>
+        <button id="fullscreen" disabled>Fullscreen</button>
+      </div>
+    </section>
+    <footer>
+      <p>Drag to orbit · Scroll or pinch to zoom · Right-drag to pan</p>
+      <div><button class="text-button" id="sample">Load sample</button><a id="download" href="models/siuranella-centre.glb" download>Download GLB</a></div>
+    </footer>
+    <p class="credits"><a href="vendor/LICENSE.txt">Viewer licenses</a></p>
+  </main>
+  <noscript>This interactive viewer needs JavaScript. You can still <a href="models/siuranella-centre.glb">download the GLB</a>.</noscript>
+</body>
+</html>

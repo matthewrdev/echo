@@ -39,3 +39,7 @@ Echo's C# surface-completion subsystem runs a bundled, isolated native worker bu
 # Optional Draco mesh export
 
 Echo builds the mesh codec from the [Draco 1.5.7](https://github.com/google/draco/releases/tag/1.5.7) C++ source included under `source/engine/Echo.Export/Native/Draco`. The upstream Apache 2.0 license is included in `Draco-Apache-2.0.txt` and in the packaged app. Encoding and verification run inside the Echo process.
+
+# Browser model viewer
+
+The static demo vendors [`@google/model-viewer` 4.1.0](https://github.com/google/model-viewer/tree/v4.1.0/packages/model-viewer). Its Apache 2.0 license is included in `ModelViewer-Apache-2.0.txt`; upstream license headers are retained in the bundled JavaScript. The demo GLB is an Echo reconstruction of Siuranella Centre, with its original exported geometry and texture.
