@@ -10,7 +10,7 @@
     <ProjectReference Include="../../src/Echo.Pipeline/Echo.Pipeline.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
     <ProjectReference Include="../../src/Echo.Compute.Metal/Echo.Compute.Metal.csproj" />
     <ProjectReference Include="../../src/Echo.Depth.Metal/Echo.Depth.Metal.csproj" />
     <ProjectReference Include="../../src/Echo.Logging/Echo.Logging.csproj" />

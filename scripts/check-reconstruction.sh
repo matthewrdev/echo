@@ -27,7 +27,7 @@ mkdir -p "$output_root"
 status=0
 for name in "${cases[@]}"; do
   # One process per case keeps peak memory and runtime measurements independent.
-  dotnet "$repo_dir/tools/Echo.Validation/bin/Release/net10.0/Echo.Validation.dll" run \
+  dotnet "$repo_dir/tools/Echo.Validation/bin/Release/net11.0/Echo.Validation.dll" run \
     "$repo_dir/tests/Echo.Tests/Fixtures/reconstruction/$name.json" \
     "$assets_root" "$output_root/$name" "$@" || status=$?
   if [[ "$status" == 130 ]]; then

@@ -12,7 +12,7 @@ Reconstruction quality is experimental. Inspect results before relying on their 
 
 ## Get started
 
-Install Xcode and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), then run:
+Install Xcode and the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0), then run:
 
 ```bash
 ./macos.command

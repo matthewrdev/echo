@@ -5,4 +5,4 @@ dotnet build "$repo_dir/src/Echo.Cli/Echo.Cli.csproj" -c Release --nologo -m:1 >
 swift build --package-path "$repo_dir/macos" -c release >&2
 native_bin="$(swift build --package-path "$repo_dir/macos" -c release --show-bin-path)"
 export ECHO_RENDERER="$native_bin/EchoRender"
-exec "$native_bin/EchoDesktop" --cli "$repo_dir/src/Echo.Cli/bin/Release/net10.0/echo" "$@"
+exec "$native_bin/EchoDesktop" --cli "$repo_dir/src/Echo.Cli/bin/Release/net11.0/echo" "$@"

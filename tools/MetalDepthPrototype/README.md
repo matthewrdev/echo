@@ -7,9 +7,9 @@ From the repository root:
 ```sh
 dotnet build tools/Echo.Benchmarks -c Release
 xcrun swiftc -O tools/MetalDepthPrototype/*.swift -o /tmp/echo-metal-depth
-dotnet tools/Echo.Benchmarks/bin/Release/net10.0/Echo.Benchmarks.dll metal-depth export PROJECT RUN 640 /tmp/echo-metal-fixture 4
+dotnet tools/Echo.Benchmarks/bin/Release/net11.0/Echo.Benchmarks.dll metal-depth export PROJECT RUN 640 /tmp/echo-metal-fixture 4
 /tmp/echo-metal-depth /tmp/echo-metal-fixture tools/MetalDepthPrototype/StereoCost.metal 7
-dotnet tools/Echo.Benchmarks/bin/Release/net10.0/Echo.Benchmarks.dll metal-depth verify PROJECT RUN 640 /tmp/echo-metal-fixture 4
+dotnet tools/Echo.Benchmarks/bin/Release/net11.0/Echo.Benchmarks.dll metal-depth verify PROJECT RUN 640 /tmp/echo-metal-fixture 4
 ```
 
 The final export/verify argument is the pixel sampling stride. An optional camera index follows it; the default is zero. Use identical arguments for export and verify, and keep the saved run and source images unchanged. GPU execution requires access to the machine's Metal device.

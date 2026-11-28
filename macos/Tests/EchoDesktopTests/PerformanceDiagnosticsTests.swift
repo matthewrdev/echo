@@ -17,7 +17,7 @@ final class PerformanceDiagnosticsTests: XCTestCase {
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(fixture)) as? [String: Any])
         var summary = try XCTUnwrap(object["summary"] as? [String: Any])
         summary["environment"] = [
-            "runtime": ".NET 10", "operatingSystem": "macOS", "architecture": "Arm64",
+            "runtime": ".NET 11", "operatingSystem": "macOS", "architecture": "Arm64",
             "logicalProcessors": 18, "serverGc": false,
         ]
         summary["droppedMeasurements"] = 5
