@@ -1,0 +1,38 @@
+import Foundation
+
+public protocol CaptureLibrary {
+    func projects() throws -> [CaptureProject]
+    func create(name: String) throws -> CaptureProject
+    func rename(_ project: CaptureProject, to name: String) throws -> CaptureProject
+    func remove(_ project: CaptureProject) throws
+    func removePhoto(_ photo: URL, from project: CaptureProject) throws
+    func photos(in project: CaptureProject) throws -> [URL]
+    func add(_ data: Data, extension suffix: String, to project: CaptureProject) throws -> URL
+    func imagesDirectory(for project: CaptureProject) -> URL
+    func previewURL(for project: CaptureProject) -> URL
+    func processingConfiguration(in project: CaptureProject) throws -> CaptureProcessingConfiguration
+    func saveProcessingConfiguration(_ configuration: CaptureProcessingConfiguration, in project: CaptureProject) throws
+    func previewSelection(in project: CaptureProject) throws -> [URL]
+    func savePreviewSelection(_ photos: [URL], in project: CaptureProject) throws
+}
+
+extension CaptureLibrary {
+    @discardableResult
+    public func saveProcessingSettings(_ settings: PhoneProcessingSettings, in project: CaptureProject) throws
+        -> CaptureProcessingConfiguration
+    {
+        var configuration = try processingConfiguration(in: project)
+        let settings = settings.boundedForMobileRun()
+        if configuration.settings.photoLimit != settings.photoLimit {
+            let photos = try photos(in: project)
+            try savePreviewSelection(PhotoBudgetSelector.select(photos, budget: settings.photoLimit), in: project)
+        }
+        configuration.settings = settings
+        try saveProcessingConfiguration(configuration, in: project)
+        return configuration
+    }
+
+    public func processingCacheDirectory(for project: CaptureProject) -> URL {
+        imagesDirectory(for: project).deletingLastPathComponent().appendingPathComponent("ProcessingCache")
+    }
+}
