@@ -88,6 +88,25 @@ public sealed class TextureTests
             Expect<OperationCanceledException>(() => TextureSeamSoftener.Apply(same, size, mesh, uvs, 4, new CancellationToken(true)));
             Expect<ArgumentOutOfRangeException>(() => TextureSeamSoftener.Apply(same, size, mesh, uvs, 17, default));
         });
+        tests.Run("Bounded seam bands exactly preserve the previous photographic blend across row boundaries", () =>
+        {
+            const int size = 256;
+            var pixels = Enumerable.Range(0, size * size).Select(index =>
+                new SKColor((byte)(index % size < 128 ? 100 : 140), 80, 60)).ToArray();
+            var mesh = new Surface
+            {
+                Vertices = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+                Faces = [[0, 1, 2], [3, 4, 5]],
+                SourceImages = ["a", "b"]
+            };
+            double[][] uvs = [[32d / size, 32d / size], [96d / size, 32d / size], [32d / size, 96d / size],
+                [160d / size, 32d / size], [224d / size, 96d / size], [160d / size, 96d / size]];
+            TextureSeamSoftener.Apply(pixels, size, mesh, uvs, 8, default);
+            var bytes = pixels.SelectMany(pixel => new byte[] { pixel.Red, pixel.Green, pixel.Blue, pixel.Alpha }).ToArray();
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+            Check(hash == "5fba421741eae1ce5bc355c64a1e29cf7c4bed7e5c5ccaa600b998371637a4b8",
+                "The atlas must match the pre-banding implementation byte for byte, including seam crossings at row 64.");
+        });
         tests.Run("Tile bakes preserve input corner corrections when UV charts reorder the faces", () =>
         {
             var directory = Path.Combine(Path.GetTempPath(), "echo-tile-seams-" + Guid.NewGuid().ToString("N"));

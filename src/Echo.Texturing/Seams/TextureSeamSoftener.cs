@@ -29,9 +29,44 @@ public static class TextureSeamSoftener
             throw new ArgumentException("Seam softening requires a square atlas and textured surface.");
         }
 
-        var topology = SurfaceTopologyBuilder.Build(mesh, cancellation, work);
-        SKColor[]? source = null;
+        var seams = FindSeams(size, mesh, uvs, cancellation, work);
+        if (seams.Count == 0)
+        {
+            return;
+        }
+
+        // Read every strip from the same original atlas. Applying a completed
+        // band must not change the colours sampled by a later band.
+        var source = pixels.ToArray();
         var changes = new Dictionary<int, TextureSeamPixelCorrection>();
+        var bandRows = Math.Max(1, Math.Min(64, 262144 / size));
+        for (var firstRow = 0; firstRow < size; firstRow += bandRows)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var lastRow = Math.Min(size, firstRow + bandRows);
+            changes.Clear();
+            foreach (var seam in seams)
+            {
+                AccumulateStrip(source, size, seam.First, seam.Second, width, changes, firstRow, lastRow, cancellation);
+                AccumulateStrip(source, size, seam.Second, seam.First, width, changes, firstRow, lastRow, cancellation);
+            }
+
+            foreach (var entry in changes)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var colour = source[entry.Key];
+                var delta = entry.Value.Sum / Math.Max(1, entry.Value.Weight);
+                pixels[entry.Key] = new SKColor(Channel(colour.Red + delta.X), Channel(colour.Green + delta.Y),
+                    Channel(colour.Blue + delta.Z), colour.Alpha);
+            }
+        }
+    }
+
+    private static List<TextureSeamPair> FindSeams(int size, Surface mesh, IList<double[]> uvs,
+        CancellationToken cancellation, WorkBuffers? work)
+    {
+        var topology = SurfaceTopologyBuilder.Build(mesh, cancellation, work);
+        var seams = new List<TextureSeamPair>();
         for (var face = 0; face < mesh.Faces.Count; face++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -60,28 +95,24 @@ public static class TextureSeamSoftener
                     continue;
                 }
 
-                source ??= pixels.ToArray();
                 var first = new TextureSeamTriangle(Coordinate(uvs[a], size), Coordinate(uvs[b], size), Coordinate(uvs[indices[(edge + 2) % 3]], size));
                 var second = new TextureSeamTriangle(Coordinate(uvs[others[oa]], size), Coordinate(uvs[others[ob]], size), Coordinate(uvs[others[3 - oa - ob]], size));
-                AccumulateStrip(source, size, first, second, width, changes, cancellation);
-                AccumulateStrip(source, size, second, first, width, changes, cancellation);
+                seams.Add(new TextureSeamPair(first, second));
             }
         }
-        // Only a narrow correction field is feathered. The original photographic
-        // detail remains in every texel; chart interiors and UVs are untouched.
-        foreach (var entry in changes)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            var colour = source![entry.Key];
-            var delta = entry.Value.Sum / Math.Max(1, entry.Value.Weight);
-            pixels[entry.Key] = new SKColor(Channel(colour.Red + delta.X), Channel(colour.Green + delta.Y),
-                Channel(colour.Blue + delta.Z), colour.Alpha);
-        }
+        return seams;
     }
 
     private static void AccumulateStrip(SKColor[] source, int size, TextureSeamTriangle own, TextureSeamTriangle other,
-        int width, Dictionary<int, TextureSeamPixelCorrection> changes, CancellationToken cancellation)
+        int width, Dictionary<int, TextureSeamPixelCorrection> changes, int firstRow, int lastRow, CancellationToken cancellation)
     {
+        var outsideBand = Math.Max(own.A.Y, own.B.Y) + width < firstRow
+            || Math.Min(own.A.Y, own.B.Y) - width >= lastRow;
+        if (outsideBand)
+        {
+            return;
+        }
+
         var edge = own.B - own.A;
         var length = edge.Length;
         if (length < 1e-8)
@@ -94,6 +125,12 @@ public static class TextureSeamSoftener
         var end = horizontal ? own.B.X : own.B.Y;
         var low = Math.Max(0, (int)Math.Floor(Math.Min(start, end)) - width);
         var high = Math.Min(size - 1, (int)Math.Ceiling(Math.Max(start, end)) + width);
+        if (!horizontal)
+        {
+            low = Math.Max(low, firstRow);
+            high = Math.Min(high, lastRow - 1);
+        }
+
         for (var along = low; along <= high; along++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -101,6 +138,12 @@ public static class TextureSeamSoftener
             var across = horizontal ? own.A.Y + edge.Y * fraction : own.A.X + edge.X * fraction;
             var from = Math.Max(0, (int)Math.Floor(across) - width * 2);
             var to = Math.Min(size - 1, (int)Math.Ceiling(across) + width * 2);
+            if (horizontal)
+            {
+                from = Math.Max(from, firstRow);
+                to = Math.Min(to, lastRow - 1);
+            }
+
             for (var cross = from; cross <= to; cross++)
             {
                 var x = horizontal ? along : cross;
