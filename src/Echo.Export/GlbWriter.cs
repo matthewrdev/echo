@@ -7,13 +7,11 @@ namespace Echo.Export;
 
 public sealed class GlbWriter : IGlbWriter
 {
-    private readonly IFileOperations fileOperations;
-    private readonly IJsonCodec jsonCodec;
+    private readonly IAtomicFileWriter fileOperations;
 
-    public GlbWriter(IFileOperations fileOperations, IJsonCodec jsonCodec)
+    public GlbWriter(IAtomicFileWriter fileOperations)
     {
         this.fileOperations = fileOperations;
-        this.jsonCodec = jsonCodec;
     }
 
     public void Write(string output, Surface mesh, IList<double[]> uvs, byte[] texture)
@@ -35,7 +33,6 @@ public sealed class GlbWriter : IGlbWriter
         }
 
         var textureLength = checked((int)(texture.Length - texture.Position));
-        var positionsOffset = 0;
         var uvOffset = checked(mesh.Vertices.Count * 12);
         var indexOffset = checked(uvOffset + uvs.Count * 8);
         var imageOffset = checked(indexOffset + mesh.Faces.Count * 12);
@@ -53,158 +50,8 @@ public sealed class GlbWriter : IGlbWriter
             }
         }
 
-        var document = new
-        {
-            asset = new
-            {
-                version = "2.0",
-                generator = "Echo 0.1 experimental"
-            },
-            scene = 0,
-            scenes = new[]
-            {
-                new
-                {
-                    nodes = new[]
-                    {
-                        0
-                    }
-                }
-            },
-            nodes = new[]
-            {
-                new
-                {
-                    mesh = 0,
-                    name = "Echo cliff"
-}
-            },
-            meshes = new[]
-            {
-                new
-                {
-                    primitives = new[]
-                    {
-                        new
-                        {
-                            attributes = new Dictionary<string, int>
-                            {
-                                ["POSITION"] = 0,
-                                ["TEXCOORD_0"] = 1
-},
-                            indices = 2,
-                            material = 0
-}
-                    }
-                }
-            },
-            materials = new[]
-            {
-                new
-                {
-                    doubleSided = true,
-                    pbrMetallicRoughness = new
-                    {
-                        baseColorTexture = new
-                        {
-                            index = 0
-                        },
-                        metallicFactor = 0,
-                        roughnessFactor = 1
-}
-}
-            },
-            textures = new[]
-            {
-                new
-                {
-                    source = 0,
-                    sampler = 0
-}
-            },
-            samplers = new[]
-            {
-                new
-                {
-                    magFilter = 9729,
-                    minFilter = 9987,
-                    wrapS = 33071,
-                    wrapT = 33071
-}
-            },
-            images = new[]
-            {
-                new
-                {
-                    bufferView = 3,
-                    mimeType = "image/jpeg"
-}
-            },
-            buffers = new[]
-            {
-                new
-                {
-                    byteLength = binaryLength
-                }
-            },
-            bufferViews = new object[]
-            {
-                new
-                {
-                    buffer = 0,
-                    byteOffset = positionsOffset,
-                    byteLength = uvOffset - positionsOffset,
-                    target = 34962
-},
-                new
-                {
-                    buffer = 0,
-                    byteOffset = uvOffset,
-                    byteLength = indexOffset - uvOffset,
-                    target = 34962
-},
-                new
-                {
-                    buffer = 0,
-                    byteOffset = indexOffset,
-                    byteLength = imageOffset - indexOffset,
-                    target = 34963
-},
-                new
-                {
-                    buffer = 0,
-                    byteOffset = imageOffset,
-                    byteLength = textureLength
-}
-            },
-            accessors = new object[]
-            {
-                new
-                {
-                    bufferView = 0,
-                    componentType = 5126,
-                    count = mesh.Vertices.Count,
-                    type = "VEC3",
-                    min = minimum,
-                    max = maximum
-},
-                new
-                {
-                    bufferView = 1,
-                    componentType = 5126,
-                    count = uvs.Count,
-                    type = "VEC2"
-},
-                new
-                {
-                    bufferView = 2,
-                    componentType = 5125,
-                    count = mesh.Faces.Count * 3,
-                    type = "SCALAR"
-}
-            }
-        };
-        var json = Encoding.UTF8.GetBytes(jsonCodec.Encode(document));
+        var layout = new GlbBufferLayout(mesh.Vertices.Count, mesh.Faces.Count, textureLength, minimum, maximum);
+        var json = GlbDocumentWriter.Create(layout);
         var padding = (4 - json.Length % 4) % 4;
         var totalLength = 12L + 8 + json.Length + padding + 8 + binaryLength;
         if (totalLength > uint.MaxValue)

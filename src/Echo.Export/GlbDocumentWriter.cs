@@ -1,0 +1,146 @@
+using System.Text.Json;
+
+namespace Echo.Export;
+
+public static class GlbDocumentWriter
+{
+    public static byte[] Create(GlbBufferLayout layout)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartObject("asset");
+            writer.WriteString("version", "2.0");
+            writer.WriteString("generator", "Echo 0.1 experimental");
+            writer.WriteEndObject();
+            writer.WriteNumber("scene", 0);
+            writer.WriteStartArray("scenes");
+            writer.WriteStartObject();
+            writer.WriteStartArray("nodes");
+            writer.WriteNumberValue(0);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+            writer.WriteStartArray("nodes");
+            writer.WriteStartObject();
+            writer.WriteNumber("mesh", 0);
+            writer.WriteString("name", "Echo cliff");
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+            writer.WriteStartArray("meshes");
+            writer.WriteStartObject();
+            writer.WriteStartArray("primitives");
+            writer.WriteStartObject();
+            writer.WriteStartObject("attributes");
+            writer.WriteNumber("POSITION", 0);
+            writer.WriteNumber("TEXCOORD_0", 1);
+            writer.WriteEndObject();
+            writer.WriteNumber("indices", 2);
+            writer.WriteNumber("material", 0);
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+            WriteMaterial(writer);
+            writer.WriteStartArray("buffers");
+            writer.WriteStartObject();
+            writer.WriteNumber("byteLength", layout.BinaryLength);
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+            writer.WriteStartArray("bufferViews");
+            WriteBufferView(writer, 0, layout.UvOffset, 34962);
+            WriteBufferView(writer, layout.UvOffset, layout.IndexOffset - layout.UvOffset, 34962);
+            WriteBufferView(writer, layout.IndexOffset, layout.ImageOffset - layout.IndexOffset, 34963);
+            WriteBufferView(writer, layout.ImageOffset, layout.TextureLength, null);
+            writer.WriteEndArray();
+            writer.WriteStartArray("accessors");
+            WriteAccessor(writer, 0, 5126, layout.Vertices, "VEC3", layout.Minimum, layout.Maximum);
+            WriteAccessor(writer, 1, 5126, layout.Vertices, "VEC2");
+            WriteAccessor(writer, 2, 5125, checked(layout.Faces * 3), "SCALAR");
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        return stream.ToArray();
+    }
+
+    private static void WriteMaterial(Utf8JsonWriter writer)
+    {
+        writer.WriteStartArray("materials");
+        writer.WriteStartObject();
+        writer.WriteBoolean("doubleSided", true);
+        writer.WriteStartObject("pbrMetallicRoughness");
+        writer.WriteStartObject("baseColorTexture");
+        writer.WriteNumber("index", 0);
+        writer.WriteEndObject();
+        writer.WriteNumber("metallicFactor", 0);
+        writer.WriteNumber("roughnessFactor", 1);
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+        writer.WriteEndArray();
+        writer.WriteStartArray("textures");
+        writer.WriteStartObject();
+        writer.WriteNumber("source", 0);
+        writer.WriteNumber("sampler", 0);
+        writer.WriteEndObject();
+        writer.WriteEndArray();
+        writer.WriteStartArray("samplers");
+        writer.WriteStartObject();
+        writer.WriteNumber("magFilter", 9729);
+        writer.WriteNumber("minFilter", 9987);
+        writer.WriteNumber("wrapS", 33071);
+        writer.WriteNumber("wrapT", 33071);
+        writer.WriteEndObject();
+        writer.WriteEndArray();
+        writer.WriteStartArray("images");
+        writer.WriteStartObject();
+        writer.WriteNumber("bufferView", 3);
+        writer.WriteString("mimeType", "image/jpeg");
+        writer.WriteEndObject();
+        writer.WriteEndArray();
+    }
+
+    private static void WriteBufferView(Utf8JsonWriter writer, int offset, int length, int? target)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber("buffer", 0);
+        writer.WriteNumber("byteOffset", offset);
+        writer.WriteNumber("byteLength", length);
+        if (target.HasValue)
+        {
+            writer.WriteNumber("target", target.Value);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteAccessor(Utf8JsonWriter writer, int view, int component, int count, string type,
+        float[]? minimum = null, float[]? maximum = null)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber("bufferView", view);
+        writer.WriteNumber("componentType", component);
+        writer.WriteNumber("count", count);
+        writer.WriteString("type", type);
+        if (minimum != null && maximum != null)
+        {
+            writer.WriteStartArray("min");
+            foreach (var value in minimum)
+            {
+                writer.WriteNumberValue(value);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteStartArray("max");
+            foreach (var value in maximum)
+            {
+                writer.WriteNumberValue(value);
+            }
+
+            writer.WriteEndArray();
+        }
+
+        writer.WriteEndObject();
+    }
+}
