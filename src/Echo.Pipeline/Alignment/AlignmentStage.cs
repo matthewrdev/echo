@@ -74,7 +74,7 @@ public sealed class AlignmentStage : IPipelineStage
 
         var initial = context.Build("alignment-initial", new Dictionary<string, object?>
         {
-            ["algorithmVersion"] = 9,
+            ["algorithmVersion"] = 12,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Alignment),
             ["pairUnits"] = pairUnits,
@@ -94,7 +94,7 @@ public sealed class AlignmentStage : IPipelineStage
         var hasSurveyPoints = project.Hints.Any(hint => hint.Enabled && hint.Type is "ground-control" or "survey-check");
         var alignment = context.Build(Name, new Dictionary<string, object?>
         {
-            ["algorithmVersion"] = hasSurveyPoints ? 8 : 7,
+            ["algorithmVersion"] = hasSurveyPoints ? 10 : 9,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Alignment),
             ["initial"] = initial,

@@ -89,6 +89,12 @@ public sealed class BundleAdjuster : IBundleAdjuster
         };
         scene.Bundle = report;
         var hasPreciseReference = precisePositions.Count(position => position != null) >= 3;
+        // A local reconstruction has seven gauge freedoms: the first pose and
+        // one scale coordinate. Fixing the whole second centre also freezes
+        // its baseline direction, preventing correction of a noisy seed pose.
+        var scaleAxis = cameras.Count > 1
+            ? Enumerable.Range(0, 3).MaxBy(axis => Math.Abs(cameras[1].Centre[axis] - cameras[0].Centre[axis]))
+            : 0;
         var parameter = 0;
         var cameraIndices = new int[cameras.Count][];
         for (var i = 0; i < cameras.Count; i++)
@@ -96,8 +102,9 @@ public sealed class BundleAdjuster : IBundleAdjuster
             cameraIndices[i] = new int[6];
             for (var j = 0; j < 6; j++)
             {
-                var fixedGauge = control.Count == 0 && (i == 0 && (!hasPreciseReference || j >= 3)
-                    || scene.Origin == null && i == 1 && j < 3);
+                var anchorsFirstPose = i == 0 && (!hasPreciseReference || j >= 3);
+                var anchorsLocalScale = scene.Origin == null && i == 1 && j == scaleAxis;
+                var fixedGauge = control.Count == 0 && (anchorsFirstPose || anchorsLocalScale);
                 cameraIndices[i][j] = fixedGauge ? -1 : parameter++;
             }
         }

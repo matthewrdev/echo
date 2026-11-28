@@ -12,13 +12,16 @@ public sealed class Reconstructor : IReconstructor
     private readonly IVisualReconstructor visualReconstructor;
     private readonly IComputeService? compute;
     private readonly IPerformanceTrace? trace;
+    private readonly int maximumWorkers;
 
-    public Reconstructor(IBundleAdjuster bundleAdjuster, IVisualReconstructor visualReconstructor, IComputeService? compute = null, IPerformanceTrace? trace = null)
+    public Reconstructor(IBundleAdjuster bundleAdjuster, IVisualReconstructor visualReconstructor, IComputeService? compute = null, IPerformanceTrace? trace = null, int maximumWorkers = 0)
     {
         this.bundleAdjuster = bundleAdjuster;
         this.visualReconstructor = visualReconstructor;
         this.compute = compute;
         this.trace = trace;
+        ArgumentOutOfRangeException.ThrowIfNegative(maximumWorkers);
+        this.maximumWorkers = maximumWorkers;
     }
 
     public ReconstructionScene? TryReconcileOverlaps(ProjectData project, ReconstructionScene established,
@@ -50,7 +53,7 @@ public sealed class Reconstructor : IReconstructor
         }
 
         var photos = project.Images.Where(photo => photo.Enabled).ToDictionary(photo => photo.Id, StringComparer.Ordinal);
-        var verified = ImagePairVerifier.VerifyAll(photos, pairs, Math.Max(1, Environment.ProcessorCount - 2),
+        var verified = ImagePairVerifier.VerifyAll(photos, pairs, WorkerCount(),
             cancellation, compute, project.Settings.ComputeBackend);
         var overlaps = CameraOverlapRefiner.Gather(established.Cameras, photos, verified, cancellation);
         var previous = CameraOverlapRefiner.Errors(overlaps, established.Cameras);
@@ -102,7 +105,7 @@ public sealed class Reconstructor : IReconstructor
         // Reuse only a certificate tied to the exact correspondences, flags,
         // threshold and implementation. Display flags alone are not authority.
         reporting.Report(new OperationProgress("Verify image geometry", "Verifying matched pairs"));
-        pairs = ImagePairVerifier.VerifyAll(images, pairs, Math.Max(1, Environment.ProcessorCount - 2),
+        pairs = ImagePairVerifier.VerifyAll(images, pairs, WorkerCount(),
             cancellation, compute, project.Settings.ComputeBackend);
 
         if (CanSeedNadirFromMetadata(priors))
@@ -123,6 +126,12 @@ public sealed class Reconstructor : IReconstructor
         }
 
         return AlignFromPriors(project, pairs, images, priors, cancellation, checkpoint, progress, reporting);
+    }
+
+    private int WorkerCount()
+    {
+        var available = Math.Max(1, Environment.ProcessorCount - 2);
+        return maximumWorkers == 0 ? available : Math.Min(available, maximumWorkers);
     }
 
     private bool CanSeedNadirFromMetadata(Dictionary<string, CameraPrior> priors)

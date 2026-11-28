@@ -3,6 +3,7 @@ using Echo.Models;
 using Echo.Geometry;
 using Echo.Reconstruction;
 using Echo.Projects;
+using Echo.Optimization;
 
 namespace Echo.Tests;
 
@@ -11,23 +12,138 @@ public sealed class VisualReconstructionTests
     private readonly IReconstructor reconstructor;
 
     private readonly ISurveyControl surveyControl;
+    private readonly IBundleAdjuster bundleAdjuster;
 
-    public VisualReconstructionTests(IReconstructor reconstructor, ISurveyControl surveyControl)
+    public VisualReconstructionTests(IReconstructor reconstructor, ISurveyControl surveyControl, IBundleAdjuster bundleAdjuster)
     {
         this.reconstructor = reconstructor;
         this.surveyControl = surveyControl;
+        this.bundleAdjuster = bundleAdjuster;
     }
 
     internal void Run(TestSuite tests)
     {
         tests.Run("Planar camera registration survives noisy observations and false matches", PlanarRegistration);
+        tests.Run("Local bundle refinement corrects the seed baseline without changing scale", LocalBundleGauge);
+        tests.Run("Two-view frontier landmarks register the next camera without changing published points", FrontierRegistration);
         tests.Run("Survey camera accuracy survives packed run snapshots", SurveyCameraAccuracySnapshot);
         tests.Run("Survey control adjusts the scene and leaves check points independent", SurveyControlReference);
         tests.Run("Robust similarity recovers scale and orientation despite GPS outliers", SimilarityReference);
         tests.Run("Collinear camera positions do not invent a geographic orientation", CollinearReference);
-        tests.Run("Visual initialization preserves one scene despite inconsistent camera priors", VisualInitialization);
+        tests.Run("Visual initialization preserves one scene despite inconsistent camera priors", () => VisualInitialization(0, false));
+        tests.Run("A well-supported visual reconstruction does not restart for an isolated photo", () => VisualInitialization(1, true));
+        tests.Run("Weak visual coverage stops seed recovery after repeated no-gain attempts", () => VisualInitialization(1, false));
         tests.Run("Nadir flights verify initialization against image tracks", NadirInitialization);
         tests.Run("Verified photo overlaps repair a locally consistent but misregistered camera group", OverlapRecovery);
+    }
+
+    private void LocalBundleGauge()
+    {
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var project = new ProjectData { Settings = new Settings { BundleIterations = 100 } };
+            var scene = new ReconstructionScene();
+            double[] baseline = [0, 0, 0];
+            baseline[axis] = 1.2;
+            double[][] centres = [[0, 0, 0], baseline, [1.6, .8, .3], [2, .3, .7], [.6, 1.1, .8]];
+            var truth = new List<CameraPose>();
+            for (var index = 0; index < centres.Length; index++)
+            {
+                var photo = new Photo { Id = index.ToString(), Camera = "synthetic", Width = 1000, Height = 800, FocalPixels = 850 };
+                project.Images.Add(photo);
+                truth.Add(new CameraPose { ImageId = photo.Id, Centre = centres[index], FocalPixels = 850 });
+                var estimate = centres[index].ToArray();
+                if (index == 1)
+                {
+                    estimate[(axis + 1) % 3] += .15;
+                    estimate[(axis + 2) % 3] -= .1;
+                }
+
+                scene.Cameras.Add(new CameraPose { ImageId = photo.Id, Centre = estimate, FocalPixels = 850 });
+            }
+
+            var random = new Random(194);
+            var points = Enumerable.Range(0, 150)
+                .Select(_ => new V3(random.NextDouble() * 5 - 2.5, random.NextDouble() * 4 - 2, 8 + random.NextDouble() * 6)).ToArray();
+            var pairs = new List<ImagePair>();
+            for (var first = 0; first < truth.Count; first++)
+            {
+                for (var second = first + 1; second < truth.Count; second++)
+                {
+                    var pair = new ImagePair { A = truth[first].ImageId, B = truth[second].ImageId };
+                    foreach (var point in points)
+                    {
+                        pair.Matches.Add(new Match
+                        {
+                            A = CameraGeometry.Project(project.Images[first], truth[first], point)![..2],
+                            B = CameraGeometry.Project(project.Images[second], truth[second], point)![..2]
+                        });
+                    }
+
+                    pairs.Add(pair);
+                }
+            }
+
+            bundleAdjuster.Refine(project, scene, pairs, CancellationToken.None);
+            Check((new V3(scene.Cameras[1].Centre) - new V3(baseline)).Length < .001,
+                "The seed camera must correct both baseline-direction coordinates.");
+            Check(scene.Cameras[1].Centre[axis] == baseline[axis] && scene.Cameras[0].Centre.All(value => value == 0),
+                "Refinement must retain the scale coordinate and first camera position.");
+            Check(scene.Bundle!.FinalMedianError < .01, "The recovered camera geometry must explain the observations.");
+        }
+    }
+
+    private void FrontierRegistration()
+    {
+        var photos = Enumerable.Range(0, 4).Select(index => new Photo
+        {
+            Id = index.ToString(),
+            Width = 1000,
+            Height = 800,
+            FocalPixels = 850
+        }).ToDictionary(photo => photo.Id);
+        var cameras = Enumerable.Range(0, 4).Select(index => new CameraPose
+        {
+            ImageId = index.ToString(),
+            Centre = [index - 1.0, 0, 0]
+        }).ToArray();
+        var scene = new ReconstructionScene { Cameras = cameras.Take(3).ToList() };
+        var frontier = new ImagePair { A = "1", B = "2" };
+        var next = new ImagePair { A = "2", B = "3" };
+        var random = new Random(472);
+        for (var index = 0; index < 100; index++)
+        {
+            var point = new V3(random.NextDouble() * 6 - 3, random.NextDouble() * 4 - 2, 12 + random.NextDouble() * 6);
+            var first = CameraGeometry.Project(photos["1"], cameras[1], point)![..2];
+            var second = CameraGeometry.Project(photos["2"], cameras[2], point)![..2];
+            var third = CameraGeometry.Project(photos["3"], cameras[3], point)![..2];
+            frontier.Matches.Add(new Match { A = first, B = second });
+            next.Matches.Add(new Match { A = second, B = third });
+        }
+
+        // The bundle has no three-camera tracks for this newly visible area yet.
+        List<ImagePair> pairs = [frontier, next];
+        Check(CameraRegistrar.Register(photos["3"], pairs, scene.Points, new Random(93)) == null,
+            "The fixture must require provisional two-view landmarks.");
+        var provisional = VisualRegistrationLandmarks.Build(scene, photos, pairs, CancellationToken.None);
+        var pose = CameraRegistrar.Register(photos["3"], pairs, provisional, new Random(93));
+        Check(pose != null && (new V3(pose.Centre) - new V3(cameras[3].Centre)).Length < .01,
+            "The next camera must recover its known pose from frontier landmarks.");
+        Check(scene.Points.Count == 0, "Provisional two-view points must not leak into the published result.");
+        scene.Points.Add(provisional[0]);
+        var preserved = VisualRegistrationLandmarks.Build(scene, photos, pairs, CancellationToken.None);
+        Check(ReferenceEquals(preserved[0], scene.Points[0]) && preserved.Count == provisional.Count,
+            "Established landmarks must be retained without duplicate observations.");
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        try
+        {
+            VisualRegistrationLandmarks.Build(scene, photos, pairs, cancellation.Token);
+            throw new InvalidOperationException("Cancelled landmark recovery continued.");
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     private void PlanarRegistration()
@@ -192,13 +308,18 @@ public sealed class VisualReconstructionTests
             "Collinear positions cannot constrain rotation around the flight line");
     }
 
-    private void VisualInitialization()
+    private void VisualInitialization(int disconnected, bool larger)
     {
         var project = new ProjectData
         {
             Settings = new Settings { BundleIterations = 50, ComputeBackend = ComputeBackend.Cpu }
         };
         V3[] centres = [new(-4, 0, 0), new(-2, 1, .2), new(0, -.5, 0), new(2, .5, -.2), new(4, 2, 1)];
+        if (larger)
+        {
+            centres = [.. centres, new(-3, 2, .5), new(-1, -1.5, -.3), new(1, 2, .4), new(3, -1, 0)];
+        }
+
         var truth = new List<CameraPose>();
         for (var i = 0; i < centres.Length; i++)
         {
@@ -242,6 +363,11 @@ public sealed class VisualReconstructionTests
             }
         }
 
+        for (var index = 0; index < disconnected; index++)
+        {
+            project.Images.Add(new Photo { Id = "isolated-" + index, Width = 1000, Height = 700, FocalPixels = 850 });
+        }
+
         var snapshot = JsonSerializer.Serialize(project);
         var updates = new List<OperationProgress>();
         var scene = reconstructor.Align(project, pairs, default, progress: updates.Add);
@@ -254,7 +380,9 @@ public sealed class VisualReconstructionTests
         Check(updates.Any(update => update.Operation == "Solve bundle camera system" && update.Message.Contains("Bundle iteration")),
             "Bundle solving identifies the iteration rather than pretending to be one indefinite operation");
         Check(updates.Last().Operation == "Reference visual reconstruction", "Final visual referencing is visible");
-        Check(scene.Cameras.Count == centres.Length && scene.Unplaced.Count == 0, "Visual registration lost photographs");
+        Check(scene.Cameras.Count == centres.Length && scene.Unplaced.Count == disconnected, "Visual registration lost photographs or hid isolated inputs");
+        var attempts = updates.Count(update => update.Message.StartsWith("Testing visual seed", StringComparison.Ordinal));
+        Check(attempts == (disconnected > 0 && !larger ? 3 : 1), "Seed recovery repeated a supported alignment or exceeded its bounded no-gain search.");
         Check(scene.Cameras.All(camera => camera.Source.Contains("visual", StringComparison.Ordinal)), "GPS poses bypassed visual registration");
         Check(scene.Origin != null, "Visual reconstruction was not georeferenced");
         Check(scene.Bundle!.FinalMedianError < .05, "Visual observations no longer agree");
