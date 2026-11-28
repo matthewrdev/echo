@@ -28,7 +28,7 @@ public sealed class TextureBaker : ITextureBaker
         this.seamLeveler = seamLeveler;
     }
 
-    public TextureResult Bake(IProjectStore store, ProjectData project, ReconstructionScene scene, Surface mesh,
+    public TextureResult Bake(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
         string output, CancellationToken cancellation, Action<string>? progress = null, IReadOnlyList<bool>? vegetationFaces = null, Action<OperationProgress>? operationProgress = null, WorkBuffers? work = null, TextureLayout? preparedLayout = null,
         Func<int, V3>? correctionForCorner = null, bool writeAtlasVariants = true)
     {

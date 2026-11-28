@@ -5,7 +5,7 @@ namespace Echo.Depth;
 
 public interface IDepthEstimator
 {
-    DepthMap Estimate(IProjectStore store,
+    DepthMap Estimate(IProjectPaths store,
         ProjectData project,
         ReconstructionScene scene,
         CameraPose camera,

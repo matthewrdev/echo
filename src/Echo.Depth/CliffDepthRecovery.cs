@@ -15,7 +15,7 @@ public sealed class CliffDepthRecovery : ICliffDepthRecovery
         this.images = images;
     }
 
-    public CliffRecoveryResult Recover(IProjectStore store, ProjectData project, ReconstructionScene scene,
+    public CliffRecoveryResult Recover(IProjectPaths store, ProjectData project, ReconstructionScene scene,
         DepthMap source, IReadOnlyList<DepthMap> originalMaps, SemanticMap semantics, CancellationToken cancellation,
         Action<string>? progress = null)
     {

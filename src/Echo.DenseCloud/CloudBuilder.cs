@@ -30,7 +30,7 @@ public sealed class CloudBuilder : ICloudBuilder
         this.compute = compute;
     }
 
-    public DenseCloudData Build(IProjectStore store,
+    public DenseCloudData Build(IProjectPaths store,
         ProjectData project,
         ReconstructionScene scene,
         IReadOnlyList<DepthMap> maps,

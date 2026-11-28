@@ -2,14 +2,8 @@ using Echo.Models;
 
 namespace Echo.Projects;
 
-public interface IProjectStore
+public interface IProjectStore : IProjectPaths
 {
-    string Root
-    {
-        get;
-    }
-
-    string PathFor(string relative);
     ProjectData Load();
     void Init(string? name = null);
     FileStream Lock(string name);

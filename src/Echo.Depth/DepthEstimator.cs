@@ -25,7 +25,7 @@ public sealed class DepthEstimator : IDepthEstimator
         this.trace = trace;
     }
 
-    public DepthMap Estimate(IProjectStore store,
+    public DepthMap Estimate(IProjectPaths store,
         ProjectData project,
         ReconstructionScene scene,
         CameraPose camera,

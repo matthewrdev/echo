@@ -9,7 +9,7 @@ namespace Echo.Texturing;
 
 public interface ITextureBaker
 {
-    TextureResult Bake(IProjectStore store,
+    TextureResult Bake(IProjectPaths store,
         ProjectData project,
         ReconstructionScene scene,
         Surface mesh,

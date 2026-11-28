@@ -24,7 +24,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
         this.compute = compute;
     }
 
-    public double Paint(IProjectStore store, ProjectData project, ReconstructionScene scene, Surface mesh,
+    public double Paint(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
         TextureResult texture, IReadOnlyList<TexturePatch> patches, SKBitmap atlas, CancellationToken cancellation, Action<OperationProgress>? progress = null, WorkBuffers? work = null)
     {
         try
@@ -37,7 +37,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
         }
     }
 
-    private double PaintCore(IProjectStore store, ProjectData project, ReconstructionScene scene, Surface mesh,
+    private double PaintCore(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
         TextureResult texture, IReadOnlyList<TexturePatch> patches, SKBitmap atlas, CancellationToken cancellation,
         Action<OperationProgress>? progress, WorkBuffers? work, bool useCompute)
     {

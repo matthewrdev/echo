@@ -9,12 +9,12 @@ namespace Echo.Depth;
 internal sealed class DepthSourceImages : IDisposable
 {
     private readonly IRasterImageService images;
-    private readonly IProjectStore store;
+    private readonly IProjectPaths store;
     private readonly Dictionary<string, SKBitmap> sources = new(StringComparer.Ordinal);
     private readonly List<float[]> levelBuffers;
     private readonly DepthDecodedImageCache? decodedImages;
 
-    public DepthSourceImages(IRasterImageService images, IProjectStore store, int imageCount, DepthDecodedImageCache? decodedImages = null)
+    public DepthSourceImages(IRasterImageService images, IProjectPaths store, int imageCount, DepthDecodedImageCache? decodedImages = null)
     {
         this.images = images;
         this.store = store;

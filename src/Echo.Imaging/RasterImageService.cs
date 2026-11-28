@@ -8,9 +8,9 @@ namespace Echo.Imaging;
 
 public sealed class RasterImageService : IRasterImageService
 {
-    private readonly IFileOperations fileOperations;
+    private readonly IAtomicFileWriter fileOperations;
 
-    public RasterImageService(IFileOperations fileOperations)
+    public RasterImageService(IAtomicFileWriter fileOperations)
     {
         this.fileOperations = fileOperations;
     }

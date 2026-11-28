@@ -7,7 +7,7 @@ namespace Echo.DenseCloud;
 
 public interface ICloudBuilder
 {
-    DenseCloudData Build(IProjectStore store,
+    DenseCloudData Build(IProjectPaths store,
         ProjectData project,
         ReconstructionScene scene,
         IReadOnlyList<DepthMap> maps,

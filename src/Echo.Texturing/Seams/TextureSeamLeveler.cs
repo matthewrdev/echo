@@ -21,7 +21,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         this.compute = compute;
     }
 
-    public TextureSeamCorrections Compute(IProjectStore store, ProjectData project, ReconstructionScene scene,
+    public TextureSeamCorrections Compute(IProjectPaths store, ProjectData project, ReconstructionScene scene,
         Surface mesh, CancellationToken cancellation, Action<OperationProgress>? progress = null, WorkBuffers? work = null)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -161,7 +161,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         };
     }
 
-    private void ReadColours(IProjectStore store, ProjectData project, ReconstructionScene scene, string[] imageIds,
+    private void ReadColours(IProjectPaths store, ProjectData project, ReconstructionScene scene, string[] imageIds,
         List<TextureSeamSample>[] samples, List<TextureSeamNode> nodes, CancellationToken cancellation, Action<OperationProgress>? progress)
     {
         var photos = project.Images.ToDictionary(photo => photo.Id);

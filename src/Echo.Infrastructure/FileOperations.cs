@@ -11,12 +11,14 @@ public sealed class FileOperations : IFileOperations
     private readonly IJsonCodec jsonCodec;
     private readonly IBulkArtifactStore bulk;
     private readonly IArtifactWriteObserver writes;
+    private readonly IAtomicFileWriter atomic;
 
-    public FileOperations(IJsonCodec jsonCodec, IBulkArtifactStore bulk, IArtifactWriteObserver writes)
+    public FileOperations(IJsonCodec jsonCodec, IBulkArtifactStore bulk, IArtifactWriteObserver writes, IAtomicFileWriter atomic)
     {
         this.jsonCodec = jsonCodec;
         this.bulk = bulk;
         this.writes = writes;
+        this.atomic = atomic;
     }
 
     public string HashFile(string file)
@@ -90,35 +92,5 @@ public sealed class FileOperations : IFileOperations
 
     public void AtomicBytes(string path, byte[] bytes) => AtomicWrite(path, stream => stream.Write(bytes));
 
-    public string? AtomicWrite(string path, Action<Stream> write)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            string? checksum;
-            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (var hashing = new ChecksummedWriteStream(stream))
-            {
-                write(hashing);
-                stream.Flush(true);
-                checksum = hashing.CompleteChecksum();
-            }
-
-            File.Move(temp, path, true);
-            if (checksum != null)
-            {
-                writes.Record(path, checksum);
-            }
-
-            return checksum;
-        }
-        finally
-        {
-            if (File.Exists(temp))
-            {
-                File.Delete(temp);
-            }
-        }
-    }
+    public string? AtomicWrite(string path, Action<Stream> write) => atomic.AtomicWrite(path, write);
 }
