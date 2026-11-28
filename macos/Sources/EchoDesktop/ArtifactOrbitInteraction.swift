@@ -1,3 +1,4 @@
+import EchoMobile
 import SceneKit
 import simd
 
@@ -43,16 +44,10 @@ final class ArtifactOrbitInteraction {
         let dx = Float(location.x - previous.x)
         let dy = Float(location.y - previous.y) * (view.isFlipped ? -1 : 1)
         previous = location
-        let yaw = simd_quatf(angle: -dx * 0.005, axis: SIMD3(0, 1, 0))
-        let elevation = asin(max(-1, min(1, camera.simdWorldFront.y)))
-        let pitchAngle = max(-1.55 - elevation, min(1.55 - elevation, dy * 0.005))
-        let pitch = simd_quatf(angle: pitchAngle, axis: yaw.act(camera.simdWorldRight))
-        let rotation = pitch * yaw
         // Rotate both the camera position and its basis around the picked point.
         // Retargeting must not aim the camera afresh and jump the model on screen.
-        var transform = simd_float4x4(rotation * camera.simdWorldOrientation)
-        transform.columns.3 = SIMD4(pivot + rotation.act(camera.simdWorldPosition - pivot), 1)
-        camera.simdWorldTransform = transform
+        camera.simdWorldTransform = TurntableOrbit.rotate(
+            transform: camera.simdWorldTransform, pivot: pivot, delta: SIMD2(dx, dy))
     }
 
     func end(in view: SCNView) {
