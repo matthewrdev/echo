@@ -1,0 +1,31 @@
+import SceneKit
+import SwiftUI
+
+struct ReviewSceneView: UIViewRepresentable {
+    let scene: SCNScene
+    let angle: ReviewViewAngle
+    let zoom: Int
+    let reset: Int
+    let onSelect: (String) -> Void
+    var profiler: ModelRenderingProfiler?
+
+    func makeCoordinator() -> ReviewSceneController { ReviewSceneController(onSelect: onSelect) }
+
+    func makeUIView(context: Context) -> SCNView {
+        let view = SCNView()
+        view.allowsCameraControl = false
+        view.autoenablesDefaultLighting = true
+        view.antialiasingMode = .multisampling4X
+        context.coordinator.attach(view)
+        view.accessibilityLabel = "3D review. Drag to orbit, pinch to zoom. Select cameras using the photo list below."
+        return view
+    }
+
+    func updateUIView(_ view: SCNView, context: Context) {
+        view.delegate = profiler
+        view.showsStatistics = profiler?.showStatistics ?? false
+        view.rendersContinuously = (profiler?.recording ?? false) || (profiler?.showStatistics ?? false)
+        context.coordinator.display(scene, angle: angle, zoom: zoom, reset: reset)
+        context.coordinator.onSelect = onSelect
+    }
+}

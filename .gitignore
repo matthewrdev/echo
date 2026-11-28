@@ -9,3 +9,7 @@ local-results/
 *.echo/
 
 .matplotlib/
+ios/EchoMobile.xcodeproj/
+ios/.derivedData/
+ios/Build/
+ios/Frameworks/
