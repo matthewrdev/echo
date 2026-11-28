@@ -11,7 +11,7 @@ final class MetalDepthPipeline {
         }
         self.device = device
         let options = MTLCompileOptions()
-        if #available(macOS 15.0, *) {
+        if #available(macOS 15.0, iOS 18.0, *) {
             options.mathMode = .safe
             options.mathFloatingPointFunctions = .precise
         } else {

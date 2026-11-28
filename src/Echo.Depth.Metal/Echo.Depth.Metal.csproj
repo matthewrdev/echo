@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <EmbeddedResource Include="Native/StereoCost.metal" />
     <ProjectReference Include="../Echo.Depth/Echo.Depth.csproj" />
     <Content Include="Native/StereoCost.metal" Link="StereoCost.metal" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="obj/$(Configuration)/native/libEchoDepthMetal.dylib" Link="libEchoDepthMetal.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
+    <Content Include="obj/$(Configuration)/native/libEchoDepthMetal.dylib" Link="libEchoDepthMetal.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="$([MSBuild]::IsOSPlatform('OSX')) and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))" />
   </ItemGroup>
-  <Target Name="BuildMetalBridge" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::IsOSPlatform('OSX'))" Inputs="Native/MetalDepthBridge.swift;Native/MetalDepthSession.swift;Native/MetalDepthBatch.swift;Native/MetalDepthPipeline.swift;../../scripts/build-metal.sh" Outputs="obj/$(Configuration)/native/libEchoDepthMetal.dylib">
+  <Target Name="BuildMetalBridge" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::IsOSPlatform('OSX')) and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))" Inputs="Native/MetalDepthBridge.swift;Native/MetalDepthSession.swift;Native/MetalDepthBatch.swift;Native/MetalDepthPipeline.swift;../../scripts/build-metal.sh" Outputs="obj/$(Configuration)/native/libEchoDepthMetal.dylib">
     <Exec Command="bash ../../scripts/build-metal.sh &quot;obj/$(Configuration)/native&quot;" />
   </Target>
 </Project>

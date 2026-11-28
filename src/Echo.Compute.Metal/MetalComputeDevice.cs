@@ -44,7 +44,7 @@ public sealed class MetalComputeDevice : IComputeDevice, IDisposable
 
     private IComputeSession? OpenSession(CancellationToken cancellation, long memoryBudgetBytes, int permits)
     {
-        if (!OperatingSystem.IsMacOS())
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsIOS())
         {
             return null;
         }

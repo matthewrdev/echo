@@ -22,9 +22,9 @@ public sealed class MetalDepthCostAccelerator : IDepthCostAccelerator, IDisposab
     public IDepthCostSession Open(StereoView[] views, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        if (!OperatingSystem.IsMacOS())
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsIOS())
         {
-            throw new DepthAccelerationException("Metal requires macOS.");
+            throw new DepthAccelerationException("Metal requires macOS or iOS.");
         }
 
         try
@@ -89,8 +89,10 @@ public sealed class MetalDepthCostAccelerator : IDepthCostAccelerator, IDisposab
 
     private MetalDepthPipelineHandle Compile()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "StereoCost.metal");
-        var source = MetalShaderSource.WithoutDocumentation(File.ReadAllText(path));
+        using var stream = typeof(MetalDepthCostAccelerator).Assembly.GetManifestResourceStream("Echo.Depth.Metal.Native.StereoCost.metal")
+            ?? throw new IOException("The embedded stereo Metal shader is missing.");
+        using var reader = new StreamReader(stream);
+        var source = MetalShaderSource.WithoutDocumentation(reader.ReadToEnd());
         var fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
         var details = new StringBuilder(2048);
         var pointer = MetalDepthNative.Compile(source, details, details.Capacity);

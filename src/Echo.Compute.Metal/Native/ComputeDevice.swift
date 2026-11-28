@@ -11,7 +11,13 @@ final class ComputeDevice {
     private var descriptorBytes = 0
     private var pipelines: [String: MTLComputePipelineState] = [:]
     private var spare: [MTLBuffer] = []
-    var budget: Int { Int(min(device.recommendedMaxWorkingSetSize, ProcessInfo.processInfo.physicalMemory / 2)) }
+    var budget: Int {
+        let physicalLimit = ProcessInfo.processInfo.physicalMemory / 2
+        let recommended = device.recommendedMaxWorkingSetSize
+        // Simulator devices can report no recommendation. The caller's session
+        // budget still caps allocations; zero must not reject every buffer.
+        return Int(recommended > 0 ? min(recommended, physicalLimit) : physicalLimit)
+    }
 
     init(source: String) throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
@@ -20,7 +26,7 @@ final class ComputeDevice {
         self.device = device
         self.queue = queue
         let options = MTLCompileOptions()
-        if #available(macOS 15.0, *) {
+        if #available(macOS 15.0, iOS 18.0, *) {
             options.mathMode = .safe
             options.mathFloatingPointFunctions = .precise
         } else {
