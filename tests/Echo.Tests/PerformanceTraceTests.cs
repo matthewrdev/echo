@@ -32,6 +32,22 @@ public sealed class PerformanceTraceTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("GPU timing survives without unsupported mobile process counters", () =>
+        {
+            var mobileTrace = new PerformanceTraceService(captureProcessMetrics: false);
+            using var session = mobileTrace.BeginRun("mobile", "depth");
+            using (mobileTrace.Begin("depth", PerformanceSpanKind.Stage, PerformanceBackend.Mixed, "depth"))
+            {
+                using var kernel = mobileTrace.Begin("kernel", PerformanceSpanKind.Compute, PerformanceBackend.Metal);
+                kernel!.Measure(10, 32, 2.5);
+            }
+
+            session.Finish(PerformanceStatus.Completed);
+            var saved = session.Snapshot();
+            Check(saved.Summary.Status == PerformanceStatus.Completed, "Mobile trace did not complete");
+            Check(saved.Statistics.Single(value => value.Name == "kernel").GpuMilliseconds == 2.5, "Mobile GPU timing was lost");
+            Check(saved.Summary.CpuMilliseconds == 0, "Disabled process counters were sampled");
+        });
         tests.Run("Performance scopes preserve parallel parents and independent snapshots", () =>
         {
             using var session = trace.BeginRun(Guid.NewGuid().ToString("N"), "depth");

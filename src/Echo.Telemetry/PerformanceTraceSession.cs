@@ -9,7 +9,7 @@ public sealed class PerformanceTraceSession : IDisposable
 {
     private readonly object gate = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
-    private readonly Process process = Process.GetCurrentProcess();
+    private readonly Process? process;
     private readonly double initialCpu;
     private readonly Action restore;
     private readonly int capacity;
@@ -24,11 +24,12 @@ public sealed class PerformanceTraceSession : IDisposable
     private long nextId;
     private bool disposed;
 
-    public PerformanceTraceSession(string runId, string target, Action restore, int capacity = 2000)
+    public PerformanceTraceSession(string runId, string target, Action restore, int capacity = 2000, bool captureProcessMetrics = true)
     {
         this.restore = restore;
         this.capacity = Math.Max(1, capacity);
-        initialCpu = process.TotalProcessorTime.TotalMilliseconds;
+        process = captureProcessMetrics ? Process.GetCurrentProcess() : null;
+        initialCpu = process?.TotalProcessorTime.TotalMilliseconds ?? 0;
         summary = new PerformanceTraceSummary
         {
             Id = Guid.NewGuid().ToString("N"),
@@ -142,10 +143,19 @@ public sealed class PerformanceTraceSession : IDisposable
     }
 
     internal PerformanceResourceSample? CaptureResources(PerformanceSpanKind kind)
-        => kind is PerformanceSpanKind.Stage or PerformanceSpanKind.Operation or PerformanceSpanKind.Checkpoint
+    {
+        var samplesResources = kind is PerformanceSpanKind.Stage or PerformanceSpanKind.Operation or PerformanceSpanKind.Checkpoint;
+        return process != null && samplesResources
             ? new PerformanceResourceSample(kind == PerformanceSpanKind.Stage, process) : null;
+    }
 
-    internal void CompleteResources(PerformanceResourceSample? resources, PerformanceSpan span) => resources?.Complete(span, process);
+    internal void CompleteResources(PerformanceResourceSample? resources, PerformanceSpan span)
+    {
+        if (process != null)
+        {
+            resources?.Complete(span, process);
+        }
+    }
 
     internal void Measurement(string stage, string name, double value, string unit)
     {
@@ -259,8 +269,12 @@ public sealed class PerformanceTraceSession : IDisposable
 
     private void UpdateSummary()
     {
-        process.Refresh();
-        summary.CpuMilliseconds = Math.Max(0, process.TotalProcessorTime.TotalMilliseconds - initialCpu);
+        if (process != null)
+        {
+            process.Refresh();
+            summary.CpuMilliseconds = Math.Max(0, process.TotalProcessorTime.TotalMilliseconds - initialCpu);
+        }
+
         summary.DurationMilliseconds = clock.Elapsed.TotalMilliseconds;
         summary.UpdatedAt = DateTimeOffset.UtcNow;
     }
@@ -274,7 +288,7 @@ public sealed class PerformanceTraceSession : IDisposable
 
         Finish(PerformanceStatus.Interrupted);
         disposed = true;
-        process.Dispose();
+        process?.Dispose();
         restore();
     }
 }

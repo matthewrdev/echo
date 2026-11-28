@@ -6,9 +6,11 @@ public sealed class PerformanceTraceService : IPerformanceTrace
 {
     private readonly AsyncLocal<PerformanceTraceSession?> session = new();
     private readonly AsyncLocal<PerformanceTraceScope?> scope = new();
+    private readonly bool captureProcessMetrics;
 
-    public PerformanceTraceService()
+    public PerformanceTraceService(bool captureProcessMetrics = true)
     {
+        this.captureProcessMetrics = captureProcessMetrics;
     }
 
     public PerformanceTraceSession BeginRun(string runId, string target)
@@ -19,7 +21,7 @@ public sealed class PerformanceTraceService : IPerformanceTrace
         {
             session.Value = previous;
             scope.Value = previousScope;
-        });
+        }, captureProcessMetrics: captureProcessMetrics);
         session.Value = current;
         scope.Value = null;
         return current;
