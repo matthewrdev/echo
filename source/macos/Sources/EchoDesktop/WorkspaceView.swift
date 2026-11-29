@@ -4,6 +4,7 @@ struct WorkspaceView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @ObservedObject var artifacts: ArtifactViewModel
     let droneImport: DroneImportViewModel
+    let showWirelessDroneImport: () -> Void
     var showRuntimeInfo: () -> Void
     let canReceiveFromPhone: Bool
     let showMobileReceiver: () -> Void
@@ -12,7 +13,8 @@ struct WorkspaceView: View {
     var body: some View {
         Group {
             if workspace.inspection == nil {
-                GettingStartedView(workspace: workspace, droneImport: droneImport)
+                GettingStartedView(
+                    workspace: workspace, showWirelessDroneImport: showWirelessDroneImport, droneImport: droneImport)
             } else {
                 projectWorkspace
             }

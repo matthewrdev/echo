@@ -6,5 +6,11 @@ echo "Using .NET SDK $sdk_version ($DOTNET_ROOT)" >&2
 (cd "$repo_dir" && "$dotnet_executable" build source/engine/Echo.Cli/Echo.Cli.csproj -c Release --nologo -m:1) >&2
 swift build --package-path "$repo_dir/source/macos" -c release >&2
 native_bin="$(swift build --package-path "$repo_dir/source/macos" -c release --show-bin-path)"
+app_dir="$repo_dir/source/macos/.build/Echo.app"
+mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
+cp "$native_bin/EchoDesktop" "$app_dir/Contents/MacOS/EchoDesktop"
+cp "$repo_dir/scripts/Info.plist" "$app_dir/Contents/Info.plist"
+cp "$repo_dir/assets/Echo.icns" "$app_dir/Contents/Resources/Echo.icns"
+codesign --force --sign - "$app_dir" >&2
 export ECHO_RENDERER="$native_bin/EchoRender"
-exec "$native_bin/EchoDesktop" --cli "$repo_dir/source/engine/Echo.Cli/bin/Release/net11.0/echo" "$@"
+exec "$app_dir/Contents/MacOS/EchoDesktop" --cli "$repo_dir/source/engine/Echo.Cli/bin/Release/net11.0/echo" "$@"

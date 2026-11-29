@@ -85,15 +85,20 @@ struct DroneImportView: View {
                 }
             }
             .listStyle(.inset)
-            Divider()
-            HStack {
-                Text("Files stay on \(source.name) unless you delete them here.")
+            if source.origin == .wirelessDownload {
+                Text("Original photos remain on your drone. The selected copies are saved in these Echo projects.")
                     .font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Button("Delete Imported Photos…") { askToClean(.imported) }
-                    .disabled(model.cleanupFiles(for: .imported).isEmpty)
-                Button("Clear Camera Media…") { askToClean(.allMedia) }
-                    .disabled(model.cleanupFiles(for: .allMedia).isEmpty)
+            } else {
+                Divider()
+                HStack {
+                    Text("Files stay on \(source.name) unless you delete them here.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Delete Imported Photos…") { askToClean(.imported) }
+                        .disabled(model.cleanupFiles(for: .imported).isEmpty)
+                    Button("Clear Camera Media…") { askToClean(.allMedia) }
+                        .disabled(model.cleanupFiles(for: .allMedia).isEmpty)
+                }
             }
         }
         .padding(16)

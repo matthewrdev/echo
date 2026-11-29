@@ -28,10 +28,25 @@ package struct DroneSourceReader: Sendable {
     }
 
     package func isConnected(_ source: DroneSource) -> Bool {
+        if source.origin == .wirelessDownload {
+            return fileManager.fileExists(atPath: source.volume.path)
+                && volumeIdentity(at: source.volume) == source.volumeIdentity
+        }
         let mounted = fileManager.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [])
         return mounted?.contains(where: { $0.standardizedFileURL.path == source.volume.standardizedFileURL.path })
             == true
             && volumeIdentity(at: source.volume) == source.volumeIdentity
+    }
+
+    package func downloadedSource(at directory: URL) throws -> DroneSource {
+        let root = directory.standardizedFileURL.resolvingSymlinksInPath()
+        let folders = cameraFolders(in: root)
+        guard !folders.isEmpty, let identity = volumeIdentity(at: root) else {
+            throw DroneSourceError(message: "The downloaded drone photos are no longer available.")
+        }
+        return DroneSource(
+            volume: root, cameraFolders: folders, name: "Downloaded DJI photos", volumeIdentity: identity,
+            origin: .wirelessDownload)
     }
 
     package func scan(_ source: DroneSource) throws -> DroneImportScan {
