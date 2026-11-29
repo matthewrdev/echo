@@ -34,6 +34,13 @@ final class CLIProjectClient: ProjectClient {
         return try JSONDecoder().decode(ProjectCloneResult.self, from: bytes)
     }
 
+    func stitchTerrain(_ request: TerrainStitchRequest, output: URL) async throws {
+        let manifest = FileManager.default.temporaryDirectory.appendingPathComponent("echo-terrain-\(UUID()).json")
+        try JSONEncoder().encode(request).write(to: manifest, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: manifest) }
+        _ = try await cli.execute(["stitch-terrain", manifest.path, "--output", output.path], progress: { _ in })
+    }
+
     func storage(root: String) async throws -> ArtifactStorageInventory {
         let bytes = try await cli.execute(["--project", root, "storage", "list"], progress: { _ in })
         return try JSONDecoder().decode(ArtifactStorageInventory.self, from: bytes)

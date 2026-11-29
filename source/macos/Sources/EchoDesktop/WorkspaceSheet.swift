@@ -1,7 +1,7 @@
 import Foundation
 
 enum WorkspaceSheet: String, Identifiable {
-    case photo, settings, georeference, hints, history, storage, performance, surveyExport, printExport
+    case photo, settings, georeference, hints, history, storage, performance, surveyExport, printExport, terrain
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -14,6 +14,7 @@ enum WorkspaceSheet: String, Identifiable {
         case .performance: return "Performance trace"
         case .surveyExport: return "Survey point cloud"
         case .printExport: return "3MF print export"
+        case .terrain: return "Terrain stitching"
         }
     }
 }

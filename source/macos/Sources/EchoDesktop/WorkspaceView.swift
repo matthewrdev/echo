@@ -4,6 +4,7 @@ struct WorkspaceView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @ObservedObject var artifacts: ArtifactViewModel
     let droneImport: DroneImportViewModel
+    let terrainSources: TerrainSourceLibrary
     let showWirelessDroneImport: () -> Void
     var showRuntimeInfo: () -> Void
     let canReceiveFromPhone: Bool
@@ -27,7 +28,7 @@ struct WorkspaceView: View {
         .task { await workspace.poll() }
         .modifier(ProjectEditConfirmation(workspace: workspace, active: workspace.sheet == nil))
         .sheet(item: standardSheet) {
-            WorkspaceModal(sheet: $0, workspace: workspace, artifacts: artifacts)
+            WorkspaceModal(sheet: $0, workspace: workspace, artifacts: artifacts, terrainSources: terrainSources)
                 .disclosureGroupStyle(ClickableDisclosureStyle())
         }
         .overlay {

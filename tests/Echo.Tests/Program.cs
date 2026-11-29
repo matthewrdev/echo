@@ -148,6 +148,7 @@ if (args.Contains("--validation", StringComparer.Ordinal))
 }
 if (args.Contains("--terrain-stitch", StringComparer.Ordinal))
 {
+    provider.GetRequiredService<TerrainRasterSourceTests>().Run(scaleTests);
     provider.GetRequiredService<TerrainStitchTests>().Run(scaleTests);
     return scaleTests.Finish();
 }

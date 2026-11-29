@@ -21,6 +21,9 @@ struct ArtifactToolbar: ToolbarContent {
             Button("Stage settings", systemImage: "gearshape") { workspace.sheet = .settings }
                 .help("\(workspace.selectedStage.shortTitle) settings")
             Menu {
+                Button("Stitch terrain…") { workspace.sheet = .terrain }
+                    .disabled(!workspace.canStitchTerrain)
+                Divider()
                 Button("Process all stages to GLB") { workspace.start(through: .export) }
                     .disabled(!workspace.canEdit)
                 Button("Resume this saved run") { workspace.resume() }

@@ -4,6 +4,7 @@ struct WorkspaceModal: View {
     let sheet: WorkspaceSheet
     @ObservedObject var workspace: WorkspaceViewModel
     let artifacts: ArtifactViewModel
+    let terrainSources: TerrainSourceLibrary
     private var compact: Bool { sheet == .surveyExport || sheet == .printExport }
 
     var body: some View {
@@ -12,6 +13,7 @@ struct WorkspaceModal: View {
                 Text(sheet.title).font(.title3.bold())
                 Spacer()
                 Button("Done") { workspace.sheet = nil }.keyboardShortcut(.cancelAction)
+                    .disabled(sheet == .terrain && workspace.busy)
             }.padding(16)
             Divider()
             GeometryReader { bounds in
@@ -19,6 +21,7 @@ struct WorkspaceModal: View {
             }
         }.frame(width: compact ? 510 : 1100, height: compact ? 300 : 740)
             .modifier(ProjectEditConfirmation(workspace: workspace, active: true))
+            .interactiveDismissDisabled(sheet == .terrain && workspace.busy)
     }
 
     @ViewBuilder
@@ -33,6 +36,7 @@ struct WorkspaceModal: View {
         case .performance: PerformanceTraceView(workspace: workspace, model: workspace.performance)
         case .surveyExport: SurveyExportView(workspace: workspace)
         case .printExport: PrintMeshExportView(workspace: workspace)
+        case .terrain: TerrainProcessingView(workspace: workspace, sources: terrainSources)
         }
     }
 }

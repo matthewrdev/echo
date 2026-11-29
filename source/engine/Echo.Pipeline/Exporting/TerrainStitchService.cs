@@ -11,12 +11,15 @@ public sealed class TerrainStitchService : ITerrainStitchService
     private readonly IProjectStoreFactory projects;
     private readonly IRunExchangeService exchange;
     private readonly ITerrainStitchWriter writer;
+    private readonly ITerrainRasterSourceResolver sources;
 
-    public TerrainStitchService(IProjectStoreFactory projects, IRunExchangeService exchange, ITerrainStitchWriter writer)
+    public TerrainStitchService(IProjectStoreFactory projects, IRunExchangeService exchange, ITerrainStitchWriter writer,
+        ITerrainRasterSourceResolver sources)
     {
         this.projects = projects;
         this.exchange = exchange;
         this.writer = writer;
+        this.sources = sources;
     }
 
     public void Stitch(string manifestFile, string output, CancellationToken cancellation)
@@ -57,7 +60,9 @@ public sealed class TerrainStitchService : ITerrainStitchService
 
             var layers = new TerrainRasterLayers((manifest.PhotoOverlays ?? []).Select(path => Path.GetFullPath(path, root)).ToArray(),
                 manifest.Footprint == null ? null : Path.GetFullPath(manifest.Footprint, root), manifest.Attribution);
-            writer.Write(Path.GetFullPath(manifest.Elevation, root), Path.GetFullPath(manifest.Imagery, root), manifest.VerticalDatum, inputs, layers,
+            var elevation = sources.Resolve(manifest.Elevation, root, manifest.Bounds, true, manifest.GridLongEdge, work, cancellation);
+            var imagery = sources.Resolve(manifest.Imagery, root, manifest.Bounds, false, manifest.TerrainTextureSize, work, cancellation);
+            writer.Write(elevation, imagery, manifest.VerticalDatum, inputs, layers,
                 result, work, manifest.GridLongEdge, manifest.TerrainTextureSize, manifest.MaxSeamErrorMetres, cancellation);
             cancellation.ThrowIfCancellationRequested();
             Directory.Move(result, destination);

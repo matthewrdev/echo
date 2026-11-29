@@ -17,8 +17,7 @@ struct EchoApplication: App {
     @StateObject private var droneImport: DroneImportViewModel
     @StateObject private var mobileReceiver: MobileReceiverModel
     @State private var showsMobileReceiver = false
-    private let terrainCLI: CLIClient
-    @State private var showsTerrainInput = false
+    @StateObject private var terrainSources: TerrainSourceLibrary
     @State private var showsRuntimeInfo = false
     @State private var showsAttribution = false
 
@@ -27,13 +26,14 @@ struct EchoApplication: App {
         _mobileReceiver = StateObject(wrappedValue: MobileReceiverModel(executable: options.cli))
         let commandLog = CLICommandLog()
         let cli = ProcessCLIClient(executable: options.cli, commandLog: commandLog)
-        terrainCLI = cli
         let projects = CLIProjectClient(cli: cli, traces: PackedTraceReader())
         let droneImport = DroneImportViewModel(
             service: DroneImportService(cli: cli, reader: DroneSourceReader(), grouping: DroneImportGrouping()))
         _droneImport = StateObject(wrappedValue: droneImport)
         let logger = ConsoleEchoLogger(subsystem: "dev.matthewr.echo")
         let defaults = UserDefaults.standard
+        _terrainSources = StateObject(
+            wrappedValue: TerrainSourceLibrary(store: UserDefaultsTerrainSourceStore(defaults: defaults)))
         let droneIdentity = defaults.string(forKey: "echo.dji.installIdentity") ?? UUID().uuidString.lowercased()
         defaults.set(droneIdentity, forKey: "echo.dji.installIdentity")
         let wirelessDroneImport = WirelessDroneImportModel(
@@ -79,7 +79,7 @@ struct EchoApplication: App {
     var body: some Scene {
         Window("Projects", id: "echo") {
             WorkspaceView(
-                workspace: workspace, artifacts: artifacts, droneImport: droneImport,
+                workspace: workspace, artifacts: artifacts, droneImport: droneImport, terrainSources: terrainSources,
                 showWirelessDroneImport: { showsWirelessDroneImport = true },
                 showRuntimeInfo: { showsRuntimeInfo = true },
                 canReceiveFromPhone: canReceiveFromPhone,
@@ -90,7 +90,6 @@ struct EchoApplication: App {
             .sheet(isPresented: $showsWirelessDroneImport, onDismiss: wirelessDroneImport.reset) {
                 WirelessDroneImportView(model: wirelessDroneImport, imports: droneImport, workspace: workspace)
             }
-            .sheet(isPresented: $showsTerrainInput) { TerrainInputView(cli: terrainCLI) }
             .sheet(isPresented: $showsMobileReceiver) {
                 MobileReceiverView(model: mobileReceiver, project: workspace.root)
             }
@@ -105,11 +104,6 @@ struct EchoApplication: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Project…") { workspace.createProject() }.keyboardShortcut("n")
                 Button("Open Project…") { workspace.openProject() }.keyboardShortcut("o")
-                Button("Receive from iPhone…") { showsMobileReceiver = true }
-                    .disabled(!canReceiveFromPhone)
-                Button("Import from DJI over Wi-Fi…") { showsWirelessDroneImport = true }
-                    .disabled(droneImport.busy || wirelessDroneImport.busy || workspace.busy)
-                Button("Build Terrain from Input…") { showsTerrainInput = true }
             }
         }
     }

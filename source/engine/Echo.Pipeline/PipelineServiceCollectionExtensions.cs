@@ -50,6 +50,8 @@ public static class PipelineServiceCollectionExtensions
         services.AddSingleton<IStagePreviewArtifacts, StagePreviewArtifacts>();
         services.AddSingleton<IStageResetService, StageResetService>();
         services.AddSingleton<ITerrainStitchService, TerrainStitchService>();
+        services.AddSingleton<HttpClient>(_ => new HttpClient { Timeout = TimeSpan.FromMinutes(5) });
+        services.AddSingleton<ITerrainRasterSourceResolver, TerrainRasterSourceResolver>();
         services.AddSingleton<ITextureLayoutStore, TextureLayoutStore>();
 
         services.AddSingleton<IPipelineStage, FeatureStage>();

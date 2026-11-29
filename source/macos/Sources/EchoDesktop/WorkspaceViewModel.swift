@@ -520,6 +520,19 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         openingError = nil
     }
 
+    var canStitchTerrain: Bool {
+        canEdit && geographicRun?.artifacts["texture"] != nil
+    }
+
+    func stitchTerrain(_ request: TerrainStitchRequest, output: URL) async throws {
+        guard canStitchTerrain else {
+            throw CLIError(message: "Finish processing a textured mesh before stitching terrain.")
+        }
+        busy = true
+        defer { busy = false }
+        try await client.stitchTerrain(request, output: output)
+    }
+
     func cloneArtifacts(_ project: RecentProject) async throws -> ArtifactStorageInventory {
         try await client.storage(root: project.path)
     }

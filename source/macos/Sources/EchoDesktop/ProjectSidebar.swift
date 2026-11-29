@@ -26,6 +26,16 @@ struct ProjectSidebar: View {
                 .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
             ArtifactTreeView(workspace: workspace)
             Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("ADDITIONAL PROCESSING").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Button("Stitch terrain…", systemImage: "mountain.2") { workspace.sheet = .terrain }
+                    .disabled(!workspace.canStitchTerrain)
+                    .help("Combine a saved, geographically aligned textured mesh with elevation and imagery.")
+                if !workspace.canStitchTerrain {
+                    Text("Available after processing a textured mesh.").font(.caption).foregroundStyle(.secondary)
+                }
+            }.padding(14)
+            Divider()
             Button {
                 workspace.sheet = .history
             } label: {
