@@ -5,6 +5,55 @@ import XCTest
 
 final class ProjectManagementTests: XCTestCase {
     @MainActor
+    func testCloneAddsNewRecentProjectAndPassesSelectedArtifacts() async throws {
+        let cli = TestProjectManagementCLIClient()
+        cli.renameDestination = "/tmp/Copy.echo"
+        let suite = "EchoTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = UserDefaultsRecentProjectStore(defaults: defaults)
+        let original = try XCTUnwrap(store.record(path: "/tmp/original.echo", name: "Original").first)
+        let model = workspace(cli: cli, store: store, project: "")
+
+        try await model.cloneRecent(original, name: "Copy", artifacts: ["artifacts/mesh/saved"])
+
+        XCTAssertEqual(Set(model.recentProjects.map(\.path)), [original.path, "/tmp/Copy.echo"])
+        XCTAssertEqual(model.recentProjects.first?.name, "Copy")
+        XCTAssertEqual(
+            cli.requests,
+            [
+                [
+                    "--project", original.path, "project", "clone", "--name", "Copy", "--artifacts",
+                    "artifacts/mesh/saved",
+                ]
+            ])
+        XCTAssertTrue(model.root.isEmpty)
+        XCTAssertFalse(model.busy)
+    }
+
+    @MainActor
+    func testFailedCloneLeavesRecentProjectsUnchanged() async throws {
+        let cli = TestProjectManagementCLIClient()
+        cli.renameFailure = "Destination already exists"
+        let suite = "EchoTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = UserDefaultsRecentProjectStore(defaults: defaults)
+        let original = try XCTUnwrap(store.record(path: "/tmp/original.echo", name: "Original").first)
+        let model = workspace(cli: cli, store: store, project: "")
+
+        do {
+            try await model.cloneRecent(original, name: "Occupied", artifacts: [])
+            XCTFail("Clone should fail")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("already exists"))
+        }
+
+        XCTAssertEqual(model.recentProjects.map(\.path), [original.path])
+        XCTAssertFalse(model.busy)
+    }
+
+    @MainActor
     func testRenamingOpenProjectUpdatesTitleAndRecentPathWithoutChangingSelectedRun() async throws {
         for renameFolder in [false, true] {
             let cli = TestProjectManagementCLIClient()

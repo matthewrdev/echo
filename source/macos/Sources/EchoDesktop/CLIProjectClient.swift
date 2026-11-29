@@ -27,6 +27,13 @@ final class CLIProjectClient: ProjectClient {
         return try JSONDecoder().decode(ProjectRenameResult.self, from: bytes)
     }
 
+    func clone(root: String, name: String, artifacts: [String]) async throws -> ProjectCloneResult {
+        var arguments = ["--project", root, "project", "clone", "--name", name]
+        if !artifacts.isEmpty { arguments += ["--artifacts", artifacts.joined(separator: ",")] }
+        let bytes = try await cli.execute(arguments, progress: { _ in })
+        return try JSONDecoder().decode(ProjectCloneResult.self, from: bytes)
+    }
+
     func storage(root: String) async throws -> ArtifactStorageInventory {
         let bytes = try await cli.execute(["--project", root, "storage", "list"], progress: { _ in })
         return try JSONDecoder().decode(ArtifactStorageInventory.self, from: bytes)

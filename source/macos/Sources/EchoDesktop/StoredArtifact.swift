@@ -6,5 +6,6 @@ struct StoredArtifact: Decodable, Identifiable {
     let bytes: Int64
     let fileCount: Int
     let runs: [String]
+    var dependencies: [String]? = nil
     var id: String { path }
 }

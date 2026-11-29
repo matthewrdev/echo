@@ -42,6 +42,7 @@ public sealed class ArgumentParser : IArgumentParser
             "subject-distance",
             "from",
             "artifact",
+            "artifacts",
             "unused",
             "keep-runs",
             "confirm",

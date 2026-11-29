@@ -9,6 +9,7 @@ public static class ProjectsServiceCollectionExtensions
         services.AddSingleton<IPhotoDeduplicator, PhotoDeduplicator>();
         services.AddSingleton<IPhotoDeletionService, PhotoDeletionService>();
         services.AddSingleton<IProjectManagementService, ProjectManagementService>();
+        services.AddSingleton<IProjectCloneService, ProjectCloneService>();
         services.AddSingleton<IProjectStoreFactory, ProjectStoreFactory>();
 
         return services;

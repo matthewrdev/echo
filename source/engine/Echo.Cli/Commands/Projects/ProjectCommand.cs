@@ -8,12 +8,15 @@ public sealed class ProjectCommand : ICliCommand
     private readonly IProjectStoreFactory storeFactory;
     private readonly ICommandOutput output;
     private readonly IProjectManagementService management;
+    private readonly IProjectCloneService cloning;
 
-    public ProjectCommand(IProjectStoreFactory storeFactory, ICommandOutput output, IProjectManagementService management)
+    public ProjectCommand(IProjectStoreFactory storeFactory, ICommandOutput output, IProjectManagementService management,
+        IProjectCloneService cloning)
     {
         this.storeFactory = storeFactory;
         this.output = output;
         this.management = management;
+        this.cloning = cloning;
     }
 
     public IReadOnlyCollection<string> Names => ["project"];
@@ -32,6 +35,9 @@ public sealed class ProjectCommand : ICliCommand
         new("project delete",
             "--project PATH project delete --confirm PROJECT_ID",
             "Delete the project after confirming its ID."),
+        new("project clone",
+            "--project PATH project clone --name NAME [--artifacts PATH,PATH]",
+            "Copy photos and settings into a new sibling project, including selected artifacts and their dependencies."),
     ];
 
     public int Execute(Arguments arguments)
@@ -64,8 +70,13 @@ public sealed class ProjectCommand : ICliCommand
                     deleted = project.Root
                 });
                 return 0;
+            case "clone":
+                output.Write(cloning.Clone(project, arguments.Get("name", null)
+                    ?? throw new EchoException("--name NAME is required.", 2),
+                    (arguments.Get("artifacts", "") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)));
+                return 0;
             default:
-                throw new EchoException("Expected project init, info, rename or delete. Use --help.", 2);
+                throw new EchoException("Expected project init, info, rename, clone or delete. Use --help.", 2);
         }
     }
 

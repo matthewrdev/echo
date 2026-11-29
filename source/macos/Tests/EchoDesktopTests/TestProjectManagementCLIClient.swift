@@ -11,10 +11,12 @@ final class TestProjectManagementCLIClient: CLIClient {
 
     func execute(_ arguments: [String], progress: @escaping @Sendable (String) -> Void) async throws -> Data {
         requests.append(arguments)
-        if arguments.count >= 6, arguments[2...3] == ["project", "rename"] {
+        let projectMutation = arguments.count >= 6 && arguments[2] == "project"
+        if projectMutation, ["rename", "clone"].contains(arguments[3]) {
             if let renameFailure { throw CLIError(message: renameFailure) }
             var project = try JSONSerialization.jsonObject(with: response) as! [String: Any]
             project["name"] = arguments[5]
+            if arguments[3] == "clone" { project["id"] = "copied-project" }
             return try JSONSerialization.data(withJSONObject: [
                 "project": renameDestination ?? arguments[1], "data": project,
             ])

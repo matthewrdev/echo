@@ -115,7 +115,7 @@ public sealed class ArtifactStorageService : IArtifactStorageService
         foreach (var item in result.Artifacts)
         {
             var directory = store.PathFor(item.Path);
-            foreach (var name in new[] { "units.json", "recovery.json", "original-units.json", "processing.json" })
+            foreach (var name in new[] { "units.json", "feature-units.json", "recovery.json", "original-units.json", "processing.json" })
             {
                 var index = Path.Combine(directory, name);
                 if (File.Exists(index))

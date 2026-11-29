@@ -520,6 +520,19 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         openingError = nil
     }
 
+    func cloneArtifacts(_ project: RecentProject) async throws -> ArtifactStorageInventory {
+        try await client.storage(root: project.path)
+    }
+
+    func cloneRecent(_ project: RecentProject, name: String, artifacts: [String]) async throws {
+        guard canEdit, !openingProject else { throw CLIError(message: "Wait for the current operation to finish.") }
+        busy = true
+        defer { busy = false }
+        let copied = try await client.clone(root: project.path, name: name, artifacts: artifacts)
+        recentProjects = recentProjectStore.record(path: copied.project, name: copied.data.name)
+        openingError = nil
+    }
+
     func renameRecent(_ project: RecentProject, name: String, renameFolder: Bool = false) async throws {
         guard canEdit, !openingProject else { throw CLIError(message: "Wait for the current operation to finish.") }
         busy = true

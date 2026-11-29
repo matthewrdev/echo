@@ -301,6 +301,7 @@ provider.GetRequiredService<StereoCostBatchTests>().Run(scaleTests);
 provider.GetRequiredService<GrayscaleSamplerTests>().Run(scaleTests);
 provider.GetRequiredService<ArtifactStorageTests>().Run(scaleTests);
 provider.GetRequiredService<ProjectManagementTests>().Run(scaleTests);
+provider.GetRequiredService<ProjectCloneTests>().Run(scaleTests);
 provider.GetRequiredService<ProjectInspectionTests>().Run(scaleTests);
 provider.GetRequiredService<GaussianBlurTests>().Run(scaleTests);
 provider.GetRequiredService<FeatureSetCacheTests>().Run(scaleTests);

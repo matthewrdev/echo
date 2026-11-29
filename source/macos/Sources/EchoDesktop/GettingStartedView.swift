@@ -5,6 +5,7 @@ struct GettingStartedView: View {
     let showWirelessDroneImport: () -> Void
     let droneImport: DroneImportViewModel
     @State private var renamingProject: RecentProject?
+    @State private var cloningProject: RecentProject?
     @State private var search = ""
 
     private var projects: [RecentProject] {
@@ -92,6 +93,7 @@ struct GettingStartedView: View {
                                     .help("Reopen \(project.path)")
                                     .contextMenu {
                                         Button("Rename…") { renamingProject = project }
+                                        Button("Clone…") { cloningProject = project }
                                         Divider()
                                         Button("Remove from recents") { workspace.removeRecent(project) }
                                         Button("Delete from Disk…", role: .destructive) {
@@ -109,6 +111,9 @@ struct GettingStartedView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .sheet(item: $renamingProject) { project in
             RenameProjectView(project: project, workspace: workspace)
+        }
+        .sheet(item: $cloningProject) { project in
+            CloneProjectView(project: project, workspace: workspace)
         }
     }
 }
