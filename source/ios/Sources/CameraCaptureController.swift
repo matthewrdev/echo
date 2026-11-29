@@ -1,4 +1,5 @@
 import AVFoundation
+import EchoDiagnostics
 import EchoMobile
 import ImageIO
 import UIKit
@@ -8,6 +9,7 @@ import UIKit
 #endif
 
 final class CameraCaptureController: UIViewController {
+    private let logger: any EchoLogging
     private let session = AVCaptureSession()
     private let output = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
@@ -36,7 +38,8 @@ final class CameraCaptureController: UIViewController {
     private var rotationObservation: NSKeyValueObservation?
     private var visible = false
 
-    init(location: CaptureLocationService, onPhoto: @escaping (Data) -> String?) {
+    init(location: CaptureLocationService, logger: any EchoLogging, onPhoto: @escaping (Data) -> String?) {
+        self.logger = logger
         self.onPhoto = onPhoto
         self.location = location
         super.init(nibName: nil, bundle: nil)
@@ -54,6 +57,15 @@ final class CameraCaptureController: UIViewController {
             self, selector: #selector(backgrounded), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(foregrounded), name: UIApplication.willEnterForegroundNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(cameraRuntimeError(_:)), name: AVCaptureSession.runtimeErrorNotification,
+            object: session)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(cameraInterrupted(_:)), name: AVCaptureSession.wasInterruptedNotification,
+            object: session)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(cameraInterruptionEnded), name: AVCaptureSession.interruptionEndedNotification,
+            object: session)
         shutter.setImage(
             UIImage(systemName: "circle.inset.filled", withConfiguration: UIImage.SymbolConfiguration(pointSize: 64)),
             for: .normal)
@@ -143,6 +155,7 @@ final class CameraCaptureController: UIViewController {
         view.addSubview(message)
         Task {
             let allowed = await AVCaptureDevice.requestAccess(for: .video)
+            logger.info("camera.authorization", fields: ["allowed": String(allowed)])
             guard allowed else {
                 message.text = "Allow Camera access for Echo in Settings to capture photographs."
                 return
@@ -153,12 +166,14 @@ final class CameraCaptureController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        logger.info("camera.opened")
         visible = true
         location.start()
         guidance?.setEnabled(guidanceEnabled)
     }
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        logger.info("camera.closed")
         visible = false
         location.stop()
         guidance?.setEnabled(false)
@@ -229,6 +244,7 @@ final class CameraCaptureController: UIViewController {
                 }
                 session.commitConfiguration()
                 session.startRunning()
+                logger.info("camera.session.started")
                 DispatchQueue.main.async { [self] in
                     if !visible {
                         queue.async { [session] in session.stopRunning() }
@@ -249,6 +265,7 @@ final class CameraCaptureController: UIViewController {
                     shutter.isEnabled = true
                 }
             } catch {
+                logger.failure("camera.configure", error: error)
                 DispatchQueue.main.async { [self] in message.text = error.localizedDescription }
             }
         }
@@ -261,6 +278,21 @@ final class CameraCaptureController: UIViewController {
         if let video = videoOutput.connection(with: .video), video.isVideoRotationAngleSupported(angle) {
             video.videoRotationAngle = angle
         }
+    }
+
+    @objc private func cameraRuntimeError(_ notification: Notification) {
+        if let error = notification.userInfo?[AVCaptureSessionErrorKey] as? Error {
+            logger.failure("camera.session", error: error)
+        }
+    }
+
+    @objc private func cameraInterrupted(_ notification: Notification) {
+        let reason = notification.userInfo?[AVCaptureSessionInterruptionReasonKey] as? NSNumber
+        logger.record("camera.interrupted", level: .warning, fields: ["reason": reason?.stringValue ?? "unknown"])
+    }
+
+    @objc private func cameraInterruptionEnded() {
+        logger.info("camera.interruptionEnded")
     }
 
     @objc private func backgrounded() {
@@ -354,6 +386,7 @@ final class CameraCaptureController: UIViewController {
 
     @objc private func takePhoto() {
         guard capture == nil else { return }
+        let trace = EchoLogOperation("camera.capture", logger: logger)
         shutter.isEnabled = false
         let photoLocation = location.snapshot()
         capture = PhotoCaptureDelegate { [weak self] result in
@@ -364,6 +397,10 @@ final class CameraCaptureController: UIViewController {
                     do {
                         let locatedData = try photoLocation?.adding(to: data) ?? data
                         let error = self.onPhoto(locatedData)
+                        trace.complete(fields: [
+                            "bytes": String(data.count), "saved": String(error == nil),
+                            "locationAttached": String(photoLocation != nil),
+                        ])
                         if error == nil { self.rememberReference(locatedData) }
                         self.message.text =
                             error
@@ -371,11 +408,17 @@ final class CameraCaptureController: UIViewController {
                                 ? "Photo saved without GPS. " + self.location.status
                                 : "Photo saved")
                     } catch {
+                        self.logger.failure("camera.locationMetadata", error: error)
                         let error = self.onPhoto(data)
+                        trace.complete(fields: [
+                            "bytes": String(data.count), "saved": String(error == nil), "locationAttached": "false",
+                        ])
                         if error == nil { self.rememberReference(data) }
                         self.message.text = error ?? "Photo saved, but GPS metadata could not be attached."
                     }
-                case .failure(let error): self.message.text = error.localizedDescription
+                case .failure(let error):
+                    trace.fail(error)
+                    self.message.text = error.localizedDescription
                 }
                 self.statusVersion += 1
                 let version = self.statusVersion

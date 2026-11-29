@@ -1,9 +1,11 @@
 import CoreLocation
 import CoreMotion
+import EchoDiagnostics
 import EchoMobile
 
 @MainActor
 final class CaptureLocationService: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
+    private let logger: any EchoLogging
     private let manager: CLLocationManager
     private let motion: CMMotionManager
     private var active = false
@@ -13,7 +15,8 @@ final class CaptureLocationService: NSObject, ObservableObject, @preconcurrency 
     @Published private(set) var status = "Location unavailable"
     private var location: CLLocation?
 
-    init(manager: CLLocationManager, motion: CMMotionManager) {
+    init(manager: CLLocationManager, motion: CMMotionManager, logger: any EchoLogging) {
+        self.logger = logger
         self.manager = manager
         self.motion = motion
         super.init()
@@ -74,11 +77,13 @@ final class CaptureLocationService: NSObject, ObservableObject, @preconcurrency 
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        logger.failure("location.update", error: error)
         status = "Location unavailable · photos still save"
     }
 
     private func updateAuthorization() {
         guard active else { return }
+        logger.info("location.authorization", fields: ["status": String(manager.authorizationStatus.rawValue)])
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             status = "Waiting for GPS"

@@ -1,3 +1,4 @@
+import EchoDiagnostics
 import EchoMobile
 import EchoQuickTransfer
 import Foundation
@@ -5,8 +6,9 @@ import SwiftUI
 
 @MainActor
 final class DroneImportModel: ObservableObject {
+    private let logger: any EchoLogging
     private let bluetooth: QuickTransferBluetooth
-    private let wifi: DroneWiFiConnecting
+    private let wifi: QuickTransferWiFiConnecting
     private let session: QuickTransferPhotoSession
     private let downloader: QuickTransferDownloading
     private let library: CaptureLibrary
@@ -17,7 +19,7 @@ final class DroneImportModel: ObservableObject {
     @Published var photos: [QuickTransferPhoto] = []
     @Published var selected: Set<UInt32> = []
     @Published var thumbnails: [UInt32: Data] = [:]
-    @Published var status = "Land and power on your Mini 3 Pro, then scan nearby."
+    @Published var status = "Power on your drone nearby."
     @Published var error: String?
     @Published var busy = false
     @Published var connected = false
@@ -25,9 +27,10 @@ final class DroneImportModel: ObservableObject {
     @Published var imported = 0
 
     init(
-        bluetooth: QuickTransferBluetooth, wifi: DroneWiFiConnecting, session: QuickTransferPhotoSession,
-        downloader: QuickTransferDownloading, library: CaptureLibrary
+        bluetooth: QuickTransferBluetooth, wifi: QuickTransferWiFiConnecting, session: QuickTransferPhotoSession,
+        downloader: QuickTransferDownloading, library: CaptureLibrary, logger: any EchoLogging
     ) {
+        self.logger = logger
         self.bluetooth = bluetooth
         self.wifi = wifi
         self.session = session
@@ -36,7 +39,7 @@ final class DroneImportModel: ObservableObject {
     }
 
     func scan() {
-        run {
+        run("scan") {
             self.disconnect()
             self.devices = []
             self.status = "Looking for nearby DJI devices…"
@@ -44,12 +47,12 @@ final class DroneImportModel: ObservableObject {
             self.status =
                 self.devices.isEmpty
                 ? "No drone found. Keep it powered on nearby and close DJI Fly, then scan again."
-                : "Select your Mini 3 Pro to connect."
+                : "Choose your drone below."
         }
     }
 
     func connect(_ device: QuickTransferDevice) {
-        run {
+        run("connect") {
             do {
                 let credentials = try await self.bluetooth.connect(device) { self.status = $0 }
                 self.status = "Joining the drone's Wi-Fi. Accept the iOS connection prompt…"
@@ -66,7 +69,7 @@ final class DroneImportModel: ObservableObject {
         }
     }
 
-    func more() { run { try await self.loadPage() } }
+    func more() { run("catalogue") { try await self.loadPage() } }
 
     func loadThumbnail(_ photo: QuickTransferPhoto) async {
         let generation = connectionGeneration
@@ -85,13 +88,14 @@ final class DroneImportModel: ObservableObject {
             let thumbnail = try await downloader.thumbnail(photo)
             if generation == connectionGeneration { thumbnails[photo.id] = thumbnail }
         } catch {
+            logger.failure("drone.thumbnail", error: error, fields: ["photoId": String(photo.id)])
             // Some firmware has no embedded preview. The original remains available to import.
         }
     }
 
     func importSelected(to project: CaptureProject) {
         let chosen = photos.filter { selected.contains($0.id) }
-        run {
+        run("import", fields: ["photos": String(chosen.count)]) {
             var saved: [URL] = []
             for (index, photo) in chosen.enumerated() {
                 try Task.checkCancellation()
@@ -128,10 +132,13 @@ final class DroneImportModel: ObservableObject {
         status = "\(photos.count) photos found. Select an overlapping group to preview."
     }
 
-    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+    private func run(
+        _ name: String, fields: [String: String] = [:], work: @escaping @MainActor () async throws -> Void
+    ) {
         guard !busy else { return }
         busy = true
         error = nil
+        let trace = EchoLogOperation("drone." + name, logger: logger, fields: fields)
         operation = Task {
             defer {
                 self.busy = false
@@ -139,10 +146,13 @@ final class DroneImportModel: ObservableObject {
             }
             do {
                 try await work()
+                trace.complete()
             } catch is CancellationError {
+                trace.fail(CancellationError())
                 self.disconnect()
                 self.status = "Stopped. Photos already imported remain in this capture."
             } catch {
+                trace.fail(error)
                 self.error = error.localizedDescription
                 self.status = "The transfer could not finish. Photos already imported remain in this capture."
                 self.disconnect()

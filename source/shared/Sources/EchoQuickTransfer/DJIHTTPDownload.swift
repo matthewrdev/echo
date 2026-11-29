@@ -16,8 +16,14 @@ final class DJIHTTPDownload {
         response = DJIHTTPResponse(limit: limit, range: range)
     }
 
+    init(connection: NWConnection, limit: Int, range: Bool) {
+        self.connection = connection
+        response = DJIHTTPResponse(limit: limit, range: range)
+    }
+
     func fetch(path: String, prefix: Int?) async throws -> Data {
-        defer { connection.cancel() }
+        // The callbacks hold weak references. Keep a temporary download alive across every suspension.
+        defer { withExtendedLifetime(self) { connection.cancel() } }
         connection.stateUpdateHandler = { [weak self] state in
             MainActor.assumeIsolated {
                 switch state {

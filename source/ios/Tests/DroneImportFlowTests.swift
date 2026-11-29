@@ -18,8 +18,10 @@ final class DroneImportFlowTests: XCTestCase {
         let entry = app.buttons["import-from-dji"]
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         entry.tap()
-        XCTAssertTrue(app.buttons["Scan for drone"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Experimental Mini 3 Pro support · JPEG photos"].exists)
+        XCTAssertTrue(app.buttons["Scan again"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Experimental Mini 3 Pro support · JPEG photos"].exists)
+        XCTAssertFalse(
+            app.staticTexts["Connect directly to your landed drone to copy photos into this capture."].exists)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Direct DJI import"
         screenshot.lifetime = .keepAlways

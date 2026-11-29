@@ -1,9 +1,22 @@
 import Foundation
+import Network
 import XCTest
 
 @testable import EchoQuickTransfer
 
 final class QuickTransferHTTPTests: XCTestCase {
+    @MainActor
+    func testTemporaryDownloadSurvivesAsynchronousNetworkCallbacks() async throws {
+        let expected = Data([0xff, 0xd8, 1, 0xff, 0xd9])
+        let server = try LocalDroneHTTPServer(body: expected)
+        let port = try await server.start()
+        defer { server.stop() }
+        let result = try await DJIHTTPDownload(
+            connection: NWConnection(host: "127.0.0.1", port: port, using: .tcp), limit: expected.count, range: false
+        ).fetch(path: "/photo", prefix: nil)
+        XCTAssertEqual(result, expected)
+    }
+
     func testFragmentedDownloadPreservesOriginalBytes() throws {
         var response = DJIHTTPResponse(limit: 5, range: false)
         try response.append(Data("HTTP/1.1 200 OK\r\nContent-Len".utf8))

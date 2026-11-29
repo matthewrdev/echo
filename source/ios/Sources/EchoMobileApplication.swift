@@ -1,5 +1,6 @@
 import CoreLocation
 import CoreMotion
+import EchoDiagnostics
 import EchoMobile
 import EchoQuickTransfer
 import NetworkExtension
@@ -11,6 +12,7 @@ import SwiftUI
 
 @main
 struct EchoMobileApplication: App {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model: CaptureViewModel
 
     init() {
@@ -26,6 +28,19 @@ struct EchoMobileApplication: App {
                 print("Ansight initialization failed: \(error.localizedDescription)")
             }
         #endif
+        let logger = ConsoleEchoLogger(subsystem: "com.alphaoutdoors.echo.mobile") { event, level, details in
+            #if DEBUG
+                try? AnsightRuntime.shared.event(
+                    event, type: AnsightEventType(rawValue: level.rawValue) ?? .info, details: details)
+            #endif
+        }
+        logger.info(
+            "app.started",
+            fields: [
+                "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                    ?? "unknown",
+                "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
+            ])
         let files = FileManager.default
         let documents = files.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let library = FileCaptureLibrary(root: documents.appendingPathComponent("Captures"), files: files)
@@ -34,22 +49,35 @@ struct EchoMobileApplication: App {
         let droneIdentity = defaults.string(forKey: "echo.dji.installIdentity") ?? UUID().uuidString.lowercased()
         defaults.set(droneIdentity, forKey: "echo.dji.installIdentity")
         let droneImport = DroneImportModel(
-            bluetooth: DJIBluetoothConnection(identity: droneIdentity),
-            wifi: DroneWiFiConnection(manager: .shared),
-            session: DJIPhotoSession(transport: DJIUDPConnection(), identity: droneIdentity),
-            downloader: DJIPhotoDownloader(), library: library)
+            bluetooth: DJIBluetoothConnection(identity: droneIdentity, logger: logger),
+            wifi: QuickTransferWiFiConnection(network: DroneWiFiNetwork(manager: .shared), logger: logger),
+            session: DJIPhotoSession(
+                transport: DJIUDPConnection(logger: logger), identity: droneIdentity, logger: logger),
+            downloader: DJIPhotoDownloader(), library: library, logger: logger)
         _model = StateObject(
             wrappedValue: CaptureViewModel(
-                library: library, transfer: HTTPSDesktopTransferClient(), reviews: HTTPSDesktopReviewClient(),
+                library: library, transfer: HTTPSDesktopTransferClient(logger: logger),
+                reviews: HTTPSDesktopReviewClient(logger: logger),
                 reviewLibrary: reviewLibrary,
                 engine: NativeAlignmentEngine(
-                    preparer: NativePhotoPreparer(), library: reviewLibrary, captures: library),
-                location: CaptureLocationService(manager: CLLocationManager(), motion: CMMotionManager()),
+                    preparer: NativePhotoPreparer(), library: reviewLibrary, captures: library, logger: logger),
+                location: CaptureLocationService(
+                    manager: CLLocationManager(), motion: CMMotionManager(), logger: logger),
                 droneImport: droneImport,
-                storage: CaptureStorageService(captures: library, reviews: reviewLibrary, files: files)))
+                storage: CaptureStorageService(captures: library, reviews: reviewLibrary, files: files), logger: logger)
+        )
     }
 
     var body: some Scene {
-        WindowGroup { CaptureLibraryView(model: model) }
+        WindowGroup {
+            CaptureLibraryView(model: model)
+                .onChange(of: scenePhase) { _, phase in
+                    model.logger.info("app.lifecycle", fields: ["phase": String(describing: phase)])
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification))
+            { _ in
+                model.logger.record("app.memoryWarning", level: .warning, fields: [:])
+            }
+        }
     }
 }

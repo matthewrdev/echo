@@ -67,7 +67,7 @@ struct CaptureDetailView: View {
         }
         .fullScreenCover(isPresented: $camera) {
             CaptureCameraScreen(
-                location: model.location, photos: photos,
+                logger: model.logger, location: model.location, photos: photos,
                 onPhoto: { model.save($0, to: project) })
         }
         .sheet(isPresented: $managing) { CaptureProjectManagerView(model: model, project: currentProject) }

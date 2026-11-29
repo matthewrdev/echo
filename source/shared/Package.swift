@@ -5,13 +5,17 @@ let package = Package(
     name: "EchoMobile",
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
+        .library(name: "EchoDiagnostics", targets: ["EchoDiagnostics"]),
         .library(name: "EchoMobile", targets: ["EchoMobile"]),
         .library(name: "EchoQuickTransfer", targets: ["EchoQuickTransfer"]),
     ],
     targets: [
-        .target(name: "EchoMobile"),
-        .target(name: "EchoQuickTransfer"),
-        .testTarget(name: "EchoQuickTransferTests", dependencies: ["EchoQuickTransfer"], resources: [.copy("Fixtures")]),
+        .target(name: "EchoDiagnostics"),
+        .target(name: "EchoMobile", dependencies: ["EchoDiagnostics"]),
+        .target(name: "EchoQuickTransfer", dependencies: ["EchoDiagnostics"]),
+        .testTarget(name: "EchoDiagnosticsTests", dependencies: ["EchoDiagnostics"]),
+        .testTarget(
+            name: "EchoQuickTransferTests", dependencies: ["EchoQuickTransfer"], resources: [.copy("Fixtures")]),
         .testTarget(name: "EchoMobileTests", dependencies: ["EchoMobile"]),
     ]
 )

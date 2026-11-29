@@ -2,8 +2,11 @@ import Foundation
 
 struct DUMLStream {
     private var pending: [UInt8] = []
+    private(set) var invalidChecksums = 0
+    var bufferedByteCount: Int { pending.count }
 
     mutating func append(_ bytes: [UInt8]) -> [DUMLFrame] {
+        invalidChecksums = 0
         pending += bytes
         var frames: [DUMLFrame] = []
         var offset = 0
@@ -27,9 +30,11 @@ struct DUMLStream {
                 if frame.set == 0x51, frame.command == 1 {
                     var inner = DUMLStream()
                     frames += inner.append(frame.payload)
+                    invalidChecksums += inner.invalidChecksums
                 }
                 offset += count
             } else {
+                invalidChecksums += 1
                 offset += 1
             }
         }

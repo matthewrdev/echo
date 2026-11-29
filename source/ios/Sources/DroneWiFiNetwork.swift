@@ -3,23 +3,17 @@ import Foundation
 import NetworkExtension
 
 @MainActor
-final class DroneWiFiConnection: DroneWiFiConnecting {
+final class DroneWiFiNetwork: QuickTransferWiFiNetwork {
     private let manager: NEHotspotConfigurationManager
-    private var ssid: String?
 
     init(manager: NEHotspotConfigurationManager) {
         self.manager = manager
     }
 
-    func join(_ credentials: QuickTransferCredentials) async throws {
-        defer {
-            // apply() has no cancellation API; remove a configuration that completes after dismissal.
-            if Task.isCancelled { manager.removeConfiguration(forSSID: credentials.ssid) }
-        }
+    func apply(_ credentials: QuickTransferCredentials) async throws {
         let configuration = NEHotspotConfiguration(
             ssid: credentials.ssid, passphrase: credentials.password, isWEP: false)
         configuration.joinOnce = true
-        ssid = credentials.ssid
         do {
             try await manager.apply(configuration)
         } catch {
@@ -28,11 +22,13 @@ final class DroneWiFiConnection: DroneWiFiConnecting {
                 error.code == NEHotspotConfigurationError.alreadyAssociated.rawValue
             else { throw error }
         }
-        try Task.checkCancellation()
     }
 
-    func leave() {
-        if let ssid { manager.removeConfiguration(forSSID: ssid) }
-        ssid = nil
+    func currentSSID() async -> String? {
+        await NEHotspotNetwork.fetchCurrent()?.ssid
+    }
+
+    func remove(ssid: String) {
+        manager.removeConfiguration(forSSID: ssid)
     }
 }

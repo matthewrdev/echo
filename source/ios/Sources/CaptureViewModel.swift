@@ -1,3 +1,4 @@
+import EchoDiagnostics
 import EchoMobile
 import Foundation
 import ImageIO
@@ -7,6 +8,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class CaptureViewModel: ObservableObject {
+    let logger: any EchoLogging
     let library: CaptureLibrary
     let transfer: DesktopTransferClient
     let reviews: DesktopReviewClient
@@ -23,8 +25,9 @@ final class CaptureViewModel: ObservableObject {
     init(
         library: CaptureLibrary, transfer: DesktopTransferClient, reviews: DesktopReviewClient,
         reviewLibrary: FileReviewLibrary, engine: NativeAlignmentEngine, location: CaptureLocationService,
-        droneImport: DroneImportModel, storage: CaptureStorageService
+        droneImport: DroneImportModel, storage: CaptureStorageService, logger: any EchoLogging
     ) {
+        self.logger = logger
         self.library = library
         self.transfer = transfer
         self.reviews = reviews
@@ -37,14 +40,24 @@ final class CaptureViewModel: ObservableObject {
     }
 
     func reload() {
-        do { projects = try library.projects() } catch { self.error = error.localizedDescription }
+        do {
+            projects = try library.projects()
+            logger.info("capture.library.loaded", fields: ["projects": String(projects.count)])
+        } catch {
+            logger.failure("capture.library.load", error: error)
+            self.error = error.localizedDescription
+        }
     }
 
     func create(name: String) {
         do {
             _ = try library.create(name: name)
+            logger.info("capture.project.created")
             reload()
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            logger.failure("capture.project.create", error: error)
+            self.error = error.localizedDescription
+        }
     }
 
     var canManageProjects: Bool { !engine.working && !importing && !droneImport.busy }
@@ -56,10 +69,12 @@ final class CaptureViewModel: ObservableObject {
         }
         do {
             _ = try library.rename(project, to: name)
+            logger.info("capture.project.renamed")
             reload()
             revision += 1
             return true
         } catch {
+            logger.failure("capture.project.rename", error: error)
             self.error = error.localizedDescription
             return false
         }
@@ -72,36 +87,47 @@ final class CaptureViewModel: ObservableObject {
         }
         do {
             try storage.removeProject(project)
+            logger.info("capture.project.removed")
             engine.forgetSavedRun(project: project.id)
             reload()
             revision += 1
             return true
         } catch {
+            logger.failure("capture.project.remove", error: error)
             self.error = error.localizedDescription
             return false
         }
     }
 
     func clean(_ project: CaptureProject, runID: String?, intermediatesOnly: Bool) throws {
-        guard canManageProjects else { throw MobileError("Wait for processing or import to finish.") }
-        if intermediatesOnly {
-            try storage.removeIntermediates(in: project, runID: runID)
-        } else {
-            try storage.removeRuns(in: project, runID: runID)
-            engine.forgetSavedRun(project: project.id, runID: runID)
+        let operation = EchoLogOperation("capture.storage.clean", logger: logger)
+        try operation.perform {
+            guard canManageProjects else { throw MobileError("Wait for processing or import to finish.") }
+            if intermediatesOnly {
+                try storage.removeIntermediates(in: project, runID: runID)
+            } else {
+                try storage.removeRuns(in: project, runID: runID)
+                engine.forgetSavedRun(project: project.id, runID: runID)
+            }
+            revision += 1
         }
-        revision += 1
     }
 
     func renameResult(_ saved: SavedDesktopReview, to name: String) throws {
-        guard canManageProjects else { throw MobileError("Wait for processing or import to finish.") }
-        try reviewLibrary.rename(saved, to: name)
-        revision += 1
+        let operation = EchoLogOperation("capture.result.rename", logger: logger)
+        try operation.perform {
+            guard canManageProjects else { throw MobileError("Wait for processing or import to finish.") }
+            try reviewLibrary.rename(saved, to: name)
+            revision += 1
+        }
     }
 
     func setProjectBanner(_ saved: SavedDesktopReview) throws {
-        try reviewLibrary.setProjectBanner(saved)
-        revision += 1
+        let operation = EchoLogOperation("capture.banner.set", logger: logger)
+        try operation.perform {
+            try reviewLibrary.setProjectBanner(saved)
+            revision += 1
+        }
     }
 
     func project(for saved: SavedDesktopReview) -> CaptureProject? {
@@ -109,21 +135,25 @@ final class CaptureViewModel: ObservableObject {
     }
 
     func removeResult(_ saved: SavedDesktopReview, intermediatesOnly: Bool) throws {
-        guard canManageProjects else { throw MobileError("Wait for processing or import to finish.") }
-        if let project = project(for: saved) {
-            try clean(project, runID: saved.id, intermediatesOnly: intermediatesOnly)
-        } else {
-            if intermediatesOnly {
-                try reviewLibrary.removeIntermediates(saved)
+        let operation = EchoLogOperation("capture.result.remove", logger: logger)
+        try operation.perform {
+            guard canManageProjects else { throw MobileError("Wait for processing or import to finish.") }
+            if let project = project(for: saved) {
+                try clean(project, runID: saved.id, intermediatesOnly: intermediatesOnly)
             } else {
-                try reviewLibrary.remove(saved)
+                if intermediatesOnly {
+                    try reviewLibrary.removeIntermediates(saved)
+                } else {
+                    try reviewLibrary.remove(saved)
+                }
+                revision += 1
             }
-            revision += 1
         }
     }
 
     func photos(_ project: CaptureProject) -> [URL] {
         do { return try library.photos(in: project) } catch {
+            logger.failure("capture.photos.list", error: error)
             self.error = error.localizedDescription
             return []
         }
@@ -133,9 +163,13 @@ final class CaptureViewModel: ObservableObject {
         guard canManageProjects else { return "Wait for processing or import to finish." }
         do {
             try library.removePhoto(photo, from: project)
+            logger.info("capture.photo.removed")
             revision += 1
             return nil
-        } catch { return error.localizedDescription }
+        } catch {
+            logger.failure("capture.photo.remove", error: error)
+            return error.localizedDescription
+        }
     }
 
     @discardableResult
@@ -146,15 +180,20 @@ final class CaptureViewModel: ObservableObject {
                 let suffix = UTType(identifier as String)?.preferredFilenameExtension
             else { throw MobileError("This file could not be read as a photograph.") }
             _ = try library.add(data, extension: suffix, to: project)
+            logger.info("capture.photo.saved", fields: ["bytes": String(data.count), "format": suffix])
             revision += 1
             return nil
         } catch {
+            logger.failure("capture.photo.save", error: error)
             self.error = error.localizedDescription
             return error.localizedDescription
         }
     }
 
     func importPhotos(_ items: [PhotosPickerItem], to project: CaptureProject) async {
+        let trace = EchoLogOperation(
+            "capture.photos.import", logger: logger, fields: ["requested": String(items.count)])
+        var saved = 0
         importing = true
         defer { importing = false }
         for item in items {
@@ -163,8 +202,12 @@ final class CaptureViewModel: ObservableObject {
                     throw MobileError(
                         "A selected photo could not be downloaded. Try again when it is available on this device.")
                 }
-                save(data, to: project)
-            } catch { self.error = error.localizedDescription }
+                if save(data, to: project) == nil { saved += 1 }
+            } catch {
+                logger.failure("capture.photo.load", error: error)
+                self.error = error.localizedDescription
+            }
         }
+        trace.complete(fields: ["saved": String(saved), "failed": String(items.count - saved)])
     }
 }

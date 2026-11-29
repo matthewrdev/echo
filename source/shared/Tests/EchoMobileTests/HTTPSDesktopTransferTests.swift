@@ -1,4 +1,5 @@
 import AppKit
+import EchoDiagnostics
 import EchoMobile
 import XCTest
 
@@ -45,7 +46,8 @@ final class HTTPSDesktopTransferTests: XCTestCase {
         let pairing = DesktopPairing(
             projectId: record.projectId, projectName: record.projectName, address: "https://127.0.0.1:\(port)",
             token: record.token, certificateSha256: record.certificateSha256)
-        let client = HTTPSDesktopTransferClient()
+        let logger = ConsoleEchoLogger(subsystem: "echo.tests")
+        let client = HTTPSDesktopTransferClient(logger: logger)
         let project = try await client.project(pairing: pairing)
         XCTAssertEqual(project.id, record.projectId)
         let image = root.appendingPathComponent("test.png")
@@ -59,7 +61,7 @@ final class HTTPSDesktopTransferTests: XCTestCase {
         let receipt = try await client.upload(file: image, captureSet: "Swift phone", pairing: pairing)
         let retry = try await client.upload(file: image, captureSet: "Swift phone", pairing: pairing)
         XCTAssertEqual(receipt.imageId, retry.imageId)
-        let reviews = HTTPSDesktopReviewClient()
+        let reviews = HTTPSDesktopReviewClient(logger: logger)
         let runs = try await reviews.runs(pairing: pairing)
         if fixtures != nil {
             let run = try XCTUnwrap(runs.first)

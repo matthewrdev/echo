@@ -30,6 +30,8 @@ targets:
         product: EchoMobile
       - package: EchoMobile
         product: EchoQuickTransfer
+      - package: EchoMobile
+        product: EchoDiagnostics
       - package: AnsightSDK
         product: Ansight
       - framework: Frameworks/EchoMobileEngine.xcframework

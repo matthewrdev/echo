@@ -1,10 +1,12 @@
 import CoreBluetooth
+import EchoDiagnostics
 import Foundation
 
 @MainActor
 public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @preconcurrency CBCentralManagerDelegate,
     @preconcurrency CBPeripheralDelegate
 {
+    private let logger: any EchoLogging
     private let identity: String
     private var central: CBCentralManager?
     private var peripherals: [UUID: CBPeripheral] = [:]
@@ -21,7 +23,8 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
     private var password: String?
     private var sequence: UInt16 = 0xa000
 
-    public init(identity: String) {
+    public init(identity: String, logger: any EchoLogging) {
+        self.logger = logger
         self.identity = identity.replacingOccurrences(of: "-", with: "")
         super.init()
     }
@@ -33,11 +36,13 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
         guard central?.state == .poweredOn else {
             throw QuickTransferError("Enable Bluetooth and allow Echo to use it in Settings.")
         }
+        logger.info("drone.bluetooth.scanStarted")
         devices = [:]
         peripherals = [:]
         central?.scanForPeripherals(withServices: [CBUUID(string: "FFF0")])
         defer { central?.stopScan() }
         try await Task.sleep(for: .seconds(5))
+        logger.info("drone.bluetooth.scanCompleted", fields: ["devices": String(devices.count)])
         return devices.values.sorted { $0.name < $1.name }
     }
 
@@ -52,6 +57,7 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
         found.delegate = self
         central.connect(found)
         do {
+            logger.info("drone.bluetooth.connecting")
             status("Connecting over Bluetooth…")
             try await wait(seconds: 12) { self.writer != nil && self.pairing != nil && self.notifying.count == 2 }
             guard let pairing else { throw QuickTransferError("The drone's pairing service is unavailable.") }
@@ -64,6 +70,7 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
                 try check()
                 if needsApproval && !announced {
                     status("Confirm on the Mini 3 Pro: hold its power button for two seconds while its lights flash.")
+                    logger.info("drone.bluetooth.approvalRequired")
                     announced = true
                 }
                 guard ContinuousClock.now < deadline else {
@@ -72,6 +79,7 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
                 }
                 try await Task.sleep(for: .milliseconds(50))
             }
+            logger.info("drone.bluetooth.paired")
             status("Reading the drone's Wi-Fi connection…")
             for _ in 0..<8 {
                 if ssid == nil { try write(command: 7) }
@@ -88,8 +96,10 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
             }
             try write(command: 0x47, payload: DJIBytes.string(ssid) + DJIBytes.string(password))
             try await Task.sleep(for: .milliseconds(500))
+            logger.info("drone.bluetooth.credentialsReceived")
             return QuickTransferCredentials(ssid: ssid, password: password)
         } catch {
+            logger.failure("drone.bluetooth.connect", error: error)
             close()
             throw error
         }

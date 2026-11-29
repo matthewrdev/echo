@@ -1,10 +1,12 @@
 import CryptoKit
+import EchoDiagnostics
 import EchoMobile
 import EchoMobileEngine
 import Foundation
 
 @MainActor
 final class NativeAlignmentEngine: ObservableObject {
+    private let logger: any EchoLogging
     private let preparer: NativePhotoPreparer
     private let library: FileReviewLibrary
     private let captures: CaptureLibrary
@@ -28,7 +30,8 @@ final class NativeAlignmentEngine: ObservableObject {
     private var cancellationReason = "Processing cancelled."
     @Published private(set) var saved: SavedDesktopReview?
 
-    init(preparer: NativePhotoPreparer, library: FileReviewLibrary, captures: CaptureLibrary) {
+    init(preparer: NativePhotoPreparer, library: FileReviewLibrary, captures: CaptureLibrary, logger: any EchoLogging) {
+        self.logger = logger
         self.preparer = preparer
         self.library = library
         self.captures = captures
@@ -46,11 +49,15 @@ final class NativeAlignmentEngine: ObservableObject {
         finishedAt = nil
         saved = nil
         guard (3...200).contains(settings.photoLimit), photos.count >= 3, photos.count <= settings.photoLimit else {
+            logger.record(
+                "processing.rejected", level: .warning,
+                fields: ["reason": "photoLimit", "photos": String(photos.count)])
             message = "Choose 3–\(settings.photoLimit) photos or increase the photo limit in processing settings."
             return
         }
         guard ProcessInfo.processInfo.thermalState != .serious && ProcessInfo.processInfo.thermalState != .critical
         else {
+            logger.record("processing.rejected", level: .warning, fields: ["reason": "thermalState"])
             message = "Let your phone cool before starting a preview."
             return
         }
@@ -69,6 +76,11 @@ final class NativeAlignmentEngine: ObservableObject {
         saved = nil
         total = 0
         message = "Preparing reduced photographs…"
+        let trace = EchoLogOperation(
+            "processing.run", logger: logger,
+            fields: [
+                "captureId": project.id.uuidString, "photos": String(photos.count), "target": target,
+            ])
         operation = Task {
             defer {
                 cooling = false
@@ -143,13 +155,18 @@ final class NativeAlignmentEngine: ObservableObject {
                 try? JSONEncoder().encode(activity).write(
                     to: result.directory.appendingPathComponent("activity.json"), options: .atomic)
                 saved = result
+                trace.complete(fields: ["modelBytes": String(review.modelBytes), "runId": review.runId])
                 message =
                     review.modelBytes > 0
                     ? "Textured model saved."
                     : "Sparse preview saved."
             } catch is CancellationError {
+                trace.fail(CancellationError(), fields: ["stage": stage])
                 message = cancellationReason + " Your originals and previous results are saved."
-            } catch { message = error.localizedDescription }
+            } catch {
+                trace.fail(error, fields: ["stage": stage])
+                message = error.localizedDescription
+            }
         }
     }
 
@@ -163,6 +180,7 @@ final class NativeAlignmentEngine: ObservableObject {
 
     func cancel(reason: String = "Processing cancelled.") {
         guard working, operation?.isCancelled != true else { return }
+        logger.info("processing.cancelRequested", fields: ["stage": stage])
         cancellationReason = reason
         operation?.cancel()
     }
@@ -183,6 +201,7 @@ final class NativeAlignmentEngine: ObservableObject {
                 }
                 let shouldPause = thermal == .serious
                 if shouldPause != cooling {
+                    logger.info("processing.thermalChanged", fields: ["paused": String(shouldPause), "stage": stage])
                     cooling = shouldPause
                     _ = echo_mobile_pause(handle, shouldPause ? 1 : 0)
                     activity.append(
@@ -209,6 +228,12 @@ final class NativeAlignmentEngine: ObservableObject {
     private func report(_ status: NativeJobStatus) {
         let nextStage = status.stage.flatMap { $0.isEmpty ? nil : $0 } ?? stage
         if nextStage != stage {
+            logger.info(
+                "processing.stageChanged",
+                fields: [
+                    "previous": stage, "next": nextStage,
+                    "elapsedSeconds": String(Date().timeIntervalSince(stageStartedAt)),
+                ])
             stageDurations[stage] = Date().timeIntervalSince(stageStartedAt)
             finishedStages.insert(stage)
             if let index = MobilePipelineStage.allCases.firstIndex(where: { $0.rawValue == nextStage }) {

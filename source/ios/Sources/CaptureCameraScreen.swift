@@ -1,7 +1,9 @@
+import EchoDiagnostics
 import EchoMobile
 import SwiftUI
 
 struct CaptureCameraScreen: View {
+    let logger: any EchoLogging
     let location: CaptureLocationService
     let photos: [URL]
     let onPhoto: (Data) -> String?
@@ -14,7 +16,7 @@ struct CaptureCameraScreen: View {
 
     var body: some View {
         ZStack {
-            CameraCaptureView(location: location, onPhoto: onPhoto).ignoresSafeArea()
+            CameraCaptureView(logger: logger, location: location, onPhoto: onPhoto).ignoresSafeArea()
             if showGrid { CaptureAlignmentGrid().ignoresSafeArea() }
             GeometryReader { geometry in
                 let landscape = geometry.size.width > geometry.size.height

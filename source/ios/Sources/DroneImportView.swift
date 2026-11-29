@@ -11,19 +11,25 @@ struct DroneImportView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Connect directly to your landed drone to copy photos into this capture.")
-                    Text("Experimental Mini 3 Pro support · JPEG photos")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text(model.status)
+                    VStack(spacing: 16) {
+                        Image(systemName: model.connected ? "photo.stack" : "antenna.radiowaves.left.and.right")
+                            .font(.system(size: 42, weight: .light))
+                            .foregroundStyle(.tint)
+                            .accessibilityHidden(true)
+                        Text(model.error ?? model.status)
+                            .foregroundStyle(model.error == nil ? Color.primary : Color.red)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
                     if model.busy {
                         ProgressView()
                         Button("Cancel", role: .cancel) { model.cancel() }
                     }
-                    if let error = model.error { Text(error).foregroundStyle(.red) }
                 }
                 if !model.connected {
                     Section("Nearby drones") {
-                        Button("Scan for drone", systemImage: "antenna.radiowaves.left.and.right") { model.scan() }
+                        Button("Scan again", systemImage: "arrow.clockwise") { model.scan() }
                             .disabled(model.busy)
                         ForEach(model.devices) { device in
                             Button(device.name) { model.connect(device) }.disabled(model.busy)
@@ -76,6 +82,7 @@ struct DroneImportView: View {
             }
             .navigationTitle("Import from DJI")
             .toolbar { Button("Done") { dismiss() } }
+            .task { model.scan() }
             .onDisappear { model.dismiss() }
         }
     }
