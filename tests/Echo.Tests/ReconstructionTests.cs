@@ -642,6 +642,53 @@ public sealed class ReconstructionTests
                 var resumed = processor.Execute(store, "export", default, first.Id);
                 Check(resumed.Snapshot.Settings.TextureSize == 256 && resumed.Artifacts["texture"] == first.Artifacts["texture"], "Resume uses immutable snapshot");
             });
+            tests.Run("Processing kind and LOD depth rebuild mesh while tile resolution rebuilds texture", () =>
+            {
+                var original = processor.Execute(store, "export", default);
+                var settings = jsonCodec.Clone(store.Load().Settings);
+                try
+                {
+                    store.Edit(project =>
+                    {
+                        project.Settings.ProcessingKind = ProcessingKind.Lod;
+                        project.Settings.LodDepth = 1;
+                        project.Settings.LodTriangleBudgets = [project.Settings.FaceLimit, project.Settings.FaceLimit];
+                        project.Settings.LodTextureSize = 1024;
+                    });
+                    var tiled = processor.Execute(store, "export", default);
+                    Check(tiled.Artifacts["fusion"] == original.Artifacts["fusion"], "Output kind must reuse fusion.");
+                    Check(tiled.Artifacts["mesh"] != original.Artifacts["mesh"], "Output kind must rebuild mesh.");
+                    Check(File.Exists(store.PathFor(tiled.Artifacts["mesh"] + "/tiles.json")), "Mesh must save the tile hierarchy before texture.");
+                    Check(File.Exists(store.PathFor(tiled.Artifacts["texture"] + "/tiles.json")), "Texture must save baked tiles before export.");
+                    Check(File.Exists(store.PathFor(tiled.Artifacts["export"] + "/lod/guide-tiles.json")), "Export must package the tiles.");
+                    Check(processor.Execute(store, "export", default).Artifacts["export"] == tiled.Artifacts["export"], "Unchanged tiles must reuse checkpoints.");
+                    store.Edit(project => project.Settings.LodDepth = 2);
+                    var depth = processor.Execute(store, "export", default);
+                    Check(depth.Artifacts["fusion"] == tiled.Artifacts["fusion"], "Tile depth must preserve fusion.");
+                    Check(depth.Artifacts["mesh"] != tiled.Artifacts["mesh"], "Tile depth must rebuild mesh.");
+                    store.Edit(project => project.Settings.LodTriangleBudgets =
+                        [project.Settings.FaceLimit * 3 / 4, project.Settings.FaceLimit, project.Settings.FaceLimit]);
+                    var budgeted = processor.Execute(store, "export", default);
+                    Check(budgeted.Artifacts["fusion"] == depth.Artifacts["fusion"], "Level budgets must preserve fusion.");
+                    Check(budgeted.Artifacts["mesh"] != depth.Artifacts["mesh"], "Level budgets must rebuild mesh.");
+                    using var report = JsonDocument.Parse(File.ReadAllText(store.PathFor(budgeted.Artifacts["mesh"] + "/mesh.report.json")));
+                    Check(report.RootElement.GetProperty("texturedFaces").GetInt32() <= budgeted.Snapshot.Settings.FaceLimit,
+                        "LOD must preserve the whole working-mesh ceiling.");
+                    store.Edit(project => project.Settings.LodTextureSize = 2048);
+                    var resolution = processor.Execute(store, "export", default);
+                    Check(resolution.Artifacts["mesh"] == budgeted.Artifacts["mesh"], "Tile resolution must reuse geometry.");
+                    Check(resolution.Artifacts["texture"] != budgeted.Artifacts["texture"], "Tile resolution must rebuild texture.");
+                    var resumed = processor.Execute(store, "export", default, tiled.Id);
+                    Check(resumed.Artifacts["export"] == tiled.Artifacts["export"], "Resume must use frozen processing settings.");
+                }
+                finally
+                {
+                    store.Edit(project => project.Settings = settings);
+                }
+
+                Check(processor.Execute(store, "export", default).Artifacts["export"] == original.Artifacts["export"],
+                    "Restoring Model must recover its original checkpoints.");
+            });
             tests.Run("Subject distance edits preserve alignment, invalidate depth and reuse the original checkpoints when restored", () =>
             {
                 var original = processor.Execute(store, "export", default);

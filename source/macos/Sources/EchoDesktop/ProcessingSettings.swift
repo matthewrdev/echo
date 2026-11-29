@@ -5,6 +5,20 @@ struct ProcessingSettings: Codable {
     var gpsPolygons: [GpsPolygon] = []
     var exclusionRegions: [ExclusionRegion] = []
     var texturePriority: TexturePriorityPainting?
+    var processingKind: ProcessingKind = .model
+    var lodDepth: Int = 2
+    var lodTextureSize: Int = 2048
+    var lodTriangleBudgets: [Int]?
+    var effectiveLodTriangleBudgets: [Int] {
+        var budgets: [Int] = []
+        for level in 0...lodDepth {
+            let previous = budgets.last ?? 1
+            let automatic = max(previous, faceLimit / (1 << (2 * (lodDepth - level))))
+            budgets.append(lodTriangleBudgets.flatMap { level < $0.count ? $0[level] : nil } ?? automatic)
+        }
+        return budgets
+    }
+
     var processingMemoryMode: ProcessingMemoryMode = .paged
     var processingMemoryBudgetMb: Int = 0
     var processingDiskBudgetMb: Int = 0
@@ -158,6 +172,17 @@ struct ProcessingSettings: Codable {
         textureChartFaces = try values.decodeIfPresent(Int.self, forKey: .textureChartFaces) ?? 512
         textureChartAngle = try values.decodeIfPresent(Double.self, forKey: .textureChartAngle) ?? 60
         textureGutter = try values.decodeIfPresent(Int.self, forKey: .textureGutter) ?? 4
+        lodTriangleBudgets = try values.decodeIfPresent([Int].self, forKey: .lodTriangleBudgets)
+        let legacyLod = try values.decodeIfPresent(Bool.self, forKey: .exportLod) ?? false
+        processingKind =
+            try values.decodeIfPresent(ProcessingKind.self, forKey: .processingKind)
+            ?? (legacyLod ? .lod : .model)
+        lodDepth =
+            try values.decodeIfPresent(Int.self, forKey: .lodDepth)
+            ?? values.decodeIfPresent(Int.self, forKey: .exportLodDepth) ?? 2
+        lodTextureSize =
+            try values.decodeIfPresent(Int.self, forKey: .lodTextureSize)
+            ?? values.decodeIfPresent(Int.self, forKey: .exportLodTextureSize) ?? 2048
         exportValidate = try values.decodeIfPresent(Bool.self, forKey: .exportValidate) ?? true
     }
 
@@ -234,6 +259,10 @@ struct ProcessingSettings: Codable {
         try values.encode(textureChartFaces, forKey: .textureChartFaces)
         try values.encode(textureChartAngle, forKey: .textureChartAngle)
         try values.encode(textureGutter, forKey: .textureGutter)
+        try values.encode(processingKind, forKey: .processingKind)
+        try values.encodeIfPresent(lodTriangleBudgets, forKey: .lodTriangleBudgets)
+        try values.encode(lodDepth, forKey: .lodDepth)
+        try values.encode(lodTextureSize, forKey: .lodTextureSize)
         try values.encode(exportValidate, forKey: .exportValidate)
     }
 
@@ -282,11 +311,14 @@ struct ProcessingSettings: Codable {
                     ? "trim islands below \(meshIslandMinimumAreaPercent.formatted())% area"
                     : "island trimming off"
             let completion = meshCompleteSurface ? "surface completion on" : "surface completion off"
-            return "Up to \(faceLimit.formatted()) triangles · \(completion) · \(islands)"
+            return
+                "Up to \(faceLimit.formatted()) triangles\(processingKind == .lod ? " across the working mesh · LOD depth \(lodDepth)" : "") · \(completion) · \(islands)"
         case .texture:
             return
-                "\(textureSize) × \(textureSize) texture · seam softening \(textureSeamBlendPixels) px · colour finish \(Int((textureColourEnhancement * 100).rounded()))% · JPEG \(textureJpegQuality) · \(textureChartFaces) faces per chart · \(textureChartAngle)° chart angle · \(textureGutter) px gutter · sky guard \(textureSuppressSky ? "\(textureSkyMarginPixels) px" : "off")"
-        case .export: return "GLB + georeference sidecar · structural validation \(exportValidate ? "on" : "off")"
+                "\(processingKind == .lod ? "Tile textures up to \(lodTextureSize) px" : "\(textureSize) × \(textureSize) texture") · seam softening \(textureSeamBlendPixels) px · colour finish \(Int((textureColourEnhancement * 100).rounded()))% · JPEG \(textureJpegQuality) · \(textureChartFaces) faces per chart · \(textureChartAngle)° chart angle · \(textureGutter) px gutter · sky guard \(textureSuppressSky ? "\(textureSkyMarginPixels) px" : "off")"
+        case .export:
+            return (processingKind == .lod ? "Package textured LOD tiles · " : "")
+                + "GLB + georeference sidecar · structural validation \(exportValidate ? "on" : "off")"
         }
     }
 }

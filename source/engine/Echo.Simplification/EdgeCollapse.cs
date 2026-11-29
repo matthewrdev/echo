@@ -25,6 +25,17 @@ public sealed class EdgeCollapse : IEdgeCollapse
         return ReduceCore(sourceMesh, targetFaceCount, cancellation, detailTolerance, vertexTolerances, work, progress);
     }
 
+    public Surface ReduceWithLockedVertices(Surface sourceMesh, int targetFaceCount, IReadOnlyList<bool> lockedVertices,
+        CancellationToken cancellation, WorkBuffers? work = null)
+    {
+        if (lockedVertices.Count != sourceMesh.Vertices.Count)
+        {
+            throw new ArgumentException("Expected one boundary flag per vertex.", nameof(lockedVertices));
+        }
+
+        return ReduceCore(sourceMesh, targetFaceCount, cancellation, work: work, lockedVertices: lockedVertices);
+    }
+
     public Surface ReduceTextured(Surface sourceMesh, int targetFaceCount, IList<double[]> uvs,
         IReadOnlyList<bool> lockedVertices, IList<double[]> outputUvs, CancellationToken cancellation)
     {

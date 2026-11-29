@@ -1,3 +1,4 @@
+using Echo.Tiling;
 using Echo.Export;
 using Echo.Geometry;
 using Echo.Infrastructure;
@@ -10,7 +11,7 @@ using Echo.Texturing.Seams;
 
 namespace Echo.Pipeline.Exporting;
 
-internal sealed class GuideTileExporter : IGuideTileExporter
+internal sealed class TileExporter : ITileExporter
 {
     private readonly IFileOperations files;
     private readonly IJsonCodec json;
@@ -20,7 +21,7 @@ internal sealed class GuideTileExporter : IGuideTileExporter
     private readonly ITextureBaker baker;
     private readonly ITextureSeamLeveler seamLeveler;
 
-    public GuideTileExporter(IFileOperations files, IJsonCodec json, IGlbWriter glb, IGlbCompressor compressor,
+    public TileExporter(IFileOperations files, IJsonCodec json, IGlbWriter glb, IGlbCompressor compressor,
         IEdgeCollapse simplifier, ITextureBaker baker, ITextureSeamLeveler seamLeveler)
     {
         this.files = files;
@@ -33,7 +34,8 @@ internal sealed class GuideTileExporter : IGuideTileExporter
     }
 
     public void Write(IProjectStore store, RunData run, string directory, TexturedRunMesh textured,
-        TextureResult texture, BulkDataSession session, int depth, string? detailTile, int leafTextureSize, CancellationToken cancellation)
+        TextureResult texture, BulkDataSession session, int depth, string? detailTile, int leafTextureSize, CancellationToken cancellation,
+        bool compressOverview = true)
     {
         cancellation.ThrowIfCancellationRequested();
         if (depth is < 1 or > 4)
@@ -52,8 +54,8 @@ internal sealed class GuideTileExporter : IGuideTileExporter
             throw new EchoException("Guide tiles require a saved textured mesh with UVs.", 2);
         }
 
-        var bounds = GuideTileGeometry.Bounds(surface);
-        var region = new GuideTileRegion(bounds[0][0], bounds[0][1], bounds[1][0], bounds[1][1]);
+        var bounds = TileGeometry.Bounds(surface);
+        var region = new TileRegion(bounds[0][0], bounds[0][1], bounds[1][0], bounds[1][1]);
         var faces = Enumerable.Range(0, surface.Faces.Count).ToList();
         var root = WriteTile(directory, textured, texture, "root", 0, depth, region, faces, cancellation);
         var savedMesh = session.Read<Surface>(Artifact(store, run, "mesh", "mesh.json"));
@@ -80,14 +82,17 @@ internal sealed class GuideTileExporter : IGuideTileExporter
         root = BakeTiles(store, project, scene, directory, scratch, mesh, region, root, meshFaces, corrections, 0, leafTextureSize, cancellation);
         Directory.Delete(scratch, recursive: true);
         cancellation.ThrowIfCancellationRequested();
-        var overview = Path.Combine(directory, root.Uri);
-        var compressed = Path.Combine(directory, "compressed-overview.glb");
-        compressor.Compress(overview, compressed);
-        File.Move(compressed, overview, overwrite: true);
-        root = root with
+        if (compressOverview)
         {
-            Bytes = new FileInfo(overview).Length
-        };
+            var overview = Path.Combine(directory, root.Uri);
+            var compressed = Path.Combine(directory, "compressed-overview.glb");
+            compressor.Compress(overview, compressed);
+            File.Move(compressed, overview, overwrite: true);
+            root = root with
+            {
+                Bytes = new FileInfo(overview).Length
+            };
+        }
 
         var comparison = detailTile == null ? null : WriteComparison(store, run, directory, textured, region, root, detailTile, mesh, scene, corrections, cancellation);
 
@@ -102,8 +107,8 @@ internal sealed class GuideTileExporter : IGuideTileExporter
         });
     }
 
-    private GuideTileNode BakeTiles(IProjectStore store, ProjectData project, ReconstructionScene scene,
-        string directory, string scratch, Surface mesh, GuideTileRegion region, GuideTileNode tile,
+    private TileNode BakeTiles(IProjectStore store, ProjectData project, ReconstructionScene scene,
+        string directory, string scratch, Surface mesh, TileRegion region, TileNode tile,
         List<int> faces, V3[] corrections, int level, int leafTextureSize, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -113,10 +118,10 @@ internal sealed class GuideTileExporter : IGuideTileExporter
             List<int>[] quadrants = [[], [], [], []];
             foreach (var face in faces)
             {
-                quadrants[GuideTileGeometry.Quadrant(mesh, face, region)].Add(face);
+                quadrants[TileGeometry.Quadrant(mesh, face, region)].Add(face);
             }
 
-            var children = new GuideTileNode[tile.Children.Count];
+            var children = new TileNode[tile.Children.Count];
             if (level == 0)
             {
                 var workers = new ParallelOptions
@@ -139,7 +144,7 @@ internal sealed class GuideTileExporter : IGuideTileExporter
                 }
             }
 
-            GuideTileNode BakeChild(int index, ProjectData childProject, string childScratch)
+            TileNode BakeChild(int index, ProjectData childProject, string childScratch)
             {
                 var child = tile.Children[index];
                 var quadrant = child.Id[^1] - '0';
@@ -164,7 +169,7 @@ internal sealed class GuideTileExporter : IGuideTileExporter
             return tile;
         }
 
-        var patch = GuideTileGeometry.Extract(mesh, faces);
+        var patch = TileGeometry.Extract(mesh, faces);
         var atlas = Path.Combine(scratch, "atlas.jpg");
         var isSector = level == 1;
         project.Settings.TextureSize = isSector && !isLeaf ? Math.Min(2048, leafTextureSize) : leafTextureSize;
@@ -193,17 +198,17 @@ internal sealed class GuideTileExporter : IGuideTileExporter
         };
     }
 
-    private GuideTileNode WriteTile(string directory, TexturedRunMesh source, TextureResult texture,
-        string id, int level, int depth, GuideTileRegion region, List<int> faceIds, CancellationToken cancellation)
+    private TileNode WriteTile(string directory, TexturedRunMesh source, TextureResult texture,
+        string id, int level, int depth, TileRegion region, List<int> faceIds, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        var children = new List<GuideTileNode>();
+        var children = new List<TileNode>();
         if (level < depth && faceIds.Count >= 256)
         {
             List<int>[] quadrants = [[], [], [], []];
             foreach (var face in faceIds)
             {
-                quadrants[GuideTileGeometry.Quadrant(source.Surface, face, region)].Add(face);
+                quadrants[TileGeometry.Quadrant(source.Surface, face, region)].Add(face);
             }
 
             for (var index = 0; index < quadrants.Length; index++)
@@ -217,8 +222,8 @@ internal sealed class GuideTileExporter : IGuideTileExporter
         }
 
         var uvs = new List<double[]>();
-        var surface = GuideTileGeometry.Extract(source.Surface, faceIds, source.Uvs, uvs);
-        var bounds = GuideTileGeometry.Bounds(surface);
+        var surface = TileGeometry.Extract(source.Surface, faceIds, source.Uvs, uvs);
+        var bounds = TileGeometry.Bounds(surface);
         var desiredSize = Math.Min(2048, 512 << level);
         var variant = texture.Variants.Where(variant => variant.Size < texture.Size &&
                 File.Exists(Path.Combine(Path.GetDirectoryName(source.Atlas)!, variant.File)))
@@ -243,7 +248,7 @@ internal sealed class GuideTileExporter : IGuideTileExporter
 
         var uri = id + ".glb";
         var bytes = WriteGlb(directory, uri, surface, uvs, atlas);
-        return new GuideTileNode(id, uri, bounds, error, surface.Faces.Count, bytes, children);
+        return new TileNode(id, uri, bounds, error, surface.Faces.Count, bytes, children);
     }
 
     private Surface BuildProxy(Surface surface, int target, List<double[]> uvs, List<double[]> outputUvs,
@@ -253,10 +258,10 @@ internal sealed class GuideTileExporter : IGuideTileExporter
         if (surface.Faces.Count <= groupFaceLimit)
         {
             return simplifier.ReduceTextured(surface, target, uvs,
-                GuideTileGeometry.BoundaryVertices(surface), outputUvs, cancellation);
+                TileGeometry.BoundaryVertices(surface), outputUvs, cancellation);
         }
 
-        var groups = GuideTileGeometry.ReductionGroups(surface, groupFaceLimit, cancellation);
+        var groups = TileGeometry.ReductionGroups(surface, groupFaceLimit, cancellation);
         var groupSurfaces = new Surface[groups.Count];
         var groupUvs = new List<double[]>[groups.Count];
         var workers = new ParallelOptions
@@ -268,11 +273,11 @@ internal sealed class GuideTileExporter : IGuideTileExporter
         Parallel.For(0, groups.Count, workers, index =>
         {
             var localUvs = new List<double[]>();
-            var group = GuideTileGeometry.Extract(surface, groups[index], uvs, localUvs);
+            var group = TileGeometry.Extract(surface, groups[index], uvs, localUvs);
             var groupTarget = Math.Max(4, (int)((long)target * group.Faces.Count / surface.Faces.Count));
             var reducedUvs = new List<double[]>();
             groupSurfaces[index] = simplifier.ReduceTextured(group, groupTarget, localUvs,
-                GuideTileGeometry.BoundaryVertices(group), reducedUvs, cancellation);
+                TileGeometry.BoundaryVertices(group), reducedUvs, cancellation);
             groupUvs[index] = reducedUvs;
         });
 
@@ -302,7 +307,7 @@ internal sealed class GuideTileExporter : IGuideTileExporter
         corrections.Length == 0 ? default : corrections[faces[corner / 3] * 3 + corner % 3];
 
     private object WriteComparison(IProjectStore store, RunData run, string directory, TexturedRunMesh textured,
-        GuideTileRegion region, GuideTileNode root, string id, Surface mesh, ReconstructionScene scene,
+        TileRegion region, TileNode root, string id, Surface mesh, ReconstructionScene scene,
         V3[] corrections, CancellationToken cancellation)
     {
         var tile = root;
@@ -325,8 +330,8 @@ internal sealed class GuideTileExporter : IGuideTileExporter
         }
 
         var patchFaces = Enumerable.Range(0, mesh.Faces.Count)
-            .Where(face => GuideTileGeometry.BelongsTo(mesh, face, region, steps)).ToList();
-        var patch = GuideTileGeometry.Extract(mesh, patchFaces);
+            .Where(face => TileGeometry.BelongsTo(mesh, face, region, steps)).ToList();
+        var patch = TileGeometry.Extract(mesh, patchFaces);
         if (patch.Faces.Count == 0 || patch.SourceImages.Count != patch.Faces.Count ||
             patch.SourceImages.All(string.IsNullOrEmpty))
         {
@@ -336,8 +341,8 @@ internal sealed class GuideTileExporter : IGuideTileExporter
         var project = json.Clone(run.Snapshot);
         var hdUvs = new List<double[]>();
         var hdFaces = Enumerable.Range(0, textured.Surface.Faces.Count)
-            .Where(face => GuideTileGeometry.BelongsTo(textured.Surface, face, region, steps));
-        var hdPatch = GuideTileGeometry.Extract(textured.Surface, hdFaces, textured.Uvs, hdUvs);
+            .Where(face => TileGeometry.BelongsTo(textured.Surface, face, region, steps));
+        var hdPatch = TileGeometry.Extract(textured.Surface, hdFaces, textured.Uvs, hdUvs);
         const string hdUri = "comparison-hd.glb";
         WriteGlb(directory, hdUri, hdPatch, hdUvs, textured.Atlas);
         var variants = new List<object>

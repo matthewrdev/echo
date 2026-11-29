@@ -1,11 +1,11 @@
 using Echo.Geometry;
 using Echo.Models;
 
-namespace Echo.Pipeline.Exporting;
+namespace Echo.Tiling;
 
-internal static class GuideTileGeometry
+public static class TileGeometry
 {
-    public static bool BelongsTo(Surface surface, int face, GuideTileRegion region, IEnumerable<int> steps)
+    public static bool BelongsTo(Surface surface, int face, TileRegion region, IEnumerable<int> steps)
     {
         foreach (var step in steps)
         {
@@ -20,7 +20,7 @@ internal static class GuideTileGeometry
         return true;
     }
 
-    public static int Quadrant(Surface surface, int face, GuideTileRegion region)
+    public static int Quadrant(Surface surface, int face, TileRegion region)
     {
         var triangle = surface.Faces[face];
         var a = surface.Vertices[triangle[0]];

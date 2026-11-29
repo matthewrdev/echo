@@ -6,6 +6,7 @@ using Echo.Models;
 using Echo.Projects;
 using Echo.Storage.Artifacts;
 using Echo.Texturing;
+using Echo.Pipeline.Tiles;
 
 namespace Echo.Pipeline.Exporting;
 
@@ -22,11 +23,12 @@ public sealed class RunExchangeService : IRunExchangeService
     private readonly ILasWriter las;
     private readonly ISurveyCloudWriter survey;
     private readonly IPrintMeshWriter print;
-    private readonly IGuideTileExporter guideTiles;
+    private readonly ITileExporter tiles;
+    private readonly ITilePackageWriter tilePackages;
 
     public RunExchangeService(IJsonCodec json, IBulkArtifactStore bulk, ICloudBuilder clouds, IGlbWriter glb, IGlbCompressor glbCompressor,
         IMeshExchangeWriter mesh, IFileOperations files, IPointCloudExchangeWriter cloud, ILasWriter las,
-        ISurveyCloudWriter survey, IPrintMeshWriter print, IGuideTileExporter guideTiles)
+        ISurveyCloudWriter survey, IPrintMeshWriter print, ITileExporter tiles, ITilePackageWriter tilePackages)
     {
         this.json = json;
         this.bulk = bulk;
@@ -39,19 +41,36 @@ public sealed class RunExchangeService : IRunExchangeService
         this.las = las;
         this.survey = survey;
         this.print = print;
-        this.guideTiles = guideTiles;
+        this.tiles = tiles;
+        this.tilePackages = tilePackages;
     }
 
-    public RunExchangeResult ExportGuideTiles(IProjectStore store, string runId, string destination, int depth, string? detailTile, int leafTextureSize,
+    public RunExchangeResult ExportTiles(IProjectStore store, string runId, string destination, int depth, string? detailTile, int leafTextureSize,
         CancellationToken cancellation)
     {
         var run = store.GetRun(runId);
         return WritePackage(store, run, destination, directory =>
         {
             using var session = OpenSession();
+            var texturePath = run.Artifacts.GetValueOrDefault("texture");
+            var hasProcessedTiles = texturePath != null && File.Exists(store.PathFor(texturePath + "/tiles.json"));
+            if (hasProcessedTiles)
+            {
+                var settings = run.Snapshot.Settings;
+                var changedOutput = depth != settings.LodDepth || leafTextureSize != settings.LodTextureSize || detailTile != null;
+                if (changedOutput)
+                {
+                    throw new EchoException("This run contains processed LOD tiles. Change processing settings and run again to change their depth or texture resolution.", 2);
+                }
+
+                tilePackages.Write(store, texturePath!, directory, session, settings.ExportValidate, cancellation);
+                WriteGeoreference(store, run, directory);
+                return;
+            }
+
             var textured = ReadTexturedMesh(store, run, session);
             var metadata = json.Read<TextureResult>(Artifact(store, run, "texture", "texture.json", "Texture"));
-            guideTiles.Write(store, run, directory, textured, metadata, session, depth, detailTile, leafTextureSize, cancellation);
+            tiles.Write(store, run, directory, textured, metadata, session, depth, detailTile, leafTextureSize, cancellation);
             cancellation.ThrowIfCancellationRequested();
             WriteGeoreference(store, run, directory);
         });

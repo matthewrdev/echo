@@ -48,19 +48,25 @@ struct ProcessingImpact {
             || old.fusionIslandMode != new.fusionIslandMode
             || old.fusionIslandMinimumSizePercent != new.fusionIslandMinimumSizePercent
         if fusion { return .fusion }
+        let tileGeometry =
+            old.processingKind != new.processingKind
+            || (old.processingKind == .lod
+                && (old.lodDepth != new.lodDepth || old.effectiveLodTriangleBudgets != new.effectiveLodTriangleBudgets))
         let mesh =
-            old.optimiseVegetation != new.optimiseVegetation
+            tileGeometry || old.optimiseVegetation != new.optimiseVegetation
             || old.vegetationMeshToleranceMultiplier != new.vegetationMeshToleranceMultiplier
             || old.faceLimit != new.faceLimit || old.meshIslandMode != new.meshIslandMode
             || old.meshCompleteSurface != new.meshCompleteSurface
             || old.meshCloseHull != new.meshCloseHull
             || old.meshIslandMinimumAreaPercent != new.meshIslandMinimumAreaPercent
         if mesh { return .mesh }
+        let tileTextures = old.processingKind == .lod && old.lodTextureSize != new.lodTextureSize
         let texture =
-            (old.colourGrade ?? ColourGrade()) != (new.colourGrade ?? ColourGrade())
+            tileTextures || (old.colourGrade ?? ColourGrade()) != (new.colourGrade ?? ColourGrade())
             || old.texturePriority != new.texturePriority
             || old.vegetationTextureScale != new.vegetationTextureScale
-            || old.textureSize != new.textureSize || old.textureJpegQuality != new.textureJpegQuality
+            || (old.processingKind == .model && old.textureSize != new.textureSize)
+            || old.textureJpegQuality != new.textureJpegQuality
             || old.textureChartFaces != new.textureChartFaces || old.textureChartAngle != new.textureChartAngle
             || old.textureSeamBlendPixels != new.textureSeamBlendPixels
             || old.textureColourEnhancement != new.textureColourEnhancement

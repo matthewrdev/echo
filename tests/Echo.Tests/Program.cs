@@ -116,6 +116,7 @@ provider.GetRequiredService<ImageProjectionTests>().Run(scaleTests);
 provider.GetRequiredService<RunScriptingTests>().Run(scaleTests);
 provider.GetRequiredService<ColourGradingTests>().Run(scaleTests);
 provider.GetRequiredService<ColourGradingPipelineTests>().Run(scaleTests);
+provider.GetRequiredService<LodProcessingTests>().Run(scaleTests);
 provider.GetRequiredService<ReconstructionValidationTests>().Run(scaleTests);
 if (args.Contains("--validation", StringComparer.Ordinal))
 {

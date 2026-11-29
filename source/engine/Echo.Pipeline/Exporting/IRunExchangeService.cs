@@ -5,7 +5,7 @@ namespace Echo.Pipeline.Exporting;
 
 public interface IRunExchangeService
 {
-    RunExchangeResult ExportGuideTiles(IProjectStore store, string runId, string destination, int depth, string? detailTile, int leafTextureSize,
+    RunExchangeResult ExportTiles(IProjectStore store, string runId, string destination, int depth, string? detailTile, int leafTextureSize,
         CancellationToken cancellation);
 
     RunExchangeResult ExportMesh(IProjectStore store, string runId, string destination, MeshExportFormat format, double? sizeMillimetres = null);

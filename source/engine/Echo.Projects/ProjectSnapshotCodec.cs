@@ -9,6 +9,8 @@ public sealed class ProjectSnapshotCodec
     private const uint Magic = 0x31525045; // EPR1
     private const uint GpsPolygonMagic = 0x32525045; // EPR2
     private const uint CameraAccuracyMagic = 0x33525045; // EPR3
+    private const uint LodMagic = 0x34525045; // EPR4
+    private const uint LodBudgetMagic = 0x35525045; // EPR5
     private readonly PhotoRecordCodec photos = new();
 
     public ProjectData Read(string path)
@@ -16,7 +18,7 @@ public sealed class ProjectSnapshotCodec
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         using var reader = new BinaryReader(stream);
         var magic = reader.ReadUInt32();
-        if (magic is not (Magic or GpsPolygonMagic or CameraAccuracyMagic))
+        if (magic is not (Magic or GpsPolygonMagic or CameraAccuracyMagic or LodMagic or LodBudgetMagic))
         {
             throw new InvalidDataException("Unsupported project snapshot.");
         }
@@ -37,12 +39,12 @@ public sealed class ProjectSnapshotCodec
             project.StageRevisions.Add(reader.ReadString(), reader.ReadString());
         }
 
-        if (magic is GpsPolygonMagic or CameraAccuracyMagic)
+        if (magic is GpsPolygonMagic or CameraAccuracyMagic or LodMagic or LodBudgetMagic)
         {
             project.Settings.GpsPolygons = GpsPolygonCodec.Read(reader);
         }
 
-        if (magic == CameraAccuracyMagic)
+        if (magic is CameraAccuracyMagic or LodMagic or LodBudgetMagic)
         {
             var count = reader.ReadCount();
             var hints = project.Hints.ToDictionary(hint => hint.Id, StringComparer.Ordinal);
@@ -51,6 +53,24 @@ public sealed class ProjectSnapshotCodec
                 var id = reader.ReadString();
                 hints[id].VerticalUncertaintyMetres = reader.ReadDouble();
             }
+        }
+
+        if (magic is LodMagic or LodBudgetMagic)
+        {
+            project.Settings.ProcessingKind = reader.ReadBoolean() ? ProcessingKind.Lod : ProcessingKind.Model;
+            project.Settings.LodDepth = reader.ReadInt32();
+            project.Settings.LodTextureSize = reader.ReadInt32();
+        }
+
+        if (magic == LodBudgetMagic)
+        {
+            var count = reader.ReadInt32();
+            if (count is < 0 or > 5)
+            {
+                throw new InvalidDataException("Invalid LOD level budget count.");
+            }
+
+            project.Settings.LodTriangleBudgets = Enumerable.Range(0, count).Select(_ => reader.ReadInt32()).ToList();
         }
 
         if (stream.Position != stream.Length)
@@ -67,7 +87,10 @@ public sealed class ProjectSnapshotCodec
         var polygons = project.Settings.GpsPolygons;
         var hasPolygons = polygons is { Count: > 0 };
         var accuracyHints = project.Hints.Where(hint => hint.VerticalUncertaintyMetres.HasValue).ToArray();
-        writer.Write(accuracyHints.Length > 0 ? CameraAccuracyMagic : hasPolygons ? GpsPolygonMagic : Magic);
+        var hasLodBudgets = project.Settings.LodTriangleBudgets != null;
+        var hasLodSettings = hasLodBudgets || project.Settings.ProcessingKind == ProcessingKind.Lod || project.Settings.LodDepth != 2
+            || project.Settings.LodTextureSize != 2048;
+        writer.Write(hasLodBudgets ? LodBudgetMagic : hasLodSettings ? LodMagic : accuracyHints.Length > 0 ? CameraAccuracyMagic : hasPolygons ? GpsPolygonMagic : Magic);
         writer.Write(project.SchemaVersion);
         writer.Write(project.Id);
         writer.Write(project.Name);
@@ -82,18 +105,31 @@ public sealed class ProjectSnapshotCodec
             writer.Write(pair.Value);
         }
 
-        if (hasPolygons || accuracyHints.Length > 0)
+        var needsPolygons = hasPolygons || accuracyHints.Length > 0 || hasLodSettings;
+        if (needsPolygons)
         {
             GpsPolygonCodec.Write(writer, polygons ?? []);
         }
 
-        if (accuracyHints.Length > 0)
+        if (accuracyHints.Length > 0 || hasLodSettings)
         {
             writer.WriteCollection(accuracyHints, hint =>
             {
                 writer.Write(hint.Id);
                 writer.Write(hint.VerticalUncertaintyMetres!.Value);
             });
+        }
+
+        if (hasLodSettings)
+        {
+            writer.Write(project.Settings.ProcessingKind == ProcessingKind.Lod);
+            writer.Write(project.Settings.LodDepth);
+            writer.Write(project.Settings.LodTextureSize);
+        }
+
+        if (hasLodBudgets)
+        {
+            writer.WriteCollection(project.Settings.LodTriangleBudgets!, budget => writer.Write(budget));
         }
     }
 }

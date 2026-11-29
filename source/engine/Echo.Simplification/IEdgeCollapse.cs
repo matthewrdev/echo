@@ -6,6 +6,9 @@ namespace Echo.Simplification;
 
 public interface IEdgeCollapse
 {
+    Surface ReduceWithLockedVertices(Surface sourceMesh, int targetFaceCount, IReadOnlyList<bool> lockedVertices,
+        CancellationToken cancellation, WorkBuffers? work = null);
+
     Surface ReduceTextured(Surface sourceMesh, int targetFaceCount, IList<double[]> uvs,
         IReadOnlyList<bool> lockedVertices, IList<double[]> outputUvs, CancellationToken cancellation);
 

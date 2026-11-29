@@ -9,6 +9,7 @@ using Echo.Meshing;
 using Echo.Models;
 using Echo.Pipeline.Exporting;
 using Echo.Pipeline.Runs;
+using Echo.Pipeline.Tiles;
 using Echo.SceneSemantics;
 using Echo.Simplification;
 using Echo.SurfaceCompletion;
@@ -25,6 +26,7 @@ public sealed class MeshStage : IPipelineStage
     private readonly ISurfaceReconstructor surfaceReconstructor;
     private readonly ISurfaceDetailRefitter detailRefitter;
     private readonly IComputeService? compute;
+    private readonly ITileMeshProcessing tiles;
 
     public MeshStage(IFileOperations fileOperations,
         IJsonCodec jsonCodec,
@@ -33,6 +35,7 @@ public sealed class MeshStage : IPipelineStage
         IPlyWriter plyWriter,
         ISurfaceReconstructor surfaceReconstructor,
         ISurfaceDetailRefitter detailRefitter,
+        ITileMeshProcessing tiles,
         IComputeService? compute = null)
     {
         this.fileOperations = fileOperations;
@@ -43,6 +46,7 @@ public sealed class MeshStage : IPipelineStage
         this.surfaceReconstructor = surfaceReconstructor;
         this.detailRefitter = detailRefitter;
         this.compute = compute;
+        this.tiles = tiles;
     }
 
     public string Name => "mesh";
@@ -82,6 +86,16 @@ public sealed class MeshStage : IPipelineStage
             ["meshIslandMode"] = project.Settings.MeshIslandMode,
             ["meshIslandMinimumAreaPercent"] = project.Settings.MeshIslandMinimumAreaPercent
         };
+        var tiled = project.Settings.ProcessingKind == ProcessingKind.Lod;
+        var faceLimit = project.Settings.FaceLimit;
+        if (tiled)
+        {
+            meshInputs["processingKind"] = ProcessingKind.Lod;
+            meshInputs["tileGeometryVersion"] = 2;
+            meshInputs["lodTriangleBudgets"] = LodTriangleBudgets.Resolve(project.Settings.LodDepth, faceLimit, project.Settings.LodTriangleBudgets);
+            meshInputs["lodDepth"] = project.Settings.LodDepth;
+        }
+
         var meshPath = context.Build("mesh", GpsCropFingerprint.Apply(meshInputs, project.Settings.GpsPolygons), dir =>
                 {
                     var progress = new MeshProgress(project.Settings, update => context.ReportOperation(Name, update));
@@ -100,13 +114,18 @@ public sealed class MeshStage : IPipelineStage
                     var extractedFaces = extracted.Faces.Count;
                     var detailTolerance = volume.VoxelSize * .15;
                     progress.Begin(MeshPhase.SimplifyGeometry);
-                    var reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(extracted, project.Settings.FaceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
+                    var reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(extracted, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
                     progress.Begin(MeshPhase.RepairObservedHoles);
                     meshBuilder.FillHoles(project, scene, maps, reduced, volume.VoxelSize, cancellation, context.Work, progress.Report, depthContext);
                     reduced = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(reduced, depthContext.Crop, cancellation, work));
-                    if (reduced.Faces.Count > project.Settings.FaceLimit)
+                    if (reduced.Faces.Count > faceLimit)
                     {
-                        reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, project.Settings.FaceLimit, cancellation, work: work, progress: progress.Report));
+                        reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
+                    }
+
+                    if (tiled)
+                    {
+                        RequireWorkingMeshBudget(reduced, faceLimit);
                     }
 
                     progress.Begin(MeshPhase.CompleteSurface);
@@ -141,7 +160,7 @@ public sealed class MeshStage : IPipelineStage
                         context.ReportProgress(Name, "Restoring observed detail on the completed surface…");
                         supported = completionBuffers.Replace(work => detailRefitter.Refit(supported, observed, volume.VoxelSize * 6.5, cancellation, work));
                         context.ReportProgress(Name, "Adapting the completed surface to its geometric detail…");
-                        reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(supported, project.Settings.FaceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
+                        reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(supported, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
                         if (!project.Settings.MeshCloseHull)
                         {
                             context.ReportProgress(Name, "Checking completed surfaces against observed empty space…");
@@ -153,12 +172,22 @@ public sealed class MeshStage : IPipelineStage
                     }
 
                     context.ReportProgress(Name, "Repairing bounded enclosed holes after visibility cleanup…");
+                    if (tiled)
+                    {
+                        RequireWorkingMeshBudget(reduced, faceLimit);
+                    }
+
                     progress.Begin(MeshPhase.RepairFinalHoles);
                     var finalRepair = meshBuilder.RepairFinalHoles(project, scene, maps, reduced, volume.VoxelSize, cancellation, context.Work, progress.Report, depthContext);
                     context.ReportProgress(Name, $"Closed {finalRepair.RepairedHoles:N0} bounded holes with {finalRepair.AddedFaces:N0} triangles.");
-                    if (reduced.Faces.Count > project.Settings.FaceLimit)
+                    if (reduced.Faces.Count > faceLimit)
                     {
-                        reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, project.Settings.FaceLimit, cancellation, work: work, progress: progress.Report));
+                        reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
+                    }
+
+                    if (tiled)
+                    {
+                        RequireWorkingMeshBudget(reduced, faceLimit);
                     }
 
                     var vegetationRemovedFaces = 0;
@@ -217,6 +246,11 @@ public sealed class MeshStage : IPipelineStage
                     }
 
                     progress.Begin(MeshPhase.SaveMesh);
+                    if (tiled)
+                    {
+                        tiles.Write(context, dir, mesh, maps, depthContext);
+                    }
+
                     fileOperations.AtomicData(Path.Combine(dir, "mesh.json"), mesh, cancellation);
                     plyWriter.Write(Path.Combine(dir, "mesh.ply"), mesh.Vertices, mesh.Faces);
                     fileOperations.AtomicJson(Path.Combine(dir, "mesh.report.json"), new
@@ -229,6 +263,7 @@ public sealed class MeshStage : IPipelineStage
                         inferredColourFaces = photographCoverage.InferredFaces,
                         photographCoverage,
                         requestedFaceLimit = project.Settings.FaceLimit,
+                        faceLimitScope = "whole model",
                         volume.VoxelSize,
                         detailTolerance,
                         completed,
@@ -265,4 +300,13 @@ public sealed class MeshStage : IPipelineStage
                 }, sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
         context.Publish("mesh", meshPath);
     }
+
+    private void RequireWorkingMeshBudget(Surface surface, int budget)
+    {
+        if (surface.Faces.Count > budget)
+        {
+            throw new EchoException($"The working mesh has {surface.Faces.Count:N0} triangles after simplification, exceeding its {budget:N0} triangle budget. Increase the working mesh budget or reduce the reconstruction region before generating LOD.", 5);
+        }
+    }
+
 }

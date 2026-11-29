@@ -3,6 +3,52 @@ import XCTest
 @testable import EchoDesktop
 
 final class ProcessingSettingsTests: XCTestCase {
+    func testLodDefaultsRoundTripAndProcessingImpact() throws {
+        let original = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(original.processingKind, .model)
+        XCTAssertEqual(original.lodDepth, 2)
+        XCTAssertEqual(original.lodTextureSize, 2048)
+        var enabled = original
+        enabled.processingKind = .lod
+        let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(enabled))
+        XCTAssertEqual(restored.processingKind, .lod)
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: original, to: restored), .mesh)
+        var depth = enabled
+        depth.lodDepth = 3
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: enabled, to: depth), .mesh)
+        var resolution = enabled
+        resolution.lodTextureSize = 1024
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: enabled, to: resolution), .texture)
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: enabled, to: original), .mesh)
+    }
+
+    func testLegacyLodSettingsMigrateToProcessingKind() throws {
+        let legacy = Data(#"{"exportLod":true,"exportLodDepth":4,"exportLodTextureSize":4096}"#.utf8)
+        let settings = try JSONDecoder().decode(ProcessingSettings.self, from: legacy)
+        XCTAssertEqual(settings.processingKind, .lod)
+        XCTAssertEqual(settings.lodDepth, 4)
+        XCTAssertEqual(settings.lodTextureSize, 4096)
+        let encoded = try XCTUnwrap(String(data: JSONEncoder().encode(settings), encoding: .utf8))
+        XCTAssertFalse(encoded.contains("exportLod"))
+        let both = Data(#"{"processingKind":"model","exportLod":true,"lodDepth":2,"exportLodDepth":4}"#.utf8)
+        let canonical = try JSONDecoder().decode(ProcessingSettings.self, from: both)
+        XCTAssertEqual(canonical.processingKind, .model)
+        XCTAssertEqual(canonical.lodDepth, 2)
+    }
+
+    func testLodLevelBudgetsRoundTripAndInvalidateMesh() throws {
+        var original = ProcessingSettings()
+        original.processingKind = .lod
+        XCTAssertEqual(original.effectiveLodTriangleBudgets, [125_000, 500_000, 2_000_000])
+        var changed = original
+        changed.lodTriangleBudgets = [200_000, 600_000, 1_500_000]
+        let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(changed))
+        XCTAssertEqual(restored.effectiveLodTriangleBudgets, changed.effectiveLodTriangleBudgets)
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: original, to: restored), .mesh)
+        changed.lodDepth = 3
+        XCTAssertEqual(changed.effectiveLodTriangleBudgets, [200_000, 600_000, 1_500_000, 2_000_000])
+    }
+
     func testDefaultsMatchReviewedScanQualitySettings() throws {
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

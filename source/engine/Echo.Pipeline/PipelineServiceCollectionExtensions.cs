@@ -12,6 +12,8 @@ using Echo.Pipeline.Meshes;
 using Echo.Pipeline.Runs;
 using Echo.Pipeline.Semantics;
 using Echo.Pipeline.Texture;
+using Echo.Pipeline.Tiles;
+using Echo.Tiling;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Echo.Pipeline;
@@ -27,7 +29,11 @@ public static class PipelineServiceCollectionExtensions
         services.AddSingleton<ICliffRecoveryArtifacts, CliffRecoveryArtifacts>();
         services.AddSingleton<IFeatureSetCacheFactory, FeatureSetCacheFactory>();
         services.AddSingleton<IGisExportService, GisExportService>();
-        services.AddSingleton<IGuideTileExporter, GuideTileExporter>();
+        services.AddSingleton<ITileExporter, TileExporter>();
+        services.AddSingleton<ITileBuilder, TileBuilder>();
+        services.AddSingleton<ITileMeshProcessing, TileMeshProcessing>();
+        services.AddSingleton<ITileTextureProcessing, TileTextureProcessing>();
+        services.AddSingleton<ITilePackageWriter, TilePackageWriter>();
         services.AddSingleton<IImagePairSelector, ImagePairSelector>();
         services.AddSingleton<IImageWorkPlanner, ImageWorkPlanner>();
         services.AddSingleton<IOrderedWorkExecutor, OrderedWorkExecutor>();

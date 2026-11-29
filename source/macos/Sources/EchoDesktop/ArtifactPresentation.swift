@@ -15,4 +15,5 @@ struct ArtifactPresentation {
     var cameraInspection: CameraInspectionData?
     var metricScale = false
     var fusion: FusionPresentationInfo?
+    var lod: TileScene?
 }

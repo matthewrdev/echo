@@ -58,6 +58,11 @@ struct Artifact3DViewer: View {
                     }
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).padding(10)
                 }
+                .overlay(alignment: .topLeading) {
+                    if let lod = presentation.lod {
+                        TileControls(lod: lod).padding(10)
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     VStack(alignment: .trailing, spacing: 10) {
                         SceneViewControls(

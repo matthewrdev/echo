@@ -44,6 +44,9 @@ struct SceneViewport: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: ArtifactSceneView, coordinator: ()) {
+        view.renderObserver.lod?.stop()
+        view.renderObserver.lod = nil
+        view.isPlaying = false
         view.delegate = nil
         view.cropBrush.cancel(in: view)
         view.cropHandles.update(in: view, regions: [], selectedID: nil, changed: nil)
@@ -54,6 +57,12 @@ struct SceneViewport: NSViewRepresentable {
     }
 
     func updateNSView(_ view: ArtifactSceneView, context: Context) {
+        if view.renderObserver.lod !== presentation.lod {
+            view.renderObserver.lod?.stop()
+            view.renderObserver.lod = presentation.lod
+            presentation.lod?.activate()
+        }
+        view.isPlaying = presentation.lod != nil
         if view.scene !== presentation.scene {
             let sameCoordinateFrame = view.artifactMetricScale == presentation.metricScale
             let preserveCamera =

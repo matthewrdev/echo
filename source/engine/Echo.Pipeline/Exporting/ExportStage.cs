@@ -2,6 +2,7 @@ using Echo.Export;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Runs;
+using Echo.Pipeline.Tiles;
 using Echo.Texturing;
 
 namespace Echo.Pipeline.Exporting;
@@ -11,12 +12,14 @@ public sealed class ExportStage : IPipelineStage
     private readonly IFileOperations fileOperations;
     private readonly IJsonCodec jsonCodec;
     private readonly IGlbWriter glbWriter;
+    private readonly ITilePackageWriter tiles;
 
-    public ExportStage(IFileOperations fileOperations, IJsonCodec jsonCodec, IGlbWriter glbWriter)
+    public ExportStage(IFileOperations fileOperations, IJsonCodec jsonCodec, IGlbWriter glbWriter, ITilePackageWriter tiles)
     {
         this.fileOperations = fileOperations;
         this.jsonCodec = jsonCodec;
         this.glbWriter = glbWriter;
+        this.tiles = tiles;
     }
 
     public string Name => "export";
@@ -33,14 +36,20 @@ public sealed class ExportStage : IPipelineStage
         var texture = context.Artifact("texture");
         var cloudPath = context.Artifact("cloud");
         var fusionPath = context.Artifact("fusion");
-        var export = context.Build("export", new Dictionary<string, object?>
+        var inputs = new Dictionary<string, object?>
         {
             ["descriptionVersion"] = 4,
             ["texture"] = texture,
             ["meshPath"] = meshPath,
             ["alignment"] = alignment,
             ["exportValidate"] = project.Settings.ExportValidate
-        }, dir =>
+        };
+        if (project.Settings.ProcessingKind == ProcessingKind.Lod)
+        {
+            inputs["tilePackageVersion"] = 1;
+        }
+
+        var export = context.Build("export", inputs, dir =>
                 {
                     var tex = jsonCodec.Read<TextureResult>(store.PathFor(texture + "/texture.json"));
                     var surface = context.ReadData<Surface>(store.PathFor(tex.MeshFile == null
@@ -80,6 +89,11 @@ public sealed class ExportStage : IPipelineStage
                     if (project.Settings.ExportValidate)
                     {
                         glbWriter.Inspect(Path.Combine(dir, "cliff.glb"));
+                    }
+
+                    if (project.Settings.ProcessingKind == ProcessingKind.Lod)
+                    {
+                        tiles.Write(store, texture, Path.Combine(dir, "lod"), context.Data, project.Settings.ExportValidate, context.Cancellation);
                     }
                 }, sources: [texture, meshPath, alignment, cloudPath, fusionPath]);
         context.Publish("export", export);

@@ -3,6 +3,7 @@ using Echo.Compute;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Runs;
+using Echo.Pipeline.Tiles;
 using Echo.Texturing.Layout;
 using Echo.Texturing;
 
@@ -13,16 +14,18 @@ public sealed class TextureStage : IPipelineStage
     private readonly IFileOperations fileOperations;
     private readonly IJsonCodec jsonCodec;
     private readonly ITextureBaker textureBaker;
+    private readonly ITileTextureProcessing tiles;
     private readonly ITextureLayoutPlanner layoutPlanner;
     private readonly ITextureLayoutStore layouts;
     private readonly ITexturePlacementAccelerator[] packingAccelerators;
 
     public TextureStage(IFileOperations fileOperations, IJsonCodec jsonCodec, ITextureBaker textureBaker,
-        ITextureLayoutPlanner layoutPlanner, ITextureLayoutStore layouts, IEnumerable<ITexturePlacementAccelerator> packingAccelerators)
+        ITextureLayoutPlanner layoutPlanner, ITextureLayoutStore layouts, IEnumerable<ITexturePlacementAccelerator> packingAccelerators, ITileTextureProcessing tiles)
     {
         this.fileOperations = fileOperations;
         this.jsonCodec = jsonCodec;
         this.textureBaker = textureBaker;
+        this.tiles = tiles;
         this.layoutPlanner = layoutPlanner;
         this.layouts = layouts;
         this.packingAccelerators = packingAccelerators.ToArray();
@@ -33,6 +36,12 @@ public sealed class TextureStage : IPipelineStage
 
     public void Execute(RunContext context)
     {
+        if (context.Run.Snapshot.Settings.ProcessingKind == ProcessingKind.Lod)
+        {
+            tiles.Execute(context);
+            return;
+        }
+
         var project = context.Run.Snapshot;
         var store = context.Store;
         var cancellation = context.Cancellation;

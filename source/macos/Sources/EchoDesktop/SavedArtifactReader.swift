@@ -191,6 +191,9 @@ final class SavedArtifactReader: ArtifactReader {
                     root: root, cameras: reconstruction?.cameras ?? [], photos: photos),
                 metricScale: metricScale())
         case .export:
+            if mode == "LOD" {
+                return try await loadLod(root: root, run: run, folder: folder, metricScale: metricScale())
+            }
             let asset = try glb.read(folder.appendingPathComponent("cliff.glb"))
             let reconstruction = try cameraScene(root: root, run: run)
             let scene = scenes.make(
@@ -318,6 +321,29 @@ final class SavedArtifactReader: ArtifactReader {
                     ? CameraInspectionData(root: root, cameras: reconstruction?.cameras ?? [], photos: photos) : nil,
                 metricScale: reconstruction?.origin != nil && !(reconstruction?.frame.contains("arbitrary") ?? true))
         }
+    }
+
+    private func loadLod(root: URL, run: RunData, folder: URL, metricScale: Bool) async throws -> ArtifactPresentation {
+        let directory = folder.appendingPathComponent("lod")
+        let manifest: TileManifest = try read(directory.appendingPathComponent("guide-tiles.json"))
+        try manifest.validate()
+        let asset = try glb.read(directory.appendingPathComponent(manifest.root.uri))
+        try Task.checkCancellation()
+        let reconstruction = try cameraScene(root: root, run: run)
+        let scene = scenes.make(
+            reconstruction: reconstruction, points: [], photos: run.snapshot.images, root: root,
+            surface: asset.surface, uvs: asset.uvs, texture: asset.image)
+        let lod = await MainActor.run {
+            TileScene(manifest: manifest, directory: directory, scene: scene, glb: glb)
+        }
+        return ArtifactPresentation(
+            title: "LOD",
+            detail:
+                "Saved LOD hierarchy · \(manifest.root.tileCount) tiles · \(manifest.root.maximumLevel) subdivision levels",
+            scene: scene, sceneIdentity: run.id + PipelineStage.export.rawValue,
+            cameraInspection: CameraInspectionData(
+                root: root, cameras: reconstruction?.cameras ?? [], photos: run.snapshot.images),
+            metricScale: metricScale, lod: lod)
     }
 
     private func cameraScene(root: URL, run: RunData) throws -> ReconstructionScene? {

@@ -21,6 +21,59 @@ public sealed class Settings
         get; set;
     }
 
+    private ProcessingKind? processingKind;
+    private int? lodDepth;
+    private int? lodTextureSize;
+
+    public ProcessingKind ProcessingKind
+    {
+        get => processingKind ?? ProcessingKind.Model;
+        set => processingKind = value;
+    }
+
+    public int LodDepth
+    {
+        get => lodDepth ?? 2;
+        set => lodDepth = value;
+    }
+
+    public int LodTextureSize
+    {
+        get => lodTextureSize ?? 2048;
+        set => lodTextureSize = value;
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<int>? LodTriangleBudgets
+    {
+        get; set;
+    }
+
+    // Read the earlier export-only settings without writing them into new configurations.
+    [System.Text.Json.Serialization.JsonPropertyName("exportLod")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LegacyExportLod
+    {
+        get => null;
+        set => processingKind ??= value.HasValue ? value.Value ? ProcessingKind.Lod : ProcessingKind.Model : null;
+    }
+
+    [System.Text.Json.Serialization.JsonPropertyName("exportLodDepth")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? LegacyExportLodDepth
+    {
+        get => null;
+        set => lodDepth ??= value;
+    }
+
+    [System.Text.Json.Serialization.JsonPropertyName("exportLodTextureSize")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? LegacyExportLodTextureSize
+    {
+        get => null;
+        set => lodTextureSize ??= value;
+    }
+
     public ProcessingMemoryMode ProcessingMemoryMode { get; set; } = ProcessingMemoryMode.Paged;
     public int ProcessingMemoryBudgetMb { get; set; } = 0;
     public int ProcessingDiskBudgetMb { get; set; } = 0;
@@ -99,6 +152,21 @@ public sealed class Settings
 
     public void Validate()
     {
+        if (!Enum.IsDefined(ProcessingKind))
+        {
+            throw new EchoException("Unknown processing kind. Choose model or lod.", 2);
+        }
+
+        if (LodDepth is < 1 or > 4 || LodTextureSize is not (1024 or 2048 or 4096))
+        {
+            throw new EchoException("LOD depth must be 1–4 and tile texture size must be 1024, 2048 or 4096.", 2);
+        }
+
+        if (ProcessingKind == ProcessingKind.Lod)
+        {
+            _ = Echo.Models.LodTriangleBudgets.Resolve(LodDepth, FaceLimit, LodTriangleBudgets);
+        }
+
         ColourGrade?.Validate();
         TexturePriority?.Validate();
         GpsPolygonValidation.ValidateAll(GpsPolygons ?? []);

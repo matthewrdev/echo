@@ -30,7 +30,7 @@ public sealed class ExchangeCommand : ICliCommand
             "Export the saved dense cloud. LAZ, COPC, E57 and projected CRS exports use PDAL. LAS/LAZ/COPC support --crs EPSG:4978 or a projected EPSG code when the run has WGS84 ellipsoidal height."),
         new("export guide-tiles",
             "--project PATH export guide-tiles --output NEW_DIRECTORY [--run RUN_ID] [--tile-depth 1..4] [--detail-tile TILE_ID] [--leaf-texture-size PIXELS]",
-            "Export a sparse hierarchy of guide-local GLBs. Bake a unique texture for every sector and leaf. Leaf sizes are 1024, 2048 or 4096 pixels, with 2048 as the default."),
+            "Package saved LOD tiles using the run’s processing settings. Change depth or texture resolution in processing settings and run again. Model runs retain the experimental export-time tiling options (default depth 2, texture size 2048)."),
         new("export images",
             "--project PATH export images --output NEW_DIRECTORY [--run RUN_ID]",
             "Export the saved run's enabled photos. Original files are preferred. photos.json identifies any normalized copies."),
@@ -63,14 +63,14 @@ public sealed class ExchangeCommand : ICliCommand
                 arguments.Options.ContainsKey("size-mm") ? arguments.Number("size-mm") : null),
             "cloud" => exporter.ExportPointCloud(store, run, destination, CloudFormat(format ?? throw new EchoException("--format is required.", 2)), arguments.Get("crs", null)),
             "images" => exporter.ExportImages(store, run, destination),
-            "guide-tiles" => ExportGuideTiles(store, run, destination, arguments),
+            "guide-tiles" => ExportTiles(store, run, destination, arguments),
             _ => throw new EchoException("Use export mesh, export cloud, export images, or export guide-tiles. See export --help.", 2)
         };
         output.Write(result);
         return 0;
     }
 
-    private RunExchangeResult ExportGuideTiles(IProjectStore store, string run, string destination, Arguments arguments)
+    private RunExchangeResult ExportTiles(IProjectStore store, string run, string destination, Arguments arguments)
     {
         using var cancellation = new CancellationTokenSource();
         ConsoleCancelEventHandler cancel = (_, eventArgs) =>
@@ -81,8 +81,10 @@ public sealed class ExchangeCommand : ICliCommand
         Console.CancelKeyPress += cancel;
         try
         {
-            var leafTextureSize = arguments.Int("leaf-texture-size", 2048);
-            return exporter.ExportGuideTiles(store, run, destination, arguments.Int("tile-depth", 2),
+            var settings = store.GetRun(run).Snapshot.Settings;
+            var lod = settings.ProcessingKind == ProcessingKind.Lod;
+            var leafTextureSize = arguments.Int("leaf-texture-size", lod ? settings.LodTextureSize : 2048);
+            return exporter.ExportTiles(store, run, destination, arguments.Int("tile-depth", lod ? settings.LodDepth : 2),
                 arguments.Get("detail-tile", null), leafTextureSize, cancellation.Token);
         }
         finally

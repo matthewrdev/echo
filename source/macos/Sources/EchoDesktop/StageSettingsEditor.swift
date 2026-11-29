@@ -244,7 +244,9 @@ struct StageSettingsEditor: View {
                     )
                     .font(.caption).foregroundStyle(.secondary)
                 }
-                IntegerSettingSlider(title: "Triangle budget", value: $settings.faceLimit, range: 1...10_000_000)
+                IntegerSettingSlider(
+                    title: settings.processingKind == .lod ? "Working mesh triangle budget" : "Triangle budget",
+                    value: $settings.faceLimit, range: 1...10_000_000)
                 Text(
                     "Reduces the reconstructed surface while preserving shape and boundaries. Flat areas use fewer triangles; complex areas retain more. Changing this budget reuses fusion. Topology may prevent reaching very low budgets."
                 ).foregroundStyle(.secondary)
@@ -277,9 +279,11 @@ struct StageSettingsEditor: View {
                     )
                     .font(.caption).foregroundStyle(.secondary)
                 }
-                Picker("Atlas size (px)", selection: $settings.textureSize) {
-                    ForEach([256, 512, 1024, 2048, 4096, 8192], id: \.self) { Text("\($0)").tag($0) }
-                }.pickerStyle(.segmented)
+                if settings.processingKind == .model {
+                    Picker("Atlas size (px)", selection: $settings.textureSize) {
+                        ForEach([256, 512, 1024, 2048, 4096, 8192], id: \.self) { Text("\($0)").tag($0) }
+                    }.pickerStyle(.segmented)
+                }
                 IntegerSettingSlider(
                     title: "Maximum triangles per UV chart", value: $settings.textureChartFaces, range: 16...8192)
                 DecimalSettingSlider(

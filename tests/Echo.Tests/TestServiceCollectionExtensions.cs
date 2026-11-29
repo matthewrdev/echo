@@ -71,6 +71,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<ProcessingEfficiencyTests>();
         services.AddSingleton<ProcessingMetadataTests>();
         services.AddSingleton<ProcessingSettingsTests>();
+        services.AddSingleton<LodProcessingTests>();
         services.AddSingleton<ProcessingTelemetryTests>();
         services.AddSingleton<ProgressivePreviewTests>();
         services.AddSingleton<ProjectInspectionTests>();

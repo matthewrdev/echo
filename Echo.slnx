@@ -33,6 +33,7 @@
     <Project Path="source/engine/Echo.Simplification/Echo.Simplification.csproj" />
     <Project Path="source/engine/Echo.SurfaceCompletion/Echo.SurfaceCompletion.csproj" />
     <Project Path="source/engine/Echo.Texturing/Echo.Texturing.csproj" />
+    <Project Path="source/engine/Echo.Tiling/Echo.Tiling.csproj" />
     <Project Path="source/engine/Echo.Texturing.Metal/Echo.Texturing.Metal.csproj" />
   </Folder>
   <Folder Name="/tests/">
