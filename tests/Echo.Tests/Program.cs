@@ -111,6 +111,7 @@ if (args.Contains("--handoff", StringComparer.Ordinal))
     return scaleTests.Finish();
 }
 provider.GetRequiredService<CommandHelpTests>().Run(scaleTests);
+provider.GetRequiredService<HumanOutputTests>().Run(scaleTests);
 provider.GetRequiredService<ImageProjectionTests>().Run(scaleTests);
 provider.GetRequiredService<RunScriptingTests>().Run(scaleTests);
 provider.GetRequiredService<ColourGradingTests>().Run(scaleTests);

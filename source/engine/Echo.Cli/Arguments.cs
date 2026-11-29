@@ -22,4 +22,13 @@ public sealed class Arguments
     public double Number(string key) => double.Parse(Get(key, null) ?? throw new EchoException($"--{key} is required.", 2), CultureInfo.InvariantCulture);
 
     public bool IsNdjson => Get("events", "") == "ndjson";
+
+    public bool IsHuman
+    {
+        get
+        {
+            var defaultMode = Word(0, "") == "run" && Word(1, "") is "start" or "resume" ? "human" : "";
+            return Get("events", defaultMode) == "human";
+        }
+    }
 }

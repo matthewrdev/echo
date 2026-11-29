@@ -14,6 +14,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<AlignmentVerificationTests>();
         services.AddSingleton<ArtifactStorageTests>();
         services.AddSingleton<CommandHelpTests>();
+        services.AddSingleton<HumanOutputTests>();
         services.AddSingleton<CloudProcessingTests>();
         services.AddSingleton<ColourGradingPipelineTests>();
         services.AddSingleton<ColourGradingTests>();

@@ -11,6 +11,7 @@ public sealed class RunCommand : ICliCommand
 {
     private readonly IProjectStoreFactory storeFactory;
     private readonly ICommandOutput output;
+    private readonly IHumanCommandOutput humanOutput;
     private readonly IFileOperations fileOperations;
     private readonly IProcessor processor;
     private readonly IRunStateRecovery runStateRecovery;
@@ -18,6 +19,7 @@ public sealed class RunCommand : ICliCommand
 
     public RunCommand(IProjectStoreFactory storeFactory,
         ICommandOutput output,
+        IHumanCommandOutput humanOutput,
         IFileOperations fileOperations,
         IProcessor processor,
         IRunStateRecovery runStateRecovery,
@@ -25,6 +27,7 @@ public sealed class RunCommand : ICliCommand
     {
         this.storeFactory = storeFactory;
         this.output = output;
+        this.humanOutput = humanOutput;
         this.fileOperations = fileOperations;
         this.processor = processor;
         this.runStateRecovery = runStateRecovery;
@@ -36,22 +39,22 @@ public sealed class RunCommand : ICliCommand
     public IReadOnlyList<CommandUsage> Usage =>
     [
         new("run start",
-            "--project PATH run start [--target STAGE] [--settings FILE] [--events ndjson|none] [--json] [--headless]\n    [--colour-tuning on|off|0..1] [--edge-softening on|off|0..16]\n    [--subject-distance auto|off|METRES]",
-            "Start a run without changing the saved project settings. --settings FILE replaces the settings for this run only. Explicit run options apply on top of the file. The default target is alignment.\nStages are features, matching, alignment, depth, cloud, fusion, mesh, texture and export.\n--headless skips live preview files. Saved checkpoints and final outputs are still produced.\nTexture defaults are 0.5 colour tuning and 4 pixels of edge softening."),
+            "--project PATH run start [--target STAGE] [--settings FILE] [--events human|ndjson|none] [--json] [--headless]\n    [--colour-tuning on|off|0..1] [--edge-softening on|off|0..16]\n    [--subject-distance auto|off|METRES]",
+            "Start a run without changing the saved project settings. --settings FILE replaces the settings for this run only. Explicit run options apply on top of the file. The default target is alignment.\nStages are features, matching, alignment, depth, cloud, fusion, mesh, texture and export.\n--headless skips live preview files. Saved checkpoints and final outputs are still produced.\nHuman-readable output is the default (--events human): stage transitions and progress updates at most every five seconds per stage and a short result summary. Use --events ndjson for machine events or --events none for quiet output. Progress goes to stderr; --json keeps the final result as JSON on stdout.\nTexture defaults are 0.5 colour tuning and 4 pixels of edge softening."),
         new("run resume",
-            "--project PATH run resume RUN_ID [--events ndjson|none] [--json] [--headless]",
-            "Resume from saved checkpoints using the original inputs."),
+            "--project PATH run resume RUN_ID [--events human|ndjson|none] [--json] [--headless]",
+            "Resume from saved checkpoints using the original inputs. Progress and the result summary are human-readable by default. Use --json for the final JSON result, --events ndjson for machine events, or --events none for quiet output."),
         new("run list",
             "--project PATH run list",
             "List saved runs."),
         new("run status",
-            "--project PATH run status [RUN_ID]",
+            "--project PATH run status [RUN_ID] [--events human] [--json]",
             "Read the run status. The default is latest."),
         new("run cancel",
             "--project PATH run cancel [RUN_ID]",
             "Request cancellation. The default is latest."),
         new("run events",
-            "--project PATH run events [RUN_ID]",
+            "--project PATH run events [RUN_ID] [--events human] [--json]",
             "Read saved run events. The default is latest."),
     ];
 
@@ -74,7 +77,7 @@ public sealed class RunCommand : ICliCommand
                 break;
             case "status":
                 runStateRecovery.Recover(store);
-                output.Write(store.GetRun(args.Word(2, "latest")));
+                WriteResult(store, args, store.GetRun(args.Word(2, "latest")));
                 break;
             case "list":
                 runStateRecovery.Recover(store);
@@ -84,7 +87,7 @@ public sealed class RunCommand : ICliCommand
                 CancelRun(store, args.Word(2, "latest"));
                 break;
             case "events":
-                WriteEvents(store, args.Word(2, "latest"));
+                WriteEvents(store, args);
                 break;
             default:
                 throw new EchoException("Unknown run action. Use --help.", 2);
@@ -95,13 +98,16 @@ public sealed class RunCommand : ICliCommand
 
     private void ValidateArguments(Arguments args, string action)
     {
+        var validReadOptions = args.Options.Keys.All(key => key is "project" or "json" or "events")
+            && (!args.Options.ContainsKey("events") || args.IsHuman);
         var valid = action switch
         {
             "start" => args.Words.Count == 2 && args.Options.Keys.All(key => key is "project" or "target"
                 or "settings" or "events" or "headless" or "colour-tuning" or "edge-softening" or "subject-distance" or "json"),
             "resume" => args.Words.Count == 3 && args.Options.Keys.All(key => key is "project" or "events" or "headless" or "json"),
             "list" => args.Words.Count == 2 && args.Options.Keys.All(key => key is "project" or "json"),
-            "status" or "cancel" or "events" => args.Words.Count <= 3 && args.Options.Keys.All(key => key is "project" or "json"),
+            "status" or "events" => args.Words.Count <= 3 && validReadOptions,
+            "cancel" => args.Words.Count <= 3 && args.Options.Keys.All(key => key is "project" or "json"),
             _ => false
         };
         if (!valid)
@@ -126,7 +132,8 @@ public sealed class RunCommand : ICliCommand
         try
         {
             var silent = args.Get("events", null) == "none";
-            Action<object>? report = silent ? null : value => output.Progress(value, args.IsNdjson);
+            Action<object>? report = args.IsHuman ? humanOutput.CreateProgress().Report
+                : silent ? null : value => output.Progress(value, args.IsNdjson);
             var run = processor.Execute(
                 store,
                 args.Get("target", "alignment")!,
@@ -140,7 +147,7 @@ public sealed class RunCommand : ICliCommand
             var writeResult = !silent || args.Options.ContainsKey("json");
             if (!args.IsNdjson && writeResult)
             {
-                output.Write(run);
+                WriteResult(store, args, run);
             }
         }
         finally
@@ -166,19 +173,42 @@ public sealed class RunCommand : ICliCommand
         });
     }
 
-    private void WriteEvents(IProjectStore store, string id)
+    private void WriteResult(IProjectStore store, Arguments args, RunData run)
     {
-        var run = store.GetRun(id);
+        if (args.IsHuman && !args.Options.ContainsKey("json"))
+        {
+            humanOutput.Write(run, store.Root);
+        }
+        else
+        {
+            output.Write(run);
+        }
+    }
+
+    private void WriteEvents(IProjectStore store, Arguments args)
+    {
+        var run = store.GetRun(args.Word(2, "latest"));
+        var humanProgress = args.IsHuman ? humanOutput.CreateProgress() : null;
         var reader = new BinaryJournalReader<RunEvent>(new RunEventRecordCodec());
         using var log = reader.OpenRead(store.PathFor($"runs/{run.Id}/events.bin"));
-        if (log == null)
+        if (log != null)
         {
-            return;
+            foreach (var entry in reader.Read(log))
+            {
+                if (humanProgress != null)
+                {
+                    humanProgress.Report(entry);
+                }
+                else
+                {
+                    output.Progress(entry, ndjson: true);
+                }
+            }
         }
 
-        foreach (var entry in reader.Read(log))
+        if (args.IsHuman)
         {
-            output.Progress(entry, ndjson: true);
+            WriteResult(store, args, run);
         }
     }
 }

@@ -7,21 +7,25 @@ public sealed class CommandApplication : ICommandApplication
 {
     private readonly IArgumentParser argumentParser;
     private readonly ICommandOutput output;
+    private readonly IHumanCommandOutput humanOutput;
     private readonly IEnumerable<ICliCommand> commands;
 
-    public CommandApplication(IArgumentParser argumentParser, ICommandOutput output, IEnumerable<ICliCommand> commands)
+    public CommandApplication(IArgumentParser argumentParser, ICommandOutput output, IHumanCommandOutput humanOutput, IEnumerable<ICliCommand> commands)
     {
         this.argumentParser = argumentParser;
         this.output = output;
+        this.humanOutput = humanOutput;
         this.commands = commands;
     }
 
     public int Run(string[] input)
     {
+        var human = false;
         try
         {
             var arguments = argumentParser.Parse(input);
             NormalizeProjectCommand(arguments);
+            human = arguments.IsHuman;
 
             var help = arguments.Options.ContainsKey("help") || arguments.Words.Count == 0;
             if (help && arguments.Words.Count == 0)
@@ -43,11 +47,16 @@ public sealed class CommandApplication : ICommandApplication
                 return 0;
             }
 
+            if (human && commandName != "run")
+            {
+                throw new EchoException("--events human is supported by run start, resume, status and events.", 2);
+            }
+
             return command.Execute(arguments);
         }
         catch (OperationCanceledException)
         {
-            output.Error("Processing stopped. Saved results are still available. Resume reuses saved work and repeats unfinished steps.", 130);
+            WriteError("Processing stopped. Saved results are still available. Resume reuses saved work and repeats unfinished steps.", 130, human);
             return 130;
         }
         catch (Exception error)
@@ -58,8 +67,20 @@ public sealed class CommandApplication : ICommandApplication
                 FormatException or JsonException or ArgumentException => 2,
                 _ => 4
             };
-            output.Error(error.Message, code);
+            WriteError(error.Message, code, human);
             return code;
+        }
+    }
+
+    private void WriteError(string message, int exitCode, bool human)
+    {
+        if (human)
+        {
+            humanOutput.Error(message, exitCode);
+        }
+        else
+        {
+            output.Error(message, exitCode);
         }
     }
 
@@ -104,7 +125,7 @@ public sealed class CommandApplication : ICommandApplication
 
         Console.WriteLine();
         Console.WriteLine("Pass --help after a command or action for its usage.");
-        Console.WriteLine("Data responses are JSON. Use --events ndjson for live processing events.");
+        Console.WriteLine("Data responses are JSON. Run start and resume default to readable progress and a short result summary. Use --json for the final JSON result, --events ndjson for machine events, or --events none for quiet output.");
     }
 
     private void WriteHelp(ICliCommand command, Arguments arguments)
