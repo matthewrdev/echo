@@ -20,6 +20,7 @@ final class CancelledWorkspaceTests: XCTestCase {
         let store = UserDefaultsRecentProjectStore(defaults: defaults)
         let workspace = workspace(cli: cli, root: folder.path, store: store)
         await workspace.reload()
+        XCTAssertFalse(workspace.canResume, "A running job cannot be resumed concurrently")
         XCTAssertEqual(workspace.stageStatus(.cloud), "Saved · awaiting validation")
         XCTAssertEqual(
             workspace.destination, .artifact(.cloud), "Open the latest available result, not the unfinished target")
@@ -31,7 +32,15 @@ final class CancelledWorkspaceTests: XCTestCase {
         XCTAssertEqual(workspace.destination, .images, "Polling must preserve the user's navigation")
         XCTAssertEqual(workspace.stageStatus(.cloud), "Saved from earlier run")
         XCTAssertTrue(workspace.progressMessage.contains("Saved results are still available"))
-        XCTAssertTrue(workspace.progressMessage.contains("repeats any unfinished steps"))
+        XCTAssertTrue(workspace.progressMessage.contains("Resume saved run"))
+        XCTAssertTrue(workspace.progressMessage.contains("unfinished steps"))
+        XCTAssertTrue(workspace.canResume)
+        workspace.resume()
+        for _ in 0..<200 where workspace.busy {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(
+            cli.resumedRuns, ["current"], "Resume the interrupted attempt, not the earlier displayed artifact owner")
         workspace.start(through: .fusion)
         for _ in 0..<200 where workspace.busy {
             try await Task.sleep(for: .milliseconds(10))

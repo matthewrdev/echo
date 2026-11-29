@@ -6,7 +6,7 @@ struct ProjectSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
-                Button("Project settings", systemImage: "gearshape") { workspace.sheet = .settings }
+                Button("Project settings", systemImage: "gearshape") { workspace.showProcessingSettings() }
                     .help("Project settings")
                 Button("Georeference", systemImage: "globe") { workspace.sheet = .georeference }
                     .help("Georeference")

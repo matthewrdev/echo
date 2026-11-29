@@ -5,6 +5,25 @@ import XCTest
 
 final class ProjectManagementTests: XCTestCase {
     @MainActor
+    func testStageOptionsTargetClickedStageAndGeneralSettingsResetSelection() throws {
+        let suite = "EchoTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = workspace(
+            cli: TestProjectManagementCLIClient(), store: UserDefaultsRecentProjectStore(defaults: defaults),
+            project: "")
+        model.selectedStage = .texture
+
+        model.showProcessingSettings(for: .depth)
+        XCTAssertEqual(model.settingsStage, .depth)
+        XCTAssertEqual(model.sheet, .settings)
+        XCTAssertEqual(model.selectedStage, .texture)
+
+        model.showProcessingSettings()
+        XCTAssertNil(model.settingsStage)
+    }
+
+    @MainActor
     func testCloneAddsNewRecentProjectAndPassesSelectedArtifacts() async throws {
         let cli = TestProjectManagementCLIClient()
         cli.renameDestination = "/tmp/Copy.echo"

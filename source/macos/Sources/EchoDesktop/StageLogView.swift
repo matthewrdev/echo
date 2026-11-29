@@ -3,12 +3,16 @@ import SwiftUI
 struct StageLogView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @Binding var expanded: Bool
-    @State private var scope = ActivityLogScope.stage
+    @State private var scope = ActivityLogScope.running
     @State private var followLatest = true
     @State private var showBackgroundQueries = false
 
+    private var activityStage: PipelineStage {
+        scope.stage(
+            selected: workspace.selectedStage, running: workspace.isWorking ? workspace.workingRun?.progress : nil)
+    }
     private var entries: [RunLogEntry] {
-        workspace.logs.filter { $0.stage == workspace.selectedStage.rawValue || $0.stage == "run" }
+        workspace.logs.filter { $0.stage == activityStage.rawValue || $0.stage == "run" }
     }
     private var commands: [CLICommandInvocation] {
         workspace.commands.filter { showBackgroundQueries || !$0.isBackgroundQuery }
@@ -27,7 +31,7 @@ struct StageLogView: View {
                     HStack(spacing: 6) {
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
                             .foregroundStyle(.secondary).frame(width: 12)
-                        Text("\(workspace.selectedStage.shortTitle) activity · full history")
+                        Text("\(activityStage.shortTitle) activity · full history")
                             .lineLimit(1)
                     }
                     .font(.caption.weight(.semibold))
@@ -37,10 +41,11 @@ struct StageLogView: View {
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 Spacer(minLength: 0)
                 Picker("Log history", selection: $scope) {
-                    Text("Stage activity").tag(ActivityLogScope.stage)
+                    Text("Running stage").tag(ActivityLogScope.running)
+                    Text("Selected stage").tag(ActivityLogScope.stage)
                     Text("CLI commands").tag(ActivityLogScope.commands)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 250)
-                Toggle("Follow latest", isOn: $followLatest).toggleStyle(.checkbox).fixedSize()
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 360)
+                Toggle("Auto-scroll", isOn: $followLatest).toggleStyle(.checkbox).fixedSize()
             }
             .font(.caption).controlSize(.small)
             if expanded { history }
@@ -53,17 +58,17 @@ struct StageLogView: View {
             if scope == .commands {
                 Toggle("Background queries", isOn: $showBackgroundQueries).toggleStyle(.checkbox)
             }
-            if scope == .stage, let latestCommand {
+            if scope != .commands, let latestCommand {
                 CLICommandRow(invocation: latestCommand, title: "Latest CLI command")
             }
             if let error = workspace.commandLogError {
                 Text("CLI history is available for this session, but could not be saved: \(error)")
                     .foregroundStyle(.orange)
             }
-            if scope == .stage {
+            if scope != .commands {
                 if entries.isEmpty {
                     Text(
-                        "\(workspace.stageStatus(workspace.selectedStage)). Messages will appear here when this stage runs."
+                        "\(workspace.stageStatus(activityStage)). Messages will appear here when this stage runs."
                     )
                     .foregroundStyle(.secondary).frame(maxHeight: .infinity, alignment: .topLeading)
                 } else {

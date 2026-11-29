@@ -7,7 +7,7 @@ struct ProcessingSettingsView: View {
 
     init(workspace: WorkspaceViewModel) {
         self.workspace = workspace
-        _stage = State(initialValue: nil)
+        _stage = State(initialValue: workspace.settingsStage)
     }
 
     var body: some View {

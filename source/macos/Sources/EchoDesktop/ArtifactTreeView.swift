@@ -96,6 +96,10 @@ struct ArtifactTreeView: View {
             }
         }
         .contextMenu {
+            Button("Options…") { workspace.showProcessingSettings(for: group.target) }
+            Button("Resume saved run") { workspace.resume() }
+                .disabled(!workspace.canResume)
+                .help("Keep the saved run’s settings and reuse completed work.")
             Button("Run \(group.title)") { workspace.start(group: group) }
                 .disabled(!workspace.canRunGroups)
             Button("View \(group.target.title)") { workspace.showArtifact(group.target) }
@@ -143,9 +147,14 @@ struct ArtifactTreeView: View {
                         ? depthQuality.error ?? depthQuality.summary?.help ?? stage.explanation : stage.explanation)
         }
         .contextMenu {
+            Button("Options…") { workspace.showProcessingSettings(for: stage) }
             Button("View \(stage.title)") { workspace.showArtifact(stage) }
+            Button("Resume saved run") { workspace.resume() }
+                .disabled(!workspace.canResume)
+                .help("Keep the saved run’s settings and reuse completed work.")
             Button("Process to \(stage.shortTitle)") { workspace.start(through: stage) }
                 .disabled(!workspace.canRunGroups)
+                .help("Use current project settings and reuse compatible saved work.")
             Button("Show artifact files") { workspace.revealArtifact(stage) }
                 .disabled(workspace.displayedRun?.artifacts[stage.rawValue] == nil)
         }

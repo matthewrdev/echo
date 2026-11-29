@@ -18,18 +18,19 @@ struct ArtifactToolbar: ToolbarContent {
                 !workspace.canEdit || (workspace.inspection?.project.images.filter(\.enabled).count ?? 0) < 2
             )
             .help("Process to \(workspace.selectedStage.shortTitle). Reuse compatible saved work.")
-            Button("Stage settings", systemImage: "gearshape") { workspace.sheet = .settings }
-                .help("\(workspace.selectedStage.shortTitle) settings")
+            Button("Stage settings", systemImage: "gearshape") {
+                workspace.showProcessingSettings(for: workspace.selectedStage)
+            }
+            .help("\(workspace.selectedStage.shortTitle) settings")
             Menu {
                 Button("Stitch terrain…") { workspace.sheet = .terrain }
                     .disabled(!workspace.canStitchTerrain)
                 Divider()
                 Button("Process all stages to GLB") { workspace.start(through: .export) }
                     .disabled(!workspace.canEdit)
-                Button("Resume this saved run") { workspace.resume() }
-                    .disabled(
-                        !workspace.canEdit || workspace.displayedRun == nil
-                            || workspace.displayedRun?.status == "completed")
+                Button("Resume saved run") { workspace.resume() }
+                    .disabled(!workspace.canResume)
+                    .help("Keep the saved run’s settings and reuse completed work.")
                 Button("Reset from this stage…") { workspace.reset(from: workspace.selectedStage) }
                     .disabled(!workspace.canEdit)
                 Button("Manage generated files…") { workspace.sheet = .storage }

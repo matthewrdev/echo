@@ -18,7 +18,7 @@ struct GlobalProgressView: View {
                     Text(workspace.progressActivity).font(.headline).lineLimit(1)
                         .help(workspace.progressActivity)
                     Text(workspace.progressDetail).font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary).lineLimit(1).help(workspace.progressMessage)
+                        .foregroundStyle(.secondary).lineLimit(2).help(workspace.progressMessage)
                         .textSelection(.enabled)
                 }
                 Spacer(minLength: 10)

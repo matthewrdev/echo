@@ -6,9 +6,15 @@ final class TestSavedArtifactCLIClient: CLIClient {
     var status = "running"
     var currentArtifacts: [String: String] = [:]
     private(set) var requestedRuns: [String] = []
+    private(set) var resumedRuns: [String] = []
 
     func execute(_ arguments: [String], progress: @escaping @Sendable (String) -> Void) async throws -> Data {
         let command = Array(arguments.dropFirst(2))
+        if command.prefix(2) == ["run", "resume"] {
+            resumedRuns.append(command[2])
+            status = "cancelled"
+            throw CancellationError()
+        }
         if command.prefix(2) == ["run", "start"] {
             status = "cancelled"
             throw CancellationError()

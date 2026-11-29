@@ -66,6 +66,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     @Published var imagesViewMode = ImagesViewMode.tiles
     private var lastArtifactStage = PipelineStage.alignment
     @Published var sheet: WorkspaceSheet?
+    @Published var settingsStage: PipelineStage?
     @Published private(set) var logs: [RunLogEntry] = []
     @Published var commands: [CLICommandInvocation] = []
     @Published var commandLogError: String?
@@ -120,6 +121,10 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     var activeRun: RunSummary? { runs.first { $0.status == "running" } }
     var canEdit: Bool { !quitting && !busy && activeRun == nil }
+    var canResume: Bool {
+        guard canEdit, let run = inspection?.run else { return false }
+        return ["cancelled", "failed", "needs-input"].contains(run.status)
+    }
     var sets: [String] { ["All sets"] + Set(inspection?.project.images.flatMap(\.sets) ?? []).sorted() }
 
     var photoGroups: [PhotoGroup] {
@@ -179,7 +184,8 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         }
         if isWorking { return workingRun?.progress?.message ?? status }
         if inspection?.run?.status == "cancelled" {
-            return "Saved results are still available. Resume reuses saved work and repeats any unfinished steps."
+            return
+                "Saved results are still available. Right-click a stage and choose Resume saved run to reuse saved work and repeat unfinished steps."
         }
         if let error = inspection?.run?.error { return error }
         return inspection?.run == nil
@@ -206,7 +212,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                 "Validating saved checkpoints. Existing results remain available; reconstruction is reused when compatible."
         }
         if isWorking, let progress = workingRun?.progress, let counts = progress.countSummary {
-            return counts
+            return progress.message.isEmpty ? counts : "\(progress.message)\n\(counts)"
         }
         return progressMessage
     }
@@ -533,6 +539,11 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         try await client.stitchTerrain(request, output: output)
     }
 
+    func showProcessingSettings(for stage: PipelineStage? = nil) {
+        settingsStage = stage
+        sheet = .settings
+    }
+
     func cloneArtifacts(_ project: RecentProject) async throws -> ArtifactStorageInventory {
         try await client.storage(root: project.path)
     }
@@ -724,7 +735,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     func resume() {
-        guard canEdit, let run = inspection?.run else { return }
+        guard canResume, let run = inspection?.run else { return }
         execute("Resuming saved run…", ["run", "resume", run.id, "--events", "none"])
     }
 

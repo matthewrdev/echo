@@ -84,6 +84,14 @@ final class TextureLodViewerTests: XCTestCase {
         XCTAssertFalse(model.modes.contains("LOD"))
     }
 
+    func testActivityCanFollowProcessingWithoutChangingTheSelectedViewer() throws {
+        let progress = try JSONDecoder().decode(
+            RunProgress.self, from: Data(#"{"stage":"texture","message":"Packing"}"#.utf8))
+        XCTAssertEqual(ActivityLogScope.running.stage(selected: .mesh, running: progress), .texture)
+        XCTAssertEqual(ActivityLogScope.stage.stage(selected: .mesh, running: progress), .mesh)
+        XCTAssertEqual(ActivityLogScope.running.stage(selected: .mesh, running: nil), .mesh)
+    }
+
     private func tile(_ id: String, children: [[String: Any]] = []) -> [String: Any] {
         [
             "id": id, "uri": id + ".glb", "bounds": [[0, 0, 0], [1, 1, 1]], "error": children.isEmpty ? 0 : 1,
