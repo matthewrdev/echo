@@ -20,6 +20,13 @@ final class CLIProjectClient: ProjectClient {
         return try JSONDecoder().decode(ProjectData.self, from: bytes)
     }
 
+    func rename(root: String, name: String, renameFolder: Bool) async throws -> ProjectRenameResult {
+        var arguments = ["--project", root, "project", "rename", "--name", name]
+        if renameFolder { arguments.append("--rename-folder") }
+        let bytes = try await cli.execute(arguments, progress: { _ in })
+        return try JSONDecoder().decode(ProjectRenameResult.self, from: bytes)
+    }
+
     func storage(root: String) async throws -> ArtifactStorageInventory {
         let bytes = try await cli.execute(["--project", root, "storage", "list"], progress: { _ in })
         return try JSONDecoder().decode(ArtifactStorageInventory.self, from: bytes)

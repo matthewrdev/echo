@@ -31,6 +31,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     @Published var recentProjects: [RecentProject]
     @Published var openingProject = false
+    @Published private(set) var renamingProject = false
     @Published var showsTelemetry = false
     @Published var openingError: String?
     @Published var root: String
@@ -334,7 +335,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     private func pollWorkspace() async {
-        guard !root.isEmpty, !refreshing else { return }
+        guard !root.isEmpty, !refreshing, !renamingProject else { return }
         let requestedRoot = root
         let requestedRun = selectedRun
         let inspectedID = inspection?.run?.id
@@ -406,7 +407,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             let cachedInspection = lastPollRoot == requestedRoot ? inspection : nil
             async let snapshot = client.inspect(root: requestedRoot, run: requestedRun, cached: cachedInspection)
             let result = try await (summaries, snapshot)
-            guard requestedRoot == root, requestedRun == selectedRun else { return false }
+            guard requestedRoot == root, requestedRun == selectedRun, !renamingProject else { return false }
             if let run = result.1.run, requestedRun == "latest" {
                 let key = requestedRoot + "/" + run.id
                 let history = result.0.filter { $0.id != run.id && $0.status != "running" }
@@ -419,7 +420,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                             previous.append(saved)
                         }
                     }
-                    guard requestedRoot == root, requestedRun == selectedRun else { return false }
+                    guard requestedRoot == root, requestedRun == selectedRun, !renamingProject else { return false }
                     savedRuns = previous
                     savedRunKey = key
                 }
@@ -516,13 +517,35 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         openingError = nil
     }
 
-    func renameRecent(_ project: RecentProject, name: String) async throws {
+    func renameRecent(_ project: RecentProject, name: String, renameFolder: Bool = false) async throws {
         guard canEdit, !openingProject else { throw CLIError(message: "Wait for the current operation to finish.") }
         busy = true
-        defer { busy = false }
-        try await client.command(
-            root: project.path, arguments: ["project", "rename", "--name", name], progress: { _ in })
-        recentProjects = recentProjectStore.rename(path: project.path, name: name)
+        renamingProject = true
+        defer {
+            busy = false
+            renamingProject = false
+        }
+        let renamed = try await client.rename(root: project.path, name: name, renameFolder: renameFolder)
+        let wasOpen =
+            !root.isEmpty
+            && URL(fileURLWithPath: root).standardizedFileURL.path
+                == URL(fileURLWithPath: project.path).standardizedFileURL.path
+        if renamed.project == project.path {
+            recentProjects = recentProjectStore.rename(path: project.path, name: renamed.data.name)
+        } else {
+            _ = recentProjectStore.remove(path: project.path)
+            recentProjects = recentProjectStore.record(path: renamed.project, name: renamed.data.name)
+        }
+        if wasOpen {
+            root = renamed.project
+            recordedRoot = renamed.project
+            if let inspection {
+                self.inspection = Inspection(
+                    projectRoot: renamed.project, project: renamed.data, run: inspection.run,
+                    reconstruction: inspection.reconstruction, cloud: inspection.cloud, warnings: inspection.warnings)
+            }
+            lastPollFiles = nil
+        }
         openingError = nil
     }
 

@@ -18,6 +18,7 @@ struct WorkspaceView: View {
             }
         }
         .navigationTitle(workspace.inspection?.project.name ?? "Projects")
+        .modifier(ProjectTitleDisplay(hasProject: workspace.inspection != nil))
         .disabled(workspace.sheet == .georeference)
         .accessibilityHidden(workspace.sheet == .georeference)
         .frame(minWidth: 1100, minHeight: 760)

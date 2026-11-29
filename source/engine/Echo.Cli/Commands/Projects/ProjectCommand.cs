@@ -27,8 +27,8 @@ public sealed class ProjectCommand : ICliCommand
             "--project PATH project info",
             "Read the project and its current revision."),
         new("project rename",
-            "--project PATH project rename --name NAME",
-            "Change the project display name."),
+            "--project PATH project rename --name NAME [--rename-folder]",
+            "Change the project display name and optionally rename its folder in place."),
         new("project delete",
             "--project PATH project delete --confirm PROJECT_ID",
             "Delete the project after confirming its ID."),
@@ -53,9 +53,8 @@ public sealed class ProjectCommand : ICliCommand
                 output.Write(project.Load());
                 return 0;
             case "rename":
-                management.Rename(project, arguments.Get("name", null)
-                    ?? throw new EchoException("--name NAME is required.", 2));
-                WriteProject(project);
+                output.Write(management.Rename(project, arguments.Get("name", null)
+                    ?? throw new EchoException("--name NAME is required.", 2), arguments.Options.ContainsKey("rename-folder")));
                 return 0;
             case "delete":
                 management.Delete(project, arguments.Get("confirm", null)

@@ -5,6 +5,61 @@ import XCTest
 
 final class ProjectManagementTests: XCTestCase {
     @MainActor
+    func testRenamingOpenProjectUpdatesTitleAndRecentPathWithoutChangingSelectedRun() async throws {
+        for renameFolder in [false, true] {
+            let cli = TestProjectManagementCLIClient()
+            let suite = "EchoTests.\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = UserDefaultsRecentProjectStore(defaults: defaults)
+            let recent = try XCTUnwrap(store.record(path: "/tmp/old.echo", name: "Old").first)
+            let model = workspace(cli: cli, store: store, project: recent.path)
+            let data = try JSONDecoder().decode(ProjectData.self, from: cli.response)
+            model.inspection = Inspection(projectRoot: recent.path, project: data, reconstruction: nil, cloud: nil)
+            model.selectedRun = "retained-run"
+            model.selectedStage = .mesh
+            let destination = renameFolder ? "/tmp/New.echo" : recent.path
+            cli.renameDestination = destination
+
+            try await model.renameRecent(recent, name: "New", renameFolder: renameFolder)
+
+            XCTAssertEqual(model.root, destination)
+            XCTAssertEqual(model.inspection?.projectRoot, destination)
+            XCTAssertEqual(model.inspection?.project.name, "New")
+            XCTAssertEqual(model.selectedRun, "retained-run")
+            XCTAssertEqual(model.selectedStage, .mesh)
+            XCTAssertEqual(store.load().map(\.path), [destination])
+            XCTAssertEqual(store.load().first?.name, "New")
+            XCTAssertEqual(cli.requests.first?.contains("--rename-folder"), renameFolder)
+            XCTAssertFalse(model.busy)
+            XCTAssertFalse(model.renamingProject)
+        }
+    }
+
+    @MainActor
+    func testFailedRenamePreservesOpenPathAndRecentEntry() async throws {
+        let cli = TestProjectManagementCLIClient()
+        cli.renameFailure = "Destination already exists"
+        let suite = "EchoTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = UserDefaultsRecentProjectStore(defaults: defaults)
+        let recent = try XCTUnwrap(store.record(path: "/tmp/original.echo", name: "Original").first)
+        let model = workspace(cli: cli, store: store, project: recent.path)
+        do {
+            try await model.renameRecent(recent, name: "Occupied", renameFolder: true)
+            XCTFail("Rename should fail")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("already exists"))
+        }
+        XCTAssertEqual(model.root, recent.path)
+        XCTAssertEqual(store.load().first?.name, "Original")
+        XCTAssertEqual(store.load().first?.path, recent.path)
+        XCTAssertFalse(model.busy)
+        XCTAssertFalse(model.renamingProject)
+    }
+
+    @MainActor
     func testDeletionReadsOnlyProjectIdentityEvenWhenArtifactsCannotBeRead() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".echo")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

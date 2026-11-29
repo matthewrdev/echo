@@ -21,6 +21,8 @@ public sealed class ProjectManagementTests
     internal void Run(TestSuite tests)
     {
         tests.Run("Confirmed batch photo deletion preserves saved run inputs and removes unused copies", VerifyPhotoDeletion);
+        tests.Run("Project folder rename preserves saved photos, runs and reconstruction fingerprints", VerifyFolderRename);
+        tests.Run("Project folder rename rejects collisions, invalid names and busy projects without changing them", VerifyFolderRenameRejections);
         var root = Path.Combine(Path.GetTempPath(), "echo-project-management-" + Guid.NewGuid().ToString("N"));
         var store = storeFactory.Open(root);
         store.Init("Original");
@@ -90,6 +92,75 @@ public sealed class ProjectManagementTests
             {
                 Directory.Delete(root, recursive: true);
             }
+        }
+    }
+
+    private void VerifyFolderRename()
+    {
+        var scratch = Directory.CreateTempSubdirectory("echo-rename-");
+        try
+        {
+            var store = storeFactory.Open(Path.Combine(scratch.FullName, "original.echo"));
+            store.Init("Original");
+            var photo = MakePhoto(store, "retained");
+            store.Edit(project =>
+            {
+                project.Images.Add(photo);
+                project.StageRevisions["mesh"] = "retained-fingerprint";
+            });
+            var project = store.Load();
+            var runId = Guid.NewGuid().ToString("N");
+            store.SaveRun(new RunData { Id = runId, Status = "completed", Snapshot = project });
+            var runBytes = File.ReadAllBytes(store.PathFor($"runs/{runId}/snapshot.bin"));
+            Check(application.Run(["--project", store.Root, "project", "rename", "--name", "New cliff", "--rename-folder"]) == 0,
+                "Combined rename succeeds");
+            var moved = storeFactory.Open(Path.Combine(scratch.FullName, "New cliff.echo"));
+            Check(!Directory.Exists(store.Root), "Old folder is not recreated");
+            Check(moved.Load().Id == project.Id && moved.Load().Name == "New cliff", "Identity persists and the name changes");
+            Check(moved.Load().StageRevisions["mesh"] == "retained-fingerprint", "Reconstruction fingerprint is preserved");
+            Check(File.ReadAllText(moved.PathFor(photo.Source)) == "retained", "Relative photo paths resolve after moving");
+            Check(runBytes.SequenceEqual(File.ReadAllBytes(moved.PathFor($"runs/{runId}/snapshot.bin"))), "Saved run snapshot is untouched");
+            Check(moved.GetRun(runId).Snapshot.Id == project.Id, "Saved run opens from the new path");
+            Check(application.Run(["--project", moved.Root, "project", "rename", "--name", "New cliff.echo", "--rename-folder"]) == 0,
+                "Existing extension is not appended twice");
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
+        }
+    }
+
+    private void VerifyFolderRenameRejections()
+    {
+        var scratch = Directory.CreateTempSubdirectory("echo-rename-guard-");
+        try
+        {
+            var store = storeFactory.Open(Path.Combine(scratch.FullName, "original.echo"));
+            store.Init("Original");
+            var before = File.ReadAllBytes(store.PathFor("project.bin"));
+            var occupied = Path.Combine(scratch.FullName, "Occupied.echo");
+            Directory.CreateDirectory(occupied);
+            File.WriteAllText(Path.Combine(occupied, "keep.txt"), "keep");
+            foreach (var name in new[] { "Occupied", "../escape", "Bad/name", "Bad:name", ".." })
+            {
+                Check(application.Run(["--project", store.Root, "project", "rename", "--name", name, "--rename-folder"]) == 2,
+                    "Unsafe or occupied destination is rejected");
+                Check(before.SequenceEqual(File.ReadAllBytes(store.PathFor("project.bin"))), "Failed rename leaves the manifest unchanged");
+            }
+
+            foreach (var operation in new[] { "run", "import", "edit" })
+            {
+                using var lease = store.Lock(operation);
+                Check(application.Run(["--project", store.Root, "project", "rename", "--name", "Moved", "--rename-folder"]) == 6,
+                    "Busy folder rename is rejected");
+            }
+
+            Check(File.ReadAllText(Path.Combine(occupied, "keep.txt")) == "keep", "Occupied destination is preserved");
+            Check(before.SequenceEqual(File.ReadAllBytes(store.PathFor("project.bin"))), "Busy project is unchanged");
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
         }
     }
 

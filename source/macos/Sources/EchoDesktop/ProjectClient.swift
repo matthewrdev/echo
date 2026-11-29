@@ -3,6 +3,7 @@ import Foundation
 protocol ProjectClient {
     func pollFiles(root: String, selectedRun: String?, activeRun: String?) async -> WorkspacePollFiles?
     func project(root: String) async throws -> ProjectData
+    func rename(root: String, name: String, renameFolder: Bool) async throws -> ProjectRenameResult
     func storage(root: String) async throws -> ArtifactStorageInventory
     func deletionPlan(root: String, selection: ArtifactDeletionSelection) async throws -> ArtifactDeletionPlan
     func inspect(root: String, run: String) async throws -> Inspection

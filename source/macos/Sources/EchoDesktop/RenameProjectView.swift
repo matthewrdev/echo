@@ -5,6 +5,7 @@ struct RenameProjectView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
+    @State private var renameFolder = false
     @State private var saving = false
     @State private var error: String?
     @FocusState private var focused: Bool
@@ -19,8 +20,11 @@ struct RenameProjectView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Rename Project").font(.title2.bold())
             TextField("Project name", text: $name).focused($focused)
+                .disabled(saving)
                 .onSubmit { save() }
-            Text("The project folder will stay at \(project.path)")
+            Toggle("Also rename the project folder", isOn: $renameFolder)
+                .disabled(saving)
+            Text(renameFolder ? "New folder: \(destinationPath)" : "Folder: \(project.path)")
                 .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             if let error { Text(error).foregroundStyle(.red).font(.callout) }
             HStack {
@@ -35,13 +39,22 @@ struct RenameProjectView: View {
 
     private var canSave: Bool { !saving && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    private var destinationPath: String {
+        let current = URL(fileURLWithPath: project.path)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffix = current.pathExtension.isEmpty ? "" : "." + current.pathExtension
+        let folder = trimmed.lowercased().hasSuffix(suffix.lowercased()) ? trimmed : trimmed + suffix
+        return current.deletingLastPathComponent().appendingPathComponent(folder).path
+    }
+
     private func save() {
         guard canSave else { return }
         saving = true
         error = nil
         Task {
             do {
-                try await workspace.renameRecent(project, name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+                try await workspace.renameRecent(
+                    project, name: name.trimmingCharacters(in: .whitespacesAndNewlines), renameFolder: renameFolder)
                 dismiss()
             } catch {
                 self.error = error.localizedDescription

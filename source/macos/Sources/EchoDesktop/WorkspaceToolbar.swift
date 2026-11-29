@@ -15,6 +15,9 @@ struct WorkspaceToolbar: ToolbarContent {
         ToolbarItem(placement: .principal) {
             Text(workspace.destination.title).font(.headline)
         }
+        ToolbarItem(placement: .navigation) {
+            ProjectTitleView(workspace: workspace)
+        }
         switch workspace.destination {
         case .images:
             ImagesToolbar(
