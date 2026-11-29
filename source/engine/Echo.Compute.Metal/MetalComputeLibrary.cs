@@ -23,6 +23,8 @@ internal sealed class MetalComputeLibrary
 
     private string Fingerprint(IReadOnlyDictionary<string, string> sources, ComputeOperation operation)
     {
+        // Integer-only LOD boundary indexing preserves every CPU boundary flag,
+        // like fusion compaction it does not alter reconstruction fingerprints.
         string[] files = operation switch
         {
             ComputeOperation.Features => ["00Common.metal", "03Gaussian.metal"],

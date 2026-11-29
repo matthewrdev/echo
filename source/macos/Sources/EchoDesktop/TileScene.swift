@@ -5,8 +5,7 @@ import SwiftUI
 @MainActor
 final class TileScene: ObservableObject {
     let manifest: TileManifest
-    private let directory: URL
-    private let glb: GlbAssetReader
+    private let loadGeometry: (TileNode) throws -> SCNGeometry
     private let artifact: SCNNode
     private var nodes: [String: SCNNode] = [:]
     private var boxes: [String: SCNNode] = [:]
@@ -23,10 +22,9 @@ final class TileScene: ObservableObject {
     @Published private(set) var loading = false
     @Published private(set) var error: String?
 
-    init(manifest: TileManifest, directory: URL, scene: SCNScene, glb: GlbAssetReader) {
+    init(manifest: TileManifest, scene: SCNScene, loadGeometry: @escaping (TileNode) throws -> SCNGeometry) {
         self.manifest = manifest
-        self.directory = directory
-        self.glb = glb
+        self.loadGeometry = loadGeometry
         artifact = scene.rootNode.childNode(withName: "artifact", recursively: false) ?? SCNNode()
         let overview = SCNNode(geometry: artifact.geometry)
         artifact.geometry = nil
@@ -99,17 +97,13 @@ final class TileScene: ObservableObject {
     }
 
     private func load(_ tile: TileNode) {
-        let url = directory.appendingPathComponent(tile.uri)
         let request = generation
-        let glb = glb
+        let loadGeometry = loadGeometry
         loading = true
         pending = Task { [weak self] in
             let worker = Task.detached(priority: .userInitiated) {
                 try Task.checkCancellation()
-                let asset = try glb.read(url)
-                try Task.checkCancellation()
-                return SurfaceGeometryBuilder().make(
-                    surface: asset.surface, uvs: asset.uvs, texture: asset.image, mode: .textured)
+                return try loadGeometry(tile)
             }
             do {
                 let geometry = try await withTaskCancellationHandler(

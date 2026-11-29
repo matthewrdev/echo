@@ -56,9 +56,6 @@ struct ProcessingSettingsView: View {
                 }
             }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .onChange(of: draft.faceLimit) { _, limit in
-            draft.lodTriangleBudgets = draft.lodTriangleBudgets?.map { min($0, max(1, limit)) }
-        }
         .onAppear { if let settings = workspace.inspection?.project.settings { draft = settings } }
     }
 

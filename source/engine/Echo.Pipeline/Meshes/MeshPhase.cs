@@ -11,5 +11,6 @@ internal enum MeshPhase
     OptimiseVegetation,
     TrimIslands,
     SelectPhotographs,
+    BuildLodTiles,
     SaveMesh
 }

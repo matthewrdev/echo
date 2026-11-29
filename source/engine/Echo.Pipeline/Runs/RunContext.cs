@@ -320,6 +320,8 @@ public sealed class RunContext : IDisposable
             "fusion-chunk" => "fusion",
             "fusion-grid" => "fusion",
             "texture-layout" => "texture",
+            "mesh-prepared" or "mesh-tile" => "mesh",
+            "texture-tile" => "texture",
             _ => stage
         };
         if (Run.Snapshot.StageRevisions.TryGetValue(owner, out var resetRevision))
@@ -601,6 +603,8 @@ public sealed class RunContext : IDisposable
                 "fusion-chunk" => "fusion",
                 "fusion-grid" => "fusion",
                 "texture-layout" => "texture",
+                "mesh-prepared" or "mesh-tile" => "mesh",
+                "texture-tile" => "texture",
                 "depth-image" => "depth",
                 _ => stage
             };

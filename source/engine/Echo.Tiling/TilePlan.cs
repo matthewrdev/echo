@@ -26,9 +26,30 @@ internal sealed class TilePlan
     {
         get; set;
     }
+    public int Index
+    {
+        get; set;
+    }
     public long Remainder
     {
         get; set;
     }
-    public int MaximumBudget => Children.Count == 0 ? Faces.Count : Children.Sum(child => child.TriangleBudget);
+    public int MaximumBudget
+    {
+        get
+        {
+            if (Children.Count == 0)
+            {
+                return Faces.Count;
+            }
+
+            var total = 0;
+            foreach (var child in Children)
+            {
+                total = checked(total + child.TriangleBudget);
+            }
+
+            return total;
+        }
+    }
 }

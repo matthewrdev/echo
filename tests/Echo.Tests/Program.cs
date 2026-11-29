@@ -99,6 +99,23 @@ if (args.Contains("--reconstruction", StringComparer.Ordinal))
     return provider.GetRequiredService<ReconstructionTests>().Run();
 }
 var scaleTests = new TestSuite();
+if (args.Contains("--lod-parallel-benchmark", StringComparer.Ordinal))
+{
+    provider.GetRequiredService<LodProcessingTests>().BenchmarkParallel(args.Contains("--terrain", StringComparer.Ordinal));
+    return 0;
+}
+if (args.Contains("--lod-benchmark", StringComparer.Ordinal))
+{
+    provider.GetRequiredService<LodProcessingTests>().Benchmark();
+    return 0;
+}
+
+if (args.Contains("--lod", StringComparer.Ordinal))
+{
+    provider.GetRequiredService<LodProcessingTests>().Run(scaleTests);
+    return scaleTests.Finish();
+}
+
 provider.GetRequiredService<MobileAlignmentTests>().Run(scaleTests);
 if (args.Contains("--mobile", StringComparer.Ordinal))
 {

@@ -13,8 +13,12 @@ internal sealed class MeshProgress
     {
         this.report = report;
         phases = Enum.GetValues<MeshPhase>().Where(phase =>
-            (phase != MeshPhase.OptimiseVegetation || settings.OptimiseVegetation)
-            && (phase != MeshPhase.TrimIslands || settings.MeshIslandMode != IslandTrimMode.Off)).ToArray();
+        {
+            var optionalCleanup = (phase != MeshPhase.OptimiseVegetation || settings.OptimiseVegetation)
+                && (phase != MeshPhase.TrimIslands || settings.MeshIslandMode != IslandTrimMode.Off);
+            var applicableGeometry = phase != MeshPhase.BuildLodTiles || settings.ProcessingKind == ProcessingKind.Lod;
+            return optionalCleanup && applicableGeometry;
+        }).ToArray();
         steps = phases.Select(Title).ToArray();
     }
 
@@ -44,6 +48,7 @@ internal sealed class MeshProgress
         MeshPhase.OptimiseVegetation => "Optimise vegetation",
         MeshPhase.TrimIslands => "Trim islands",
         MeshPhase.SelectPhotographs => "Select photographs",
+        MeshPhase.BuildLodTiles => "Build LOD tiles",
         MeshPhase.SaveMesh => "Save mesh",
         _ => throw new ArgumentOutOfRangeException(nameof(phase))
     };

@@ -6,6 +6,7 @@ using Echo.Pipeline.Runs;
 using Echo.Texturing;
 using Echo.Texturing.Seams;
 using Echo.Tiling;
+using Echo.Pipeline.Artifacts;
 
 namespace Echo.Pipeline.Tiles;
 
@@ -15,13 +16,16 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
     private readonly IFileOperations files;
     private readonly ITextureBaker baker;
     private readonly ITextureSeamLeveler seamLeveler;
+    private readonly ICheckpointPayloadCopier payloads;
 
-    public TileTextureProcessing(IJsonCodec json, IFileOperations files, ITextureBaker baker, ITextureSeamLeveler seamLeveler)
+    public TileTextureProcessing(IJsonCodec json, IFileOperations files, ITextureBaker baker, ITextureSeamLeveler seamLeveler,
+        ICheckpointPayloadCopier payloads)
     {
         this.json = json;
         this.files = files;
         this.baker = baker;
         this.seamLeveler = seamLeveler;
+        this.payloads = payloads;
     }
 
     public void Execute(RunContext context)
@@ -50,23 +54,25 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
             ["computeBackend"] = settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(Echo.Compute.ComputeOperation.Texture)
         };
-        var artifact = context.Build("texture", inputs, directory => Bake(context, meshPath, directory),
+        var artifact = context.Build("texture", inputs, directory => Bake(context, meshPath, directory, inputs),
             sources: [meshPath, alignment]);
         context.Publish("texture", artifact);
     }
 
-    private void Bake(RunContext context, string meshPath, string directory)
+    private void Bake(RunContext context, string meshPath, string directory, object inputs)
     {
         var meshDirectory = context.Store.PathFor(meshPath);
         var manifest = json.Read<TileManifest>(Path.Combine(meshDirectory, "tiles.json"));
         var scene = context.Scene();
         var project = json.Clone(context.Run.Snapshot);
         var surface = context.ReadData<Surface>(Path.Combine(meshDirectory, "mesh.json"));
-        context.ReportProgress("texture", "Solving shared photographic colour corrections for the tile hierarchy…");
-        var corrections = seamLeveler.Compute(context.Store, project, scene, surface, context.Cancellation, work: context.Work);
+        var progress = new TileTextureProgress(manifest.Root, project.Settings, update => context.ReportOperation("texture", update));
+        progress.Shared(new OperationProgress("Shared exposure", "Solving photographic colour corrections for the hierarchy…"));
+        var corrections = seamLeveler.Compute(context.Store, project, scene, surface, context.Cancellation, progress.Shared, work: context.Work);
         // A source photograph receives the same exposure correction at every tile and level.
         var colours = TileColourCorrections.Average(surface, corrections.CornerOffsets, context.Cancellation);
-        var root = BakeNode(context, project, scene, meshDirectory, directory, manifest.Root, 0, colours);
+        var root = BakeNode(context, project, scene, meshDirectory, directory, manifest.Root, 0, colours, inputs, progress);
+        progress.SaveHierarchy();
         files.AtomicJson(Path.Combine(directory, "tiles.json"), manifest with
         {
             Root = root
@@ -74,43 +80,61 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
     }
 
     private TileNode BakeNode(RunContext context, ProjectData project, ReconstructionScene scene, string meshDirectory,
-        string directory, TileNode tile, int level, IReadOnlyDictionary<string, V3> colours)
+        string directory, TileNode tile, int level, IReadOnlyDictionary<string, V3> colours, object inputs, TileTextureProgress progress)
     {
         context.Cancellation.ThrowIfCancellationRequested();
-        context.ReportProgress("texture", $"Baking tile {tile.Id}…");
-        var mesh = context.ReadData<Surface>(Path.Combine(meshDirectory, "tiles", tile.Id, "mesh.json"));
-        var folder = tile.Id == "root" ? directory : Path.Combine(directory, "tiles", tile.Id);
-        Directory.CreateDirectory(folder);
-        project.Settings.TextureSize = Math.Min(context.Run.Snapshot.Settings.LodTextureSize, level == 0 ? 1024 : 4096);
-        TileNode baked;
-        using (var work = context.Work?.CreateScope())
+        progress.Begin(tile, level);
+        var tileInputs = new Dictionary<string, object?>
         {
+            ["inputs"] = inputs,
+            ["id"] = tile.Id,
+            ["level"] = level
+        };
+        var artifact = context.Build("texture-tile", tileInputs, folder =>
+        {
+            var mesh = context.ReadData<Surface>(Path.Combine(meshDirectory, "tiles", tile.Id, "mesh.json"));
+            project.Settings.TextureSize = Math.Min(context.Run.Snapshot.Settings.LodTextureSize, level == 0 ? 1024 : 4096);
+            using var work = context.Work?.CreateScope();
             var vegetation = project.Settings.OptimiseVegetation
                 ? new FaceFlagsCodec().Read(Path.Combine(meshDirectory, "tiles", tile.Id, "vegetation.bin")) : null;
             var result = baker.Bake(context.Store, project, scene, mesh, Path.Combine(folder, "atlas.jpg"), context.Cancellation,
-                progress: message => context.ReportProgress("texture", $"{tile.Id}: {message}"), work: work,
+                progress: progress.Message, operationProgress: progress.Report, work: work,
                 vegetationFaces: vegetation,
                 correctionForCorner: corner => colours.GetValueOrDefault(mesh.SourceImages[corner / 3]), writeAtlasVariants: false);
             if (tile.TriangleBudget is int budget && result.Surface!.Faces.Count > budget)
             {
-                throw new EchoException($"Textured tile {tile.Id} exceeds its allocated triangle budget of {budget:N0}.", 5);
+                context.ReportProgress("texture", $"LOD budget warning: keeping textured tile {tile.Id} with {result.Surface.Faces.Count:N0} triangles; target {budget:N0}. Output will still be saved.");
             }
 
             result.MeshFile = "mesh.json";
             result.UvsFile = "uvs.json";
+            progress.Report(new OperationProgress("Save texture", "Saving textured geometry…", 0, 3, "files"));
             files.AtomicData(Path.Combine(folder, result.MeshFile), result.Surface!, context.Cancellation);
+            progress.Report(new OperationProgress("Save texture", "Saving UV coordinates…", 1, 3, "files"));
             files.AtomicData(Path.Combine(folder, result.UvsFile), new TextureCoordinates { Values = result.Uvs }, context.Cancellation);
+            progress.Report(new OperationProgress("Save texture", "Saving texture metadata…", 2, 3, "files"));
             files.AtomicJson(Path.Combine(folder, "texture.json"), result);
-            baked = tile with
+            var baked = tile with
             {
                 Triangles = result.Surface!.Faces.Count,
                 PhotographicTextureSize = result.Size
             };
+            files.AtomicJson(Path.Combine(folder, "tile.texture.json"), baked);
+        }, algorithmVersion: "echo-tile-texture1", sources: [context.Artifact("mesh"), context.Artifact("alignment")]);
+        var path = context.Store.PathFor(artifact);
+        var destination = tile.Id == "root" ? directory : Path.Combine(directory, "tiles", tile.Id);
+        payloads.Copy(path, destination, context.Cancellation);
+        var saved = json.Read<TileNode>(Path.Combine(path, "tile.texture.json"));
+        progress.Saved();
+
+        var children = new TileNode[tile.Children.Count];
+        for (var index = 0; index < children.Length; index++)
+        {
+            children[index] = BakeNode(context, project, scene, meshDirectory, directory,
+                tile.Children[index], level + 1, colours, inputs, progress);
         }
 
-        var children = tile.Children.Select(child => BakeNode(context, project, scene, meshDirectory, directory,
-            child, level + 1, colours)).ToArray();
-        return baked with
+        return saved with
         {
             Children = children
         };

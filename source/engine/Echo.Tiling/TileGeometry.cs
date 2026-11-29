@@ -1,5 +1,7 @@
 using Echo.Geometry;
 using Echo.Models;
+using Echo.Storage.Resources;
+using System.Runtime.InteropServices;
 
 namespace Echo.Tiling;
 
@@ -30,21 +32,27 @@ public static class TileGeometry
     }
 
     public static Surface Extract(Surface source, IEnumerable<int> faces, IList<double[]>? uvs = null,
-        List<double[]>? outputUvs = null)
+        List<double[]>? outputUvs = null, CancellationToken cancellation = default, WorkBuffers? work = null)
     {
         var tile = new Surface();
-        var vertices = new Dictionary<int, int>();
+        if (faces is ICollection<int> collection)
+        {
+            tile.Faces = new List<int[]>(collection.Count);
+        }
+
+        using var vertices = new TileVertexMap(source.Vertices.Count, work);
         var assignedPhotos = source.SourceImages.Count == source.Faces.Count;
         foreach (var face in faces)
         {
+            cancellation.ThrowIfCancellationRequested();
             var triangle = new int[3];
+            var sourceTriangle = source.Faces[face];
             for (var corner = 0; corner < triangle.Length; corner++)
             {
-                var original = source.Faces[face][corner];
-                if (!vertices.TryGetValue(original, out var local))
+                var original = sourceTriangle[corner];
+                var local = vertices.GetOrAdd(original, tile.Vertices.Count);
+                if (local == tile.Vertices.Count)
                 {
-                    local = tile.Vertices.Count;
-                    vertices.Add(original, local);
                     tile.Vertices.Add(source.Vertices[original]);
                     if (uvs != null)
                     {
@@ -65,31 +73,62 @@ public static class TileGeometry
         return tile;
     }
 
-    public static bool[] BoundaryVertices(Surface surface)
+    public static bool[] BoundaryVertices(Surface surface, CancellationToken cancellation = default,
+        Action<OperationProgress>? progress = null)
     {
-        var edges = new Dictionary<ulong, int>();
+        var locked = new bool[surface.Vertices.Count];
+        BoundaryVertices(surface, locked.AsSpan(), cancellation, progress);
+        return locked;
+    }
+
+    internal static void BoundaryVertices(Surface surface, Span<bool> locked, CancellationToken cancellation,
+        Action<OperationProgress>? progress)
+    {
+        locked.Clear();
+        // Keep both vertex IDs in the hash. UInt64's default high/low XOR
+        // puts many edges between nearby vertex IDs in the same bucket.
+        var edges = new Dictionary<TileEdge, int>(surface.Faces.Count);
+        var processed = 0;
+        progress?.Invoke(new OperationProgress("Count tile edges", "Counting shared edges…", 0, surface.Faces.Count, "triangles"));
         foreach (var triangle in surface.Faces)
         {
+            cancellation.ThrowIfCancellationRequested();
             for (var corner = 0; corner < 3; corner++)
             {
                 var first = triangle[corner];
                 var second = triangle[(corner + 1) % 3];
-                var edge = ((ulong)(uint)Math.Min(first, second) << 32) | (uint)Math.Max(first, second);
-                edges[edge] = edges.GetValueOrDefault(edge) + 1;
+                var edge = new TileEdge(Math.Min(first, second), Math.Max(first, second));
+                ref var count = ref CollectionsMarshal.GetValueRefOrAddDefault(edges, edge, out _);
+                count++;
+            }
+
+            processed++;
+            if (processed % 16384 == 0 || processed == surface.Faces.Count)
+            {
+                progress?.Invoke(new OperationProgress("Count tile edges", $"Counted edges for {processed:N0} triangles.",
+                    processed, surface.Faces.Count, "triangles"));
             }
         }
 
-        var locked = new bool[surface.Vertices.Count];
+        processed = 0;
+        progress?.Invoke(new OperationProgress("Lock boundary vertices", "Identifying open and non-manifold edges…", 0, edges.Count, "edges"));
         foreach (var entry in edges)
         {
+            cancellation.ThrowIfCancellationRequested();
             if (entry.Value != 2)
             {
-                locked[(int)(entry.Key >> 32)] = true;
-                locked[(int)(uint)entry.Key] = true;
+                locked[entry.Key.First] = true;
+                locked[entry.Key.Second] = true;
+            }
+
+            processed++;
+            if (processed % 16384 == 0 || processed == edges.Count)
+            {
+                progress?.Invoke(new OperationProgress("Lock boundary vertices", $"Checked {processed:N0} shared edges.",
+                    processed, edges.Count, "edges"));
             }
         }
 
-        return locked;
     }
 
     public static List<List<int>> ReductionGroups(Surface surface, int faceLimit, CancellationToken cancellation)
@@ -104,7 +143,13 @@ public static class TileGeometry
         }
 
         var groups = new List<List<int>>();
-        Split(Enumerable.Range(0, centres.Length).ToList());
+        var allFaces = new List<int>(centres.Length);
+        for (var index = 0; index < centres.Length; index++)
+        {
+            allFaces.Add(index);
+        }
+
+        Split(allFaces);
         return groups;
 
         void Split(List<int> indices)

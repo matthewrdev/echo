@@ -655,7 +655,79 @@ public sealed class ReconstructionTests
                         project.Settings.LodTriangleBudgets = [project.Settings.FaceLimit, project.Settings.FaceLimit];
                         project.Settings.LodTextureSize = 1024;
                     });
-                    var tiled = processor.Execute(store, "export", default);
+                    using var stopMesh = new CancellationTokenSource();
+                    var meshTiles = 0;
+                    try
+                    {
+                        processor.Execute(store, "export", stopMesh.Token, output: value =>
+                        {
+                            if (value is RunEvent { Type: "artifactCommitted" } record
+                                && record.Payload.GetValueOrDefault("stage") as string == "mesh-tile")
+                            {
+                                if (++meshTiles >= 2)
+                                {
+                                    stopMesh.Cancel();
+                                }
+                            }
+                        });
+                        throw new InvalidOperationException("Mesh tile interruption was not observed");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+
+                    var interruptedMesh = store.GetRun();
+                    Check(!interruptedMesh.Artifacts.ContainsKey("mesh"), "An interrupted tile build must not publish an incomplete mesh");
+                    using var stopTexture = new CancellationTokenSource();
+                    var textureTiles = 0;
+                    var reusedPrepared = 0;
+                    var reusedMeshTiles = 0;
+                    try
+                    {
+                        processor.Execute(store, "export", stopTexture.Token, interruptedMesh.Id, output: value =>
+                        {
+                            if (value is not RunEvent record)
+                            {
+                                return;
+                            }
+
+                            var stage = record.Payload.GetValueOrDefault("stage") as string;
+                            if (record.Type == "artifactReused")
+                            {
+                                reusedPrepared += stage == "mesh-prepared" ? 1 : 0;
+                                reusedMeshTiles += stage == "mesh-tile" ? 1 : 0;
+                            }
+
+                            if (record.Type == "artifactCommitted" && stage == "texture-tile")
+                            {
+                                if (++textureTiles == 2)
+                                {
+                                    stopTexture.Cancel();
+                                }
+                            }
+                        });
+                        throw new InvalidOperationException("Texture tile interruption was not observed");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+
+                    var reusedSavedMeshWork = reusedPrepared == 1 && reusedMeshTiles == meshTiles && reusedMeshTiles >= 2;
+                    Check(reusedSavedMeshWork,
+                        "Resume must skip the prepared surface and every tile committed before workers stopped");
+                    var interruptedTexture = store.GetRun();
+                    Check(interruptedTexture.Artifacts.ContainsKey("mesh") && !interruptedTexture.Artifacts.ContainsKey("texture"),
+                        "An interrupted texture build must preserve the mesh without publishing partial texture");
+                    var reusedTextureTiles = 0;
+                    var tiled = processor.Execute(store, "export", default, interruptedTexture.Id, output: value =>
+                    {
+                        if (value is RunEvent { Type: "artifactReused" } record
+                            && record.Payload.GetValueOrDefault("stage") as string == "texture-tile")
+                        {
+                            reusedTextureTiles++;
+                        }
+                    });
+                    Check(reusedTextureTiles == 2, "Resume must skip both completed texture tiles");
                     Check(tiled.Artifacts["fusion"] == original.Artifacts["fusion"], "Output kind must reuse fusion.");
                     Check(tiled.Artifacts["mesh"] != original.Artifacts["mesh"], "Output kind must rebuild mesh.");
                     Check(File.Exists(store.PathFor(tiled.Artifacts["mesh"] + "/tiles.json")), "Mesh must save the tile hierarchy before texture.");

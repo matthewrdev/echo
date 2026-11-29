@@ -68,8 +68,12 @@ final class TileTests: XCTestCase {
             reconstruction: nil, points: [], photos: [], root: directory,
             surface: asset.surface, uvs: asset.uvs, texture: asset.image)
         let lod = TileScene(
-            manifest: TileManifest(version: 1, root: hierarchy()), directory: directory, scene: scene,
-            glb: GlbAssetReader())
+            manifest: TileManifest(version: 1, root: hierarchy()), scene: scene
+        ) { tile in
+            let asset = try GlbAssetReader().read(directory.appendingPathComponent(tile.uri))
+            return SurfaceGeometryBuilder().make(
+                surface: asset.surface, uvs: asset.uvs, texture: asset.image, mode: .textured)
+        }
         defer { lod.stop() }
         let view = SCNView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
         view.scene = scene

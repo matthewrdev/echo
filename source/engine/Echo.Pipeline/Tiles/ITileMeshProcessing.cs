@@ -7,5 +7,5 @@ namespace Echo.Pipeline.Tiles;
 public interface ITileMeshProcessing
 {
     void Write(RunContext context, string directory, Surface surface, IReadOnlyList<DepthMap> maps,
-        MeshDepthContext depthContext);
+        MeshDepthContext depthContext, Action<OperationProgress>? progress = null, string? preparedMesh = null);
 }

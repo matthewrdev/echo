@@ -49,6 +49,49 @@ final class ProcessingSettingsTests: XCTestCase {
         XCTAssertEqual(changed.effectiveLodTriangleBudgets, [200_000, 600_000, 1_500_000, 2_000_000])
     }
 
+    func testWorkingMeshBudgetRecalculatesStoredLodLevels() throws {
+        let saved = Data(
+            #"{"processingKind":"lod","faceLimit":500000,"lodDepth":3,"lodTriangleBudgets":[7812,31250,125000,500000]}"#
+                .utf8)
+        var settings = try JSONDecoder().decode(ProcessingSettings.self, from: saved)
+        XCTAssertEqual(settings.effectiveLodTriangleBudgets, [7_812, 31_250, 125_000, 500_000])
+
+        settings.workingMeshTriangleBudget = 20_500_000
+
+        XCTAssertEqual(settings.faceLimit, 20_500_000)
+        XCTAssertNil(settings.lodTriangleBudgets)
+        XCTAssertEqual(settings.effectiveLodTriangleBudgets, [320_312, 1_281_250, 5_125_000, 20_500_000])
+        let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(restored.effectiveLodTriangleBudgets, settings.effectiveLodTriangleBudgets)
+
+        settings.lodTriangleBudgets = [100_000, 500_000, 2_000_000, 10_000_000]
+        settings.workingMeshTriangleBudget = 500_000
+        XCTAssertEqual(settings.effectiveLodTriangleBudgets, [7_812, 31_250, 125_000, 500_000])
+    }
+
+    func testRecalculateLodBudgetsRestoresAutomaticLevelsAtCurrentDepth() throws {
+        var settings = ProcessingSettings()
+        settings.lodTriangleBudgets = [200_000, 600_000, 1_500_000]
+        settings.lodDepth = 3
+
+        settings.recalculateLodTriangleBudgets()
+
+        XCTAssertEqual(settings.faceLimit, 2_000_000)
+        XCTAssertEqual(settings.effectiveLodTriangleBudgets, [31_250, 125_000, 500_000, 2_000_000])
+        let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertNil(restored.lodTriangleBudgets)
+        XCTAssertEqual(restored.effectiveLodTriangleBudgets, settings.effectiveLodTriangleBudgets)
+    }
+
+    func testUnchangedWorkingMeshBudgetPreservesManualLevels() {
+        var settings = ProcessingSettings()
+        settings.lodTriangleBudgets = [200_000, 600_000, 1_500_000]
+
+        settings.workingMeshTriangleBudget = 2_000_000
+
+        XCTAssertEqual(settings.lodTriangleBudgets, [200_000, 600_000, 1_500_000])
+    }
+
     func testDefaultsMatchReviewedScanQualitySettings() throws {
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

@@ -31,5 +31,8 @@ public enum ComputeKernel
     FusionCompactResults,
     DescriptorTiles,
     DescriptorTileLeft,
-    DescriptorTileRight
+    DescriptorTileRight,
+    LodBoundaryClear,
+    LodBoundaryCount,
+    LodBoundaryMark
 }

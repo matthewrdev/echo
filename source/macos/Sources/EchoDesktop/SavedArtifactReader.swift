@@ -169,6 +169,9 @@ final class SavedArtifactReader: ArtifactReader {
                 folder: folder, mode: mode, slice: slice, metricScale: metricScale(),
                 sceneIdentity: run.id + stage.rawValue, running: run.status == "running")
         case .texture:
+            if mode == "LOD" {
+                return try await loadLod(root: root, run: run, folder: folder, stage: stage, metricScale: metricScale())
+            }
             guard let image = NSImage(contentsOf: folder.appendingPathComponent("atlas.jpg")) else {
                 throw CLIError(message: "Cannot open texture atlas.")
             }
@@ -192,7 +195,7 @@ final class SavedArtifactReader: ArtifactReader {
                 metricScale: metricScale())
         case .export:
             if mode == "LOD" {
-                return try await loadLod(root: root, run: run, folder: folder, metricScale: metricScale())
+                return try await loadLod(root: root, run: run, folder: folder, stage: stage, metricScale: metricScale())
             }
             let asset = try glb.read(folder.appendingPathComponent("cliff.glb"))
             let reconstruction = try cameraScene(root: root, run: run)
@@ -323,27 +326,53 @@ final class SavedArtifactReader: ArtifactReader {
         }
     }
 
-    private func loadLod(root: URL, run: RunData, folder: URL, metricScale: Bool) async throws -> ArtifactPresentation {
-        let directory = folder.appendingPathComponent("lod")
-        let manifest: TileManifest = try read(directory.appendingPathComponent("guide-tiles.json"))
+    private func loadLod(root: URL, run: RunData, folder: URL, stage: PipelineStage, metricScale: Bool) async throws
+        -> ArtifactPresentation
+    {
+        let directory = stage == .texture ? folder : folder.appendingPathComponent("lod")
+        let manifestFile = stage == .texture ? "tiles.json" : "guide-tiles.json"
+        let manifest: TileManifest = try read(directory.appendingPathComponent(manifestFile))
         try manifest.validate()
-        let asset = try glb.read(directory.appendingPathComponent(manifest.root.uri))
+        let asset = try readTile(manifest.root, directory: directory, stage: stage)
         try Task.checkCancellation()
         let reconstruction = try cameraScene(root: root, run: run)
         let scene = scenes.make(
             reconstruction: reconstruction, points: [], photos: run.snapshot.images, root: root,
             surface: asset.surface, uvs: asset.uvs, texture: asset.image)
         let lod = await MainActor.run {
-            TileScene(manifest: manifest, directory: directory, scene: scene, glb: glb)
+            TileScene(manifest: manifest, scene: scene) { tile in
+                let asset = try self.readTile(tile, directory: directory, stage: stage)
+                try Task.checkCancellation()
+                return SurfaceGeometryBuilder().make(
+                    surface: asset.surface, uvs: asset.uvs, texture: asset.image, mode: .textured)
+            }
         }
         return ArtifactPresentation(
             title: "LOD",
             detail:
                 "Saved LOD hierarchy · \(manifest.root.tileCount) tiles · \(manifest.root.maximumLevel) subdivision levels",
-            scene: scene, sceneIdentity: run.id + PipelineStage.export.rawValue,
+            scene: scene, sceneIdentity: run.id + stage.rawValue,
             cameraInspection: CameraInspectionData(
                 root: root, cameras: reconstruction?.cameras ?? [], photos: run.snapshot.images),
             metricScale: metricScale, lod: lod)
+    }
+
+    private func readTile(_ tile: TileNode, directory: URL, stage: PipelineStage) throws -> TileAsset {
+        try Task.checkCancellation()
+        if stage == .export {
+            let asset = try glb.read(directory.appendingPathComponent(tile.uri))
+            return TileAsset(surface: asset.surface, uvs: asset.uvs, image: asset.image)
+        }
+        let folder = tile.id == "root" ? directory : directory.appendingPathComponent("tiles/" + tile.id)
+        let texture: TextureArtifact = try read(folder.appendingPathComponent("texture.json"))
+        guard let meshFile = texture.meshFile, URL(fileURLWithPath: meshFile).lastPathComponent == meshFile,
+            meshFile != ".", meshFile != ".."
+        else { throw CLIError(message: "Invalid textured tile mesh path: \(tile.id).") }
+        let surface: Surface = try read(folder.appendingPathComponent(meshFile))
+        guard let image = NSImage(contentsOf: folder.appendingPathComponent("atlas.jpg")) else {
+            throw CLIError(message: "Cannot open texture atlas for tile \(tile.id).")
+        }
+        return TileAsset(surface: surface, uvs: texture.uvs, image: image)
     }
 
     private func cameraScene(root: URL, run: RunData) throws -> ReconstructionScene? {

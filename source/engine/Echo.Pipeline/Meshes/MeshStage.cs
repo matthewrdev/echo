@@ -8,6 +8,7 @@ using Echo.Meshing.Visibility;
 using Echo.Meshing;
 using Echo.Models;
 using Echo.Pipeline.Exporting;
+using Echo.Pipeline.Artifacts;
 using Echo.Pipeline.Runs;
 using Echo.Pipeline.Tiles;
 using Echo.SceneSemantics;
@@ -27,6 +28,7 @@ public sealed class MeshStage : IPipelineStage
     private readonly ISurfaceDetailRefitter detailRefitter;
     private readonly IComputeService? compute;
     private readonly ITileMeshProcessing tiles;
+    private readonly ICheckpointPayloadCopier payloads;
 
     public MeshStage(IFileOperations fileOperations,
         IJsonCodec jsonCodec,
@@ -36,6 +38,7 @@ public sealed class MeshStage : IPipelineStage
         ISurfaceReconstructor surfaceReconstructor,
         ISurfaceDetailRefitter detailRefitter,
         ITileMeshProcessing tiles,
+        ICheckpointPayloadCopier payloads,
         IComputeService? compute = null)
     {
         this.fileOperations = fileOperations;
@@ -47,6 +50,7 @@ public sealed class MeshStage : IPipelineStage
         this.detailRefitter = detailRefitter;
         this.compute = compute;
         this.tiles = tiles;
+        this.payloads = payloads;
     }
 
     public string Name => "mesh";
@@ -62,8 +66,6 @@ public sealed class MeshStage : IPipelineStage
         var depthUnits = context.DepthUnits();
         var fusionPath = context.Artifact("fusion");
         var semanticsPath = project.Settings.OptimiseVegetation ? context.Artifact("semantics") : null;
-        var semanticUnits = semanticsPath == null ? new Dictionary<string, string>()
-            : context.ReadArtifact<Dictionary<string, string>>("semantics", "units.json");
         var meshInputs = new Dictionary<string, object?>
         {
             ["fusionPath"] = fusionPath,
@@ -88,217 +90,245 @@ public sealed class MeshStage : IPipelineStage
         };
         var tiled = project.Settings.ProcessingKind == ProcessingKind.Lod;
         var faceLimit = project.Settings.FaceLimit;
+        var preparedInputs = new Dictionary<string, object?>(meshInputs)
+        {
+            ["processingKind"] = project.Settings.ProcessingKind
+        };
         if (tiled)
         {
             meshInputs["processingKind"] = ProcessingKind.Lod;
-            meshInputs["tileGeometryVersion"] = 2;
+            meshInputs["tileGeometryVersion"] = 4;
             meshInputs["lodTriangleBudgets"] = LodTriangleBudgets.Resolve(project.Settings.LodDepth, faceLimit, project.Settings.LodTriangleBudgets);
             meshInputs["lodDepth"] = project.Settings.LodDepth;
         }
 
         var meshPath = context.Build("mesh", GpsCropFingerprint.Apply(meshInputs, project.Settings.GpsPolygons), dir =>
-                {
-                    var progress = new MeshProgress(project.Settings, update => context.ReportOperation(Name, update));
-                    progress.Begin(MeshPhase.LoadInputs);
-                    context.ReportProgress(Name, $"Processing RAM budget: {context.Resources.MemoryBytes / 1073741824.0:G4} GiB; shared page cache {context.Resources.CacheBytes / 1048576:N0} MiB. Storage mode: {context.Resources.Mode}.");
-                    var semantics = semanticUnits.ToDictionary(pair => pair.Key,
-                        pair => context.ReadData<SemanticMap>(store.PathFor(pair.Value + "/semantics.json")));
-                    var maps = context.DepthMaps();
-                    using var depthContext = new MeshDepthContext(project, scene, maps, context.Work, cancellation);
-                    var volume = context.ReadData<FusedVolume>(store.PathFor(fusionPath + "/volume.json"));
-                    progress.Begin(MeshPhase.ExtractSurface);
-                    using var geometryBuffers = new MeshGeometryBuffers(context.Work);
-                    var extracted = geometryBuffers.Replace(work => meshBuilder.Extract(volume, cancellation, work,
-                        message => context.ReportProgress(Name, message), progress.Report, project.Settings.ComputeBackend));
-                    extracted = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(extracted, depthContext.Crop, cancellation, work));
-                    var extractedFaces = extracted.Faces.Count;
-                    var detailTolerance = volume.VoxelSize * .15;
-                    progress.Begin(MeshPhase.SimplifyGeometry);
-                    var reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(extracted, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
-                    progress.Begin(MeshPhase.RepairObservedHoles);
-                    meshBuilder.FillHoles(project, scene, maps, reduced, volume.VoxelSize, cancellation, context.Work, progress.Report, depthContext);
-                    reduced = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(reduced, depthContext.Crop, cancellation, work));
-                    if (reduced.Faces.Count > faceLimit)
-                    {
-                        reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
-                    }
+        {
+            var progress = new MeshProgress(project.Settings, update => context.ReportOperation(Name, update));
+            progress.Begin(MeshPhase.LoadInputs);
+            var prepared = context.Build("mesh-prepared", GpsCropFingerprint.Apply(preparedInputs, project.Settings.GpsPolygons),
+                folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface10",
+                sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
+            payloads.Copy(store.PathFor(prepared), dir, cancellation);
+            if (tiled)
+            {
+                var mesh = context.ReadData<Surface>(Path.Combine(dir, "mesh.json"));
+                var maps = context.DepthMaps();
+                using var depthContext = new MeshDepthContext(project, scene, maps, context.Work, cancellation);
+                progress.Begin(MeshPhase.BuildLodTiles);
+                tiles.Write(context, dir, mesh, maps, depthContext, progress.Report, prepared);
+            }
 
-                    if (tiled)
-                    {
-                        RequireWorkingMeshBudget(reduced, faceLimit);
-                    }
-
-                    progress.Begin(MeshPhase.CompleteSurface);
-                    context.ReportProgress(Name, "Removing surfaces contradicted by visible depth rays…");
-                    var facesBeforeVisibility = reduced.Faces.Count;
-                    reduced = geometryBuffers.Replace(work => SurfaceVisibilityFilter.Filter(reduced, project, scene, maps, cancellation, work, progress.Report, compute, depthContext));
-                    var rejectedBeforeCompletion = facesBeforeVisibility - reduced.Faces.Count;
-                    var rejectedAfterCompletion = 0;
-                    context.ReportProgress(Name, $"Rejected {rejectedBeforeCompletion:N0} triangles contradicted by observed empty space.");
-                    progress.Report(new OperationProgress("Find surface gaps", project.Settings.MeshCompleteSurface
-                        ? "Checking the surface for gaps…" : "Inferred surface completion is disabled."));
-                    var completed = project.Settings.MeshCompleteSurface
-                        && (project.Settings.MeshCloseHull || SurfaceSupportFilter.HasGaps(reduced, cancellation, context.Work));
-                    if (completed)
-                    {
-                        progress.Report(new OperationProgress("Completion photograph selection", "Selecting photographs for surface completion…"));
-                        using var observedWork = context.Work?.CreateScope();
-                        var observed = meshBuilder.AssignCameras(project, scene, maps, reduced, cancellation,
-                            operationProgress: progress.Report, work: observedWork, forCompletion: true, depthContext: depthContext);
-                        using var completionBuffers = new MeshGeometryBuffers(context.Work);
-                        progress.Report(new OperationProgress("Surface reconstruction", "Reconstructing missing surface…"));
-                        var reconstructed = completionBuffers.Replace(work => surfaceReconstructor.Reconstruct(observed, scene, volume.VoxelSize, cancellation,
-                            message => context.ReportProgress(Name, message), context.Memory, work));
-                        reconstructed = completionBuffers.Replace(work => SurfaceExclusionFilter.Filter(reconstructed, depthContext.Crop, cancellation, work));
-                        var supported = reconstructed;
-                        if (!project.Settings.MeshCloseHull)
-                        {
-                            context.ReportProgress(Name, "Restricting surface completion to the scanned neighbourhood…");
-                            supported = completionBuffers.Replace(work => SurfaceSupportFilter.Filter(reconstructed, observed, volume.VoxelSize * 24, cancellation, work, progress.Report));
-                        }
-
-                        context.ReportProgress(Name, "Restoring observed detail on the completed surface…");
-                        supported = completionBuffers.Replace(work => detailRefitter.Refit(supported, observed, volume.VoxelSize * 6.5, cancellation, work));
-                        context.ReportProgress(Name, "Adapting the completed surface to its geometric detail…");
-                        reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(supported, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
-                        if (!project.Settings.MeshCloseHull)
-                        {
-                            context.ReportProgress(Name, "Checking completed surfaces against observed empty space…");
-                            facesBeforeVisibility = reduced.Faces.Count;
-                            reduced = geometryBuffers.Replace(work => SurfaceVisibilityFilter.Filter(reduced, project, scene, maps, cancellation, work, progress.Report, compute, depthContext));
-                            rejectedAfterCompletion = facesBeforeVisibility - reduced.Faces.Count;
-                            context.ReportProgress(Name, $"Rejected {rejectedAfterCompletion:N0} completed triangles contradicted by observed empty space.");
-                        }
-                    }
-
-                    context.ReportProgress(Name, "Repairing bounded enclosed holes after visibility cleanup…");
-                    if (tiled)
-                    {
-                        RequireWorkingMeshBudget(reduced, faceLimit);
-                    }
-
-                    progress.Begin(MeshPhase.RepairFinalHoles);
-                    var finalRepair = meshBuilder.RepairFinalHoles(project, scene, maps, reduced, volume.VoxelSize, cancellation, context.Work, progress.Report, depthContext);
-                    context.ReportProgress(Name, $"Closed {finalRepair.RepairedHoles:N0} bounded holes with {finalRepair.AddedFaces:N0} triangles.");
-                    if (reduced.Faces.Count > faceLimit)
-                    {
-                        reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
-                    }
-
-                    if (tiled)
-                    {
-                        RequireWorkingMeshBudget(reduced, faceLimit);
-                    }
-
-                    var vegetationRemovedFaces = 0;
-                    if (project.Settings.OptimiseVegetation)
-                    {
-                        context.ReportProgress(Name, "Allocating fewer triangles to vegetation confirmed by multiple visible photographs…");
-                        progress.Begin(MeshPhase.OptimiseVegetation);
-                        using var vegetationWork = context.Work?.CreateScope();
-                        var labels = SurfaceVegetationClassifier.Classify(reduced, project, scene, maps, semantics, cancellation, vegetationWork, progress.Report, compute, depthContext);
-                        var tolerances = SurfaceVegetationClassifier.Tolerances(reduced, labels,
-                            detailTolerance * project.Settings.VegetationMeshToleranceMultiplier, vegetationWork, cancellation);
-                        var before = reduced.Faces.Count;
-                        progress.Report(new OperationProgress("Vegetation simplification", "Simplifying vegetation…"));
-                        reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, before, cancellation, vertexTolerances: tolerances, work: work, progress: progress.Report));
-                        vegetationRemovedFaces = before - reduced.Faces.Count;
-                        context.ReportProgress(Name, $"Removed {vegetationRemovedFaces:N0} vegetation triangles; rock and material boundaries remain fixed.");
-                    }
-
-                    var facesBeforeExclusions = reduced.Faces.Count;
-                    reduced = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(reduced, depthContext.Crop, cancellation, work));
-                    var excludedFaces = facesBeforeExclusions - reduced.Faces.Count;
-                    if (depthContext.Crop.HasRegions)
-                    {
-                        context.ReportProgress(Name, $"Removed {excludedFaces:N0} triangles outside the crop selection after surface completion.");
-                    }
-
-                    if (project.Settings.MeshIslandMode != IslandTrimMode.Off)
-                    {
-                        progress.Begin(MeshPhase.TrimIslands);
-                        context.ReportProgress(Name, "Trimming disconnected islands after surface completion…");
-                    }
-
-                    var trimming = SurfaceIslandTrimmer.Trim(reduced, project.Settings.MeshIslandMode,
-                        project.Settings.MeshIslandMinimumAreaPercent, cancellation, context.Work, progress.Report);
-                    if (trimming.InputComponents.HasValue)
-                    {
-                        context.ReportProgress(Name, $"Removed {trimming.RemovedComponents:N0} disconnected islands ({trimming.RemovedFaces:N0} triangles).");
-                    }
-                    // Removed fragments must not continue to occlude photographs
-                    // of the surviving surface during source assignment.
-                    progress.Begin(MeshPhase.SelectPhotographs);
-                    var topology = SurfaceTopology.Measure(trimming.Surface, cancellation, context.Work);
-                    context.ReportProgress(Name, topology.Closed
-                        ? "Main hull is closed: zero boundary edges."
-                        : $"Main hull has {topology.BoundaryEdges:N0} open edges and {topology.InteriorHoles:N0} interior boundary loops. Crop cuts remain open.");
-                    var mesh = meshBuilder.AssignCameras(project, scene, maps, trimming.Surface, cancellation,
-                        retainUnobserved: true, operationProgress: progress.Report, work: context.Work, depthContext: depthContext);
-                    var photographCoverage = SurfacePhotographCoverage.Measure(mesh, cancellation);
-                    context.ReportProgress(Name, $"Photographs assigned to {photographCoverage.Faces - photographCoverage.InferredFaces:N0}/{photographCoverage.Faces:N0} triangles. Inferred colour covers {photographCoverage.InferredAreaPercent:F2}% of total surface area, including hidden and completed surfaces.");
-                    if (project.Settings.OptimiseVegetation)
-                    {
-                        using var vegetationWork = context.Work?.CreateScope();
-                        var labels = SurfaceVegetationClassifier.Classify(mesh, project, scene, maps, semantics, cancellation, vegetationWork, progress.Report, compute, depthContext);
-                        var faces = SurfaceVegetationClassifier.FaceLabels(mesh, labels, cancellation);
-                        fileOperations.AtomicWrite(Path.Combine(dir, "vegetation.bin"), stream => new FaceFlagsCodec().Write(stream, faces));
-                    }
-
-                    progress.Begin(MeshPhase.SaveMesh);
-                    if (tiled)
-                    {
-                        tiles.Write(context, dir, mesh, maps, depthContext);
-                    }
-
-                    fileOperations.AtomicData(Path.Combine(dir, "mesh.json"), mesh, cancellation);
-                    plyWriter.Write(Path.Combine(dir, "mesh.ply"), mesh.Vertices, mesh.Faces);
-                    fileOperations.AtomicJson(Path.Combine(dir, "mesh.report.json"), new
-                    {
-                        vegetationRemovedFaces,
-                        excludedFaces,
-                        extractedFaces,
-                        reducedFaces = reduced.Faces.Count,
-                        texturedFaces = mesh.Faces.Count,
-                        inferredColourFaces = photographCoverage.InferredFaces,
-                        photographCoverage,
-                        requestedFaceLimit = project.Settings.FaceLimit,
-                        faceLimitScope = "whole model",
-                        volume.VoxelSize,
-                        detailTolerance,
-                        completed,
-                        completionEnabled = project.Settings.MeshCompleteSurface,
-                        closeHull = project.Settings.MeshCompleteSurface && project.Settings.MeshCloseHull,
-                        topology,
-                        visibilityFiltering = new
-                        {
-                            rejectedBeforeCompletion,
-                            rejectedAfterCompletion
-                        },
-                        finalHoleRepair = finalRepair,
-                        completionDistance = completed && project.Settings.MeshCloseHull ? (double?)null : completed ? volume.VoxelSize * 24 : 0,
-                        islandTrimming = new
-                        {
-                            mode = project.Settings.MeshIslandMode,
-                            minimumAreaPercent = project.Settings.MeshIslandMinimumAreaPercent,
-                            trimming.InputComponents,
-                            trimming.RemovedComponents,
-                            trimming.RemovedFaces,
-                            trimming.RemovedArea
-                        },
-                        method = completed
-                            ? project.Settings.MeshCloseHull
-                                ? "Closed screened Poisson hull, adaptive simplification and graph-cut photographic view selection"
-                                : "Visibility-constrained screened Poisson completion, adaptive simplification and graph-cut photographic view selection"
-                            : "Observed surface extraction, supported hole repair, adaptive simplification and graph-cut photographic view selection",
-                        note = completed
-                            ? project.Settings.MeshCloseHull
-                                ? "Completed regions include inferred back and bottom surfaces beyond the photographed area. The closed hull is retained after reconstruction; explicit crop cuts remain open. Consult topology for the measured closure result."
-                                : "Completed regions are inferred geometry. Distant extrapolation and surfaces contradicted by multiple visible depth rays are removed; missing and occluded depths remain neutral."
-                            : "No inferred surface completion was applied. Small local holes may be repaired; missing and occluded depths remain neutral."
-                    });
-                }, sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
+            progress.Begin(MeshPhase.SaveMesh);
+        }, sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
         context.Publish("mesh", meshPath);
+    }
+
+    private void Prepare(RunContext context, string dir, MeshProgress progress)
+    {
+        using var preparedWork = context.Work?.CreateScope();
+        var project = context.Run.Snapshot;
+        var store = context.Store;
+        var cancellation = context.Cancellation;
+        var scene = context.Scene();
+        var fusionPath = context.Artifact("fusion");
+        var semanticUnits = project.Settings.OptimiseVegetation
+            ? context.ReadArtifact<Dictionary<string, string>>("semantics", "units.json") : [];
+        var tiled = project.Settings.ProcessingKind == ProcessingKind.Lod;
+        var faceLimit = project.Settings.FaceLimit;
+        progress.Begin(MeshPhase.LoadInputs);
+        context.ReportProgress(Name, $"Processing RAM budget: {context.Resources.MemoryBytes / 1073741824.0:G4} GiB; shared page cache {context.Resources.CacheBytes / 1048576:N0} MiB. Storage mode: {context.Resources.Mode}.");
+        var semantics = semanticUnits.ToDictionary(pair => pair.Key,
+            pair => context.ReadData<SemanticMap>(store.PathFor(pair.Value + "/semantics.json")));
+        var maps = context.DepthMaps();
+        using var depthContext = new MeshDepthContext(project, scene, maps, preparedWork, cancellation);
+        var volume = context.ReadData<FusedVolume>(store.PathFor(fusionPath + "/volume.json"));
+        progress.Begin(MeshPhase.ExtractSurface);
+        using var geometryBuffers = new MeshGeometryBuffers(preparedWork);
+        var extracted = geometryBuffers.Replace(work => meshBuilder.Extract(volume, cancellation, work,
+            message => context.ReportProgress(Name, message), progress.Report, project.Settings.ComputeBackend));
+        extracted = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(extracted, depthContext.Crop, cancellation, work));
+        var extractedFaces = extracted.Faces.Count;
+        var detailTolerance = volume.VoxelSize * .15;
+        progress.Begin(MeshPhase.SimplifyGeometry);
+        var reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(extracted, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
+        progress.Begin(MeshPhase.RepairObservedHoles);
+        meshBuilder.FillHoles(project, scene, maps, reduced, volume.VoxelSize, cancellation, preparedWork, progress.Report, depthContext);
+        reduced = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(reduced, depthContext.Crop, cancellation, work));
+        if (reduced.Faces.Count > faceLimit)
+        {
+            reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
+        }
+
+        if (tiled)
+        {
+            RequireWorkingMeshBudget(reduced, faceLimit);
+        }
+
+        progress.Begin(MeshPhase.CompleteSurface);
+        context.ReportProgress(Name, "Removing surfaces contradicted by visible depth rays…");
+        var facesBeforeVisibility = reduced.Faces.Count;
+        reduced = geometryBuffers.Replace(work => SurfaceVisibilityFilter.Filter(reduced, project, scene, maps, cancellation, work, progress.Report, compute, depthContext));
+        var rejectedBeforeCompletion = facesBeforeVisibility - reduced.Faces.Count;
+        var rejectedAfterCompletion = 0;
+        context.ReportProgress(Name, $"Rejected {rejectedBeforeCompletion:N0} triangles contradicted by observed empty space.");
+        progress.Report(new OperationProgress("Find surface gaps", project.Settings.MeshCompleteSurface
+            ? "Checking the surface for gaps…" : "Inferred surface completion is disabled."));
+        var completed = project.Settings.MeshCompleteSurface
+            && (project.Settings.MeshCloseHull || SurfaceSupportFilter.HasGaps(reduced, cancellation, preparedWork));
+        if (completed)
+        {
+            progress.Report(new OperationProgress("Completion photograph selection", "Selecting photographs for surface completion…"));
+            using var observedWork = preparedWork?.CreateScope();
+            var observed = meshBuilder.AssignCameras(project, scene, maps, reduced, cancellation,
+                operationProgress: progress.Report, work: observedWork, forCompletion: true, depthContext: depthContext);
+            using var completionBuffers = new MeshGeometryBuffers(preparedWork);
+            progress.Report(new OperationProgress("Surface reconstruction", "Reconstructing missing surface…"));
+            var reconstructed = completionBuffers.Replace(work => surfaceReconstructor.Reconstruct(observed, scene, volume.VoxelSize, cancellation,
+                message => context.ReportProgress(Name, message), context.Memory, work));
+            reconstructed = completionBuffers.Replace(work => SurfaceExclusionFilter.Filter(reconstructed, depthContext.Crop, cancellation, work));
+            var supported = reconstructed;
+            if (!project.Settings.MeshCloseHull)
+            {
+                context.ReportProgress(Name, "Restricting surface completion to the scanned neighbourhood…");
+                supported = completionBuffers.Replace(work => SurfaceSupportFilter.Filter(reconstructed, observed, volume.VoxelSize * 24, cancellation, work, progress.Report));
+            }
+
+            context.ReportProgress(Name, "Restoring observed detail on the completed surface…");
+            supported = completionBuffers.Replace(work => detailRefitter.Refit(supported, observed, volume.VoxelSize * 6.5, cancellation, work));
+            context.ReportProgress(Name, "Adapting the completed surface to its geometric detail…");
+            reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(supported, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
+            if (!project.Settings.MeshCloseHull)
+            {
+                context.ReportProgress(Name, "Checking completed surfaces against observed empty space…");
+                facesBeforeVisibility = reduced.Faces.Count;
+                reduced = geometryBuffers.Replace(work => SurfaceVisibilityFilter.Filter(reduced, project, scene, maps, cancellation, work, progress.Report, compute, depthContext));
+                rejectedAfterCompletion = facesBeforeVisibility - reduced.Faces.Count;
+                context.ReportProgress(Name, $"Rejected {rejectedAfterCompletion:N0} completed triangles contradicted by observed empty space.");
+            }
+        }
+
+        context.ReportProgress(Name, "Repairing bounded enclosed holes after visibility cleanup…");
+        if (tiled)
+        {
+            RequireWorkingMeshBudget(reduced, faceLimit);
+        }
+
+        progress.Begin(MeshPhase.RepairFinalHoles);
+        var finalRepair = meshBuilder.RepairFinalHoles(project, scene, maps, reduced, volume.VoxelSize, cancellation, preparedWork, progress.Report, depthContext);
+        context.ReportProgress(Name, $"Closed {finalRepair.RepairedHoles:N0} bounded holes with {finalRepair.AddedFaces:N0} triangles.");
+        if (reduced.Faces.Count > faceLimit)
+        {
+            reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
+        }
+
+        if (tiled)
+        {
+            RequireWorkingMeshBudget(reduced, faceLimit);
+        }
+
+        var vegetationRemovedFaces = 0;
+        if (project.Settings.OptimiseVegetation)
+        {
+            context.ReportProgress(Name, "Allocating fewer triangles to vegetation confirmed by multiple visible photographs…");
+            progress.Begin(MeshPhase.OptimiseVegetation);
+            using var vegetationWork = preparedWork?.CreateScope();
+            var labels = SurfaceVegetationClassifier.Classify(reduced, project, scene, maps, semantics, cancellation, vegetationWork, progress.Report, compute, depthContext);
+            var tolerances = SurfaceVegetationClassifier.Tolerances(reduced, labels,
+                detailTolerance * project.Settings.VegetationMeshToleranceMultiplier, vegetationWork, cancellation);
+            var before = reduced.Faces.Count;
+            progress.Report(new OperationProgress("Vegetation simplification", "Simplifying vegetation…"));
+            reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, before, cancellation, vertexTolerances: tolerances, work: work, progress: progress.Report));
+            vegetationRemovedFaces = before - reduced.Faces.Count;
+            context.ReportProgress(Name, $"Removed {vegetationRemovedFaces:N0} vegetation triangles; rock and material boundaries remain fixed.");
+        }
+
+        var facesBeforeExclusions = reduced.Faces.Count;
+        reduced = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(reduced, depthContext.Crop, cancellation, work));
+        var excludedFaces = facesBeforeExclusions - reduced.Faces.Count;
+        if (depthContext.Crop.HasRegions)
+        {
+            context.ReportProgress(Name, $"Removed {excludedFaces:N0} triangles outside the crop selection after surface completion.");
+        }
+
+        if (project.Settings.MeshIslandMode != IslandTrimMode.Off)
+        {
+            progress.Begin(MeshPhase.TrimIslands);
+            context.ReportProgress(Name, "Trimming disconnected islands after surface completion…");
+        }
+
+        var trimming = SurfaceIslandTrimmer.Trim(reduced, project.Settings.MeshIslandMode,
+            project.Settings.MeshIslandMinimumAreaPercent, cancellation, preparedWork, progress.Report);
+        if (trimming.InputComponents.HasValue)
+        {
+            context.ReportProgress(Name, $"Removed {trimming.RemovedComponents:N0} disconnected islands ({trimming.RemovedFaces:N0} triangles).");
+        }
+        // Removed fragments must not continue to occlude photographs
+        // of the surviving surface during source assignment.
+        progress.Begin(MeshPhase.SelectPhotographs);
+        var topology = SurfaceTopology.Measure(trimming.Surface, cancellation, preparedWork);
+        context.ReportProgress(Name, topology.Closed
+            ? "Main hull is closed: zero boundary edges."
+            : $"Main hull has {topology.BoundaryEdges:N0} open edges and {topology.InteriorHoles:N0} interior boundary loops. Crop cuts remain open.");
+        var mesh = meshBuilder.AssignCameras(project, scene, maps, trimming.Surface, cancellation,
+            retainUnobserved: true, operationProgress: progress.Report, work: preparedWork, depthContext: depthContext);
+        var photographCoverage = SurfacePhotographCoverage.Measure(mesh, cancellation);
+        context.ReportProgress(Name, $"Photographs assigned to {photographCoverage.Faces - photographCoverage.InferredFaces:N0}/{photographCoverage.Faces:N0} triangles. Inferred colour covers {photographCoverage.InferredAreaPercent:F2}% of total surface area, including hidden and completed surfaces.");
+        if (project.Settings.OptimiseVegetation)
+        {
+            using var vegetationWork = preparedWork?.CreateScope();
+            var labels = SurfaceVegetationClassifier.Classify(mesh, project, scene, maps, semantics, cancellation, vegetationWork, progress.Report, compute, depthContext);
+            var faces = SurfaceVegetationClassifier.FaceLabels(mesh, labels, cancellation);
+            fileOperations.AtomicWrite(Path.Combine(dir, "vegetation.bin"), stream => new FaceFlagsCodec().Write(stream, faces));
+        }
+
+        progress.Report(new OperationProgress("Checkpoint prepared mesh", "Saving the prepared surface so LOD construction can resume…"));
+        fileOperations.AtomicData(Path.Combine(dir, "mesh.json"), mesh, cancellation);
+        plyWriter.Write(Path.Combine(dir, "mesh.ply"), mesh.Vertices, mesh.Faces);
+        fileOperations.AtomicJson(Path.Combine(dir, "mesh.report.json"), new
+        {
+            vegetationRemovedFaces,
+            excludedFaces,
+            extractedFaces,
+            reducedFaces = reduced.Faces.Count,
+            texturedFaces = mesh.Faces.Count,
+            inferredColourFaces = photographCoverage.InferredFaces,
+            photographCoverage,
+            requestedFaceLimit = project.Settings.FaceLimit,
+            faceLimitScope = "whole model",
+            volume.VoxelSize,
+            detailTolerance,
+            completed,
+            completionEnabled = project.Settings.MeshCompleteSurface,
+            closeHull = project.Settings.MeshCompleteSurface && project.Settings.MeshCloseHull,
+            topology,
+            visibilityFiltering = new
+            {
+                rejectedBeforeCompletion,
+                rejectedAfterCompletion
+            },
+            finalHoleRepair = finalRepair,
+            completionDistance = completed && project.Settings.MeshCloseHull ? (double?)null : completed ? volume.VoxelSize * 24 : 0,
+            islandTrimming = new
+            {
+                mode = project.Settings.MeshIslandMode,
+                minimumAreaPercent = project.Settings.MeshIslandMinimumAreaPercent,
+                trimming.InputComponents,
+                trimming.RemovedComponents,
+                trimming.RemovedFaces,
+                trimming.RemovedArea
+            },
+            method = completed
+                ? project.Settings.MeshCloseHull
+                    ? "Closed screened Poisson hull, adaptive simplification and graph-cut photographic view selection"
+                    : "Visibility-constrained screened Poisson completion, adaptive simplification and graph-cut photographic view selection"
+                : "Observed surface extraction, supported hole repair, adaptive simplification and graph-cut photographic view selection",
+            note = completed
+                ? project.Settings.MeshCloseHull
+                    ? "Completed regions include inferred back and bottom surfaces beyond the photographed area. The closed hull is retained after reconstruction; explicit crop cuts remain open. Consult topology for the measured closure result."
+                    : "Completed regions are inferred geometry. Distant extrapolation and surfaces contradicted by multiple visible depth rays are removed; missing and occluded depths remain neutral."
+                : "No inferred surface completion was applied. Small local holes may be repaired; missing and occluded depths remain neutral."
+        });
     }
 
     private void RequireWorkingMeshBudget(Surface surface, int budget)

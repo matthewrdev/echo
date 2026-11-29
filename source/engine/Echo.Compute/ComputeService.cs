@@ -92,7 +92,8 @@ public sealed class ComputeService : IComputeService
                             {
                                 Operation = operation,
                                 Backend = ComputeBackend.Metal,
-                                Precision = ComputePrecision.Float32,
+                                Precision = kernel is ComputeKernel.LodBoundaryClear or ComputeKernel.LodBoundaryCount or ComputeKernel.LodBoundaryMark
+                                    ? ComputePrecision.IntegerExact : ComputePrecision.Float32,
                                 Device = session.Device,
                                 Implementation = device.GetImplementation(operation)
                             };

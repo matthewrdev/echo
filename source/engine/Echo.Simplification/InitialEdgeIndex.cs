@@ -20,7 +20,16 @@ internal sealed class InitialEdgeIndex
             bucketCount *= 2;
         }
 
-        buckets = work?.Filled(bucketCount, -1, new IntRecordCodec(), cancellation) ?? Enumerable.Repeat(-1, bucketCount).ToArray();
+        if (work != null)
+        {
+            buckets = work.Filled(bucketCount, -1, new IntRecordCodec(), cancellation);
+        }
+        else
+        {
+            var indices = new int[bucketCount];
+            indices.AsSpan().Fill(-1);
+            buckets = indices;
+        }
         records = work?.List(new InitialEdgeRecordCodec()) ?? new List<InitialEdgeRecord>();
     }
 

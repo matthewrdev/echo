@@ -26,14 +26,22 @@ public sealed class EdgeCollapse : IEdgeCollapse
     }
 
     public Surface ReduceWithLockedVertices(Surface sourceMesh, int targetFaceCount, IReadOnlyList<bool> lockedVertices,
-        CancellationToken cancellation, WorkBuffers? work = null)
+        CancellationToken cancellation, WorkBuffers? work = null, Action<OperationProgress>? progress = null,
+        int maximumWorkers = 0)
     {
         if (lockedVertices.Count != sourceMesh.Vertices.Count)
         {
             throw new ArgumentException("Expected one boundary flag per vertex.", nameof(lockedVertices));
         }
 
-        return ReduceCore(sourceMesh, targetFaceCount, cancellation, work: work, lockedVertices: lockedVertices);
+        var regions = Math.Min(16, sourceMesh.Faces.Count / 262144);
+        if (maximumWorkers > 0 && regions >= 2)
+        {
+            return ParallelMeshCollapse.Reduce(this, sourceMesh, targetFaceCount, cancellation, 0, null,
+                work, progress, regions, maximumWorkers, lockedVertices);
+        }
+
+        return ReduceCore(sourceMesh, targetFaceCount, cancellation, work: work, progress: progress, lockedVertices: lockedVertices);
     }
 
     public Surface ReduceTextured(Surface sourceMesh, int targetFaceCount, IList<double[]> uvs,
@@ -62,15 +70,33 @@ public sealed class EdgeCollapse : IEdgeCollapse
             throw new ArgumentOutOfRangeException(nameof(detailTolerance));
         }
 
-        if (vertexTolerances != null && (vertexTolerances.Count != sourceMesh.Vertices.Count
-            || vertexTolerances.Any(value => !double.IsFinite(value) || value < 0)))
+        if (vertexTolerances != null)
         {
-            throw new ArgumentException("Expected a finite nonnegative tolerance per source vertex.", nameof(vertexTolerances));
+            if (vertexTolerances.Count != sourceMesh.Vertices.Count)
+            {
+                throw new ArgumentException("Expected a finite nonnegative tolerance per source vertex.", nameof(vertexTolerances));
+            }
+
+            for (var index = 0; index < vertexTolerances.Count; index++)
+            {
+                var value = vertexTolerances[index];
+                if (!double.IsFinite(value) || value < 0)
+                {
+                    throw new ArgumentException("Expected a finite nonnegative tolerance per source vertex.", nameof(vertexTolerances));
+                }
+            }
         }
 
         // For textured reductions the surviving endpoint keeps its original UV.
         // Lock chart and tile borders in the caller, and reject UV flips below.
-        var textureVertices = textureCoordinates == null ? null : Enumerable.Range(0, sourceMesh.Vertices.Count).ToArray();
+        var textureVertices = textureCoordinates == null ? null : new int[sourceMesh.Vertices.Count];
+        if (textureVertices != null)
+        {
+            for (var index = 0; index < textureVertices.Length; index++)
+            {
+                textureVertices[index] = index;
+            }
+        }
         var outputWork = work;
         using var scratch = work?.CreateScope(preferResident: true);
         work = scratch;
@@ -670,7 +696,17 @@ public sealed class EdgeCollapse : IEdgeCollapse
         updates.Complete(remaining);
         updates.Start(SimplificationPhase.Output, faces.Count, "triangles");
         var result = outputWork?.Surface() ?? new Surface();
-        IList<int> remap = work?.Filled(vertices.Count, -1, new IntRecordCodec()) ?? Enumerable.Repeat(-1, vertices.Count).ToArray();
+        IList<int> remap;
+        if (work != null)
+        {
+            remap = work.Filled(vertices.Count, -1, new IntRecordCodec(), cancellation);
+        }
+        else
+        {
+            var indices = new int[vertices.Count];
+            indices.AsSpan().Fill(-1);
+            remap = indices;
+        }
         for (var i = 0; i < faces.Count; i++)
         {
             cancellation.ThrowIfCancellationRequested();

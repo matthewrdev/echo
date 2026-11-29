@@ -48,7 +48,11 @@ final class ArtifactViewModel: ObservableObject {
         case .alignment, .cloud: return []
         case .depth: return ["Depth", "Confidence"]
         case .fusion: return FusionViewMode.allCases.map(\.rawValue)
-        case .texture: return ["Textured model", "Atlas"]
+        case .texture:
+            let standard = ["Textured model", "Atlas"]
+            guard let root, let artifact = run?.artifacts["texture"] else { return standard }
+            let manifest = root.appendingPathComponent(artifact).appendingPathComponent("tiles.json")
+            return FileManager.default.fileExists(atPath: manifest.path) ? standard + ["LOD"] : standard
         case .mesh: return MeshViewMode.allCases.map(\.rawValue)
         case .export:
             let standard = MeshViewMode.allCases.map(\.rawValue)

@@ -36,6 +36,9 @@ internal static class MetalComputeKernel
             ComputeKernel.EpipolarCounts => "epipolar_counts",
             ComputeKernel.TriangulatePairs => "triangulate_pairs",
             ComputeKernel.UvWarmStart => "uv_warm_start",
+            ComputeKernel.LodBoundaryClear => "lod_boundary_clear",
+            ComputeKernel.LodBoundaryCount => "lod_boundary_count",
+            ComputeKernel.LodBoundaryMark => "lod_boundary_mark",
             _ => throw new ArgumentOutOfRangeException(nameof(kernel))
         };
     }

@@ -9,6 +9,19 @@ struct ProcessingSettings: Codable {
     var lodDepth: Int = 2
     var lodTextureSize: Int = 2048
     var lodTriangleBudgets: [Int]?
+    var workingMeshTriangleBudget: Int {
+        get { faceLimit }
+        set {
+            guard newValue != faceLimit else { return }
+            faceLimit = newValue
+            recalculateLodTriangleBudgets()
+        }
+    }
+
+    mutating func recalculateLodTriangleBudgets() {
+        lodTriangleBudgets = nil
+    }
+
     var effectiveLodTriangleBudgets: [Int] {
         var budgets: [Int] = []
         for level in 0...lodDepth {

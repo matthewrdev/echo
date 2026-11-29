@@ -14,7 +14,8 @@ struct ProcessingKindEditor: View {
                     HStack {
                         Text("Working mesh triangle budget")
                         TextField(
-                            "Working mesh triangle budget", value: $settings.faceLimit, format: .number.grouping(.never)
+                            "Working mesh triangle budget", value: $settings.workingMeshTriangleBudget,
+                            format: .number.grouping(.never)
                         )
                         .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 120)
                     }
@@ -30,11 +31,19 @@ struct ProcessingKindEditor: View {
                             .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 120)
                         }
                     }
+                    Button("Recalculate level budgets") {
+                        settings.recalculateLodTriangleBudgets()
+                    }
+                    .accessibilityIdentifier("processing.lod.recalculate")
                     Picker("Tile textures", selection: $settings.lodTextureSize) {
                         ForEach([1024, 2048, 4096], id: \.self) { Text("\($0) px").tag($0) }
                     }
                 }
                 .disabled(settings.processingKind != .lod)
+                Text(
+                    "Changing the working mesh budget recalculates every level. You can then adjust individual levels."
+                )
+                .font(.caption).foregroundStyle(.secondary)
                 Text(
                     "Each level’s triangle budget is shared across the entire scene. Budgets must increase toward the finest level and stay within the working mesh budget. Subdivision divides that allowance between tiles; it does not multiply it."
                 )

@@ -10,7 +10,7 @@ internal static class ParallelMeshCollapse
 {
     public static Surface Reduce(EdgeCollapse simplifier, Surface source, int target, CancellationToken cancellation,
         double detailTolerance, IReadOnlyList<double>? tolerances, WorkBuffers? work, Action<OperationProgress>? progress,
-        int regionCount, int workers)
+        int regionCount, int workers, IReadOnlyList<bool>? lockedVertices = null)
     {
         cancellation.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfLessThan(regionCount, 2);
@@ -111,7 +111,7 @@ internal static class ParallelMeshCollapse
                     localIndices[original] = local;
                     region.Vertices.Add(positions[original]);
                     region.OriginalVertices.Add(original);
-                    region.Locked.Add(owners[original] == -2);
+                    region.Locked.Add(owners[original] == -2 || lockedVertices?[original] == true);
                     region.Tolerances?.Add(tolerances![original]);
                 }
 
@@ -134,7 +134,10 @@ internal static class ParallelMeshCollapse
             // flat and detailed regions. The global pass assigns the final
             // ceiling after all regions have removed their redundant geometry.
             var hasDetailLimit = detailTolerance > 0 || tolerances != null;
-            var regionalTarget = hasDetailLimit ? source.Faces.Count : Math.Max(target, source.Faces.Count / 2);
+            var retainedForGlobalPass = lockedVertices == null
+                ? Math.Max(target, source.Faces.Count / 2)
+                : (int)Math.Min(source.Faces.Count, Math.Max(4L, target * 2L));
+            var regionalTarget = hasDetailLimit ? source.Faces.Count : retainedForGlobalPass;
             var faceTarget = Math.Max(4, (int)Math.Ceiling(regionalTarget * (double)region.Faces.Count / source.Faces.Count));
             region.Reduced = simplifier.ReduceCore(region.Surface, faceTarget, cancellation, detailTolerance,
                 (IReadOnlyList<double>?)region.Tolerances, region.Work, update => updates.Report(index, update),
@@ -148,6 +151,7 @@ internal static class ParallelMeshCollapse
         IList<int> remap = scratch?.Filled(source.Vertices.Count, -1, new IntRecordCodec(), cancellation)
             ?? Enumerable.Repeat(-1, source.Vertices.Count).ToArray();
         IList<double>? joinedTolerances = tolerances == null ? null : scratch?.List(new DoubleRecordCodec()) ?? new List<double>();
+        IList<bool>? joinedLocked = lockedVertices == null ? null : scratch?.List(new BoolRecordCodec()) ?? new List<bool>();
         foreach (var region in regions)
         {
             var reduced = region.Reduced!;
@@ -163,6 +167,7 @@ internal static class ParallelMeshCollapse
                     joined.Vertices.Add(reduced.Vertices[index]);
                     joinedStates.Add(region.OutputStates[index]);
                     joinedTolerances?.Add(region.OutputTolerances![index]);
+                    joinedLocked?.Add(lockedVertices![original]);
                 }
                 else
                 {
@@ -203,7 +208,8 @@ internal static class ParallelMeshCollapse
         // Request an output map to force compaction even if the ceiling is met.
         IList<int> outputVertices = scratch?.List(new IntRecordCodec()) ?? new List<int>();
         return simplifier.ReduceCore(joined, target, cancellation, detailTolerance, (IReadOnlyList<double>?)joinedTolerances,
-            work, progress, outputVertices: outputVertices, initialVertices: (IReadOnlyList<Vertex>)joinedStates);
+            work, progress, lockedVertices: (IReadOnlyList<bool>?)joinedLocked,
+            outputVertices: outputVertices, initialVertices: (IReadOnlyList<Vertex>)joinedStates);
     }
 
     private static double Coordinate(V3 position, int axis) => axis == 0 ? position.X : axis == 1 ? position.Y : position.Z;

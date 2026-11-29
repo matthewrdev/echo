@@ -246,7 +246,7 @@ struct StageSettingsEditor: View {
                 }
                 IntegerSettingSlider(
                     title: settings.processingKind == .lod ? "Working mesh triangle budget" : "Triangle budget",
-                    value: $settings.faceLimit, range: 1...10_000_000)
+                    value: $settings.workingMeshTriangleBudget, range: 1...10_000_000)
                 Text(
                     "Reduces the reconstructed surface while preserving shape and boundaries. Flat areas use fewer triangles; complex areas retain more. Changing this budget reuses fusion. Topology may prevent reaching very low budgets."
                 ).foregroundStyle(.secondary)

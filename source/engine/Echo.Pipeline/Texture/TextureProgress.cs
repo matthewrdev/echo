@@ -8,7 +8,7 @@ internal sealed class TextureProgress
     private readonly string[] steps;
     private int index;
 
-    public TextureProgress(Settings settings, Action<OperationProgress> report)
+    public TextureProgress(Settings settings, Action<OperationProgress> report, bool tiled = false)
     {
         this.report = report;
         var plan = new List<string> { "Load inputs", "UV charts", "Atlas packing" };
@@ -17,8 +17,13 @@ internal sealed class TextureProgress
             plan.Add("Vegetation budget");
         }
 
-        plan.AddRange(["UV mesh", "Seam indexing", "Seam sampling", "Exposure correction", "Local seam correction",
-            "Texture projection", "Inferred texture completion"]);
+        plan.Add("UV mesh");
+        if (!tiled)
+        {
+            plan.AddRange(["Seam indexing", "Seam sampling", "Exposure correction", "Local seam correction"]);
+        }
+
+        plan.AddRange(["Texture projection", "Inferred texture completion"]);
         if (settings.TextureSeamBlendPixels > 0)
         {
             plan.Add("Seam softening");
@@ -35,7 +40,13 @@ internal sealed class TextureProgress
             plan.Add("Colour grading");
         }
 
-        plan.AddRange(["Atlas encoding", "Atlas variants", "Save texture"]);
+        plan.Add("Atlas encoding");
+        if (!tiled)
+        {
+            plan.Add("Atlas variants");
+        }
+
+        plan.Add("Save texture");
         steps = plan.ToArray();
     }
 
