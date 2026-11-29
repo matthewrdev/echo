@@ -55,6 +55,11 @@ public sealed class PoissonSurfaceCodec : IPoissonSurfaceCodec
     {
         cancellation.ThrowIfCancellationRequested();
         using var stream = File.OpenRead(path);
+        if (stream.Length < 24)
+        {
+            throw new EchoException($"Incomplete completed-surface header: expected 24 bytes, found {stream.Length}.", 5);
+        }
+
         Span<byte> header = stackalloc byte[24];
         stream.ReadExactly(header);
         if (BinaryPrimitives.ReadUInt32LittleEndian(header) != 0x4f504345u || BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) != 1u)
@@ -64,10 +69,22 @@ public sealed class PoissonSurfaceCodec : IPoissonSurfaceCodec
 
         var vertices = BinaryPrimitives.ReadUInt64LittleEndian(header[8..]);
         var faces = BinaryPrimitives.ReadUInt64LittleEndian(header[16..]);
-        var validCounts = vertices > 0 && vertices <= 10000000 && faces > 0 && faces <= 20000000;
-        if (!validCounts || stream.Length != 24L + (long)vertices * 24 + (long)faces * 12)
+        if (vertices == 0 || faces == 0)
         {
-            throw new EchoException("Invalid completed-surface size.", 5);
+            throw new EchoException($"Surface completion returned empty geometry: {vertices:N0} vertices and {faces:N0} triangles.", 5);
+        }
+
+        // Both resident and paged collections use signed 32-bit record indices.
+        // Validate that representation limit, not an arbitrary scene-size ceiling.
+        if (vertices > int.MaxValue || faces > int.MaxValue)
+        {
+            throw new EchoException($"Completed surface has {vertices:N0} vertices and {faces:N0} triangles; each count must fit within {int.MaxValue:N0} records.", 5);
+        }
+
+        var expectedBytes = 24L + (long)vertices * 24 + (long)faces * 12;
+        if (stream.Length != expectedBytes)
+        {
+            throw new EchoException($"Completed-surface file length mismatch: expected {expectedBytes:N0} bytes for {vertices:N0} vertices and {faces:N0} triangles, found {stream.Length:N0} bytes.", 5);
         }
 
         var surface = work?.Surface() ?? new Surface

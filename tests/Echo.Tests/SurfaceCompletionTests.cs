@@ -179,6 +179,55 @@ public sealed class SurfaceCompletionTests
             Check(overlappingDepth.SourceImages.Count(string.IsNullOrEmpty) == 1,
                 "Depth tolerance cannot make a photograph see through a foreground triangle");
         });
+        tests.Run("Paged completion accepts surfaces above the former vertex and triangle limits", () =>
+        {
+            const int vertexCount = 10000001;
+            const int faceCount = 20000001;
+            var directory = Path.Combine(Path.GetTempPath(), "echo-large-completion-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "surface.bin");
+            try
+            {
+                using (var writer = new BinaryWriter(File.Create(path)))
+                {
+                    writer.Write(0x4f504345u);
+                    writer.Write(1u);
+                    writer.Write((ulong)vertexCount);
+                    writer.Write((ulong)faceCount);
+                    // Sparse zero vertices keep fixture creation cheap. The final
+                    // vertex and every triangle exercise indices beyond the old cap.
+                    writer.BaseStream.Position = 24L + (vertexCount - 1L) * 24;
+                    writer.Write(1d);
+                    writer.Write(2d);
+                    writer.Write(3d);
+                    var block = new byte[12 * 4096];
+                    for (var index = 0; index < 4096; index++)
+                    {
+                        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(index * 12 + 4), 1);
+                        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(index * 12 + 8), vertexCount - 1);
+                    }
+
+                    for (var index = 0; index < faceCount; index += 4096)
+                    {
+                        writer.Write(block.AsSpan(0, Math.Min(4096, faceCount - index) * 12));
+                    }
+                }
+
+                using var session = new BulkDataSession(16 * 1024 * 1024, 0);
+                using var work = new WorkBuffers(session, Path.Combine(directory, "scratch"));
+                var surface = codec.Read(path, default, work);
+                Check(surface.Vertices is PagedList<double[]> && surface.Faces is PagedList<int[]>,
+                    "Large completed surfaces must stay paged");
+                Check(surface.Vertices.Count == vertexCount && surface.Faces.Count == faceCount,
+                    "The complete large surface must be retained");
+                Check(surface.Vertices[vertexCount - 1].SequenceEqual(new[] { 1d, 2d, 3d }), "Last vertex changed");
+                Check(surface.Faces[faceCount - 1].SequenceEqual(new[] { 0, 1, vertexCount - 1 }), "Large triangle index changed");
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        });
         tests.Run("Poisson worker output rejects invalid sizes, coordinates and indices", () =>
         {
             var directory = Path.Combine(Path.GetTempPath(), "echo-poisson-codec-test-" + Guid.NewGuid().ToString("N"));
@@ -186,13 +235,19 @@ public sealed class SurfaceCompletionTests
             var path = Path.Combine(directory, "surface.bin");
             try
             {
-                foreach (var invalid in new[] { "valid", "size", "coordinate", "index", "duplicate", "unsigned" })
+                foreach (var invalid in new[] { "valid", "size", "count-overflow", "empty", "coordinate", "index", "duplicate", "unsigned" })
                 {
                     using (var writer = new BinaryWriter(File.Create(path)))
                     {
                         writer.Write(0x4f504345u);
                         writer.Write(1u);
-                        writer.Write(invalid == "size" ? 999999999ul : 3ul);
+                        writer.Write(invalid switch
+                        {
+                            "size" => 999999999ul,
+                            "count-overflow" => ulong.MaxValue,
+                            "empty" => 0ul,
+                            _ => 3ul
+                        });
                         writer.Write(1ul);
                         foreach (var value in new[] { 0d, 0, invalid == "coordinate" ? double.NaN : 0, 1, 0, 0, 0, 1, 0 })
                         {
