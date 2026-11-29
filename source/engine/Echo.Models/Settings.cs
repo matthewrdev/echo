@@ -16,6 +16,17 @@ public sealed class Settings
     {
         get; set;
     }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TextureCorrectLensFlare
+    {
+        get; set;
+    }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TextureRestorationPainting? TextureRestoration
+    {
+        get; set;
+    }
+
     public TexturePriorityPainting? TexturePriority
     {
         get; set;
@@ -169,6 +180,7 @@ public sealed class Settings
 
         ColourGrade?.Validate();
         TexturePriority?.Validate();
+        TextureRestoration?.Validate();
         GpsPolygonValidation.ValidateAll(GpsPolygons ?? []);
         if (ExclusionRegions == null || ExclusionRegions.Any(region => region == null))
         {

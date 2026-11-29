@@ -26,6 +26,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     let projectThumbnails: ProjectThumbnailLoader?
     let telemetry = TelemetryHistory()
     let texturePriorityEditor = TexturePriorityEditorModel()
+    let textureRestorationEditor = TextureRestorationEditorModel()
     let colourGrading = ColourGradingModel()
     let performance: PerformanceTraceViewModel
 
@@ -40,6 +41,8 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             if let project = inspection?.project, project.id != oldValue?.project.id {
                 colourGrading.cancel()
                 colourGrading.load(project.settings.colourGrade)
+                textureRestorationEditor.load(
+                    project.settings.textureRestoration, alignment: displayedRun?.artifacts["alignment"] ?? "")
                 texturePriorityEditor.load(
                     project.settings.texturePriority, alignment: displayedRun?.artifacts["alignment"] ?? "")
             }

@@ -38,6 +38,7 @@ public sealed class ArgumentParser : IArgumentParser
             "accuracy",
             "colour-tuning",
             "edge-softening",
+            "lens-flare-correction",
             "subject-distance",
             "from",
             "artifact",

@@ -22,6 +22,8 @@ public static class TexturingServiceCollectionExtensions
         services.AddSingleton<ITextureProfileBuilder, TextureProfileBuilder>();
         services.AddSingleton<ITextureProfilePacker, TextureProfilePacker>();
         services.AddSingleton<ITextureRasterizer, TextureRasterizer>();
+        services.AddSingleton<ITexturePhotoRestorer, TexturePhotoRestorer>();
+        services.AddSingleton<ILensFlareEstimator, LensFlareEstimator>();
         services.AddSingleton<ITextureSeamLeveler, TextureSeamLeveler>();
 
         return services;

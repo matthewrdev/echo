@@ -49,6 +49,7 @@ public sealed class TextureStage : IPipelineStage
         progress.Report(new OperationProgress("Load inputs", "Loading texture inputs…") { Steps = [] });
         var alignment = context.Artifact("alignment");
         project.Settings.TexturePriority?.ValidateAlignment(alignment);
+        project.Settings.TextureRestoration?.ValidateAlignment(alignment);
         var scene = context.Scene();
         var meshPath = context.Artifact("mesh");
         var inputs = new Dictionary<string, object?>
@@ -88,6 +89,13 @@ public sealed class TextureStage : IPipelineStage
                 ["photographic"] = fingerprint,
                 ["colourGrade"] = grade
             };
+        }
+
+        if (project.Settings.TextureRestoration is { Strokes.Count: > 0 } || project.Settings.TextureCorrectLensFlare)
+        {
+            inputs["photoRestorationVersion"] = 1;
+            inputs["textureRestoration"] = project.Settings.TextureRestoration;
+            inputs["textureCorrectLensFlare"] = project.Settings.TextureCorrectLensFlare;
         }
 
         string? layoutArtifact = null;

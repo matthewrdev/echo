@@ -264,6 +264,11 @@ struct StageSettingsEditor: View {
                     "Runs after hole closing. Small islands are measured by surface area, independent of triangle density. Main surface only removes every disconnected patch, including detached rocks. Connected protrusions are retained. Changing this setting rebuilds Mesh, Texture and Export."
                 ).font(.caption).foregroundStyle(.secondary)
             case .texture:
+                Toggle("Lens flare correction", isOn: $settings.textureCorrectLensFlare)
+                Text(
+                    "Off by default. Uses overlapping photographs to reduce a consistent bright wash where detail survives. Uncertain or clipped areas stay unchanged. Adds processing time; does not alter source photographs."
+                )
+                .font(.caption).foregroundStyle(.secondary)
                 Text(
                     settings.texturePriority == nil
                         ? "Paint texture priorities with the Texture priority tool in the point cloud viewer."

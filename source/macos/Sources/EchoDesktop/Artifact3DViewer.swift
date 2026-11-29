@@ -18,6 +18,7 @@ struct Artifact3DViewer: View {
     var textureBrush: TextureBrushConfiguration?
     var showTexturePriority = false
     var finishTextureStroke: ((TexturePriorityStroke) -> Void)?
+    var restoreFromPhoto: ((String) -> Void)?
     var colourGrade: ColourGrade?
     @State private var selected: SparseSelection?
     @State private var observationIndex = 0.0
@@ -45,8 +46,14 @@ struct Artifact3DViewer: View {
                     {
                         SourceCameraComparison(
                             data: data, imageID: imageID, scene: scene, move: controller.moveCamera,
-                            cameraKey: controller.handleCameraKey
-                        ) { selected = nil }
+                            cameraKey: controller.handleCameraKey, clear: { selected = nil },
+                            restore: restoreFromPhoto.map { action in
+                                {
+                                    action(imageID)
+                                    selected = nil
+                                }
+                            }
+                        )
                         .frame(maxWidth: 520).padding(10).padding(.bottom, 42)
                     }
                 }

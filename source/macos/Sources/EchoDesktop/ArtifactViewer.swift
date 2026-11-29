@@ -55,7 +55,7 @@ struct ArtifactViewer: View {
                             .help("Saved artifact view")
                     }
                     Spacer(minLength: 12)
-                    if workspace.selectedStage == .cloud, model.presentation?.scene != nil {
+                    if model.presentation?.scene != nil, workspace.selectedStage == .cloud || supportsPainting {
                         editingTools
                     }
                 }
@@ -191,37 +191,40 @@ struct ArtifactViewer: View {
 
     private var supportsPainting: Bool {
         let geometry = model.presentation?.scene?.rootNode.childNode(withName: "artifact", recursively: false)?.geometry
-        return workspace.displayedRun?.artifacts["alignment"] != nil
-            && geometry?.elements.contains { $0.primitiveType == .point } == true
+        return [.cloud, .mesh, .texture, .export].contains(workspace.selectedStage)
+            && workspace.displayedRun?.artifacts["alignment"] != nil
+            && geometry?.elements.contains { $0.primitiveType == .point || $0.primitiveType == .triangles } == true
     }
 
     private var editingTools: some View {
         HStack(spacing: 8) {
-            Button("Colour grading", systemImage: "slider.horizontal.3") {
-                editingColour.toggle()
-                editingCrop = false
-                editingTexture = false
+            if workspace.selectedStage == .cloud {
+                Button("Colour grading", systemImage: "slider.horizontal.3") {
+                    editingColour.toggle()
+                    editingCrop = false
+                    editingTexture = false
+                }
+                .labelStyle(ViewerIconLabelStyle(selected: editingColour))
+                .help("Colour grading and histograms")
+                .accessibilityIdentifier("colourGrade.open")
+                Button(editingCrop ? "Close crop editor" : "Crop regions", systemImage: "crop") {
+                    editingColour = false
+                    editingCrop.toggle()
+                    editingTexture = false
+                }
+                .labelStyle(ViewerIconLabelStyle(selected: editingCrop))
+                .help(editingCrop ? "Close crop editor" : "Crop regions")
             }
-            .labelStyle(ViewerIconLabelStyle(selected: editingColour))
-            .help("Colour grading and histograms")
-            .accessibilityIdentifier("colourGrade.open")
-            Button(editingCrop ? "Close crop editor" : "Crop regions", systemImage: "crop") {
-                editingColour = false
-                editingCrop.toggle()
-                editingTexture = false
-            }
-            .labelStyle(ViewerIconLabelStyle(selected: editingCrop))
-            .help(editingCrop ? "Close crop editor" : "Crop regions")
             if supportsPainting {
                 Button(
-                    editingTexture ? "Close texture brush" : "Texture priority", systemImage: "paintbrush.pointed"
+                    editingTexture ? "Close texture brush" : "Texture painting", systemImage: "paintbrush.pointed"
                 ) {
                     editingColour = false
                     editingTexture.toggle()
                     editingCrop = false
                 }
                 .labelStyle(ViewerIconLabelStyle(selected: editingTexture))
-                .help(editingTexture ? "Close texture brush" : "Texture priority")
+                .help(editingTexture ? "Close texture brush" : "Texture painting")
             }
         }
         .buttonStyle(.plain)
@@ -263,7 +266,8 @@ struct ArtifactViewer: View {
                     MatchingViewer(data: matches, selected: $model.selectedMatchIndex)
                 } else if value.scene != nil {
                     GradedCloudWorkspace(
-                        workspace: workspace, textureModel: workspace.texturePriorityEditor, presentation: value,
+                        workspace: workspace, textureModel: workspace.texturePriorityEditor,
+                        restorationModel: workspace.textureRestorationEditor, presentation: value,
                         openFeatures: { photoID in
                             workspace.selectedPhotoID = photoID
                             workspace.selectedStage = .features

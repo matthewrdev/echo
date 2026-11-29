@@ -9,17 +9,27 @@ public static class TextureRunOptionParser
     {
         var colour = args.Get("colour-tuning", null);
         var seams = args.Get("edge-softening", null);
-        if (colour == null && seams == null)
+        var flare = args.Get("lens-flare-correction", null);
+        var noOverrides = colour == null && seams == null && flare == null;
+        if (noOverrides)
         {
             return null;
         }
 
         return new TextureRunOptions
         {
+            CorrectLensFlare = flare == null ? null : Flare(flare),
             ColourStrength = colour == null ? null : Colour(colour),
             SeamWidth = seams == null ? null : Seams(seams)
         };
     }
+
+    private static bool Flare(string value) => value.ToLowerInvariant() switch
+    {
+        "on" => true,
+        "off" => false,
+        _ => throw new EchoException("--lens-flare-correction expects on or off.", 2)
+    };
 
     private static double Colour(string value)
     {

@@ -17,10 +17,12 @@ public sealed class TextureRasterizer : ITextureRasterizer
 {
     private readonly IRasterImageService images;
     private readonly IComputeService? compute;
+    private readonly ITexturePhotoRestorer photoRestorer;
 
-    public TextureRasterizer(IRasterImageService images, IComputeService? compute = null)
+    public TextureRasterizer(IRasterImageService images, ITexturePhotoRestorer photoRestorer, IComputeService? compute = null)
     {
         this.images = images;
+        this.photoRestorer = photoRestorer;
         this.compute = compute;
     }
 
@@ -185,6 +187,8 @@ public sealed class TextureRasterizer : ITextureRasterizer
             progress?.Invoke(new OperationProgress("Seam softening", "Softening residual photographic seams…"));
             TextureSeamSoftener.Apply(target, size, mesh, texture.Uvs, project.Settings.TextureSeamBlendPixels, cancellation, work);
         }
+
+        photoRestorer.Apply(store, project, scene, mesh, texture, target, cancellation, progress);
 
         var gutter = texture.GutterPixels > 0 ? texture.GutterPixels : project.Settings.TextureGutter;
         progress?.Invoke(new OperationProgress("Atlas gutters", "Extending colour into atlas gutters…"));

@@ -45,6 +45,26 @@ public sealed class TexturePriorityPipelineTests
                     SourceImages = ["", ""]
                 });
                 var original = Bake(store);
+                var layoutCount = Directory.GetDirectories(store.PathFor("artifacts/texture-layout")).Length;
+                store.Edit(project => project.Settings.TextureCorrectLensFlare = true);
+                var flare = Bake(store);
+                var flareRepeated = Bake(store);
+                if (flare.Artifacts["texture"] == original.Artifacts["texture"] || flare.Artifacts["texture"] != flareRepeated.Artifacts["texture"])
+                {
+                    throw new Exception("Flare opt-in must rebake once and then reuse its checkpoint.");
+                }
+
+                if (Directory.GetDirectories(store.PathFor("artifacts/texture-layout")).Length != layoutCount)
+                {
+                    throw new Exception("Photographic correction must reuse the UV layout.");
+                }
+
+                store.Edit(project => project.Settings.TextureCorrectLensFlare = false);
+                if (Bake(store).Artifacts["texture"] != original.Artifacts["texture"])
+                {
+                    throw new Exception("Turning flare correction off must recover the original checkpoint.");
+                }
+
                 store.Edit(project => project.Settings.TexturePriority = new TexturePriorityPainting
                 {
                     AlignmentArtifact = "artifacts/alignment/test",

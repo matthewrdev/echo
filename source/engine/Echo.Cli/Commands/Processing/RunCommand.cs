@@ -39,7 +39,7 @@ public sealed class RunCommand : ICliCommand
     public IReadOnlyList<CommandUsage> Usage =>
     [
         new("run start",
-            "--project PATH run start [--target STAGE] [--settings FILE] [--events human|ndjson|none] [--json] [--headless]\n    [--colour-tuning on|off|0..1] [--edge-softening on|off|0..16]\n    [--subject-distance auto|off|METRES]",
+            "--project PATH run start [--target STAGE] [--settings FILE] [--events human|ndjson|none] [--json] [--headless]\n    [--colour-tuning on|off|0..1] [--edge-softening on|off|0..16] [--lens-flare-correction on|off]\n    [--subject-distance auto|off|METRES]",
             "Start a run without changing the saved project settings. --settings FILE replaces the settings for this run only. Explicit run options apply on top of the file. The default target is alignment.\nStages are features, matching, alignment, depth, cloud, fusion, mesh, texture and export.\n--headless skips live preview files. Saved checkpoints and final outputs are still produced.\nHuman-readable output is the default (--events human): stage transitions and progress updates at most every five seconds per stage and a short result summary. Use --events ndjson for machine events or --events none for quiet output. Progress goes to stderr; --json keeps the final result as JSON on stdout.\nTexture defaults are 0.5 colour tuning and 4 pixels of edge softening."),
         new("run resume",
             "--project PATH run resume RUN_ID [--events human|ndjson|none] [--json] [--headless]",
@@ -103,7 +103,7 @@ public sealed class RunCommand : ICliCommand
         var valid = action switch
         {
             "start" => args.Words.Count == 2 && args.Options.Keys.All(key => key is "project" or "target"
-                or "settings" or "events" or "headless" or "colour-tuning" or "edge-softening" or "subject-distance" or "json"),
+                or "settings" or "events" or "headless" or "colour-tuning" or "edge-softening" or "lens-flare-correction" or "subject-distance" or "json"),
             "resume" => args.Words.Count == 3 && args.Options.Keys.All(key => key is "project" or "events" or "headless" or "json"),
             "list" => args.Words.Count == 2 && args.Options.Keys.All(key => key is "project" or "json"),
             "status" or "events" => args.Words.Count <= 3 && validReadOptions,

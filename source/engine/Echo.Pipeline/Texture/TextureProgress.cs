@@ -29,6 +29,16 @@ internal sealed class TextureProgress
             plan.Add("Seam softening");
         }
 
+        if (settings.TextureCorrectLensFlare)
+        {
+            plan.Add("Lens flare correction");
+        }
+
+        if (settings.TextureCorrectLensFlare || settings.TextureRestoration is { Strokes.Count: > 0 })
+        {
+            plan.Add("Photo restoration");
+        }
+
         plan.AddRange(["Atlas gutters", "Atlas background", "Atlas pixels"]);
         if (settings.TextureColourEnhancement > 0)
         {

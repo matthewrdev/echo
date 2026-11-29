@@ -116,6 +116,13 @@ if (args.Contains("--lod", StringComparer.Ordinal))
     return scaleTests.Finish();
 }
 
+if (args.Contains("--photo-restoration", StringComparer.Ordinal))
+{
+    provider.GetRequiredService<TextureRestorationTests>().Run(scaleTests);
+    provider.GetRequiredService<TexturePriorityPipelineTests>().Run(scaleTests);
+    return scaleTests.Finish();
+}
+
 provider.GetRequiredService<MobileAlignmentTests>().Run(scaleTests);
 if (args.Contains("--mobile", StringComparer.Ordinal))
 {
@@ -191,6 +198,7 @@ if (args.Contains("--compute", StringComparer.Ordinal))
 }
 if (args.Contains("--texture", StringComparer.Ordinal))
 {
+    provider.GetRequiredService<TextureRestorationTests>().Run(scaleTests);
     provider.GetRequiredService<TexturePriorityTests>().Run(scaleTests);
     provider.GetRequiredService<TexturePriorityPipelineTests>().Run(scaleTests);
     provider.GetRequiredService<TexturePackingTests>().Run(scaleTests, args.Contains("--require-metal", StringComparer.Ordinal));
@@ -308,6 +316,7 @@ provider.GetRequiredService<FusionQualityTests>().Run(scaleTests);
 provider.GetRequiredService<FusionSettingsTests>().Run(scaleTests);
 provider.GetRequiredService<TextureParameterizationTests>().Run(scaleTests);
 provider.GetRequiredService<TexturePackingTests>().Run(scaleTests);
+provider.GetRequiredService<TextureRestorationTests>().Run(scaleTests);
 provider.GetRequiredService<TexturePriorityTests>().Run(scaleTests);
 provider.GetRequiredService<TexturePriorityPipelineTests>().Run(scaleTests);
 provider.GetRequiredService<ComputeContractTests>().Run(scaleTests);

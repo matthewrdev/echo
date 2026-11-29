@@ -64,6 +64,8 @@ struct ProcessingImpact {
         let texture =
             tileTextures || (old.colourGrade ?? ColourGrade()) != (new.colourGrade ?? ColourGrade())
             || old.texturePriority != new.texturePriority
+            || old.textureRestoration != new.textureRestoration
+            || old.textureCorrectLensFlare != new.textureCorrectLensFlare
             || old.vegetationTextureScale != new.vegetationTextureScale
             || (old.processingKind == .model && old.textureSize != new.textureSize)
             || old.textureJpegQuality != new.textureJpegQuality

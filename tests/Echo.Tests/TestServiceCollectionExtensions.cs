@@ -99,6 +99,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<TextureParameterizationTests>();
         services.AddSingleton<TexturePriorityPipelineTests>();
         services.AddSingleton<TexturePriorityTests>();
+        services.AddSingleton<TextureRestorationTests>();
         services.AddSingleton<TextureRunOptionsTests>();
         services.AddSingleton<TextureTests>();
         services.AddSingleton<VisualReconstructionTests>();

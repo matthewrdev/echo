@@ -34,6 +34,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         var meshPath = context.Artifact("mesh");
         var alignment = context.Artifact("alignment");
         settings.TexturePriority?.ValidateAlignment(alignment);
+        settings.TextureRestoration?.ValidateAlignment(alignment);
         var inputs = new Dictionary<string, object?>
         {
             ["tileTextureVersion"] = 1,
@@ -54,6 +55,13 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
             ["computeBackend"] = settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(Echo.Compute.ComputeOperation.Texture)
         };
+        if (settings.TextureRestoration is { Strokes.Count: > 0 } || settings.TextureCorrectLensFlare)
+        {
+            inputs["photoRestorationVersion"] = 1;
+            inputs["textureRestoration"] = settings.TextureRestoration;
+            inputs["textureCorrectLensFlare"] = settings.TextureCorrectLensFlare;
+        }
+
         var artifact = context.Build("texture", inputs, directory => Bake(context, meshPath, directory, inputs),
             sources: [meshPath, alignment]);
         context.Publish("texture", artifact);

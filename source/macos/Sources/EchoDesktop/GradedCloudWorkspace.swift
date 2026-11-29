@@ -3,6 +3,7 @@ import SwiftUI
 struct GradedCloudWorkspace: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @ObservedObject var textureModel: TexturePriorityEditorModel
+    @ObservedObject var restorationModel: TextureRestorationEditorModel
     let presentation: ArtifactPresentation
     let openFeatures: (String) -> Void
     @ObservedObject var controller: SceneViewportController
@@ -16,7 +17,8 @@ struct GradedCloudWorkspace: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             ExclusionWorkspaceView(
-                workspace: workspace, textureModel: textureModel, presentation: presentation,
+                workspace: workspace, textureModel: textureModel, restorationModel: restorationModel,
+                presentation: presentation,
                 openFeatures: openFeatures, controller: controller, showGround: $showGround,
                 editing: $editing, editingTexture: $editingTexture,
                 colourGrade: workspace.selectedStage == .cloud && !grading.showOriginal

@@ -5,6 +5,8 @@ struct ProcessingSettings: Codable {
     var gpsPolygons: [GpsPolygon] = []
     var exclusionRegions: [ExclusionRegion] = []
     var texturePriority: TexturePriorityPainting?
+    var textureRestoration: TextureRestorationPainting?
+    var textureCorrectLensFlare = false
     var processingKind: ProcessingKind = .model
     var lodDepth: Int = 2
     var lodTextureSize: Int = 2048
@@ -107,6 +109,8 @@ struct ProcessingSettings: Codable {
         let values = try decoder.container(keyedBy: ProcessingSettingsKey.self)
         colourGrade = try values.decodeIfPresent(ColourGrade.self, forKey: .colourGrade)
         texturePriority = try values.decodeIfPresent(TexturePriorityPainting.self, forKey: .texturePriority)
+        textureRestoration = try values.decodeIfPresent(TextureRestorationPainting.self, forKey: .textureRestoration)
+        textureCorrectLensFlare = try values.decodeIfPresent(Bool.self, forKey: .textureCorrectLensFlare) ?? false
         gpsPolygons = try values.decodeIfPresent([GpsPolygon].self, forKey: .gpsPolygons) ?? []
         exclusionRegions = try values.decodeIfPresent([ExclusionRegion].self, forKey: .exclusionRegions) ?? []
         processingMemoryMode =
@@ -205,6 +209,8 @@ struct ProcessingSettings: Codable {
         if !gpsPolygons.isEmpty { try values.encode(gpsPolygons, forKey: .gpsPolygons) }
         try values.encode(exclusionRegions, forKey: .exclusionRegions)
         try values.encodeIfPresent(texturePriority, forKey: .texturePriority)
+        try values.encodeIfPresent(textureRestoration, forKey: .textureRestoration)
+        try values.encode(textureCorrectLensFlare, forKey: .textureCorrectLensFlare)
         try values.encode(processingMemoryMode, forKey: .processingMemoryMode)
         try values.encode(processingMemoryBudgetMb, forKey: .processingMemoryBudgetMb)
         try values.encode(processingDiskBudgetMb, forKey: .processingDiskBudgetMb)

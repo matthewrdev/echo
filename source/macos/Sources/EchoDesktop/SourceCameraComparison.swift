@@ -8,6 +8,7 @@ struct SourceCameraComparison: View {
     let move: (Int) -> Void
     let cameraKey: (NSEvent) -> Bool
     let clear: () -> Void
+    var restore: (() -> Void)?
     @State private var image: NSImage?
     @State private var imageLoaded = false
 
@@ -52,6 +53,9 @@ struct SourceCameraComparison: View {
                         SourceCameraViewport(scene: scene, frustum: frustum, cameraKey: cameraKey)
                             .aspectRatio(CGFloat(photo.width) / CGFloat(photo.height), contentMode: .fit)
                     }.frame(maxWidth: .infinity)
+                }
+                if let restore {
+                    Button("Restore from this photo", systemImage: "paintbrush.pointed", action: restore)
                 }
                 Text("Same camera position, orientation and field of view as the source photo")
                     .font(.caption2).foregroundStyle(.secondary)

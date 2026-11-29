@@ -5,6 +5,8 @@ import SwiftUI
 struct ExclusionWorkspaceView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @ObservedObject var textureModel: TexturePriorityEditorModel
+    @ObservedObject var restorationModel: TextureRestorationEditorModel
+    @State private var restoringPhotos = false
     let presentation: ArtifactPresentation
     let openFeatures: (String) -> Void
     @ObservedObject var controller: SceneViewportController
@@ -46,17 +48,43 @@ struct ExclusionWorkspaceView: View {
                 cropStrokeError: histogramBrush != nil ? histogramStrokeError : { paintError = $0 },
                 placeExclusion: placing ? place : nil,
                 changeExclusion: editing ? change : nil,
-                texturePainting: editingTexture && !textureModel.incompatible ? textureModel.painting : nil,
-                textureBrush: editingTexture && textureModel.paintingEnabled && !textureModel.incompatible
-                    ? textureModel.brush : nil,
-                showTexturePriority: editingTexture && textureModel.showHeatmap,
-                finishTextureStroke: textureModel.append, colourGrade: colourGrade)
+                texturePainting: activePainting,
+                textureBrush: activeBrush,
+                showTexturePriority: editingTexture
+                    && (restoringPhotos ? restorationModel.showMask : textureModel.showHeatmap),
+                finishTextureStroke: { stroke in
+                    if restoringPhotos { restorationModel.append(stroke) } else { textureModel.append(stroke) }
+                },
+                restoreFromPhoto: { id in
+                    restorationModel.followRun(
+                        workspace.inspection?.project.settings.textureRestoration, alignment: alignment)
+                    restorationModel.sourceImageId = id
+                    restoringPhotos = true
+                    editingTexture = true
+                    editing = false
+                }, colourGrade: colourGrade)
             if editing {
                 Divider()
                 editor.frame(width: 280)
             } else if editingTexture {
                 Divider()
-                TexturePriorityEditor(workspace: workspace, model: textureModel).frame(width: 280)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Picker(selection: $restoringPhotos) {
+                            Text("Priority").tag(false)
+                            Text("Restore").tag(true)
+                        } label: {
+                            EmptyView()
+                        }
+                        .pickerStyle(.segmented).accessibilityLabel("Texture tool")
+                        if restoringPhotos {
+                            TextureRestorationEditor(
+                                workspace: workspace, model: restorationModel, data: presentation.cameraInspection)
+                        } else {
+                            TexturePriorityEditor(workspace: workspace, model: textureModel)
+                        }
+                    }
+                }.frame(width: 300)
             }
         }
         .onChange(of: editing) { _, active in
@@ -66,6 +94,8 @@ struct ExclusionWorkspaceView: View {
         }
         .onChange(of: editingTexture) { _, active in
             if active {
+                restorationModel.followRun(
+                    workspace.inspection?.project.settings.textureRestoration, alignment: alignment)
                 textureModel.followRun(workspace.inspection?.project.settings.texturePriority, alignment: alignment)
             }
             placing = false
@@ -73,19 +103,34 @@ struct ExclusionWorkspaceView: View {
         }
         .onChange(of: alignment) { _, _ in
             editingTexture = false
+            restorationModel.followRun(workspace.inspection?.project.settings.textureRestoration, alignment: alignment)
             textureModel.followRun(workspace.inspection?.project.settings.texturePriority, alignment: alignment)
         }
         .onChange(of: workspace.displayedRun?.id) { _, _ in
             editing = false
             editingTexture = false
+            restorationModel.followRun(workspace.inspection?.project.settings.textureRestoration, alignment: alignment)
             textureModel.followRun(workspace.inspection?.project.settings.texturePriority, alignment: alignment)
             placing = false
             paintingCrop = false
         }
         .onAppear {
             if editing { loadCropRegions() }
+            restorationModel.followRun(workspace.inspection?.project.settings.textureRestoration, alignment: alignment)
             textureModel.followRun(workspace.inspection?.project.settings.texturePriority, alignment: alignment)
         }
+    }
+
+    private var activePainting: TexturePriorityPainting? {
+        guard editingTexture else { return nil }
+        if restoringPhotos { return restorationModel.incompatible ? nil : restorationModel.painting.overlay }
+        return textureModel.incompatible ? nil : textureModel.painting
+    }
+
+    private var activeBrush: TextureBrushConfiguration? {
+        guard editingTexture else { return nil }
+        if restoringPhotos { return restorationModel.brush }
+        return textureModel.paintingEnabled && !textureModel.incompatible ? textureModel.brush : nil
     }
 
     private func loadCropRegions() {

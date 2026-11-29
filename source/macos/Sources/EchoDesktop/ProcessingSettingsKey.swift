@@ -1,7 +1,7 @@
 enum ProcessingSettingsKey: String, CodingKey {
     case excludeVegetationFromMatching
     case colourGrade
-    case exclusionRegions, texturePriority, gpsPolygons
+    case exclusionRegions, texturePriority, textureRestoration, textureCorrectLensFlare, gpsPolygons
     case processingKind, lodDepth, lodTextureSize, lodTriangleBudgets
     case processingMemoryMode, processingMemoryBudgetMb, processingDiskBudgetMb
     case optimiseVegetation, vegetationMeshToleranceMultiplier, vegetationTextureScale, recoverCliffDepth

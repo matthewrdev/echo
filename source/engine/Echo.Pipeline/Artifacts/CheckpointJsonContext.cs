@@ -9,6 +9,7 @@ namespace Echo.Pipeline.Artifacts;
 [JsonSerializable(typeof(DenseCloudInputs))]
 [JsonSerializable(typeof(SubjectDistancePlan))]
 [JsonSerializable(typeof(TexturePriorityPainting))]
+[JsonSerializable(typeof(TextureRestorationPainting))]
 [JsonSerializable(typeof(ColourGrade))]
 [JsonSerializable(typeof(Photo))]
 [JsonSerializable(typeof(Hint))]
