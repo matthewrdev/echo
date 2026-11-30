@@ -41,7 +41,7 @@ internal sealed class TileMeshCheckpointSession : ITileBuildCheckpoint
         {
             var summary = generate(mesh => write(id, directory, mesh));
             files.AtomicJson(Path.Combine(directory, "tile.geometry.json"), summary);
-        }, algorithmVersion: "echo-tile-geometry4", sources: [source]);
+        }, algorithmVersion: "echo-tile-geometry5-sharpness", sources: [source]);
         var path = context.Store.PathFor(artifact);
         payloads.Copy(path, Path.Combine(destination, "tiles", id), context.Cancellation);
         return json.Read<TileGeometrySummary>(Path.Combine(path, "tile.geometry.json"));

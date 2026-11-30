@@ -55,7 +55,8 @@ public sealed class MeshBuilder : IMeshBuilder
         Span<int> output = stackalloc int[3];
         var reporter = new PhotographSelectionProgress(progress, operationProgress);
         var selection = FaceViewSelection.Select(geometry, views, photos, cancellation, selectionProgress: reporter, work: work,
-            compute: compute, backend: project.Settings.ComputeBackend, optimizeSeams: !forCompletion);
+            compute: compute, backend: project.Settings.ComputeBackend, optimizeSeams: !forCompletion,
+            sharpness: forCompletion ? null : depthContext.Sharpness);
         reporter.Start(PhotographSelectionPhase.AssembleMesh, geometry.Faces.Count);
         for (var faceIndex = 0; faceIndex < geometry.Faces.Count; faceIndex++)
         {

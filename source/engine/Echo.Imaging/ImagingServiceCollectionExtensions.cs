@@ -7,6 +7,7 @@ public static class ImagingServiceCollectionExtensions
     public static IServiceCollection AddImaging(this IServiceCollection services)
     {
         services.AddSingleton<IRasterImageService, RasterImageService>();
+        services.AddSingleton<IPhotographSharpnessSource, PhotographSharpnessSource>();
 
         return services;
     }

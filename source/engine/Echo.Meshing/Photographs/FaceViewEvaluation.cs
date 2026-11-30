@@ -12,7 +12,8 @@ internal static class FaceViewEvaluation
 {
     public static void Evaluate(SurfaceTriangleIndex visibility, SurfaceOcclusionCompute? occlusion,
         IReadOnlyList<DepthView> views, Photo[] photos, FaceViewCandidateStore candidates, double[] scales,
-        int[] selected, bool fallback, PhotographSelectionProgress reporter, CancellationToken cancellation, WorkBuffers? work = null)
+        int[] selected, bool fallback, PhotographSelectionProgress reporter, CancellationToken cancellation, WorkBuffers? work = null,
+        IReadOnlyDictionary<string, PhotographSharpnessMap>? sharpness = null)
     {
         var bytesPerFace = checked(Math.Max(1, views.Count) * 80L + 128);
         var batchSize = (int)Math.Max(1, Math.Min(256, 16L * 1024 * 1024 / bytesPerFace));
@@ -96,6 +97,15 @@ internal static class FaceViewEvaluation
                         : FaceViewSelection.Score(views[view], triangle.A, triangle.B, triangle.C, centre, density);
                     if (score > 0)
                     {
+                        if (sharpness != null && sharpness.TryGetValue(photos[view].Id, out var focus))
+                        {
+                            var point = views[view].Projection.Project(centre);
+                            if (point.HasValue)
+                            {
+                                score *= focus.Sample(point.Value.X / photos[view].Width, point.Value.Y / photos[view].Height);
+                            }
+                        }
+
                         options[local * views.Count + view] = new FaceViewCandidate(view, score, density);
                     }
                 }

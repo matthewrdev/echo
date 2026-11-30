@@ -70,7 +70,7 @@ public sealed class MobileEngineComposition
             var surface = new MobileSurfaceProcessor(processor, depth, clouds, new DepthFusion(compute), new MeshBuilder(compute),
                 new EdgeCollapse(), texture, exporter, stages,
                 new PoissonSurfaceReconstructor(new PoissonSurfaceCodec(), new MobilePoissonWorker(new EmbeddedPoissonWorker()), maximumDepth: 8),
-                new SurfaceDetailRefitter(), cache, timing);
+                new SurfaceDetailRefitter(), cache, timing, new PhotographSharpnessSource(images));
             return new MobileProcessingJob(new MobileComputeProcessor(surface, compute, trace, traces, depthAcceleration, device), request);
         }
 

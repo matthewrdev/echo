@@ -29,6 +29,7 @@ public sealed class MeshStage : IPipelineStage
     private readonly IComputeService? compute;
     private readonly ITileMeshProcessing tiles;
     private readonly ICheckpointPayloadCopier payloads;
+    private readonly IMeshPhotographRefiner photographs;
 
     public MeshStage(IFileOperations fileOperations,
         IJsonCodec jsonCodec,
@@ -39,6 +40,7 @@ public sealed class MeshStage : IPipelineStage
         ISurfaceDetailRefitter detailRefitter,
         ITileMeshProcessing tiles,
         ICheckpointPayloadCopier payloads,
+        IMeshPhotographRefiner photographs,
         IComputeService? compute = null)
     {
         this.fileOperations = fileOperations;
@@ -51,6 +53,7 @@ public sealed class MeshStage : IPipelineStage
         this.compute = compute;
         this.tiles = tiles;
         this.payloads = payloads;
+        this.photographs = photographs;
     }
 
     public string Name => "mesh";
@@ -102,19 +105,27 @@ public sealed class MeshStage : IPipelineStage
             meshInputs["lodDepth"] = project.Settings.LodDepth;
         }
 
+        // Model checkpoints from before the prepared-mesh cache contain the same
+        // completed surface. Keep their identity available for photo-only refinement.
+        var originalInputs = new Dictionary<string, object?>(meshInputs);
+        meshInputs["photographRefinementVersion"] = 1;
+
         var meshPath = context.Build("mesh", GpsCropFingerprint.Apply(meshInputs, project.Settings.GpsPolygons), dir =>
         {
             var progress = new MeshProgress(project.Settings, update => context.ReportOperation(Name, update));
             progress.Begin(MeshPhase.LoadInputs);
-            var prepared = context.Build("mesh-prepared", GpsCropFingerprint.Apply(preparedInputs, project.Settings.GpsPolygons),
+            var prepared = context.Build(tiled ? "mesh-prepared" : "mesh",
+                GpsCropFingerprint.Apply(tiled ? preparedInputs : originalInputs, project.Settings.GpsPolygons),
                 folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface10",
                 sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
             payloads.Copy(store.PathFor(prepared), dir, cancellation);
+            progress.Begin(MeshPhase.SelectPhotographs);
+            var focus = photographs.Refine(context, dir, progress.Report);
             if (tiled)
             {
                 var mesh = context.ReadData<Surface>(Path.Combine(dir, "mesh.json"));
                 var maps = context.DepthMaps();
-                using var depthContext = new MeshDepthContext(project, scene, maps, context.Work, cancellation);
+                using var depthContext = new MeshDepthContext(project, scene, maps, context.Work, cancellation) { Sharpness = focus };
                 progress.Begin(MeshPhase.BuildLodTiles);
                 tiles.Write(context, dir, mesh, maps, depthContext, progress.Report, prepared);
             }

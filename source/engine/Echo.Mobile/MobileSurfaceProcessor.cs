@@ -10,6 +10,7 @@ using Echo.Models;
 using Echo.Simplification;
 using Echo.SurfaceCompletion;
 using Echo.Texturing;
+using Echo.Imaging;
 
 namespace Echo.Mobile;
 
@@ -28,10 +29,12 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
     private readonly ISurfaceDetailRefitter detailRefitter;
     private readonly IMobileProcessingCache cache;
     private readonly MobileStageRunner timing;
+    private readonly IPhotographSharpnessSource sharpness;
 
     public MobileSurfaceProcessor(MobileAlignmentProcessor alignment, IDepthEstimator depth, ICloudBuilder clouds,
         IDepthFusion fusion, IMeshBuilder meshes, IEdgeCollapse simplification, ITextureBaker textures, IGlbWriter exporter, MobileStageWriter stages,
-        ISurfaceReconstructor completion, ISurfaceDetailRefitter detailRefitter, IMobileProcessingCache cache, MobileStageRunner timing)
+        ISurfaceReconstructor completion, ISurfaceDetailRefitter detailRefitter, IMobileProcessingCache cache, MobileStageRunner timing,
+        IPhotographSharpnessSource sharpness)
     {
         this.alignment = alignment;
         this.depth = depth;
@@ -46,6 +49,7 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
         this.detailRefitter = detailRefitter;
         this.cache = cache;
         this.timing = timing;
+        this.sharpness = sharpness;
     }
 
     public MobilePreview Process(MobileAlignmentRequest request, Action<MobileJobStatus> progress, CancellationToken cancellation)
@@ -58,7 +62,7 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
         var volume = timing.Run("fusion", () => Fuse(request, capture, maps, cloud, progress, cancellation));
         var mesh = timing.Run("mesh", () =>
         {
-            var result = BuildMesh(capture, maps, volume, progress, cancellation);
+            var result = BuildMesh(capture, maps, volume, paths, progress, cancellation);
             stages.Mesh(request.InputDirectory, result);
             return result;
         });
@@ -162,7 +166,7 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
         return maps;
     }
 
-    private Surface BuildMesh(MobileAlignedCapture capture, List<DepthMap> maps, FusedVolume volume,
+    private Surface BuildMesh(MobileAlignedCapture capture, List<DepthMap> maps, FusedVolume volume, MobileImagePaths paths,
         Action<MobileJobStatus> progress, CancellationToken cancellation)
     {
         progress(new MobileJobStatus("running", "Extracting surface mesh", Stage: "mesh"));
@@ -191,7 +195,17 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
         mesh = SurfaceExclusionFilter.Filter(mesh, crop, cancellation);
         mesh = simplification.Reduce(mesh, capture.Project.Settings.FaceLimit, cancellation);
         progress(new MobileJobStatus("running", "Selecting photographs for mesh faces", Stage: "mesh"));
-        mesh = meshes.AssignCameras(capture.Project, capture.Scene, maps, mesh, cancellation, operationProgress: update => progress(new MobileJobStatus("mesh", update)));
+        var photos = capture.Project.Images.ToDictionary(photo => photo.Id);
+        var focus = new Dictionary<string, PhotographSharpnessMap>();
+        foreach (var camera in capture.Scene.Cameras)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            focus[camera.ImageId] = sharpness.Read(paths.PathFor(photos[camera.ImageId].Source), cancellation);
+        }
+
+        using var depthContext = new MeshDepthContext(capture.Project, capture.Scene, maps, cancellation: cancellation) { Sharpness = focus };
+        mesh = meshes.AssignCameras(capture.Project, capture.Scene, maps, mesh, cancellation,
+            operationProgress: update => progress(new MobileJobStatus("mesh", update)), depthContext: depthContext);
         if (mesh.Faces.Count == 0)
         {
             throw new EchoException("No reliably photographed surface remains. Try a tighter overlapping photo selection.", 2);

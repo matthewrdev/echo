@@ -13,7 +13,8 @@ internal static class FaceViewSelection
 {
     public static int[] Select(Surface mesh, IReadOnlyList<DepthView> views, IReadOnlyDictionary<string, Photo> photos,
         CancellationToken cancellation, Action<string>? progress = null, PhotographSelectionProgress? selectionProgress = null, WorkBuffers? work = null,
-        IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto, bool optimizeSeams = true)
+        IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto, bool optimizeSeams = true,
+        IReadOnlyDictionary<string, PhotographSharpnessMap>? sharpness = null)
     {
         using var scratch = work?.CreateScope();
         var reporter = selectionProgress ?? new PhotographSelectionProgress(progress);
@@ -29,14 +30,14 @@ internal static class FaceViewSelection
         {
             reporter.Start(PhotographSelectionPhase.CheckMeasuredVisibility, mesh.Faces.Count);
             FaceViewEvaluation.Evaluate(visibility, occlusion, views, sourcePhotos, candidates, scales, selected,
-                false, reporter, cancellation, scratch);
+                false, reporter, cancellation, scratch, sharpness);
             reporter.Complete();
             var missing = selected.Count(view => view < 0);
             reporter.Start(PhotographSelectionPhase.CheckCompletedGaps, views.Count > 0 ? missing : 0);
             if (missing > 0 && views.Count > 0)
             {
                 FaceViewEvaluation.Evaluate(visibility, occlusion, views, sourcePhotos, candidates, scales, selected,
-                    true, reporter, cancellation, scratch);
+                    true, reporter, cancellation, scratch, sharpness);
             }
 
             reporter.Complete();

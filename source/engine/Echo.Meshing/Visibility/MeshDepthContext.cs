@@ -12,6 +12,8 @@ public sealed class MeshDepthContext : IDisposable
 {
     private readonly PageMemoryReservation? reservation;
 
+    public IReadOnlyDictionary<string, PhotographSharpnessMap> Sharpness { get; init; } = new Dictionary<string, PhotographSharpnessMap>();
+
     internal IReadOnlyDictionary<string, Photo> Photos
     {
         get;
