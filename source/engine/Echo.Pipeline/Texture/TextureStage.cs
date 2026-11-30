@@ -76,7 +76,7 @@ public sealed class TextureStage : IPipelineStage
         {
             ["inputs"] = inputs,
             ["colourFinishVersion"] = 2,
-            ["seamSofteningVersion"] = 1,
+            ["seamSofteningVersion"] = 2,
             ["textureSeamBlendPixels"] = project.Settings.TextureSeamBlendPixels,
             ["textureColourEnhancement"] = project.Settings.TextureColourEnhancement
         };

@@ -7,6 +7,8 @@ internal readonly record struct TextureSeamTriangle(
     V3 B,
     V3 C)
 {
+    public double MaximumBlendWidth { get; init; } = double.PositiveInfinity;
+
     public bool Contains(V3 point)
     {
         var first = Cross(B - A, point - A);

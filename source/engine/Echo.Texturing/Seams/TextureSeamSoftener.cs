@@ -66,6 +66,7 @@ public static class TextureSeamSoftener
         CancellationToken cancellation, WorkBuffers? work)
     {
         var topology = SurfaceTopologyBuilder.Build(mesh, cancellation, work);
+        var widths = TextureSeamWidths.Measure(mesh, uvs, topology, size, cancellation);
         var seams = new List<TextureSeamPair>();
         for (var face = 0; face < mesh.Faces.Count; face++)
         {
@@ -95,8 +96,8 @@ public static class TextureSeamSoftener
                     continue;
                 }
 
-                var first = new TextureSeamTriangle(Coordinate(uvs[a], size), Coordinate(uvs[b], size), Coordinate(uvs[indices[(edge + 2) % 3]], size));
-                var second = new TextureSeamTriangle(Coordinate(uvs[others[oa]], size), Coordinate(uvs[others[ob]], size), Coordinate(uvs[others[3 - oa - ob]], size));
+                var first = new TextureSeamTriangle(Coordinate(uvs[a], size), Coordinate(uvs[b], size), Coordinate(uvs[indices[(edge + 2) % 3]], size)) { MaximumBlendWidth = widths[face] };
+                var second = new TextureSeamTriangle(Coordinate(uvs[others[oa]], size), Coordinate(uvs[others[ob]], size), Coordinate(uvs[others[3 - oa - ob]], size)) { MaximumBlendWidth = widths[other] };
                 seams.Add(new TextureSeamPair(first, second));
             }
         }
@@ -104,8 +105,14 @@ public static class TextureSeamSoftener
     }
 
     private static void AccumulateStrip(SKColor[] source, int size, TextureSeamTriangle own, TextureSeamTriangle other,
-        int width, Dictionary<int, TextureSeamPixelCorrection> changes, int firstRow, int lastRow, CancellationToken cancellation)
+        int maximumWidth, Dictionary<int, TextureSeamPixelCorrection> changes, int firstRow, int lastRow, CancellationToken cancellation)
     {
+        var width = Math.Min(maximumWidth, own.MaximumBlendWidth);
+        if (width < .25)
+        {
+            return;
+        }
+
         var outsideBand = Math.Max(own.A.Y, own.B.Y) + width < firstRow
             || Math.Min(own.A.Y, own.B.Y) - width >= lastRow;
         if (outsideBand)
@@ -123,8 +130,8 @@ public static class TextureSeamSoftener
         var horizontal = Math.Abs(edge.X) >= Math.Abs(edge.Y);
         var start = horizontal ? own.A.X : own.A.Y;
         var end = horizontal ? own.B.X : own.B.Y;
-        var low = Math.Max(0, (int)Math.Floor(Math.Min(start, end)) - width);
-        var high = Math.Min(size - 1, (int)Math.Ceiling(Math.Max(start, end)) + width);
+        var low = Math.Max(0, (int)Math.Floor(Math.Min(start, end) - width));
+        var high = Math.Min(size - 1, (int)Math.Ceiling(Math.Max(start, end) + width));
         if (!horizontal)
         {
             low = Math.Max(low, firstRow);
@@ -136,8 +143,8 @@ public static class TextureSeamSoftener
             cancellation.ThrowIfCancellationRequested();
             var fraction = (along + .5 - start) / (end - start);
             var across = horizontal ? own.A.Y + edge.Y * fraction : own.A.X + edge.X * fraction;
-            var from = Math.Max(0, (int)Math.Floor(across) - width * 2);
-            var to = Math.Min(size - 1, (int)Math.Ceiling(across) + width * 2);
+            var from = Math.Max(0, (int)Math.Floor(across - width * 2));
+            var to = Math.Min(size - 1, (int)Math.Ceiling(across + width * 2));
             if (horizontal)
             {
                 from = Math.Max(from, firstRow);

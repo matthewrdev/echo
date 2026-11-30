@@ -37,7 +37,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         settings.TextureRestoration?.ValidateAlignment(alignment);
         var inputs = new Dictionary<string, object?>
         {
-            ["tileTextureVersion"] = 1,
+            ["tileTextureVersion"] = 2,
             ["meshPath"] = meshPath,
             ["alignment"] = alignment,
             ["lodTextureSize"] = settings.LodTextureSize,

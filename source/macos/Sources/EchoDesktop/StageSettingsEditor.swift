@@ -302,9 +302,9 @@ struct StageSettingsEditor: View {
                     "Lifts midtones, adds gentle contrast and brings out muted colours in the exported texture. Start with 0.5; 0 preserves the photographic colours. Does not change geometry."
                 ).font(.caption).foregroundStyle(.secondary)
                 IntegerSettingSlider(
-                    title: "Seam softening (atlas px)", value: $settings.textureSeamBlendPixels, range: 0...16)
+                    title: "Maximum seam softening (atlas px)", value: $settings.textureSeamBlendPixels, range: 0...16)
                 Text(
-                    "Softens colour transitions in a narrow strip along photographic seams. Start with 4 px; 0 disables it. Rock detail away from seams stays sharp."
+                    "Softens colour transitions along photographic seams. The strip automatically narrows on small or thin islands to preserve their detail. This sets its maximum width; 0 disables it."
                 ).font(.caption).foregroundStyle(.secondary)
                 Toggle("Reduce sky colour bleed", isOn: $settings.textureSuppressSky)
                 if settings.textureSuppressSky {
