@@ -20,6 +20,7 @@ public sealed class JsonDecodingTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Saved crop shapes use desktop-compatible names in project and run inspection", CropShapeWireNames);
         tests.Run("Compute backend enums preserve wire names and reject unknown or numeric values", () =>
         {
             Check(Read<Settings>("{}").ComputeBackend == ComputeBackend.Auto, "Older projects default to automatic selection");
@@ -135,6 +136,35 @@ public sealed class JsonDecodingTests
             var report = Read<DenseCloudOverview>(json.Encode(cloud)).ToReport();
             Check(report.Preview.Count == 0 && report.RetainedSamples == 50 && report.InputSamples == 100 && report.ImageIds.Single() == "p", "Cloud summary");
         });
+    }
+
+    private void CropShapeWireNames()
+    {
+        foreach (var shape in Enum.GetValues<ExclusionShape>())
+        {
+            var wire = JsonNamingPolicy.CamelCase.ConvertName(shape.ToString());
+            var project = new ProjectData
+            {
+                Settings = new Settings { ExclusionRegions = [new ExclusionRegion { Shape = shape }] }
+            };
+            var inspection = new WorkspaceInspection
+            {
+                Project = project,
+                Run = new WorkspaceRunSnapshot { Snapshot = project }
+            };
+            using var document = JsonDocument.Parse(json.Encode(inspection));
+            foreach (var snapshot in new[] { document.RootElement.GetProperty("project"), document.RootElement.GetProperty("run").GetProperty("snapshot") })
+            {
+                var actual = snapshot.GetProperty("settings").GetProperty("exclusionRegions")[0].GetProperty("shape").GetString();
+                Check(actual == wire, $"Desktop expects crop shape '{wire}', received '{actual}'");
+            }
+
+            foreach (var name in new[] { wire, shape.ToString() })
+            {
+                var saved = Read<Settings>($$"""{"exclusionRegions":[{"shape":"{{name}}"}]}""");
+                Check(saved.ExclusionRegions.Single().Shape == shape, "Existing crop shape spellings remain readable");
+            }
+        }
     }
 
     private void RoundTrip<T>(T value)
