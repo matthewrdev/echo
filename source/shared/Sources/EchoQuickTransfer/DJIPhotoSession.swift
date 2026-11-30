@@ -13,10 +13,13 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
     private var sequence: UInt16 = 0
     private var commandSequence: UInt16 = 0xa000
     private var commandCount: UInt8 = 0
+    private var commandWindow = DJICommandWindow()
     private var tunnelSequence: UInt16 = 0
+    private var mediaRouting = DJIMediaRouting(localID: 0)
     private var videoCursor: UInt16 = 0
     private var downloadCursor: UInt16 = 0
-    private var peerChannel: UInt16?
+    private var peerCommandCursor: UInt16?
+    private var videoWindowStart: UInt16 = 0
     private var pendingPackets: [[UInt8]] = []
     private var stream = DUMLStream()
     private var received: [DUMLFrame] = []
@@ -33,6 +36,7 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
     private var lastAck = ContinuousClock.now
     private var active = false
     private var listing = false
+    private var prefetchedPage: [QuickTransferPhoto]?
     public private(set) var hasMore = false
 
     public init(transport: QuickTransferDatagrams, identity: String, logger: any EchoLogging) {
@@ -47,6 +51,7 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         session = UInt16.random(in: 0x1000...0xfffe)
         base = UInt16.random(in: 0x1000...0xefff) & 0xfff8
         sequence = base
+        mediaRouting = DJIMediaRouting(localID: UInt32.random(in: 1..<UInt32.max))
         do {
             try await transport.open()
             logger.info("drone.handshake.started")
@@ -55,10 +60,10 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
             logger.info("drone.handshake.completed")
             try await prepareMediaTransport()
             logger.info("drone.mediaSession.started")
+            hasMore = true
             try await openMediaSession()
             logger.info("drone.mediaSession.completed")
             active = true
-            hasMore = true
             keepAlive = Task { [weak self] in
                 while !Task.isCancelled {
                     do {
@@ -84,7 +89,21 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
     }
 
     public func nextPage() async throws -> [QuickTransferPhoto] {
-        guard active, hasMore else { return [] }
+        guard active else { return [] }
+        if let failure { throw failure }
+        if let prefetchedPage {
+            self.prefetchedPage = nil
+            return prefetchedPage
+        }
+        guard hasMore else { return [] }
+        guard let page = try await readPage(timeout: .seconds(12)) else {
+            throw QuickTransferError(
+                "The drone did not return a complete photo catalogue. Mini 3 Pro support is experimental.")
+        }
+        return page
+    }
+
+    private func readPage(timeout: Duration) async throws -> [QuickTransferPhoto]? {
         guard !listing else { throw QuickTransferError("A photo catalogue request is already running.") }
         listing = true
         defer { listing = false }
@@ -93,17 +112,17 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         querySequence &+= 1
         received.removeAll()
         var manifest = DJIManifest(sequence: query)
+        logger.info("drone.catalogue.requested", fields: ["query": String(query)])
         try send(set: 0, command: 0x26, payload: DJIManifest.query(sequence: query, cursor: cursor))
         defer { try? send(set: 0, command: 0x26, payload: DJIManifest.release(sequence: query)) }
-        let deadline = ContinuousClock.now + .seconds(12)
+        let deadline = ContinuousClock.now + timeout
         var proceeded = false
         while !manifest.complete {
             try Task.checkCancellation()
+            // Opening probes run before the background keep-alive starts.
+            try pump()
             if let failure { throw failure }
-            guard ContinuousClock.now < deadline else {
-                throw QuickTransferError(
-                    "The drone did not return a complete photo catalogue. Mini 3 Pro support is experimental.")
-            }
+            guard ContinuousClock.now < deadline else { return nil }
             for frame in takeFrames() where frame.set == 0 && frame.command == 0x27 {
                 let payload = frame.payload
                 guard payload.count >= 10, payload[0] == 0x4a,
@@ -142,6 +161,7 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         transport.close()
         active = false
         listing = false
+        prefetchedPage = nil
         hasMore = false
         failure = nil
         received = []
@@ -152,10 +172,13 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         cursor = 1
         commandSequence = 0xa000
         commandCount = 0
+        commandWindow = DJICommandWindow()
         tunnelSequence = 0
+        mediaRouting = DJIMediaRouting(localID: 0)
         videoCursor = 0
         downloadCursor = 0
-        peerChannel = nil
+        peerCommandCursor = nil
+        videoWindowStart = 0
         pendingPackets = []
         identityCounter = 0
         lastPacket = .now
@@ -190,17 +213,20 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         openingStage = "transportWindow"
         // Let the peer advertise its window and acknowledge it before issuing media commands.
         try await pump(for: .seconds(2))
-        guard let peerChannel else {
+        guard let peerCommandCursor else {
             throw QuickTransferError(
                 "The drone connected but did not establish its transfer window. Try connecting again.")
         }
-        sequence = peerChannel &+ 8
+        // Type 0x01 has independent video, download, and command windows. The video
+        // start at packet offset 8 can already be thousands ahead of our command seed.
+        sequence = peerCommandCursor &+ 8
         try acknowledge()
         logger.info(
             "drone.protocol.windowReady",
             fields: [
-                "proposedBase": String(base), "peerChannel": String(peerChannel),
-                "baseMatched": String(base == peerChannel), "firstCommandSequence": String(sequence),
+                "proposedBase": String(base), "peerCommandCursor": String(peerCommandCursor),
+                "baseMatched": String(base == peerCommandCursor), "firstCommandSequence": String(sequence),
+                "videoWindowStart": String(videoWindowStart),
                 "videoCursor": String(videoCursor), "downloadCursor": String(downloadCursor),
             ])
     }
@@ -217,11 +243,12 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         openingStage = "mediaChallenge"
         try sendIdentity()
         try await pump(for: .milliseconds(400))
-        // Both variants are observed media-session opens. Mini 3 Pro still needs hardware verification.
-        for variant in ["05ff040200", "0501040100"] {
+        var selectedProfile: DJIMediaProfile?
+        for profile in DJIMediaProfile.allCases {
             for attempt in 1...2 {
-                logger.info("drone.mediaSession.variant", fields: ["variant": variant, "attempt": String(attempt)])
-                try tunnel(command: 2, flags: 0x40, id: 0x7c, payload: DJIBytes.hex(variant))
+                logger.info(
+                    "drone.mediaSession.variant", fields: ["variant": profile.rawValue, "attempt": String(attempt)])
+                try tunnel(command: 2, flags: 0x40, id: 0x7c, payload: DJIBytes.hex(profile.rawValue))
                 let deadline = ContinuousClock.now + .milliseconds(1500)
                 while challenge == nil && ContinuousClock.now < deadline {
                     try pump()
@@ -231,9 +258,23 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
             }
             diagnostics.summarize(
                 stage: openingStage, challengeReceived: challenge != nil, serialDecoded: serial != nil)
-            if challenge != nil { break }
+            if challenge != nil {
+                selectedProfile = profile
+                break
+            }
         }
-        guard let challenge, let serial else {
+        guard let challenge, let serial, let selectedProfile else {
+            logCommandWindow()
+            openingStage = "mediaCatalogueProbe"
+            logger.info("drone.mediaSession.probingCatalogue")
+            // Some firmware/session states may already serve media without issuing a new
+            // challenge. A complete, validated catalogue is the only evidence we accept.
+            if let page = try await readPage(timeout: .seconds(3)) {
+                prefetchedPage = page
+                logger.info("drone.mediaSession.catalogueAvailable", fields: ["photos": String(page.count)])
+                return
+            }
+            logCommandWindow()
             throw QuickTransferError(
                 "Connected to the drone, but Echo could not complete media negotiation. No photos were imported.")
         }
@@ -242,7 +283,7 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         try await Task.sleep(for: .milliseconds(200))
         try tunnel(
             command: 6, flags: 0x40, id: 0x7d,
-            payload: [4, 2, 0] + identityBytes + [0] + serial.response)
+            payload: [4, 2, 0] + identityBytes + [0] + serial.response + selectedProfile.confirmationSuffix)
         let deadline = ContinuousClock.now + .seconds(4)
         while ContinuousClock.now < deadline {
             try Task.checkCancellation()
@@ -256,6 +297,15 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
             try await Task.sleep(for: .milliseconds(25))
         }
         throw QuickTransferError("The drone did not finish its media handshake. No photos were imported.")
+    }
+
+    private func logCommandWindow() {
+        logger.info(
+            "drone.protocol.commandWindow",
+            fields: [
+                "sentThrough": String(sequence &- 8),
+                "acknowledgedThrough": peerCommandCursor.map(String.init) ?? "unavailable",
+            ])
     }
 
     private func pump() throws {
@@ -272,11 +322,13 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
                 continue
             }
             lastPacket = .now
-            if datagram.type == 1, packet.count == 34 {
-                let channel = DJIBytes.word(packet, 8)
-                if channel != 0 { peerChannel = channel }
+            if datagram.type == 1, packet.count >= 34 {
+                // The fixed window fields also prefix status packets carrying DUML telemetry.
+                videoWindowStart = DJIBytes.word(packet, 8)
                 videoCursor = DJIBytes.word(packet, 10)
                 downloadCursor = DJIBytes.word(packet, 18)
+                peerCommandCursor = DJIBytes.word(packet, 26)
+                commandWindow.acknowledge(through: DJIBytes.word(packet, 26))
             }
             let frames: [DUMLFrame]
             if datagram.type == 3, datagram.payload.count > 12 {
@@ -288,6 +340,9 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
                 if !active { diagnostics.received(datagram, frames: frames, scanner: scanner) }
             }
             for frame in frames {
+                if mediaRouting.observe(frame) {
+                    logger.info("drone.mediaSession.endpointLearned")
+                }
                 if frame.set == 0x51, frame.command == 8, frame.flags & 0xc0 == 0x40 {
                     challenge = frame
                     serial = DJISerial.read(frame.payload)
@@ -306,6 +361,11 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         if ContinuousClock.now - lastAck >= .milliseconds(30) {
             try acknowledge()
             lastAck = .now
+        }
+        let retries = commandWindow.retriesDue(at: .now)
+        for packet in retries { try transport.send(packet) }
+        if !retries.isEmpty {
+            logger.info("drone.protocol.commandsRetried", fields: ["count": String(retries.count)])
         }
         if active, ContinuousClock.now - lastIdentity >= .milliseconds(500) {
             try sendIdentity()
@@ -340,8 +400,7 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
             sender: 0xee, receiver: 0xe9, sequence: id,
             flags: flags, set: 0x51, command: command, payload: payload
         ).encoded()
-        var trailer = DJIBytes.hex("39fdb2ae020100000079102e9b010000000000000000")
-        trailer[5] = UInt8(truncatingIfNeeded: tunnelSequence)
+        let trailer = mediaRouting.trailer(broadcast: command == 0x13)
         try commandPacket(
             DUMLFrame(
                 sender: 0x3b, receiver: 0xe9, sequence: tunnelSequence,
@@ -358,7 +417,11 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         let routing =
             DJIBytes.littleEndian(sequence &- 8) + DJIBytes.littleEndian(sequence)
             + [0, 0, 0, 0, commandCount, 1, 0x60, 0]
-        try raw(type: 5, payload: routing + frame.encoded())
+        let packet = DJIDatagram.encode(
+            type: 5, session: session, sequence: sequence, payload: routing + frame.encoded())
+        try commandWindow.enqueue(sequence: sequence, bytes: packet, now: .now)
+        try transport.send(packet)
+        sequence &+= 8
     }
 
     private func raw(type: UInt8, payload: [UInt8]) throws {

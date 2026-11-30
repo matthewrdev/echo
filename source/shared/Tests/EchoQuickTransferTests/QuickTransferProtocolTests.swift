@@ -58,11 +58,32 @@ final class QuickTransferProtocolTests: XCTestCase {
     }
 
     func testCapturedCatalogueRequests() {
+        var capturedMini3ProQuery = DJIBytes.hex(
+            "4a0021100c000000000001000000ffff0000000000000000000000000100000000")
+        // Keep the captured filters, but ask for at most 45 records per page.
+        capturedMini3ProQuery.replaceSubrange(14..<16, with: [45, 0])
         XCTAssertEqual(
             DJIManifest.query(sequence: 12, cursor: 1),
-            DJIBytes.hex("4a0021100c0000000000010000002d000d0100ffffffffffffffff000100000000"))
+            capturedMini3ProQuery)
         XCTAssertEqual(DJIManifest.proceed(sequence: 5), DJIBytes.hex("4a020f100500000000000000000000"))
         XCTAssertEqual(DJIManifest.release(sequence: 5), DJIBytes.hex("4a040e1005000000000001000000"))
+    }
+
+    func testMini3ProReplyCannotSilentlyDropAnAdvertisedPhoto() throws {
+        // Captured Echo reply: final chunk, two advertised records, only one 67-byte record.
+        // Keep validation strict even when the transport and checksums are valid.
+        let header = DJIBytes.hex("4a0155100c0000000000020000008e000000")
+        var manifest = DJIManifest(sequence: 12)
+        try manifest.accept(header + record(stride: 67, id: 0x0064_0003))
+        XCTAssertTrue(manifest.complete)
+        XCTAssertThrowsError(try manifest.decode())
+
+        // DJI Fly's unfiltered reply carries both advertised records.
+        let completeHeader = DJIBytes.hex("4a0198100c0000000000020000008e000000")
+        var complete = DJIManifest(sequence: 12)
+        try complete.accept(
+            completeHeader + record(stride: 67, id: 0x0064_0003) + record(stride: 67, id: 0x0064_0002))
+        XCTAssertEqual(try complete.decode().photos.map(\.id), [0x0064_0003, 0x0064_0002])
     }
 
     func testMiniAndMavicLayoutsIncludeInternalStorageAndPreserveSizes() throws {

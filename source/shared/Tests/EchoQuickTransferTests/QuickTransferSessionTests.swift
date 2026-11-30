@@ -5,9 +5,85 @@ import XCTest
 
 final class QuickTransferSessionTests: XCTestCase {
     @MainActor
-    func testAcknowledgesCoalescedHeartbeatAndUsesPeerWindowBeforeMediaCommands() async throws {
+    func testLostFirstCommandsAreRetransmittedWithoutChangingTheirSequenceOrContents() async throws {
         let transport = ScriptedDJIDatagrams()
-        transport.peerChannelOffset = 128
+        transport.requireAcknowledgedWindow = true
+        transport.dropCommandPackets = 2
+        let logger = ProtocolRecordingLogger()
+        let session = DJIPhotoSession(transport: transport, identity: UUID().uuidString, logger: logger)
+        defer { session.close() }
+        try await session.open()
+        let photos = try await session.nextPage()
+        XCTAssertFalse(photos.isEmpty)
+        XCTAssertEqual(transport.droppedCommands.count, 2)
+        for packet in transport.droppedCommands {
+            XCTAssertTrue(transport.acceptedCommands.contains(packet))
+        }
+        XCTAssertNotNil(logger.records["drone.protocol.commandsRetried"])
+    }
+
+    @MainActor
+    func testMini3ProCapturedOpenAndConfirmationUseTheAnnouncedMediaEndpoint() async throws {
+        let transport = ScriptedDJIDatagrams()
+        transport.requiredOpenPayload = [5, 0xff, 4, 1, 0]
+        transport.requiredConfirmationLength = 51
+        transport.requireAcknowledgedWindow = true
+        let logger = ProtocolRecordingLogger()
+        let session = DJIPhotoSession(transport: transport, identity: UUID().uuidString, logger: logger)
+        defer { session.close() }
+        try await session.open()
+        let photos = try await session.nextPage()
+        XCTAssertFalse(photos.isEmpty)
+        XCTAssertEqual(transport.openRequests, 1)
+        XCTAssertEqual(transport.confirmationPayloads.first?.suffix(4), [0, 0, 0, 0])
+        XCTAssertNotNil(logger.records["drone.mediaSession.endpointLearned"])
+        XCTAssertNil(logger.records["drone.mediaSession.probingCatalogue"])
+    }
+
+    @MainActor
+    func testExistingMediaAccessRequiresAValidatedCatalogueAndReturnsPrefetchedPageOnce() async throws {
+        let transport = ScriptedDJIDatagrams()
+        transport.ignoreOpenRequests = true
+        transport.catalogueAvailableWithoutHandshake = true
+        transport.requireAcknowledgedWindow = true
+        let logger = ProtocolRecordingLogger()
+        let session = DJIPhotoSession(transport: transport, identity: UUID().uuidString, logger: logger)
+        defer { session.close() }
+        try await session.open()
+        XCTAssertEqual(transport.releases, 1)
+        XCTAssertNotNil(logger.records["drone.mediaSession.catalogueAvailable"])
+        let photos = try await session.nextPage()
+        XCTAssertFalse(photos.isEmpty)
+        XCTAssertEqual(transport.releases, 1, "The probed page should be delivered without another transfer")
+        let duplicatePage = try await session.nextPage()
+        XCTAssertTrue(duplicatePage.isEmpty)
+        XCTAssertEqual(transport.releases, 2)
+    }
+
+    @MainActor
+    func testNoChallengeAndNoCatalogueCannotReportAnOpenSession() async throws {
+        let transport = ScriptedDJIDatagrams()
+        transport.ignoreOpenRequests = true
+        transport.holdCatalogue = true
+        let session = DJIPhotoSession(
+            transport: transport, identity: UUID().uuidString, logger: ProtocolRecordingLogger())
+        do {
+            try await session.open()
+            XCTFail("Status packets alone do not prove media access")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("could not complete media negotiation"))
+        }
+        XCTAssertEqual(transport.releases, 1)
+        XCTAssertTrue(transport.closed)
+        XCTAssertFalse(session.hasMore)
+        XCTAssertThrowsError(try session.checkConnection())
+    }
+
+    @MainActor
+    func testAcknowledgesCoalescedHeartbeatWithoutUsingVideoWindowForCommands() async throws {
+        let transport = ScriptedDJIDatagrams()
+        // The Mini 3 Pro trace had video start 16936 and command seed 13608.
+        transport.peerVideoWindowOffset = 3328
         transport.requireAcknowledgedWindow = true
         transport.dropFirstOpenRequest = true
         let logger = ProtocolRecordingLogger()
@@ -17,10 +93,26 @@ final class QuickTransferSessionTests: XCTestCase {
         XCTAssertTrue(transport.windowAcknowledged)
         XCTAssertEqual(transport.openRequests, 2)
         let window = try XCTUnwrap(logger.records["drone.protocol.windowReady"]?.first)
-        XCTAssertEqual(window["baseMatched"], "false")
+        XCTAssertEqual(transport.firstCommandSequence, transport.commandBase &+ 8)
+        XCTAssertEqual(window["baseMatched"], "true")
         XCTAssertEqual(window["firstCommandSequence"], transport.firstCommandSequence.map(String.init))
         XCTAssertEqual(
             transport.identityPayloads.count, 1, "Do not interleave identity beacons into session negotiation")
+    }
+
+    @MainActor
+    func testReadsTransferWindowsWhenStatusIncludesTelemetry() async throws {
+        let transport = ScriptedDJIDatagrams()
+        transport.peerVideoWindowOffset = 3328
+        transport.heartbeatIncludesTelemetry = true
+        transport.requireAcknowledgedWindow = true
+        let session = DJIPhotoSession(
+            transport: transport, identity: UUID().uuidString, logger: ProtocolRecordingLogger())
+        defer { session.close() }
+        try await session.open()
+        let photos = try await session.nextPage()
+        XCTAssertEqual(transport.firstCommandSequence, transport.commandBase &+ 8)
+        XCTAssertFalse(photos.isEmpty)
     }
 
     @MainActor

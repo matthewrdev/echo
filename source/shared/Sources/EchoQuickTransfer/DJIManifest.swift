@@ -73,9 +73,11 @@ struct DJIManifest {
     }
 
     static func query(sequence: UInt16, cursor: UInt32) -> [UInt8] {
+        // Use the Mini 3 Pro's unfiltered DJI Fly request, retaining a bounded page size.
+        // The older filter produced a final reply with fewer records than its declared total.
         [0x4a, 0, 0x21, 0x10] + DJIBytes.littleEndian(sequence) + [0, 0, 0, 0]
-            + DJIBytes.littleEndian(cursor) + [0x2d, 0, 0x0d, 1, 0]
-            + Array(repeating: 0xff, count: 8) + [0, 1, 0, 0, 0, 0]
+            + DJIBytes.littleEndian(cursor) + [0x2d, 0, 0, 0, 0]
+            + Array(repeating: 0, count: 8) + [0, 1, 0, 0, 0, 0]
     }
 
     static func proceed(sequence: UInt16) -> [UInt8] {
