@@ -30,7 +30,7 @@ public sealed class TexturePackingTests
         {
             var patches = CavityFixture();
             Check(!profiles.TryPack(patches, 128, 2, 1, default), "The skyline cannot recover this cavity");
-            var gaps = new TextureGapPacker([]);
+            var gaps = new TextureGapPacker([], new TextureProfilePacker(new TextureProfileBuilder()));
             var accelerated = false;
             Check(gaps.TryPack(patches[..1], 128, 2, 1, 2, null, ref accelerated, default), "Large chart fits alone");
             var anchor = patches[0].AtlasBounds;
@@ -64,7 +64,7 @@ public sealed class TexturePackingTests
         tests.Run("Packing honours CPU, automatic fallback and explicitly requested Metal", () =>
         {
             var unavailable = new UnavailableTexturePlacementAccelerator();
-            var gaps = new TextureGapPacker([unavailable]);
+            var gaps = new TextureGapPacker([unavailable], new TextureProfilePacker(new TextureProfileBuilder()));
             var patches = CavityFixture();
             var baseline = ((TexturePatchPacker)packer).TryPackSkyline(patches, 128, 2, default)!.Value;
             var cpu = gaps.Improve(patches, 128, 2, baseline, default, backend: ComputeBackend.Cpu);
@@ -88,7 +88,7 @@ public sealed class TexturePackingTests
             var patches = new[] { Rectangle(50, 50), Rectangle(50, 50) };
             var baseline = ((TexturePatchPacker)packer).TryPackSkyline(patches, 128, 2, default)!.Value;
             var saved = patches.Select(patch => new TexturePatchPlacement(patch.AtlasBounds, patch.QuarterTurns)).ToArray();
-            var gaps = new TextureGapPacker([]);
+            var gaps = new TextureGapPacker([], new TextureProfilePacker(new TextureProfileBuilder()));
             var scale = gaps.Improve(patches, 128, 2, baseline, default);
             Check(scale == baseline, "A denser skyline must never be traded away");
             for (var index = 0; index < patches.Length; index++)
@@ -102,7 +102,7 @@ public sealed class TexturePackingTests
         tests.Run("Packing budgets retain complete layouts and agree across CPU and Metal", () =>
         {
             using var probe = OpenMetal(64, requireMetal);
-            var gaps = new TextureGapPacker(accelerators, compute);
+            var gaps = new TextureGapPacker(accelerators, new TextureProfilePacker(new TextureProfileBuilder()), compute);
             foreach (var budget in new long[] { 1, 8192, 65536 })
             {
                 var cpu = CavityFixture();

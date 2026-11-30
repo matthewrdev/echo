@@ -41,9 +41,12 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
 
         string[] steps = ["Chart geometry", "Partition regions", "Parameterize charts", "Merge charts", "Orient charts"];
         operationProgress?.Invoke(new OperationProgress("UV charts", "Building texture chart geometry…") { Steps = steps, StepIndex = 0 });
-        var groups = vegetationFaces == null && priorityBands == null ? null
+        var inferred = TextureCompletionBudget.Classify(mesh);
+        var unclassified = vegetationFaces == null && priorityBands == null && inferred == null;
+        var groups = unclassified ? null
             : Enumerable.Range(0, mesh.Faces.Count).Select(face =>
-                (priorityBands?[face] ?? 0) * 2 + (vegetationFaces?[face] == true ? 1 : 0)).ToArray();
+                (priorityBands?[face] ?? 0) * 4 + (vegetationFaces?[face] == true ? 2 : 0)
+                + (inferred?[face] == true ? 1 : 0)).ToArray();
         TextureChartGeometry geometry;
         using (var building = trace?.Begin("Build texture chart geometry", PerformanceSpanKind.Operation))
         {

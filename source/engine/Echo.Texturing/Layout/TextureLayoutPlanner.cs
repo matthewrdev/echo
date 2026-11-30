@@ -38,6 +38,13 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
 
         var patches = builder.Build(project, scene, mesh, cancellation, progress: progress, work: work, priorityBands: priorities, operationProgress: operationProgress);
         TexturePriorityBudget.Apply(patches, priorities);
+        var inferred = TextureCompletionBudget.Classify(mesh);
+        var completionCharts = TextureCompletionBudget.Apply(patches, inferred, cancellation);
+        if (completionCharts > 0)
+        {
+            progress?.Invoke($"Reducing texture allocation for {completionCharts:N0} inferred surface charts to preserve photographic detail…");
+        }
+
         double baseline;
         using (var packing = trace?.Begin("Pack baseline texture charts", PerformanceSpanKind.Operation, PerformanceBackend.Mixed))
         {
@@ -65,6 +72,7 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
             if (split != 0)
             {
                 TexturePriorityBudget.Apply(candidate, priorities);
+                TextureCompletionBudget.Apply(candidate, inferred, cancellation);
             }
 
             var count = TextureVegetationBudget.Apply(candidate, vegetationFaces, project.Settings.VegetationTextureScale);

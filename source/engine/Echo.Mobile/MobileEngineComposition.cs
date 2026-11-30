@@ -64,7 +64,7 @@ public sealed class MobileEngineComposition
             var depth = new DepthEstimator(images, [depthAcceleration], compute, trace);
             var clouds = new CloudBuilder(images, new CloudExecutionPlanner(), writes, compute);
             var profiles = new TextureProfilePacker(new TextureProfileBuilder());
-            var packer = new TexturePatchPacker(profiles, new TextureGapPacker([], compute, trace));
+            var packer = new TexturePatchPacker(profiles, new TextureGapPacker([], profiles, compute, trace));
             var layout = new TextureLayoutPlanner(new TexturePatchBuilder(new TextureChartOrienter()), packer);
             var texture = new TextureBaker(layout, new TextureRasterizer(images, new TexturePhotoRestorer(new MeshRaycasterFactory(), new LensFlareEstimator()), compute), images, new TextureSeamLeveler(images, compute));
             var surface = new MobileSurfaceProcessor(processor, depth, clouds, new DepthFusion(compute), new MeshBuilder(compute),

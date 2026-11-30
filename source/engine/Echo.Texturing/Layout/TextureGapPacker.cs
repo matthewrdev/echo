@@ -10,17 +10,20 @@ public sealed class TextureGapPacker : ITextureGapPacker
     private readonly ITexturePlacementAccelerator[] accelerators;
     private readonly IComputeService? compute;
     private readonly IPerformanceTrace? trace;
+    private readonly ITextureProfilePacker profiles;
 
-    public TextureGapPacker(IEnumerable<ITexturePlacementAccelerator> accelerators, IComputeService? compute = null, IPerformanceTrace? trace = null)
+    public TextureGapPacker(IEnumerable<ITexturePlacementAccelerator> accelerators, ITextureProfilePacker profiles,
+        IComputeService? compute = null, IPerformanceTrace? trace = null)
     {
         this.accelerators = accelerators.ToArray();
         this.compute = compute;
         this.trace = trace;
+        this.profiles = profiles;
     }
 
     public double Improve(IReadOnlyList<TexturePatch> patches, int size, int gutter, double baseline,
         CancellationToken cancellation, Action<string>? progress = null, ComputeBackend backend = ComputeBackend.Auto,
-        long maximumCandidates = 64L * 1024 * 1024)
+        long maximumCandidates = 128L * 1024 * 1024)
     {
         var budget = new TexturePackingBudget(maximumCandidates);
         if (!Enum.IsDefined(backend))
@@ -42,6 +45,25 @@ public sealed class TextureGapPacker : ITextureGapPacker
 
         var best = Capture(patches);
         var lower = baseline;
+        // Pack the large silhouettes first, then index their real padded cavities.
+        // Only complete layouts can replace the existing successful arrangement.
+        var cavityUpper = Math.Min(upper, baseline * 1.3);
+        for (var iteration = 0; iteration < 7 && !budget.Exhausted; iteration++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var candidate = (lower + cavityUpper) * .5;
+            if (TryPackCavities(patches, size, gutter, candidate, budget, cancellation, progress))
+            {
+                lower = candidate;
+                best = Capture(patches);
+                progress?.Invoke($"Filled chart cavities at pixel precision: {100 * (lower / baseline - 1):F2}% higher texture density.");
+            }
+            else
+            {
+                cavityUpper = candidate;
+            }
+        }
+
         using var session = Open(size / cellSize, backend, cancellation, progress);
         var accelerated = session != null;
         progress?.Invoke($"Filling gaps between intact UV islands with {(session == null ? "CPU" : $"{session.Backend} ({session.Device})")}…");
@@ -81,6 +103,103 @@ public sealed class TextureGapPacker : ITextureGapPacker
         }
 
         return lower;
+    }
+
+    private bool TryPackCavities(IReadOnlyList<TexturePatch> patches,
+        int size, int gutter, double scale, TexturePackingBudget budget, CancellationToken cancellation, Action<string>? progress,
+        int smallLimit = 32)
+    {
+        var large = patches.Where(patch => Math.Max(patch.Bounds.Width, patch.Bounds.Height) * scale > smallLimit).ToArray();
+        if (!profiles.TryPack(large, size, gutter, scale, cancellation))
+        {
+            progress?.Invoke($"Cavity search: {large.Length:N0} large charts exceed the atlas at {scale:F3} texels/unit.");
+            return false;
+        }
+
+        var atlas = new TextureAtlasOccupancy(size);
+        foreach (var patch in large)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var mask = TextureMaskBuilder.Build(patch, scale, 1, gutter, patch.QuarterTurns, cancellation);
+            var x = (int)Math.Round(patch.AtlasBounds.Left - gutter);
+            var y = (int)Math.Round(patch.AtlasBounds.Top - gutter);
+            if (!atlas.CanPlace(mask, x, y))
+            {
+                progress?.Invoke("Cavity search: large-chart raster footprint did not fit its profile placement.");
+                return false;
+            }
+
+            atlas.Place(mask, x, y);
+        }
+
+        var spaces = new TextureGapSpaces(atlas, cancellation);
+        var inserted = 0;
+        var exactRemaining = 8L * 1024 * 1024;
+        foreach (var patch in patches)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (Math.Max(patch.Bounds.Width, patch.Bounds.Height) * scale > smallLimit)
+            {
+                continue;
+            }
+
+            var masks = Enumerable.Range(0, 4)
+                .Select(turn => TextureMaskBuilder.Build(patch, scale, 1, gutter, turn, cancellation)).ToArray();
+            var placement = spaces.Take(masks, budget, cancellation);
+            var rectangularFit = placement != null;
+            var limitedExactSearch = false;
+            if (placement == null)
+            {
+                var shapeBudget = new TexturePackingBudget(Math.Min(65536, budget.Remaining));
+                var available = shapeBudget.Remaining;
+                placement = spaces.FindShape(atlas, masks, shapeBudget, cancellation);
+                if (!budget.TrySpend(available - shapeBudget.Remaining))
+                {
+                    return false;
+                }
+            }
+
+            // Try exact placement at the first failed rectangular fit, including
+            // larger small islands early in the insertion order.
+            if (placement == null && exactRemaining > 0)
+            {
+                var exactBudget = new TexturePackingBudget(Math.Min(exactRemaining, budget.Remaining));
+                var available = exactBudget.Remaining;
+                placement = TextureMaskSearch.FindBudgeted(atlas, masks, size, cancellation, exactBudget);
+                exactRemaining -= available - exactBudget.Remaining;
+                limitedExactSearch = exactBudget.Exhausted;
+                if (!budget.TrySpend(available - exactBudget.Remaining))
+                {
+                    return false;
+                }
+            }
+            if (placement == null)
+            {
+                var reason = budget.Exhausted ? "candidate budget reached"
+                    : limitedExactSearch ? "exact silhouette search budget reached" : "no fitting hole";
+                progress?.Invoke($"Cavity search: inserted {inserted:N0}/{patches.Count - large.Length:N0} small charts at {scale:F3} texels/unit; {reason}.");
+                return false;
+            }
+
+            var mask = masks[placement.QuarterTurns];
+            var x = placement.X;
+            var y = placement.Y;
+            if (!atlas.CanPlace(mask, x, y))
+            {
+                throw new InvalidOperationException("A texture cavity intersects an occupied chart.");
+            }
+
+            atlas.Place(mask, x, y);
+            spaces.Reclaim(atlas, mask, placement, rectangularFit, cancellation);
+            inserted++;
+            patch.QuarterTurns = mask.QuarterTurns;
+            var rotated = mask.QuarterTurns % 2 != 0;
+            patch.AtlasBounds = new SKRect(x + gutter, y + gutter,
+                (float)(x + gutter + (rotated ? patch.Bounds.Height : patch.Bounds.Width) * scale),
+                (float)(y + gutter + (rotated ? patch.Bounds.Width : patch.Bounds.Height) * scale));
+        }
+
+        return true;
     }
 
     internal bool TryPack(IReadOnlyList<TexturePatch> patches, int size, int gutter, double scale, int cellSize,

@@ -50,6 +50,37 @@ public sealed class TextureAtlasOccupancy
         return NextX(mask, x, y) == x;
     }
 
+    internal bool IsEmpty(TextureGapRegion region)
+    {
+        for (var y = region.Y; y < region.Y + region.Height; y++)
+        {
+            if (CollisionEnd(y, region.X, region.X + region.Width) >= 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    internal bool IsFull(TextureGapRegion region)
+    {
+        var end = region.X + region.Width;
+        for (var y = region.Y; y < region.Y + region.Height; y++)
+        {
+            for (var word = region.X / 32; word <= (end - 1) / 32; word++)
+            {
+                var mask = RangeBits(region.X, end, word);
+                if ((words[y * WordsPerRow + word] & mask) != mask)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     public int NextX(TextureMask mask, int x, int y)
     {
         foreach (var span in mask.Spans)

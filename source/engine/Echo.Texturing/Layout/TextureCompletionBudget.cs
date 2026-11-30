@@ -1,0 +1,84 @@
+using Echo.Models;
+using SkiaSharp;
+
+namespace Echo.Texturing.Layout;
+
+internal static class TextureCompletionBudget
+{
+    public static bool[]? Classify(Surface mesh)
+    {
+        if (mesh.SourceImages.Count != mesh.Faces.Count)
+        {
+            return null;
+        }
+
+        var inferred = mesh.SourceImages.Select(string.IsNullOrEmpty).ToArray();
+        return inferred.Any(value => value) && inferred.Any(value => !value) ? inferred : null;
+    }
+
+    public static int Apply(IReadOnlyList<TexturePatch> patches, IReadOnlyList<bool>? inferredFaces,
+        CancellationToken cancellation)
+    {
+        if (inferredFaces == null)
+        {
+            return 0;
+        }
+
+        var inferred = new List<TexturePatch>();
+        var inferredArea = 0d;
+        var photographedArea = 0d;
+        foreach (var patch in patches)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var area = Area(patch);
+            if (patch.Faces.Count > 0 && patch.Faces.All(face => inferredFaces[face]))
+            {
+                inferred.Add(patch);
+                inferredArea += area;
+            }
+            else
+            {
+                photographedArea += area;
+            }
+        }
+
+        if (inferredArea <= 0 || photographedArea <= 0)
+        {
+            return 0;
+        }
+
+        // Completed surfaces contain smooth interpolated colour, not photographic
+        // detail. Use at most 1/8 of the linear density and cap their combined UV
+        // area at 5% of the photographed area, before gutters and vegetation tuning.
+        var scale = Math.Min(.125, Math.Sqrt(.05 * photographedArea / inferredArea));
+        foreach (var patch in inferred)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            foreach (var coordinate in patch.Coordinates.Values)
+            {
+                coordinate[0] *= scale;
+                coordinate[1] *= scale;
+            }
+
+            var bounds = patch.Bounds;
+            patch.Bounds = new SKRect((float)(bounds.Left * scale), (float)(bounds.Top * scale),
+                (float)(bounds.Right * scale), (float)(bounds.Bottom * scale));
+        }
+
+        return inferred.Count;
+    }
+
+    private static double Area(TexturePatch patch)
+    {
+        var area = 0d;
+        foreach (var triangle in patch.Triangles)
+        {
+            var a = patch.Coordinates[triangle[0]];
+            var b = patch.Coordinates[triangle[1]];
+            var c = patch.Coordinates[triangle[2]];
+            area += Math.Abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
+        }
+
+        return area;
+    }
+}

@@ -15,6 +15,8 @@ internal sealed class TexturePackingBudget
         get; private set;
     }
 
+    public long Remaining => remaining;
+
     public bool TrySpend(long candidates)
     {
         if (candidates > remaining)

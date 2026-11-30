@@ -30,7 +30,7 @@ internal static class TextureChartMerger
         var validationTicks = 0L;
         var neighbours = new Dictionary<int, double>();
         var scratch = new TextureLinearSystem(0);
-        const int maximumPasses = 8;
+        const int maximumPasses = 16;
         for (var pass = 0; pass < maximumPasses; pass++)
         {
             var previous = merged;
@@ -67,7 +67,8 @@ internal static class TextureChartMerger
                     }
                 }
 
-                foreach (var other in neighbours.OrderByDescending(entry => entry.Value).ThenBy(entry => entry.Key).Take(4).Select(entry => entry.Key))
+                var neighbourLimit = patch.Faces.Count <= 16 ? neighbours.Count : 4;
+                foreach (var other in neighbours.OrderByDescending(entry => entry.Value).ThenBy(entry => entry.Key).Take(neighbourLimit).Select(entry => entry.Key))
                 {
                     var key = index < other
                         ? new TextureChartMergeKey(index, versions[index], other, versions[other])
@@ -87,6 +88,12 @@ internal static class TextureChartMerger
                     if (!accepted)
                     {
                         coordinates = TexturePlanarMap.Solve(chart, cancellation);
+                        accepted = coordinates != null && TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas);
+                    }
+
+                    if (!accepted && faces.Count <= 64)
+                    {
+                        coordinates = TextureHarmonicMap.Solve(chart, cancellation, compute, backend);
                         accepted = coordinates != null && TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas);
                     }
 

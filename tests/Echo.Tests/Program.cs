@@ -201,6 +201,7 @@ if (args.Contains("--texture", StringComparer.Ordinal))
 {
     provider.GetRequiredService<TextureRestorationTests>().Run(scaleTests);
     provider.GetRequiredService<TexturePriorityTests>().Run(scaleTests);
+    provider.GetRequiredService<TextureCompletionBudgetTests>().Run(scaleTests);
     provider.GetRequiredService<TexturePriorityPipelineTests>().Run(scaleTests);
     provider.GetRequiredService<TexturePackingTests>().Run(scaleTests, args.Contains("--require-metal", StringComparer.Ordinal));
     provider.GetRequiredService<TextureParameterizationTests>().Run(scaleTests);
@@ -320,6 +321,7 @@ provider.GetRequiredService<TextureParameterizationTests>().Run(scaleTests);
 provider.GetRequiredService<TexturePackingTests>().Run(scaleTests);
 provider.GetRequiredService<TextureRestorationTests>().Run(scaleTests);
 provider.GetRequiredService<TexturePriorityTests>().Run(scaleTests);
+provider.GetRequiredService<TextureCompletionBudgetTests>().Run(scaleTests);
 provider.GetRequiredService<TexturePriorityPipelineTests>().Run(scaleTests);
 provider.GetRequiredService<ComputeContractTests>().Run(scaleTests);
 provider.GetRequiredService<ComputeTests>().Run(scaleTests, false);
