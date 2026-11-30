@@ -51,10 +51,9 @@ final class ArtifactJSONReader {
             }
             let coordinates = file.deletingLastPathComponent().appendingPathComponent(path)
             let uvs: [[Double]] = try BulkArtifactReader().read(coordinates, metadata: Data(contentsOf: coordinates))
-            guard
-                let resolved = TextureArtifact(
-                    uvsFile: path, uvs: uvs, size: texture.size, meshFile: texture.meshFile,
-                    chartCount: texture.chartCount, coverageFraction: texture.coverageFraction) as? T
+            var populated = texture
+            populated.uvs = uvs
+            guard let resolved = populated as? T
             else {
                 throw CLIError(message: "Invalid texture artifact type")
             }

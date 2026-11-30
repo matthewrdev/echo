@@ -1,0 +1,50 @@
+import SwiftUI
+
+struct TextureAtlasStatisticsView: View {
+    let statistics: TextureAtlasStatistics
+    let coverageMode: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 145), alignment: .leading)], alignment: .leading, spacing: 10
+            ) {
+                metric("Triangle coverage", statistics.coverage.formatted(.percent.precision(.fractionLength(1))))
+                metric("Padding footprint", statistics.padding.formatted(.percent.precision(.fractionLength(1))))
+                metric("Unused space", statistics.empty.formatted(.percent.precision(.fractionLength(1))))
+                metric("Covered texels", statistics.coveredTexels.formatted())
+                metric("Total texels", statistics.totalTexels.formatted())
+                if let density = statistics.texelsPerWorldUnit {
+                    metric(
+                        "Texel density",
+                        "\(density.formatted(.number.precision(.fractionLength(2)))) px/\(statistics.metricScale ? "m" : "unit")"
+                    )
+                }
+                if let charts = statistics.chartCount { metric("Packed islands", charts.formatted()) }
+                if let reused = statistics.reusedIslandCount { metric("Reused islands", reused.formatted()) }
+                if let shared = statistics.sharedSwatchCount { metric("Shared patches", shared.formatted()) }
+            }
+            if coverageMode {
+                HStack(spacing: 16) {
+                    Label("Cyan: \(statistics.gutterPixels) px padding", systemImage: "square.fill").foregroundStyle(
+                        .cyan)
+                    Label("Purple: unused gaps", systemImage: "square.fill").foregroundStyle(.purple)
+                    Text("Original colour: mapped surface").foregroundStyle(.secondary)
+                }.font(.caption)
+            }
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+        .help(
+            "Coverage counts unique atlas texel centres inside UV triangles; shared islands count once. Padding is the gutter-width band around those triangles. Unused space includes irregular gaps that may not fit another island."
+        )
+        .accessibilityIdentifier("texture.atlasStatistics")
+    }
+
+    private func metric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.callout.monospacedDigit()).fontWeight(.medium)
+        }
+    }
+}

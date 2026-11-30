@@ -16,4 +16,5 @@ struct ArtifactPresentation {
     var metricScale = false
     var fusion: FusionPresentationInfo?
     var lod: TileScene?
+    var atlas: TextureAtlasStatistics?
 }

@@ -257,6 +257,9 @@ struct ArtifactViewer: View {
                 if value.scene == nil, value.depthImage == nil {
                     Text(value.detail).font(.caption).foregroundStyle(.secondary)
                 }
+                if let statistics = value.atlas {
+                    TextureAtlasStatisticsView(statistics: statistics, coverageMode: model.mode == "Coverage")
+                }
                 if let features = value.features {
                     FeatureViewer(data: features) { link in
                         model.requestMatch(link)

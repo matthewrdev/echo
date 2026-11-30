@@ -178,12 +178,19 @@ final class SavedArtifactReader: ArtifactReader {
             let artifact: TextureArtifact = try read(folder.appendingPathComponent("texture.json"))
             let detail =
                 "\(artifact.size) × \(artifact.size) · \(artifact.chartCount.map { "\($0) surface patches" } ?? "legacy camera crops")"
-            if mode == "Atlas" { return ArtifactPresentation(title: stage.title, detail: detail, image: image) }
             guard let meshPath = run.artifacts["mesh"] else { throw CLIError(message: "Texture has no mesh artifact.") }
             let surfaceFile =
                 artifact.meshFile.map { folder.appendingPathComponent($0) }
                 ?? root.appendingPathComponent(meshPath).appendingPathComponent("mesh.json")
             let surface: Surface = try read(surfaceFile)
+            if mode == "Atlas" || mode == "Coverage" {
+                let coverage = try TextureAtlasCoverageRaster.render(
+                    surface: surface, artifact: artifact, image: image,
+                    gutter: artifact.gutterPixels ?? run.snapshot.settings.textureGutter, metricScale: metricScale())
+                return ArtifactPresentation(
+                    title: stage.title, detail: detail, image: mode == "Coverage" ? coverage.image : image,
+                    atlas: coverage.statistics)
+            }
             let reconstruction = try cameraScene(root: root, run: run)
             let scene = scenes.make(
                 reconstruction: reconstruction, points: [], photos: photos, root: root, surface: surface,

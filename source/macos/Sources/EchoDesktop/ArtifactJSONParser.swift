@@ -91,6 +91,10 @@ enum ArtifactJSONParser {
         var meshFile: String?
         var chartCount: Int?
         var coverageFraction: Double?
+        var gutterPixels: Int?
+        var texelsPerWorldUnit: Double?
+        var reusedIslandCount: Int?
+        var sharedSwatchCount: Int?
         try reader.object { key, reader in
             switch key {
             case "uvsFile": uvsFile = try reader.optional { reader in try reader.string() }
@@ -98,13 +102,19 @@ enum ArtifactJSONParser {
             case "meshFile": meshFile = try reader.optional { reader in try reader.string() }
             case "chartCount": chartCount = try reader.optional { reader in try reader.integer() }
             case "coverageFraction": coverageFraction = try reader.optional { reader in try reader.double() }
+            case "gutterPixels": gutterPixels = try reader.optional { reader in try reader.integer() }
+            case "texelsPerWorldUnit": texelsPerWorldUnit = try reader.optional { reader in try reader.double() }
+            case "reusedIslandCount": reusedIslandCount = try reader.optional { reader in try reader.integer() }
+            case "sharedSwatchCount": sharedSwatchCount = try reader.optional { reader in try reader.integer() }
             default: try reader.skipValue()
             }
         }
         guard uvsFile != nil, let size else { throw reader.invalid() }
         return TextureArtifact(
             uvsFile: uvsFile, uvs: [], size: size, meshFile: meshFile, chartCount: chartCount,
-            coverageFraction: coverageFraction)
+            coverageFraction: coverageFraction, gutterPixels: gutterPixels,
+            texelsPerWorldUnit: texelsPerWorldUnit, reusedIslandCount: reusedIslandCount,
+            sharedSwatchCount: sharedSwatchCount)
     }
 
     static func featureSet(_ reader: inout UTF8JSONReader) throws -> FeatureSet {
