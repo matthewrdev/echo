@@ -15,6 +15,8 @@ final class ArtifactSceneView: SCNView {
     var needsInitialFit = true
     var inspection: SparseInspectionData?
     var cameraInspection: CameraInspectionData?
+    weak var restorationModel: TextureRestorationEditorModel?
+    private var restorationHoverTime = 0.0
     var selection: ((SparseSelection?) -> Void)?
     private let cloudHighlight = CloudCameraHighlight()
     private let artifactOrbit = ArtifactOrbitInteraction()
@@ -77,6 +79,13 @@ final class ArtifactSceneView: SCNView {
             pointerInteraction = .optionCamera
             optionCamera.begin(at: location, modifiers: event.modifierFlags, in: self)
             return
+        }
+        updateRestorationCameras(at: location)
+        if let restorationModel, restorationModel.paintingEnabled {
+            // Resolve the source before the first stamp, including clicks without a preceding hover.
+            textureBrush.configuration = restorationModel.brush
+            guard textureBrush.configuration != nil else { return }
+            restorationModel.beginStroke()
         }
         if cropBrush.begin(at: location, in: self) || cropHandles.begin(at: location, in: self)
             || textureBrush.begin(at: location, in: self)
@@ -144,6 +153,7 @@ final class ArtifactSceneView: SCNView {
         if !cropBrush.end(in: self), !cropHandles.end(at: location, in: self) {
             _ = textureBrush.end(in: self)
         }
+        restorationModel?.endStroke()
     }
 
     private func updatePointerCursor() {
@@ -173,6 +183,10 @@ final class ArtifactSceneView: SCNView {
     override func mouseMoved(with event: NSEvent) {
         updateModifiers(event.modifierFlags)
         pointerLocation = convert(event.locationInWindow, from: nil)
+        if !optionHeld, event.timestamp - restorationHoverTime >= 0.1 {
+            restorationHoverTime = event.timestamp
+            updateRestorationCameras(at: pointerLocation)
+        }
         updatePointerCursor()
         super.mouseMoved(with: event)
     }
@@ -244,6 +258,16 @@ final class ArtifactSceneView: SCNView {
         return hitTest(location, options: [.rootNode: artifact, .backFaceCulling: false]).first?.worldCoordinates
     }
 
+    func updateRestorationCameras(at location: NSPoint) {
+        guard let restorationModel, !restorationModel.strokeActive,
+            let data = cameraInspection,
+            let artifact = scene?.rootNode.childNode(withName: "artifact", recursively: false),
+            let point = exclusionPoint(at: location)
+        else { return }
+        restorationModel.updateCameras(RestorationCameraVisibility().cameras(at: point, data: data, artifact: artifact))
+        textureBrush.configuration = restorationModel.brush
+    }
+
     override func keyDown(with event: NSEvent) {
         if !handleCameraKey(event) { super.keyDown(with: event) }
     }
@@ -251,7 +275,10 @@ final class ArtifactSceneView: SCNView {
     func handleCameraKey(_ event: NSEvent) -> Bool {
         if event.keyCode == 53, cropBrush.cancel(in: self) { return true }
         if event.keyCode == 53, cropHandles.cancel(in: self) { return true }
-        if event.keyCode == 53, textureBrush.cancel(in: self) { return true }
+        if event.keyCode == 53, textureBrush.cancel(in: self) {
+            restorationModel?.endStroke()
+            return true
+        }
         if event.keyCode == 53, highlighted != nil {
             selection?(nil)
             highlight(nil)
@@ -264,6 +291,10 @@ final class ArtifactSceneView: SCNView {
         guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
             event.keyCode == 123 || event.keyCode == 124
         else { return false }
+        if let restorationModel {
+            restorationModel.moveCamera(by: event.keyCode == 123 ? -1 : 1)
+            return true
+        }
         return moveCamera(by: event.keyCode == 123 ? -1 : 1)
     }
 

@@ -62,7 +62,8 @@ struct ExclusionWorkspaceView: View {
                     restoringPhotos = true
                     editingTexture = true
                     editing = false
-                }, colourGrade: colourGrade)
+                }, restorationModel: editingTexture && restoringPhotos ? restorationModel : nil,
+                colourGrade: colourGrade)
             if editing {
                 Divider()
                 editor.frame(width: 280)
@@ -79,7 +80,10 @@ struct ExclusionWorkspaceView: View {
                         .pickerStyle(.segmented).accessibilityLabel("Texture tool")
                         if restoringPhotos {
                             TextureRestorationEditor(
-                                workspace: workspace, model: restorationModel, data: presentation.cameraInspection)
+                                workspace: workspace, model: restorationModel, data: presentation.cameraInspection,
+                                surfaceAvailable: presentation.scene?.rootNode.childNode(
+                                    withName: "artifact", recursively: false
+                                )?.geometry?.elements.first?.primitiveType != .point)
                         } else {
                             TexturePriorityEditor(workspace: workspace, model: textureModel)
                         }

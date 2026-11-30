@@ -4,6 +4,8 @@ import SwiftUI
 final class TextureRestorationEditorModel: ObservableObject {
     @Published var painting = TextureRestorationPainting(alignmentArtifact: "")
     @Published var sourceImageId = ""
+    @Published private(set) var visibleCameraIDs: [String] = []
+    @Published private(set) var strokeActive = false
     @Published var strength = 1.0
     @Published var radius = 36.0
     @Published var paintingEnabled = true
@@ -15,6 +17,7 @@ final class TextureRestorationEditorModel: ObservableObject {
 
     var incompatible: Bool { alignment.isEmpty || painting.alignmentArtifact != alignment }
     var savedValue: TextureRestorationPainting? { painting.strokes.isEmpty ? nil : painting }
+    var cameraIndex: Int? { visibleCameraIDs.firstIndex(of: sourceImageId) }
     var brush: TextureBrushConfiguration? {
         guard paintingEnabled, !sourceImageId.isEmpty, !incompatible else { return nil }
         return TextureBrushConfiguration(radiusPixels: radius, weight: pow(4, strength))
@@ -24,6 +27,8 @@ final class TextureRestorationEditorModel: ObservableObject {
         self.alignment = alignment
         painting = saved ?? TextureRestorationPainting(alignmentArtifact: alignment)
         sourceImageId = painting.strokes.last?.sourceImageId ?? ""
+        visibleCameraIDs = []
+        strokeActive = false
         undoHistory = []
         redoHistory = []
         loaded = true
@@ -46,6 +51,21 @@ final class TextureRestorationEditorModel: ObservableObject {
         remember()
         painting.strokes.append(restoration)
     }
+
+    func updateCameras(_ ids: [String]) {
+        guard !strokeActive else { return }
+        if visibleCameraIDs != ids { visibleCameraIDs = ids }
+        if !ids.contains(sourceImageId) { sourceImageId = ids.first ?? "" }
+    }
+
+    func moveCamera(by offset: Int) {
+        guard !strokeActive, let index = cameraIndex else { return }
+        let next = min(max(0, index + offset), visibleCameraIDs.count - 1)
+        sourceImageId = visibleCameraIDs[next]
+    }
+
+    func beginStroke() { strokeActive = true }
+    func endStroke() { strokeActive = false }
 
     func clear() {
         remember()

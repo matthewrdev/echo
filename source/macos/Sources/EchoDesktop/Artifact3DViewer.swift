@@ -19,6 +19,7 @@ struct Artifact3DViewer: View {
     var showTexturePriority = false
     var finishTextureStroke: ((TexturePriorityStroke) -> Void)?
     var restoreFromPhoto: ((String) -> Void)?
+    var restorationModel: TextureRestorationEditorModel?
     var colourGrade: ColourGrade?
     @State private var selected: SparseSelection?
     @State private var observationIndex = 0.0
@@ -38,6 +39,7 @@ struct Artifact3DViewer: View {
                     changeExclusion: changeExclusion,
                     texturePainting: texturePainting, textureBrush: textureBrush,
                     showTexturePriority: showTexturePriority, finishTextureStroke: finishTextureStroke,
+                    restorationModel: restorationModel,
                     colourGrade: colourGrade
                 )
                 .overlay(alignment: .bottomLeading) {

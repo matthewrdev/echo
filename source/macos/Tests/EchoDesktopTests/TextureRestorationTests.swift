@@ -83,16 +83,17 @@ final class TextureRestorationTests: XCTestCase {
             recentProjectStore: UserDefaultsRecentProjectStore(defaults: defaults), clipboard: SystemTextClipboard())
         let model = TextureRestorationEditorModel()
         model.load(nil, alignment: "alignment-a")
-        model.sourceImageId = "clean"
         model.strength = 0.5
         let controller = SceneViewportController()
         let host = NSHostingView(
             rootView: HStack {
                 Artifact3DViewer(
                     presentation: ArtifactPresentation(
-                        title: "Restored mesh", detail: "Saved photo restoration fixture", scene: scene),
+                        title: "Restored mesh", detail: "Saved photo restoration fixture", scene: scene,
+                        cameraInspection: data),
                     openFeatures: { _ in }, controller: controller, showGround: .constant(false),
-                    texturePainting: model.painting.overlay, textureBrush: model.brush, showTexturePriority: false)
+                    texturePainting: model.painting.overlay, textureBrush: model.brush, showTexturePriority: false,
+                    restorationModel: model)
                 Divider()
                 TextureRestorationEditor(workspace: workspace, model: model, data: data).frame(width: 300)
             }.padding(12).background(Color(nsColor: .windowBackgroundColor)))
@@ -106,6 +107,9 @@ final class TextureRestorationTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(500))
         let view = try XCTUnwrap(controller.view)
         let location = view.projectPoint(SCNVector3(-0.3, -0.3, 4))
+        view.updateRestorationCameras(at: NSPoint(x: location.x, y: location.y))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(model.sourceImageId, "clean", "The saved surface selects its visible source automatically")
         XCTAssertNotNil(
             view.textureBrush.sample(at: NSPoint(x: location.x, y: location.y), in: view),
             "The restoration brush can pick the saved mesh")
@@ -113,6 +117,9 @@ final class TextureRestorationTests: XCTestCase {
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
             try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: output))
+            let sceneBitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(view.snapshot().tiffRepresentation)))
+            try XCTUnwrap(sceneBitmap.representation(using: .png, properties: [:])).write(
+                to: URL(fileURLWithPath: output + ".scene.png"))
         }
     }
 

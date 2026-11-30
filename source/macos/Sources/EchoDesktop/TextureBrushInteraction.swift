@@ -16,7 +16,13 @@ final class TextureBrushInteraction {
     func refresh(in view: ArtifactSceneView) {
         var strokes = painting?.strokes ?? []
         if let stroke { strokes.append(stroke) }
-        overlay.update(scene: view.scene, strokes: showHeatmap ? strokes : [])
+        var restorationSources = view.restorationModel?.painting.strokes.map(\.sourceImageId)
+        if stroke != nil, let restoration = view.restorationModel {
+            restorationSources?.append(restoration.sourceImageId)
+        }
+        overlay.update(
+            scene: view.scene, strokes: showHeatmap ? strokes : [], restorationSources: restorationSources,
+            cameraInspection: view.cameraInspection)
         if configuration == nil { hideCursor() }
     }
 
@@ -62,7 +68,19 @@ final class TextureBrushInteraction {
     }
 
     func moveCursor(to location: NSPoint, in view: ArtifactSceneView) {
-        guard let configuration else { return }
+        guard let configuration else {
+            hideCursor()
+            if let restoration = view.restorationModel, restoration.paintingEnabled {
+                NSCursor.operationNotAllowed.set()
+            }
+            return
+        }
+        if view.restorationModel != nil, sample(at: location, in: view) == nil {
+            hideCursor()
+            NSCursor.operationNotAllowed.set()
+            return
+        }
+        NSCursor.crosshair.set()
         if cursor.superlayer !== view.layer {
             cursor.removeFromSuperlayer()
             view.layer?.addSublayer(cursor)
@@ -99,6 +117,12 @@ final class TextureBrushInteraction {
                 view.hitTest(location, options: [.rootNode: artifact, .backFaceCulling: false]).first?.worldCoordinates
         }
         guard let point else { return nil }
+        if let restoration = view.restorationModel {
+            guard let data = view.cameraInspection,
+                RestorationCameraVisibility().canRestore(
+                    point, from: restoration.sourceImageId, data: data, artifact: artifact)
+            else { return nil }
+        }
         let projected = view.projectPoint(point)
         let edge = view.unprojectPoint(SCNVector3(projected.x + configuration.radiusPixels, projected.y, projected.z))
         let near = view.unprojectPoint(SCNVector3(projected.x, projected.y, 0))

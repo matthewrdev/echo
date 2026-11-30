@@ -19,6 +19,7 @@ struct SceneViewport: NSViewRepresentable {
     var textureBrush: TextureBrushConfiguration?
     var showTexturePriority = false
     var finishTextureStroke: ((TexturePriorityStroke) -> Void)?
+    var restorationModel: TextureRestorationEditorModel?
     var colourGrade: ColourGrade?
 
     func makeNSView(context: Context) -> ArtifactSceneView {
@@ -54,9 +55,11 @@ struct SceneViewport: NSViewRepresentable {
         view.textureBrush.configuration = nil
         view.textureBrush.painting = nil
         view.textureBrush.cancel(in: view)
+        view.restorationModel = nil
     }
 
     func updateNSView(_ view: ArtifactSceneView, context: Context) {
+        let refreshRestoration = view.restorationModel !== restorationModel || view.scene !== presentation.scene
         if view.renderObserver.lod !== presentation.lod {
             view.renderObserver.lod?.stop()
             view.renderObserver.lod = presentation.lod
@@ -97,6 +100,14 @@ struct SceneViewport: NSViewRepresentable {
         view.textureBrush.painting = texturePainting
         view.textureBrush.showHeatmap = showTexturePriority
         view.textureBrush.finished = finishTextureStroke
+        view.restorationModel = restorationModel
         view.textureBrush.refresh(in: view)
+        if refreshRestoration, let restorationModel {
+            DispatchQueue.main.async { [weak view, weak restorationModel] in
+                guard let view, let restorationModel, view.restorationModel === restorationModel else { return }
+                view.layoutSubtreeIfNeeded()
+                view.updateRestorationCameras(at: NSPoint(x: view.bounds.midX, y: view.bounds.midY))
+            }
+        }
     }
 }

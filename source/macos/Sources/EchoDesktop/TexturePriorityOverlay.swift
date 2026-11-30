@@ -4,15 +4,21 @@ import SceneKit
 final class TexturePriorityOverlay {
     private weak var artifact: SCNNode?
     private var strokes: [TexturePriorityStroke] = []
+    private var restorationSources: [String]?
     private var task: Task<Void, Never>?
     private var overlay: SCNNode?
 
-    func update(scene: SCNScene?, strokes: [TexturePriorityStroke]) {
+    func update(
+        scene: SCNScene?, strokes: [TexturePriorityStroke], restorationSources: [String]? = nil,
+        cameraInspection: CameraInspectionData? = nil
+    ) {
         let node = scene?.rootNode.childNode(withName: "artifact", recursively: false)
-        guard artifact !== node || self.strokes != strokes else { return }
+        let changedPainting = self.strokes != strokes || self.restorationSources != restorationSources
+        guard artifact !== node || changedPainting else { return }
         let changedArtifact = artifact !== node
         task?.cancel()
         self.strokes = strokes
+        self.restorationSources = restorationSources
         artifact = node
         if changedArtifact || strokes.isEmpty {
             overlay?.removeFromParentNode()
@@ -25,10 +31,16 @@ final class TexturePriorityOverlay {
                 let worker = Task.detached(priority: .userInitiated) {
                     try TexturePriorityPreview(source: source, strokes: strokes)
                 }
-                let preview = try await withTaskCancellationHandler {
+                var preview = try await withTaskCancellationHandler {
                     try await worker.value
                 } onCancel: {
                     worker.cancel()
+                }
+                try Task.checkCancellation()
+                if let restorationSources {
+                    guard let cameraInspection else { return }
+                    preview = try await RestorationMaskPreview().clip(
+                        preview, strokes: strokes, sources: restorationSources, data: cameraInspection, artifact: node)
                 }
                 try Task.checkCancellation()
                 guard let self else { return }

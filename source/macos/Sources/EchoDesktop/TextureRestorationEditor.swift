@@ -4,6 +4,7 @@ struct TextureRestorationEditor: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @ObservedObject var model: TextureRestorationEditorModel
     let data: CameraInspectionData?
+    var surfaceAvailable = true
     @State private var preview: NSImage?
 
     private var isSaved: Bool {
@@ -16,15 +17,34 @@ struct TextureRestorationEditor: View {
                 Text("Different alignment. Clear strokes to paint this run.")
                     .font(.caption).foregroundStyle(.orange)
             }
-            Picker(selection: $model.sourceImageId) {
-                Text("Choose photo…").tag("")
-                ForEach(data?.cameraOrder ?? [], id: \.self) { id in
-                    Text(data?.photos[id]?.name ?? id).tag(id)
-                }
-            } label: {
-                EmptyView()
+            if !surfaceAvailable {
+                Text("Open Mesh or Texture to restore photos. A surface is required to check camera coverage.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            .accessibilityLabel("Restoration source photo")
+            HStack {
+                Button("Previous camera", systemImage: "chevron.left") { model.moveCamera(by: -1) }
+                    .disabled(model.strokeActive || (model.cameraIndex ?? 0) == 0)
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                Spacer()
+                if let index = model.cameraIndex {
+                    Text("Camera \(index + 1) of \(model.visibleCameraIDs.count)")
+                        .font(.caption).monospacedDigit()
+                } else {
+                    Text("No camera sees this area").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Next camera", systemImage: "chevron.right") { model.moveCamera(by: 1) }
+                    .disabled(model.strokeActive || (model.cameraIndex ?? -1) >= model.visibleCameraIDs.count - 1)
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+            }
+            .labelStyle(.iconOnly)
+            if let photo = data?.photos[model.sourceImageId] {
+                Text(photo.name).font(.caption).lineLimit(1).help(photo.name)
+            }
+            Text("Point at the surface to choose a source. Use ← / → to compare cameras that see that area.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("Paint is limited to the selected camera’s visible coverage.")
+                .font(.caption).foregroundStyle(.secondary)
             if let preview {
                 Image(nsImage: preview).resizable().scaledToFit().frame(maxWidth: .infinity)
                     .accessibilityLabel("Restoration source photograph")
