@@ -54,6 +54,7 @@ public static class PipelineServiceCollectionExtensions
         services.AddSingleton<HttpClient>(_ => new HttpClient { Timeout = TimeSpan.FromMinutes(5) });
         services.AddSingleton<ITerrainRasterSourceResolver, TerrainRasterSourceResolver>();
         services.AddSingleton<ITextureLayoutStore, TextureLayoutStore>();
+        services.AddSingleton<ITextureSemanticSource, TextureSemanticSource>();
 
         services.AddSingleton<IPipelineStage, FeatureStage>();
         services.AddSingleton<IPipelineStage, MatchingStage>();

@@ -1,4 +1,5 @@
 using Echo.Geometry;
+using Echo.Models;
 using SkiaSharp;
 
 namespace Echo.Texturing.Rasterization;
@@ -6,7 +7,7 @@ namespace Echo.Texturing.Rasterization;
 internal static class TextureSkyGuardBuilder
 {
     public static TextureSkyGuard? Build(ReadOnlySpan<SKColor> pixels, int width, int height,
-        bool swapRedBlue, int marginPixels, CancellationToken cancellation)
+        bool swapRedBlue, int marginPixels, CancellationToken cancellation, SemanticMap? semantics = null)
     {
         cancellation.ThrowIfCancellationRequested();
         if (marginPixels is < 1 or > 64)
@@ -17,10 +18,10 @@ internal static class TextureSkyGuardBuilder
         var cellSize = Math.Max(1, (int)Math.Ceiling(Math.Max(width, height) / 1024d));
         var columns = (width + cellSize - 1) / cellSize;
         var rows = (height + cellSize - 1) / cellSize;
-        var seedRows = Math.Min(3, rows);
+        var seedRows = Math.Min(16, rows);
         var colours = new V3[columns * seedRows];
         var eligible = new bool[colours.Length];
-        ClassifyRows(pixels, width, height, swapRedBlue, cellSize, columns, colours, eligible, 0, seedRows, cancellation);
+        ClassifyRows(pixels, width, height, swapRedBlue, cellSize, columns, colours, eligible, 0, seedRows, cancellation, semantics);
         var seeds = new Queue<int>();
         for (var column = 0; column < columns; column++)
         {
@@ -38,7 +39,7 @@ internal static class TextureSkyGuardBuilder
 
         Array.Resize(ref colours, columns * rows);
         Array.Resize(ref eligible, colours.Length);
-        ClassifyRows(pixels, width, height, swapRedBlue, cellSize, columns, colours, eligible, seedRows, rows, cancellation);
+        ClassifyRows(pixels, width, height, swapRedBlue, cellSize, columns, colours, eligible, seedRows, rows, cancellation, semantics);
         var sky = FloodSky(colours, eligible, columns, seeds, cancellation);
         if (sky.All(value => value))
         {
@@ -55,7 +56,7 @@ internal static class TextureSkyGuardBuilder
     }
 
     private static void ClassifyRows(ReadOnlySpan<SKColor> pixels, int width, int height, bool swapRedBlue,
-        int cellSize, int columns, V3[] colours, bool[] eligible, int firstRow, int endRow, CancellationToken cancellation)
+        int cellSize, int columns, V3[] colours, bool[] eligible, int firstRow, int endRow, CancellationToken cancellation, SemanticMap? semantics)
     {
         for (var row = firstRow; row < endRow; row++)
         {
@@ -87,7 +88,10 @@ internal static class TextureSkyGuardBuilder
                 var paleSky = minimum >= 140 && maximum - minimum <= maximum * .2;
                 var index = row * columns + column;
                 colours[index] = mean;
-                eligible[index] = smooth && (blueSky || paleSky);
+                var skyColour = blueSky || paleSky;
+                var confirmedSky = semantics == null || TextureSkyClassification.IsSky(semantics,
+                    (column + .5) * cellSize / width, (row + .5) * cellSize / height);
+                eligible[index] = smooth && skyColour && confirmedSky;
             }
         }
     }
@@ -140,11 +144,12 @@ internal static class TextureSkyGuardBuilder
         {
             return false;
         }
-        // A pale rock can touch the top border too. Require a smooth seed
-        // neighbourhood, not just one bright pixel or one low-variance cell.
-        for (var y = 0; y < Math.Min(3, colours.Length / width); y++)
+        // Grey-blue rock can be smooth across a few pixels. Require a broad,
+        // consistently smooth top-border region before moving any source samples.
+        // At full photo resolution this examines roughly 64 by 68 pixels.
+        for (var y = 0; y < Math.Min(16, colours.Length / width); y++)
         {
-            for (var x = Math.Max(0, column - 2); x <= Math.Min(width - 1, column + 2); x++)
+            for (var x = Math.Max(0, column - 8); x <= Math.Min(width - 1, column + 8); x++)
             {
                 var index = y * width + x;
                 var difference = colours[index] - colour;

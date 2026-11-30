@@ -1,4 +1,5 @@
 using Echo.Geometry;
+using Echo.Pipeline.Texture;
 using Echo.Storage.Artifacts;
 using Echo.Infrastructure;
 using Echo.Models;
@@ -17,15 +18,17 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
     private readonly ITextureBaker baker;
     private readonly ITextureSeamLeveler seamLeveler;
     private readonly ICheckpointPayloadCopier payloads;
+    private readonly ITextureSemanticSource semantics;
 
     public TileTextureProcessing(IJsonCodec json, IFileOperations files, ITextureBaker baker, ITextureSeamLeveler seamLeveler,
-        ICheckpointPayloadCopier payloads)
+        ICheckpointPayloadCopier payloads, ITextureSemanticSource semantics)
     {
         this.json = json;
         this.files = files;
         this.baker = baker;
         this.seamLeveler = seamLeveler;
         this.payloads = payloads;
+        this.semantics = semantics;
     }
 
     public void Execute(RunContext context)
@@ -33,11 +36,13 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         var settings = context.Run.Snapshot.Settings;
         var meshPath = context.Artifact("mesh");
         var alignment = context.Artifact("alignment");
+        var semanticPath = settings.TextureSuppressSky ? context.Run.Artifacts.GetValueOrDefault("semantics") : null;
         settings.TexturePriority?.ValidateAlignment(alignment);
         settings.TextureRestoration?.ValidateAlignment(alignment);
         var inputs = new Dictionary<string, object?>
         {
             ["tileTextureVersion"] = 2,
+            ["skySemantics"] = semanticPath,
             ["textureReuseIslands"] = settings.TextureReuseIslands,
             ["textureReuseColourTolerance"] = settings.TextureReuseColourTolerance,
             ["textureReuseVariationTolerance"] = settings.TextureReuseVariationTolerance,
@@ -66,7 +71,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         }
 
         var artifact = context.Build("texture", inputs, directory => Bake(context, meshPath, directory, inputs),
-            sources: [meshPath, alignment]);
+            sources: semanticPath == null ? [meshPath, alignment] : [meshPath, alignment, semanticPath]);
         context.Publish("texture", artifact);
     }
 
@@ -79,10 +84,11 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         var surface = context.ReadData<Surface>(Path.Combine(meshDirectory, "mesh.json"));
         var progress = new TileTextureProgress(manifest.Root, project.Settings, update => context.ReportOperation("texture", update));
         progress.Shared(new OperationProgress("Shared exposure", "Solving photographic colour corrections for the hierarchy…"));
-        var corrections = seamLeveler.Compute(context.Store, project, scene, surface, context.Cancellation, progress.Shared, work: context.Work);
+        var semanticMaps = semantics.Read(context);
+        var corrections = seamLeveler.Compute(context.Store, project, scene, surface, context.Cancellation, progress.Shared, work: context.Work, semantics: semanticMaps);
         // A source photograph receives the same exposure correction at every tile and level.
         var colours = TileColourCorrections.Average(surface, corrections.CornerOffsets, context.Cancellation);
-        var root = BakeNode(context, project, scene, meshDirectory, directory, manifest.Root, 0, colours, inputs, progress);
+        var root = BakeNode(context, project, scene, meshDirectory, directory, manifest.Root, 0, colours, inputs, progress, semanticMaps);
         progress.SaveHierarchy();
         files.AtomicJson(Path.Combine(directory, "tiles.json"), manifest with
         {
@@ -91,7 +97,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
     }
 
     private TileNode BakeNode(RunContext context, ProjectData project, ReconstructionScene scene, string meshDirectory,
-        string directory, TileNode tile, int level, IReadOnlyDictionary<string, V3> colours, object inputs, TileTextureProgress progress)
+        string directory, TileNode tile, int level, IReadOnlyDictionary<string, V3> colours, object inputs, TileTextureProgress progress, IReadOnlyDictionary<string, SemanticMap> semanticMaps)
     {
         context.Cancellation.ThrowIfCancellationRequested();
         progress.Begin(tile, level);
@@ -111,7 +117,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
             var result = baker.Bake(context.Store, project, scene, mesh, Path.Combine(folder, "atlas.jpg"), context.Cancellation,
                 progress: progress.Message, operationProgress: progress.Report, work: work,
                 vegetationFaces: vegetation,
-                correctionForCorner: corner => colours.GetValueOrDefault(mesh.SourceImages[corner / 3]), writeAtlasVariants: false);
+                correctionForCorner: corner => colours.GetValueOrDefault(mesh.SourceImages[corner / 3]), writeAtlasVariants: false, semantics: semanticMaps);
             if (tile.TriangleBudget is int budget && result.Surface!.Faces.Count > budget)
             {
                 context.ReportProgress("texture", $"LOD budget warning: keeping textured tile {tile.Id} with {result.Surface.Faces.Count:N0} triangles; target {budget:N0}. Output will still be saved.");
@@ -142,7 +148,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         for (var index = 0; index < children.Length; index++)
         {
             children[index] = BakeNode(context, project, scene, meshDirectory, directory,
-                tile.Children[index], level + 1, colours, inputs, progress);
+                tile.Children[index], level + 1, colours, inputs, progress, semanticMaps);
         }
 
         return saved with

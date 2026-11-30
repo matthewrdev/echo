@@ -33,7 +33,7 @@ public sealed class TextureBaker : ITextureBaker
 
     public TextureResult Bake(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
         string output, CancellationToken cancellation, Action<string>? progress = null, IReadOnlyList<bool>? vegetationFaces = null, Action<OperationProgress>? operationProgress = null, WorkBuffers? work = null, TextureLayout? preparedLayout = null,
-        Func<int, V3>? correctionForCorner = null, bool writeAtlasVariants = true)
+        Func<int, V3>? correctionForCorner = null, bool writeAtlasVariants = true, IReadOnlyDictionary<string, SemanticMap>? semantics = null)
     {
         var layout = preparedLayout ?? layoutPlanner.Plan(project, scene, mesh, cancellation, progress, vegetationFaces, work, operationProgress);
         var patches = layout.Patches;
@@ -96,20 +96,20 @@ public sealed class TextureBaker : ITextureBaker
 
         progress?.Invoke("Levelling exposure and colour differences along photographic seams…");
         result.Corrections = cornerOffsets == null
-            ? seamLeveler.Compute(store, project, scene, surface, cancellation, operationProgress, work)
+            ? seamLeveler.Compute(store, project, scene, surface, cancellation, operationProgress, work, semantics)
             : new TextureSeamCorrections { CornerOffsets = cornerOffsets };
         result.SeamEdges = result.Corrections.SeamEdges;
         result.MeanSeamDifferenceBefore = result.Corrections.MeanDifferenceBefore;
         result.MeanSeamDifferenceAfter = result.Corrections.MeanDifferenceAfter;
         progress?.Invoke("Baking source photographs into the packed mesh UVs…");
         using var atlas = new SKBitmap(size, size);
-        result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work);
+        result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work, semantics);
         if (project.Settings.TextureReuseIslands)
         {
             operationProgress?.Invoke(new OperationProgress("Island reuse", "Comparing texture island colours and patterns…"));
             if (islandReuser.Apply(project.Settings, layout, result, atlas, cancellation, progress))
             {
-                result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work);
+                result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work, semantics);
             }
         }
 

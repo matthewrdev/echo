@@ -17,10 +17,11 @@ public sealed class TextureStage : IPipelineStage
     private readonly ITileTextureProcessing tiles;
     private readonly ITextureLayoutPlanner layoutPlanner;
     private readonly ITextureLayoutStore layouts;
+    private readonly ITextureSemanticSource semantics;
     private readonly ITexturePlacementAccelerator[] packingAccelerators;
 
     public TextureStage(IFileOperations fileOperations, IJsonCodec jsonCodec, ITextureBaker textureBaker,
-        ITextureLayoutPlanner layoutPlanner, ITextureLayoutStore layouts, IEnumerable<ITexturePlacementAccelerator> packingAccelerators, ITileTextureProcessing tiles)
+        ITextureLayoutPlanner layoutPlanner, ITextureLayoutStore layouts, IEnumerable<ITexturePlacementAccelerator> packingAccelerators, ITileTextureProcessing tiles, ITextureSemanticSource semantics)
     {
         this.fileOperations = fileOperations;
         this.jsonCodec = jsonCodec;
@@ -28,6 +29,7 @@ public sealed class TextureStage : IPipelineStage
         this.tiles = tiles;
         this.layoutPlanner = layoutPlanner;
         this.layouts = layouts;
+        this.semantics = semantics;
         this.packingAccelerators = packingAccelerators.ToArray();
     }
 
@@ -52,12 +54,14 @@ public sealed class TextureStage : IPipelineStage
         project.Settings.TextureRestoration?.ValidateAlignment(alignment);
         var scene = context.Scene();
         var meshPath = context.Artifact("mesh");
+        var semanticPath = project.Settings.TextureSuppressSky ? context.Run.Artifacts.GetValueOrDefault("semantics") : null;
         var inputs = new Dictionary<string, object?>
         {
             ["meshPath"] = meshPath,
             ["alignment"] = alignment,
             ["textureSize"] = project.Settings.TextureSize,
             ["textureVersion"] = 22,
+            ["skySemantics"] = semanticPath,
             ["textureReuseIslands"] = project.Settings.TextureReuseIslands,
             ["textureReuseColourTolerance"] = project.Settings.TextureReuseColourTolerance,
             ["textureReuseVariationTolerance"] = project.Settings.TextureReuseVariationTolerance,
@@ -139,7 +143,7 @@ public sealed class TextureStage : IPipelineStage
                     }
                     var result = textureBaker.Bake(store, project, scene, surface, Path.Combine(dir, "atlas.jpg"), cancellation,
                         message => context.ReportProgress(Name, message), operationProgress: progress.Report,
-                        work: context.Work, preparedLayout: layout);
+                        work: context.Work, preparedLayout: layout, semantics: semantics.Read(context));
                     progress.Report(new OperationProgress("Save texture", "Saving textured geometry…", 0, 3, "files") { Steps = [] });
                     fileOperations.AtomicData(Path.Combine(dir, "mesh.json"), result.Surface!, cancellation);
                     progress.Report(new OperationProgress("Save texture", "Saving UV coordinates…", 1, 3, "files"));
@@ -150,7 +154,9 @@ public sealed class TextureStage : IPipelineStage
                     progress.Report(new OperationProgress("Save texture", "Texture outputs saved.", 3, 3, "files"));
                 }, () => new ProcessingMetadata
                 {
-                    SourceArtifacts = [meshPath, alignment, layoutArtifact!]
+                    SourceArtifacts = semanticPath == null
+                        ? [meshPath, alignment, layoutArtifact!]
+                        : [meshPath, alignment, layoutArtifact!, semanticPath]
                 });
         context.Publish("texture", texture);
     }

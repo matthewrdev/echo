@@ -15,5 +15,5 @@ public interface ITextureBaker
         Surface mesh,
         string output,
         CancellationToken cancellation, Action<string>? progress = null, IReadOnlyList<bool>? vegetationFaces = null, Action<OperationProgress>? operationProgress = null, WorkBuffers? work = null, TextureLayout? preparedLayout = null,
-        Func<int, V3>? correctionForCorner = null, bool writeAtlasVariants = true);
+        Func<int, V3>? correctionForCorner = null, bool writeAtlasVariants = true, IReadOnlyDictionary<string, SemanticMap>? semantics = null);
 }

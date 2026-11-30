@@ -28,21 +28,21 @@ public sealed class TextureRasterizer : ITextureRasterizer
     }
 
     public double Paint(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
-        TextureResult texture, IReadOnlyList<TexturePatch> patches, SKBitmap atlas, CancellationToken cancellation, Action<OperationProgress>? progress = null, WorkBuffers? work = null)
+        TextureResult texture, IReadOnlyList<TexturePatch> patches, SKBitmap atlas, CancellationToken cancellation, Action<OperationProgress>? progress = null, WorkBuffers? work = null, IReadOnlyDictionary<string, SemanticMap>? semantics = null)
     {
         try
         {
-            return PaintCore(store, project, scene, mesh, texture, patches, atlas, cancellation, progress, work, true);
+            return PaintCore(store, project, scene, mesh, texture, patches, atlas, cancellation, progress, work, true, semantics);
         }
         catch (ComputeException) when (project.Settings.ComputeBackend == ComputeBackend.Auto)
         {
-            return PaintCore(store, project, scene, mesh, texture, patches, atlas, cancellation, progress, work, false);
+            return PaintCore(store, project, scene, mesh, texture, patches, atlas, cancellation, progress, work, false, semantics);
         }
     }
 
     private double PaintCore(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
         TextureResult texture, IReadOnlyList<TexturePatch> patches, SKBitmap atlas, CancellationToken cancellation,
-        Action<OperationProgress>? progress, WorkBuffers? work, bool useCompute)
+        Action<OperationProgress>? progress, WorkBuffers? work, bool useCompute, IReadOnlyDictionary<string, SemanticMap>? semantics)
     {
         var size = texture.Size;
         var photographedFaces = mesh.SourceImages.Count(source => !string.IsNullOrEmpty(source));
@@ -92,7 +92,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
             using var source = SKBitmap.Decode(store.PathFor(photo.Source));
             var pixels = images.BorrowPixels(source, out var swapRedBlue);
             var skyGuard = project.Settings.TextureSuppressSky
-                ? TextureSkyGuardBuilder.Build(pixels, source.Width, source.Height, swapRedBlue, project.Settings.TextureSkyMarginPixels, cancellation)
+                ? TextureSkyGuardBuilder.Build(pixels, source.Width, source.Height, swapRedBlue, project.Settings.TextureSkyMarginPixels, cancellation, semantics?.GetValueOrDefault(photo.Id))
                 : null;
             projectionCompute?.Source(pixels, source.Width, source.Height, swapRedBlue);
             foreach (var index in group)
