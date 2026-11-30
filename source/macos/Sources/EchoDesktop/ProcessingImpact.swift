@@ -73,6 +73,9 @@ struct ProcessingImpact {
             || old.textureSeamBlendPixels != new.textureSeamBlendPixels
             || old.textureColourEnhancement != new.textureColourEnhancement
             || old.textureGutter != new.textureGutter
+            || old.textureReuseIslands != new.textureReuseIslands
+            || old.textureReuseColourTolerance != new.textureReuseColourTolerance
+            || old.textureReuseVariationTolerance != new.textureReuseVariationTolerance
             || old.textureSuppressSky != new.textureSuppressSky
             || old.textureSkyMarginPixels != new.textureSkyMarginPixels
         if texture { return .texture }

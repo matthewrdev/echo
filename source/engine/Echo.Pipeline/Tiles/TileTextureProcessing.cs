@@ -38,6 +38,9 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         var inputs = new Dictionary<string, object?>
         {
             ["tileTextureVersion"] = 2,
+            ["textureReuseIslands"] = settings.TextureReuseIslands,
+            ["textureReuseColourTolerance"] = settings.TextureReuseColourTolerance,
+            ["textureReuseVariationTolerance"] = settings.TextureReuseVariationTolerance,
             ["meshPath"] = meshPath,
             ["alignment"] = alignment,
             ["lodTextureSize"] = settings.LodTextureSize,

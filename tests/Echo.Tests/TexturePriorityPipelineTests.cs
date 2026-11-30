@@ -46,6 +46,31 @@ public sealed class TexturePriorityPipelineTests
                 });
                 var original = Bake(store);
                 var layoutCount = Directory.GetDirectories(store.PathFor("artifacts/texture-layout")).Length;
+                store.Edit(project => project.Settings.TextureReuseIslands = false);
+                var reuseOff = Bake(store);
+                store.Edit(project => project.Settings.TextureReuseColourTolerance = 8);
+                var reuseTolerance = Bake(store);
+                if (reuseOff.Artifacts["texture"] == original.Artifacts["texture"]
+                    || reuseTolerance.Artifacts["texture"] == reuseOff.Artifacts["texture"])
+                {
+                    throw new Exception("Island reuse controls must invalidate the baked texture checkpoint.");
+                }
+
+                if (Directory.GetDirectories(store.PathFor("artifacts/texture-layout")).Length != layoutCount)
+                {
+                    throw new Exception("Island reuse changes must retain the initial geometric UV layout.");
+                }
+
+                store.Edit(project =>
+                {
+                    project.Settings.TextureReuseIslands = true;
+                    project.Settings.TextureReuseColourTolerance = 3;
+                });
+                if (Bake(store).Artifacts["texture"] != original.Artifacts["texture"])
+                {
+                    throw new Exception("Restoring reuse defaults must reuse the original texture checkpoint.");
+                }
+
                 store.Edit(project => project.Settings.TextureCorrectLensFlare = true);
                 var flare = Bake(store);
                 var flareRepeated = Bake(store);

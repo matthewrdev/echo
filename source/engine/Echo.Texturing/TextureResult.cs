@@ -2,11 +2,35 @@ using System.Text.Json.Serialization;
 using Echo.Models;
 using Echo.Texturing.Rasterization;
 using Echo.Texturing.Seams;
+using Echo.Texturing.Reuse;
 
 namespace Echo.Texturing;
 
 public sealed class TextureResult
 {
+    public int ReusedPatternIslandCount
+    {
+        get; set;
+    }
+    public int SharedPatternCount
+    {
+        get; set;
+    }
+    public int ReusedIslandCount
+    {
+        get; set;
+    }
+    public int SharedSwatchCount
+    {
+        get; set;
+    }
+    [JsonIgnore]
+    public bool[] SharedFaces { get; set; } = [];
+    [JsonIgnore]
+    public IReadOnlyList<TextureSharedSwatch> SharedSwatches { get; set; } = [];
+
+    public bool IsSharedFace(int face) => SharedFaces.Length > 0 && SharedFaces[face];
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ColourGrade? ColourGrade
     {

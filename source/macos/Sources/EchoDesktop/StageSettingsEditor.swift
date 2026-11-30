@@ -264,6 +264,18 @@ struct StageSettingsEditor: View {
                     "Runs after hole closing. Small islands are measured by surface area, independent of triangle density. Main surface only removes every disconnected patch, including detached rocks. Connected protrusions are retained. Changing this setting rebuilds Mesh, Texture and Export."
                 ).font(.caption).foregroundStyle(.secondary)
             case .texture:
+                Toggle("Reuse similar islands", isOn: $settings.textureReuseIslands)
+                if settings.textureReuseIslands {
+                    IntegerSettingSlider(
+                        title: "Colour match tolerance", value: $settings.textureReuseColourTolerance, range: 0...32)
+                    IntegerSettingSlider(
+                        title: "Detail tolerance", value: $settings.textureReuseVariationTolerance, range: 0...64
+                    )
+                }
+                Text(
+                    "On by default. Matching colours and small texture patterns share atlas space, including rotated matches, freeing detail for other surfaces. Defaults: 3 levels for average colour matching and 6 for detail tolerance, on a 0–255 scale. Higher values allow more visible differences. High-priority islands stay unique. Reuse is skipped with photo restoration or lens flare correction, or when packing would reduce texture density."
+                )
+                .font(.caption).foregroundStyle(.secondary)
                 Toggle("Lens flare correction", isOn: $settings.textureCorrectLensFlare)
                 Text(
                     "Off by default. Uses overlapping photographs to reduce a consistent bright wash where detail survives. Uncertain or clipped areas stay unchanged. Adds processing time; does not alter source photographs."

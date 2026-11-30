@@ -15,6 +15,7 @@ enum ProcessingSettingsKey: String, CodingKey {
     case cloudReprojectionTolerancePixels, cloudMinimumParallaxDegrees
     case depthRefinementSamples, depthNeighbours, depthRangeAutomatic
     case subjectDistanceMode, subjectDistanceLimit
+    case textureReuseIslands, textureReuseColourTolerance, textureReuseVariationTolerance
     case textureSeamBlendPixels, textureColourEnhancement, textureChartFaces, textureChartAngle, textureGutter
     case meshCompleteSurface, meshCloseHull, meshIslandMode, meshIslandMinimumAreaPercent
     case fusionIslandMode, fusionIslandMinimumSizePercent, textureSuppressSky, textureSkyMarginPixels

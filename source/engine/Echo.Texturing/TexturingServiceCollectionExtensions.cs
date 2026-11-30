@@ -3,6 +3,7 @@ using Echo.Texturing.Charts;
 using Echo.Texturing.Layout;
 using Echo.Texturing.Rasterization;
 using Echo.Texturing.Seams;
+using Echo.Texturing.Reuse;
 using Echo.Texturing.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,6 +14,7 @@ public static class TexturingServiceCollectionExtensions
     public static IServiceCollection AddTexturing(this IServiceCollection services)
     {
         services.AddSingleton<ITextureBaker, TextureBaker>();
+        services.AddSingleton<ITextureIslandReuser, TextureIslandReuser>();
         services.AddSingleton<ITextureChartOrienter, TextureChartOrienter>();
         services.AddSingleton<ITextureGapPacker, TextureGapPacker>();
         services.AddSingleton<IJsonReadMetadata, TextureJsonReadMetadata>();

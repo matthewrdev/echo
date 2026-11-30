@@ -3,6 +3,25 @@ import XCTest
 @testable import EchoDesktop
 
 final class ProcessingSettingsTests: XCTestCase {
+    func testIslandReuseDefaultsRoundTripAndInvalidateOnlyTexture() throws {
+        let original = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
+        XCTAssertTrue(original.textureReuseIslands)
+        XCTAssertEqual(original.textureReuseColourTolerance, 3)
+        XCTAssertEqual(original.textureReuseVariationTolerance, 6)
+        var changed = original
+        changed.textureReuseIslands = false
+        changed.textureReuseColourTolerance = 8
+        changed.textureReuseVariationTolerance = 12
+        let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(changed))
+        XCTAssertFalse(restored.textureReuseIslands)
+        XCTAssertEqual(restored.textureReuseColourTolerance, 8)
+        XCTAssertEqual(restored.textureReuseVariationTolerance, 12)
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: original, to: restored), .texture)
+        var toleranceOnly = original
+        toleranceOnly.textureReuseVariationTolerance = 10
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: original, to: toleranceOnly), .texture)
+    }
+
     func testLodDefaultsRoundTripAndProcessingImpact() throws {
         let original = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
         XCTAssertEqual(original.processingKind, .model)

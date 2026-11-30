@@ -139,6 +139,9 @@ public sealed class Settings
     public int TextureChartFaces { get; set; } = 512;
     public double TextureChartAngle { get; set; } = 60;
     public int TextureGutter { get; set; } = 4;
+    public bool TextureReuseIslands { get; set; } = true;
+    public int TextureReuseColourTolerance { get; set; } = 3;
+    public int TextureReuseVariationTolerance { get; set; } = 6;
     public bool ExportValidate { get; set; } = true;
     public int DepthConcurrency { get; set; } = 0;
     public ComputeBackend ComputeBackend { get; set; } = ComputeBackend.Auto;
@@ -261,6 +264,8 @@ public sealed class Settings
             || TextureJpegQuality is < 25 or > 100
             || TextureChartFaces is < 16 or > 8192
             || TextureGutter is < 1 or > 16
+            || TextureReuseColourTolerance is < 0 or > 32
+            || TextureReuseVariationTolerance is < 0 or > 64
             || TextureSkyMarginPixels is < 1 or > 64
             || !double.IsFinite(TextureChartAngle)
             || TextureChartAngle is < 10 or > 80;

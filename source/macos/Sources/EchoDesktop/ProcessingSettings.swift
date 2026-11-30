@@ -101,6 +101,9 @@ struct ProcessingSettings: Codable {
     var textureChartFaces: Int = 512
     var textureChartAngle: Double = 60
     var textureGutter: Int = 4
+    var textureReuseIslands = true
+    var textureReuseColourTolerance = 3
+    var textureReuseVariationTolerance = 6
     var exportValidate: Bool = true
 
     init() {}
@@ -188,6 +191,10 @@ struct ProcessingSettings: Codable {
             try values.decodeIfPresent(Double.self, forKey: .meshIslandMinimumAreaPercent) ?? 0.1
         textureChartFaces = try values.decodeIfPresent(Int.self, forKey: .textureChartFaces) ?? 512
         textureChartAngle = try values.decodeIfPresent(Double.self, forKey: .textureChartAngle) ?? 60
+        textureReuseIslands = try values.decodeIfPresent(Bool.self, forKey: .textureReuseIslands) ?? true
+        textureReuseColourTolerance = try values.decodeIfPresent(Int.self, forKey: .textureReuseColourTolerance) ?? 3
+        textureReuseVariationTolerance =
+            try values.decodeIfPresent(Int.self, forKey: .textureReuseVariationTolerance) ?? 6
         textureGutter = try values.decodeIfPresent(Int.self, forKey: .textureGutter) ?? 4
         lodTriangleBudgets = try values.decodeIfPresent([Int].self, forKey: .lodTriangleBudgets)
         let legacyLod = try values.decodeIfPresent(Bool.self, forKey: .exportLod) ?? false
@@ -277,6 +284,9 @@ struct ProcessingSettings: Codable {
         try values.encode(meshIslandMinimumAreaPercent, forKey: .meshIslandMinimumAreaPercent)
         try values.encode(textureChartFaces, forKey: .textureChartFaces)
         try values.encode(textureChartAngle, forKey: .textureChartAngle)
+        try values.encode(textureReuseIslands, forKey: .textureReuseIslands)
+        try values.encode(textureReuseColourTolerance, forKey: .textureReuseColourTolerance)
+        try values.encode(textureReuseVariationTolerance, forKey: .textureReuseVariationTolerance)
         try values.encode(textureGutter, forKey: .textureGutter)
         try values.encode(processingKind, forKey: .processingKind)
         try values.encodeIfPresent(lodTriangleBudgets, forKey: .lodTriangleBudgets)

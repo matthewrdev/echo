@@ -9,6 +9,7 @@ using Echo.Storage;
 using Echo.Texturing.Charts;
 using Echo.Texturing.Layout;
 using Echo.Texturing.Seams;
+using Echo.Texturing.Reuse;
 using SkiaSharp;
 
 namespace Echo.Texturing.Rasterization;
@@ -122,6 +123,11 @@ public sealed class TextureRasterizer : ITextureRasterizer
                     }
                 }
 
+                if (texture.IsSharedFace(index))
+                {
+                    continue;
+                }
+
                 if (projectionCompute != null)
                 {
                     projectionCompute.Add(uv, projected, corrections);
@@ -155,7 +161,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
             for (var index = 0; index < mesh.Faces.Count; index++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (!string.IsNullOrEmpty(mesh.SourceImages[index]))
+                if (!string.IsNullOrEmpty(mesh.SourceImages[index]) || texture.IsSharedFace(index))
                 {
                     continue;
                 }
@@ -172,6 +178,8 @@ public sealed class TextureRasterizer : ITextureRasterizer
             }
         }
 
+        painted += TextureSharedSwatches.Paint(target, size, texture.SharedSwatches);
+
         // Alpha temporarily records subpixel coverage, never opacity. Make every
         // covered texel opaque before extending colours outside UV island edges.
         for (var index = 0; index < target.Length; index++)
@@ -185,7 +193,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
         if (project.Settings.TextureSeamBlendPixels > 0)
         {
             progress?.Invoke(new OperationProgress("Seam softening", "Softening residual photographic seams…"));
-            TextureSeamSoftener.Apply(target, size, mesh, texture.Uvs, project.Settings.TextureSeamBlendPixels, cancellation, work);
+            TextureSeamSoftener.Apply(target, size, mesh, texture.Uvs, project.Settings.TextureSeamBlendPixels, cancellation, work, texture.SharedFaces);
         }
 
         photoRestorer.Apply(store, project, scene, mesh, texture, target, cancellation, progress);

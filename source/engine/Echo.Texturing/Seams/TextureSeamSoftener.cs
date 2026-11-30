@@ -9,7 +9,7 @@ namespace Echo.Texturing.Seams;
 public static class TextureSeamSoftener
 {
     public static void Apply(Span<SKColor> pixels, int size, Surface mesh, IList<double[]> uvs,
-        int width, CancellationToken cancellation, WorkBuffers? work = null)
+        int width, CancellationToken cancellation, WorkBuffers? work = null, IReadOnlyList<bool>? sharedFaces = null)
     {
         cancellation.ThrowIfCancellationRequested();
         if (width is < 0 or > 16)
@@ -29,7 +29,7 @@ public static class TextureSeamSoftener
             throw new ArgumentException("Seam softening requires a square atlas and textured surface.");
         }
 
-        var seams = FindSeams(size, mesh, uvs, cancellation, work);
+        var seams = FindSeams(size, mesh, uvs, cancellation, work, sharedFaces);
         if (seams.Count == 0)
         {
             return;
@@ -63,7 +63,7 @@ public static class TextureSeamSoftener
     }
 
     private static List<TextureSeamPair> FindSeams(int size, Surface mesh, IList<double[]> uvs,
-        CancellationToken cancellation, WorkBuffers? work)
+        CancellationToken cancellation, WorkBuffers? work, IReadOnlyList<bool>? sharedFaces)
     {
         var topology = SurfaceTopologyBuilder.Build(mesh, cancellation, work);
         var widths = TextureSeamWidths.Measure(mesh, uvs, topology, size, cancellation);
@@ -75,6 +75,12 @@ public static class TextureSeamSoftener
             {
                 var other = topology.Neighbours[face * 3 + edge];
                 if (other <= face || mesh.SourceImages[face] == mesh.SourceImages[other])
+                {
+                    continue;
+                }
+
+                var shared = sharedFaces is { Count: > 0 } && (sharedFaces[face] || sharedFaces[other]);
+                if (shared)
                 {
                     continue;
                 }

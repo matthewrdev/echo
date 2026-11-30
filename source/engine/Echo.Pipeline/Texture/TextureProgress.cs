@@ -40,6 +40,10 @@ internal sealed class TextureProgress
         }
 
         plan.AddRange(["Atlas gutters", "Atlas background", "Atlas pixels"]);
+        if (settings.TextureReuseIslands)
+        {
+            plan.Add("Island reuse");
+        }
         if (settings.TextureColourEnhancement > 0)
         {
             plan.Add("Colour enhancement");

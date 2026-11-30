@@ -8,6 +8,7 @@ using Echo.Storage;
 using Echo.Texturing.Layout;
 using Echo.Texturing.Rasterization;
 using Echo.Texturing.Seams;
+using Echo.Texturing.Reuse;
 using SkiaSharp;
 
 namespace Echo.Texturing;
@@ -18,14 +19,16 @@ public sealed class TextureBaker : ITextureBaker
     private readonly ITextureRasterizer rasterizer;
     private readonly IRasterImageService images;
     private readonly ITextureSeamLeveler seamLeveler;
+    private readonly ITextureIslandReuser islandReuser;
 
     public TextureBaker(ITextureLayoutPlanner layoutPlanner, ITextureRasterizer rasterizer,
-        IRasterImageService images, ITextureSeamLeveler seamLeveler)
+        IRasterImageService images, ITextureSeamLeveler seamLeveler, ITextureIslandReuser islandReuser)
     {
         this.layoutPlanner = layoutPlanner;
         this.rasterizer = rasterizer;
         this.images = images;
         this.seamLeveler = seamLeveler;
+        this.islandReuser = islandReuser;
     }
 
     public TextureResult Bake(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
@@ -101,6 +104,15 @@ public sealed class TextureBaker : ITextureBaker
         progress?.Invoke("Baking source photographs into the packed mesh UVs…");
         using var atlas = new SKBitmap(size, size);
         result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work);
+        if (project.Settings.TextureReuseIslands)
+        {
+            operationProgress?.Invoke(new OperationProgress("Island reuse", "Comparing texture island colours and patterns…"));
+            if (islandReuser.Apply(project.Settings, layout, result, atlas, cancellation, progress))
+            {
+                result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work);
+            }
+        }
+
         if (project.Settings.TextureColourEnhancement > 0)
         {
             operationProgress?.Invoke(new OperationProgress("Colour enhancement", "Finishing texture contrast and colour…"));
