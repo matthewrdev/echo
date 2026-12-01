@@ -7,6 +7,7 @@ public static class TextureRunOptionParser
 {
     public static TextureRunOptions? Parse(Arguments args)
     {
+        var packing = args.Get("packing-ratio", null);
         var colour = args.Get("colour-tuning", null);
         var seams = args.Get("edge-softening", null);
         var flare = args.Get("lens-flare-correction", null);
@@ -14,7 +15,8 @@ public static class TextureRunOptionParser
         var match = args.Get("reuse-colour-tolerance", null);
         var variation = args.Get("reuse-variation-tolerance", null);
         var noReuseOverrides = reuse == null && match == null && variation == null;
-        var noOverrides = colour == null && seams == null && flare == null && noReuseOverrides;
+        var noFinishingOverrides = colour == null && seams == null && flare == null;
+        var noOverrides = noFinishingOverrides && noReuseOverrides && packing == null;
         if (noOverrides)
         {
             return null;
@@ -22,6 +24,7 @@ public static class TextureRunOptionParser
 
         return new TextureRunOptions
         {
+            PackingDivisor = packing == null ? null : Packing(packing),
             ReuseIslands = reuse == null ? null : Reuse(reuse),
             ReuseColourTolerance = match == null ? null : Tolerance(match, "reuse-colour-tolerance", 32),
             ReuseVariationTolerance = variation == null ? null : Tolerance(variation, "reuse-variation-tolerance", 64),
@@ -30,6 +33,15 @@ public static class TextureRunOptionParser
             SeamWidth = seams == null ? null : Seams(seams)
         };
     }
+
+    private static int Packing(string value) => value.ToLowerInvariant() switch
+    {
+        "auto" => 0,
+        "1:1" => 1,
+        "1:2" => 2,
+        "1:4" => 4,
+        _ => throw new EchoException("--packing-ratio expects auto, 1:1, 1:2 or 1:4.", 2)
+    };
 
     private static bool Reuse(string value) => value.ToLowerInvariant() switch
     {

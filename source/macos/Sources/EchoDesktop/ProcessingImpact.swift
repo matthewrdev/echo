@@ -73,6 +73,7 @@ struct ProcessingImpact {
             || old.textureSeamBlendPixels != new.textureSeamBlendPixels
             || old.textureColourEnhancement != new.textureColourEnhancement
             || old.textureGutter != new.textureGutter
+            || old.texturePackingDivisor != new.texturePackingDivisor
             || old.textureReuseIslands != new.textureReuseIslands
             || old.textureReuseColourTolerance != new.textureReuseColourTolerance
             || old.textureReuseVariationTolerance != new.textureReuseVariationTolerance

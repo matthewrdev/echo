@@ -23,9 +23,12 @@ public sealed class TextureGapPacker : ITextureGapPacker
 
     public double Improve(IReadOnlyList<TexturePatch> patches, int size, int gutter, double baseline,
         CancellationToken cancellation, Action<string>? progress = null, ComputeBackend backend = ComputeBackend.Auto,
-        long maximumCandidates = 128L * 1024 * 1024)
+        long? maximumCandidates = null)
     {
-        var budget = new TexturePackingBudget(maximumCandidates);
+        // Preserve search effort per grid pixel when packing above the automatic resolution.
+        // Explicit budgets remain absolute for callers comparing bounded searches.
+        var gridScale = Math.Max(1, size / 2048);
+        var budget = new TexturePackingBudget(maximumCandidates ?? 128L * 1024 * 1024 * gridScale * gridScale);
         if (!Enum.IsDefined(backend))
         {
             throw new ArgumentException("Choose auto, cpu or metal for texture packing.", nameof(backend));
@@ -52,7 +55,7 @@ public sealed class TextureGapPacker : ITextureGapPacker
         {
             cancellation.ThrowIfCancellationRequested();
             var candidate = (lower + cavityUpper) * .5;
-            if (TryPackCavities(patches, size, gutter, candidate, budget, cancellation, progress))
+            if (TryPackCavities(patches, size, gutter, candidate, budget, cancellation, progress, smallLimit: 32 * gridScale))
             {
                 lower = candidate;
                 best = Capture(patches);
@@ -134,7 +137,8 @@ public sealed class TextureGapPacker : ITextureGapPacker
 
         var spaces = new TextureGapSpaces(atlas, cancellation);
         var inserted = 0;
-        var exactRemaining = 8L * 1024 * 1024;
+        var gridScale = Math.Max(1, size / 2048);
+        var exactRemaining = 8L * 1024 * 1024 * gridScale * gridScale;
         foreach (var patch in patches)
         {
             cancellation.ThrowIfCancellationRequested();

@@ -111,7 +111,7 @@ public sealed class TextureParameterizationTests
         });
         tests.Run("Atlas family reserves whole-pixel padding at 2K and scales its layout exactly", () =>
         {
-            var project = new ProjectData { Settings = new Settings { TextureSize = 8192, TextureGutter = 5, TextureChartFaces = 32 } };
+            var project = new ProjectData { Settings = new Settings { TextureSize = 8192, TextureGutter = 5, TextureChartFaces = 32, TexturePackingDivisor = 0 } };
             var mesh = Strip(16, 3, 1);
             var layout = planner.Plan(project, new ReconstructionScene(), mesh, default);
             Check(layout.MinimumAtlasSize == 2048 && layout.GutterPixels == 8, "Round padding up to two whole pixels at 2K");

@@ -101,6 +101,7 @@ struct ProcessingSettings: Codable {
     var textureChartFaces: Int = 512
     var textureChartAngle: Double = 60
     var textureGutter: Int = 4
+    var texturePackingDivisor = 2
     var textureReuseIslands = true
     var textureReuseColourTolerance = 3
     var textureReuseVariationTolerance = 6
@@ -191,6 +192,7 @@ struct ProcessingSettings: Codable {
             try values.decodeIfPresent(Double.self, forKey: .meshIslandMinimumAreaPercent) ?? 0.1
         textureChartFaces = try values.decodeIfPresent(Int.self, forKey: .textureChartFaces) ?? 512
         textureChartAngle = try values.decodeIfPresent(Double.self, forKey: .textureChartAngle) ?? 60
+        texturePackingDivisor = try values.decodeIfPresent(Int.self, forKey: .texturePackingDivisor) ?? 2
         textureReuseIslands = try values.decodeIfPresent(Bool.self, forKey: .textureReuseIslands) ?? true
         textureReuseColourTolerance = try values.decodeIfPresent(Int.self, forKey: .textureReuseColourTolerance) ?? 3
         textureReuseVariationTolerance =
@@ -284,6 +286,7 @@ struct ProcessingSettings: Codable {
         try values.encode(meshIslandMinimumAreaPercent, forKey: .meshIslandMinimumAreaPercent)
         try values.encode(textureChartFaces, forKey: .textureChartFaces)
         try values.encode(textureChartAngle, forKey: .textureChartAngle)
+        try values.encode(texturePackingDivisor, forKey: .texturePackingDivisor)
         try values.encode(textureReuseIslands, forKey: .textureReuseIslands)
         try values.encode(textureReuseColourTolerance, forKey: .textureReuseColourTolerance)
         try values.encode(textureReuseVariationTolerance, forKey: .textureReuseVariationTolerance)

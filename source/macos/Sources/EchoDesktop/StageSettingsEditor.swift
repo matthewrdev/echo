@@ -245,6 +245,7 @@ struct StageSettingsEditor: View {
                     "New runs keep the largest connected surface after hole closing, removing disconnected patches and detached rocks. Connected protrusions remain."
                 ).font(.caption).foregroundStyle(.secondary)
             case .texture:
+                TexturePackingSettings(settings: $settings)
                 Toggle("Reuse similar islands", isOn: $settings.textureReuseIslands)
                 if settings.textureReuseIslands {
                     IntegerSettingSlider(

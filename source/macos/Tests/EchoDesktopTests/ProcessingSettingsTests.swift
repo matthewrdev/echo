@@ -3,6 +3,20 @@ import XCTest
 @testable import EchoDesktop
 
 final class ProcessingSettingsTests: XCTestCase {
+    func testPackingResolutionRoundTripAndTextureInvalidation() throws {
+        let original = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(original.texturePackingDivisor, 2)
+        XCTAssertEqual(ProcessingSettings().texturePackingDivisor, 2)
+        for divisor in [0, 1, 4] {
+            var changed = original
+            changed.texturePackingDivisor = divisor
+            let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(changed))
+            XCTAssertEqual(restored.texturePackingDivisor, divisor)
+            XCTAssertEqual(ProcessingImpact().firstChangedStage(from: original, to: restored), .texture)
+            XCTAssertEqual(restored.textureSize, original.textureSize)
+        }
+    }
+
     func testIslandReuseDefaultsRoundTripAndInvalidateOnlyTexture() throws {
         let original = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
         XCTAssertTrue(original.textureReuseIslands)

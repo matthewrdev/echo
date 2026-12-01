@@ -60,8 +60,9 @@ public sealed class TextureStage : IPipelineStage
             ["meshPath"] = meshPath,
             ["alignment"] = alignment,
             ["textureSize"] = project.Settings.TextureSize,
-            ["textureVersion"] = 22,
+            ["textureVersion"] = 23,
             ["skySemantics"] = semanticPath,
+            ["texturePackingDivisor"] = project.Settings.TexturePackingDivisor,
             ["textureReuseIslands"] = project.Settings.TextureReuseIslands,
             ["textureReuseColourTolerance"] = project.Settings.TextureReuseColourTolerance,
             ["textureReuseVariationTolerance"] = project.Settings.TextureReuseVariationTolerance,
@@ -115,6 +116,7 @@ public sealed class TextureStage : IPipelineStage
                         ["meshPath"] = meshPath,
                         ["alignment"] = alignment,
                         ["textureSize"] = project.Settings.TextureSize,
+                        ["texturePackingDivisor"] = project.Settings.TexturePackingDivisor,
                         ["texturePriority"] = project.Settings.TexturePriority,
                         ["computeBackend"] = project.Settings.ComputeBackend,
                         ["computeImplementation"] = inputs["computeImplementation"],
@@ -131,7 +133,7 @@ public sealed class TextureStage : IPipelineStage
                         layout = layoutPlanner.Plan(project, scene, surface, cancellation,
                             message => context.ReportProgress(Name, message), vegetation, context.Work, progress.Report);
                         layouts.Write(Path.Combine(directory, "layout.bin"), layout, cancellation);
-                    }, algorithmVersion: "echo-texture-layout-v7-silhouettes", sources: [meshPath, alignment]);
+                    }, algorithmVersion: "echo-texture-layout-v8-packing-resolution", sources: [meshPath, alignment]);
                     if (layout == null)
                     {
                         progress.Report(new OperationProgress("UV charts", "Loading saved UV charts…") { Steps = [] });

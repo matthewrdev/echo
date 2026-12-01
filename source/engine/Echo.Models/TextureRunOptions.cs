@@ -2,6 +2,10 @@ namespace Echo.Models;
 
 public sealed class TextureRunOptions
 {
+    public int? PackingDivisor
+    {
+        get; init;
+    }
     public bool? ReuseIslands
     {
         get; init;
@@ -30,6 +34,11 @@ public sealed class TextureRunOptions
 
     public void Apply(Settings settings)
     {
+        if (PackingDivisor.HasValue)
+        {
+            settings.TexturePackingDivisor = PackingDivisor.Value;
+        }
+
         if (ReuseIslands.HasValue)
         {
             settings.TextureReuseIslands = ReuseIslands.Value;

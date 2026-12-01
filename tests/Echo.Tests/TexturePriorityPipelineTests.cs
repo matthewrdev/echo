@@ -90,6 +90,25 @@ public sealed class TexturePriorityPipelineTests
                     throw new Exception("Turning flare correction off must recover the original checkpoint.");
                 }
 
+                store.Edit(project => project.Settings.TexturePackingDivisor = 1);
+                var finerPacking = Bake(store);
+                if (finerPacking.Artifacts["texture"] == original.Artifacts["texture"]
+                    || Directory.GetDirectories(store.PathFor("artifacts/texture-layout")).Length != layoutCount + 1)
+                {
+                    throw new Exception("Packing resolution must invalidate both the UV layout and baked texture.");
+                }
+
+                if (finerPacking.Artifacts["mesh"] != original.Artifacts["mesh"])
+                {
+                    throw new Exception("Packing resolution must preserve upstream geometry.");
+                }
+
+                store.Edit(project => project.Settings.TexturePackingDivisor = 2);
+                if (Bake(store).Artifacts["texture"] != original.Artifacts["texture"])
+                {
+                    throw new Exception("Restoring default packing must recover the original texture checkpoint.");
+                }
+
                 store.Edit(project => project.Settings.TexturePriority = new TexturePriorityPainting
                 {
                     AlignmentArtifact = "artifacts/alignment/test",

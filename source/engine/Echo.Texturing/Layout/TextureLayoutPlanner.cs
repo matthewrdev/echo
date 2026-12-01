@@ -29,7 +29,8 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
 
         progress?.Invoke("Unwrapping and packing connected surface charts…");
         operationProgress?.Invoke(new OperationProgress("UV charts", "Preparing surface charts and texture priorities…") { Steps = [] });
-        var resolution = new TextureResolutionPlan(project.Settings.TextureSize, project.Settings.TextureGutter);
+        var resolution = new TextureResolutionPlan(project.Settings.TextureSize, project.Settings.TextureGutter, project.Settings.TexturePackingDivisor);
+        progress?.Invoke($"Packing on a {resolution.MinimumSize:N0} × {resolution.MinimumSize:N0} grid for the {project.Settings.TextureSize:N0} atlas (1:{resolution.Scale:0.##}).");
         var priorities = TexturePriorityBudget.Classify(mesh, project.Settings.TexturePriority, cancellation);
         if (priorities != null)
         {

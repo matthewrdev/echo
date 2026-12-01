@@ -37,7 +37,7 @@ public sealed class TextureIslandReuser : ITextureIslandReuser
             return false;
         }
 
-        var resolution = new TextureResolutionPlan(texture.Size, texture.GutterPixels);
+        var resolution = new TextureResolutionPlan(texture.Size, texture.GutterPixels, settings.TexturePackingDivisor);
         // A uniform colour needs only a small interior; the packer still reserves
         // the normal filtering gutter around it at the smallest atlas size.
         var side = 2 * resolution.Scale / texture.TexelsPerWorldUnit;

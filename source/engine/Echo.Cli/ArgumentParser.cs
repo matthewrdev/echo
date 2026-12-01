@@ -39,6 +39,7 @@ public sealed class ArgumentParser : IArgumentParser
             "colour-tuning",
             "edge-softening",
             "lens-flare-correction",
+            "packing-ratio",
             "reuse-islands",
             "reuse-colour-tolerance",
             "reuse-variation-tolerance",

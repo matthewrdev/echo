@@ -43,6 +43,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         {
             ["tileTextureVersion"] = 2,
             ["skySemantics"] = semanticPath,
+            ["texturePackingDivisor"] = settings.TexturePackingDivisor,
             ["textureReuseIslands"] = settings.TextureReuseIslands,
             ["textureReuseColourTolerance"] = settings.TextureReuseColourTolerance,
             ["textureReuseVariationTolerance"] = settings.TextureReuseVariationTolerance,
@@ -137,7 +138,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
                 PhotographicTextureSize = result.Size
             };
             files.AtomicJson(Path.Combine(folder, "tile.texture.json"), baked);
-        }, algorithmVersion: "echo-tile-texture11-silhouette-gaps", sources: [context.Artifact("mesh"), context.Artifact("alignment")]);
+        }, algorithmVersion: "echo-tile-texture12-packing-resolution", sources: [context.Artifact("mesh"), context.Artifact("alignment")]);
         var path = context.Store.PathFor(artifact);
         var destination = tile.Id == "root" ? directory : Path.Combine(directory, "tiles", tile.Id);
         payloads.Copy(path, destination, context.Cancellation);
