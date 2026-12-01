@@ -274,7 +274,7 @@ struct StageSettingsEditor: View {
                         title: "Vegetation texture scale", value: $settings.vegetationTextureScale, range: 0.25...1,
                         step: 0.05)
                     Text(
-                        "Linear texel density relative to rock. 0.65 uses about 42% as many texels per surface area, leaving more atlas space for rock. Uncertain faces retain full quality. Layouts that waste space on extra padding are skipped."
+                        "Defaults to 1, preserving full texture quality and skipping extra vegetation layout searches. Lower values compare additional layouts to reserve more space for rock, which can add substantial processing time. 0.65 uses about 42% as many texels per surface area. Uncertain faces retain full quality."
                     )
                     .font(.caption).foregroundStyle(.secondary)
                 }

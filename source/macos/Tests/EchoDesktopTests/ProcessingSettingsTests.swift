@@ -17,6 +17,24 @@ final class ProcessingSettingsTests: XCTestCase {
         }
     }
 
+    func testVegetationLayoutSearchIsOptInAndSavedSettingsArePreserved() throws {
+        let decoder = JSONDecoder()
+        let defaults = try decoder.decode(ProcessingSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(defaults.vegetationTextureScale, 1)
+        XCTAssertEqual(ProcessingSettings().vegetationTextureScale, 1)
+        XCTAssertTrue(defaults.optimiseVegetation)
+        let saved = try decoder.decode(
+            ProcessingSettings.self,
+            from: Data(
+                #"{"vegetationTextureScale":0.65,"texturePackingDivisor":0,"fusionIslandMode":"off","meshIslandMode":"off"}"#
+                    .utf8))
+        let restored = try decoder.decode(ProcessingSettings.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(restored.vegetationTextureScale, 0.65)
+        XCTAssertEqual(restored.texturePackingDivisor, 0)
+        XCTAssertEqual(restored.fusionIslandMode, .off)
+        XCTAssertEqual(restored.meshIslandMode, .off)
+    }
+
     func testIslandReuseDefaultsRoundTripAndInvalidateOnlyTexture() throws {
         let original = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
         XCTAssertTrue(original.textureReuseIslands)

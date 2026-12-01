@@ -121,6 +121,12 @@ public sealed class SemanticQualityTests
             project.Settings.TextureGutter = 2;
             project.Settings.TextureChartFaces = 32;
             var vegetation = mesh.Faces.Select(face => face.All(vertex => mesh.Vertices[vertex][0] > 6)).ToArray();
+            var messages = new List<string>();
+            var fullQuality = layouts.Plan(project, new ReconstructionScene(), mesh, default, progress: messages.Add, vegetationFaces: vegetation);
+            Check(fullQuality.VegetationChartCount == 0 && !messages.Any(message => message.StartsWith("Comparing vegetation")),
+                "Defaults retain full vegetation quality without searching additional layouts");
+            project.Settings.VegetationTextureScale = .65;
+            project.Settings.TexturePackingDivisor = 0;
             var layout = layouts.Plan(project, new ReconstructionScene(), mesh, default, vegetationFaces: vegetation);
             Check(layout.VegetationChartCount > 0, "Vegetation regions receive a smaller texture budget");
             Check(layout.TexelsPerWorldUnit >= layout.BaselineTexelsPerWorldUnit, "Rock density cannot regress");

@@ -20,6 +20,22 @@ public sealed class JsonDecodingTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Processing defaults preserve explicit quality and packing choices", () =>
+        {
+            var settings = Read<Settings>("{}");
+            settings.Validate();
+            Check(settings.VegetationTextureScale == 1 && settings.OptimiseVegetation,
+                "New defaults skip vegetation layout searches while retaining geometry optimization");
+            Check(settings.TexturePackingDivisor == 2 && settings.TextureChartFaces == 512,
+                "Default packing is 1:2 with bounded chart sizes");
+            var saved = Read<Settings>("""{"vegetationTextureScale":0.65,"texturePackingDivisor":0,"fusionVoxelSize":0.1,"fusionIslandMode":"off","meshIslandMode":"off"}""");
+            var restored = json.Clone(saved);
+            var explicitQualityPreserved = restored.VegetationTextureScale == .65 && restored.TexturePackingDivisor == 0
+                && restored.FusionVoxelSize == .1;
+            Check(explicitQualityPreserved, "Explicit saved settings survive the defaults change");
+            Check(restored.FusionIslandMode == IslandTrimMode.Off && restored.MeshIslandMode == IslandTrimMode.Off,
+                "Defaults do not silently edit existing island choices");
+        });
         tests.Run("Saved crop shapes use desktop-compatible names in project and run inspection", CropShapeWireNames);
         tests.Run("Compute backend enums preserve wire names and reject unknown or numeric values", () =>
         {

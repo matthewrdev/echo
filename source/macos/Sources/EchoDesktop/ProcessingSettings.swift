@@ -39,7 +39,7 @@ struct ProcessingSettings: Codable {
     var processingDiskBudgetMb: Int = 0
     var optimiseVegetation: Bool = true
     var vegetationMeshToleranceMultiplier: Double = 2.5
-    var vegetationTextureScale: Double = 0.65
+    var vegetationTextureScale: Double = 1
     var recoverCliffDepth: Bool = false
     var depthSuppressSky: Bool = true
     var scaleInvariantFeatures: Bool = true
@@ -124,7 +124,7 @@ struct ProcessingSettings: Codable {
         optimiseVegetation = try values.decodeIfPresent(Bool.self, forKey: .optimiseVegetation) ?? true
         vegetationMeshToleranceMultiplier =
             try values.decodeIfPresent(Double.self, forKey: .vegetationMeshToleranceMultiplier) ?? 2.5
-        vegetationTextureScale = try values.decodeIfPresent(Double.self, forKey: .vegetationTextureScale) ?? 0.65
+        vegetationTextureScale = try values.decodeIfPresent(Double.self, forKey: .vegetationTextureScale) ?? 1
         recoverCliffDepth = try values.decodeIfPresent(Bool.self, forKey: .recoverCliffDepth) ?? false
         depthSuppressSky = try values.decodeIfPresent(Bool.self, forKey: .depthSuppressSky) ?? true
         scaleInvariantFeatures = try values.decodeIfPresent(Bool.self, forKey: .scaleInvariantFeatures) ?? true

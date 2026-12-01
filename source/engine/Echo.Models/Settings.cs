@@ -90,7 +90,7 @@ public sealed class Settings
     public int ProcessingDiskBudgetMb { get; set; } = 0;
     public bool OptimiseVegetation { get; set; } = true;
     public double VegetationMeshToleranceMultiplier { get; set; } = 2.5;
-    public double VegetationTextureScale { get; set; } = .65;
+    public double VegetationTextureScale { get; set; } = 1;
     public bool RecoverCliffDepth { get; set; } = false;
     public bool DepthSuppressSky { get; set; } = true;
     public bool ScaleInvariantFeatures { get; set; } = true;
