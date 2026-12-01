@@ -63,7 +63,8 @@ public sealed class DepthFusion : IDepthFusion
                 MemoryBudgetBytes = resources.MemoryBudgetBytes,
                 MaximumGridSamples = resources.MaximumGridSamples,
                 CandidateSamples = keys.Count,
-                MemoryLimited = voxel > grid.RequestedVoxelSize * 1.001
+                MemoryLimited = voxel > grid.RequestedVoxelSize * 1.001 && !resources.WorkloadLimited,
+                WorkloadLimited = voxel > grid.RequestedVoxelSize * 1.001 && resources.WorkloadLimited
             }
         };
         var cleanup = project.Settings.FusionIslandMode != IslandTrimMode.Off;

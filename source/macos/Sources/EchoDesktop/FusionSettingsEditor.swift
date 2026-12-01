@@ -39,7 +39,7 @@ struct FusionSettingsEditor: View {
         }
         if settings.fusionVoxelSize == 0 {
             Text(
-                "Auto balances image detail against the fusion voxel budget, with a minimum of 2.5 cm. The selected spacing is reported before integration."
+                "Auto balances image detail against processing time and available memory, with a minimum of 2.5 cm. Large scans may use coarser voxels to keep meshing manageable. Choose an explicit size when fine geometric detail is essential. The selected spacing is reported before integration."
             )
             .font(.caption).foregroundStyle(.secondary)
         } else {

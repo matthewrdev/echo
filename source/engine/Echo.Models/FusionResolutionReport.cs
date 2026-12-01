@@ -26,4 +26,9 @@ public sealed class FusionResolutionReport
     {
         get; set;
     }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkloadLimited
+    {
+        get; set;
+    }
 }

@@ -141,7 +141,7 @@ public sealed class FusionStage : IPipelineStage
                     });
                     context.ReportOperation(Name, FusionProgressPlan.Create(FusionPhase.Save,
                         project.Settings.FusionIslandMode != IslandTrimMode.Off, "Integrated volume saved.", 1, 1, "volumes"));
-                }, sources: sources);
+                }, algorithmVersion: project.Settings.FusionVoxelSize == 0 ? "echo-0.1.0-tsdf7-workload" : null, sources: sources);
         context.Publish("fusion", fusionPath);
     }
 }

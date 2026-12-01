@@ -21,6 +21,26 @@ public sealed class FusionSettingsTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Automatic fusion bounds large jobs without reducing integration memory or explicit detail", () =>
+        {
+            foreach (var megabytes in new[] { 32768, 65536, 131072 })
+            {
+                var settings = new Settings { FusionMemoryBudgetMb = megabytes };
+                var automatic = resourcePlanner.Plan(settings);
+                Check(automatic.MaximumGridSamples == 64_000_000 && automatic.WorkloadLimited,
+                    "More RAM must not create a larger automatic meshing workload");
+                Check(automatic.MemoryBudgetBytes == megabytes * 1024L * 1024,
+                    "Integration retains its requested memory budget");
+                settings.FusionVoxelSize = .1;
+                var explicitPlan = resourcePlanner.Plan(settings);
+                Check(explicitPlan.MaximumGridSamples * 256L == explicitPlan.MemoryBudgetBytes && !explicitPlan.WorkloadLimited,
+                    "An explicit resolution must retain the memory-based limit");
+            }
+
+            var small = resourcePlanner.Plan(new Settings { FusionMemoryBudgetMb = 256 });
+            Check(small.MaximumGridSamples == 256 * 1024 * 1024 / 256 && !small.WorkloadLimited,
+                "Automatic processing never exceeds a smaller memory allowance");
+        });
         tests.Run("Fusion shares the run budget without overriding smaller explicit limits", () =>
         {
             const long megabyte = 1024 * 1024;

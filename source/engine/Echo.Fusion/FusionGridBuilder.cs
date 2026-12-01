@@ -47,6 +47,11 @@ internal static class FusionGridBuilder
         var automatic = settings.FusionVoxelSize == 0;
         var maximumSamples = work == null || automatic ? resources.MaximumGridSamples : int.MaxValue;
         var allowCoarser = automatic || settings.FusionAllowCoarserResolution;
+        if (automatic)
+        {
+            progress?.Invoke($"Automatic fusion will fit {maximumSamples:N0} candidate grid samples within the processing and memory budgets. Choose an explicit voxel size to control geometric detail.");
+        }
+
         var status = new FusionPlanningProgress(operationProgress, settings.FusionIslandMode != IslandTrimMode.Off);
         var axis = FusionGridAxes.Select(cloud, sources, cancellation);
         for (var pass = 0; pass < 64; pass++)
@@ -80,7 +85,7 @@ internal static class FusionGridBuilder
             // of predicting triangles. Never truncate coverage to fit memory.
             voxel *= 2;
             progress?.Invoke(automatic
-                ? $"Automatic fusion resolution adjusted to {voxel * 100:G4} cm to fit {maximumSamples:N0} grid samples. Set a target voxel size to choose an exact resolution."
+                ? $"Automatic fusion resolution adjusted to {voxel * 100:G4} cm to fit the processing budget of {maximumSamples:N0} grid samples. Set a target voxel size to choose an exact resolution."
                 : $"Requested fusion resolution does not fit. Coarser resolution is enabled: retrying at {voxel:G6} m voxels.");
         }
 
