@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Echo.Geometry;
+using Echo.Meshing.Geometry;
 
 namespace Echo.Texturing.Charts;
 
@@ -8,9 +9,10 @@ internal sealed class TextureChartMesh
     public TextureChartMesh(TextureChartGeometry geometry, IReadOnlyList<int> faces)
     {
         var points = new List<V3>();
+        var reader = new SurfaceGeometryReader(geometry.Surface);
         foreach (var face in faces)
         {
-            var vertices = geometry.Surface.Faces[face];
+            var vertices = reader.Face(face);
             var triangle = new int[3];
             for (var corner = 0; corner < 3; corner++)
             {

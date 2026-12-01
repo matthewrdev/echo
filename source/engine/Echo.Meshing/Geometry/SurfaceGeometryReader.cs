@@ -7,7 +7,7 @@ namespace Echo.Meshing.Geometry;
 
 // Decode compact geometry before entering parallel loops. Paged reads use
 // value records so neither faces nor positions allocate small arrays.
-internal sealed class SurfaceGeometryReader
+public sealed class SurfaceGeometryReader
 {
     private readonly Surface surface;
     private readonly V3RecordCodec vertices = new();
@@ -66,5 +66,5 @@ internal sealed class SurfaceGeometryReader
         return face[0];
     }
 
-    public SurfaceTriangle Triangle(SurfaceTriangleVertices face) => new(Vertex(face.A), Vertex(face.B), Vertex(face.C));
+    internal SurfaceTriangle Triangle(SurfaceTriangleVertices face) => new(Vertex(face.A), Vertex(face.B), Vertex(face.C));
 }

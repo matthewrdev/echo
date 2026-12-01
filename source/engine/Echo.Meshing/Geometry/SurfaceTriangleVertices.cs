@@ -1,6 +1,6 @@
 namespace Echo.Meshing.Geometry;
 
-internal readonly record struct SurfaceTriangleVertices(
+public readonly record struct SurfaceTriangleVertices(
     int A,
     int B,
     int C)

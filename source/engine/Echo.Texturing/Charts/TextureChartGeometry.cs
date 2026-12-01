@@ -1,4 +1,5 @@
 using Echo.Geometry;
+using Echo.Meshing.Geometry;
 using Echo.Models;
 using Echo.Storage.Records;
 using Echo.Storage.Resources;
@@ -15,9 +16,10 @@ internal sealed class TextureChartGeometry
         WeldedVertices = topology.WeldedVertices;
         Neighbours = topology.Neighbours;
         Points = work?.List(new Vector3RecordCodec()) ?? new List<V3>(surface.Vertices.Count);
-        foreach (var vertex in surface.Vertices)
+        var reader = new SurfaceGeometryReader(surface);
+        for (var index = 0; index < surface.Vertices.Count; index++)
         {
-            Points.Add(new V3(vertex));
+            Points.Add(reader.Vertex(index));
         }
 
         Centres = work?.Filled(surface.Faces.Count, default(V3), new Vector3RecordCodec()) ?? new V3[surface.Faces.Count];
@@ -26,7 +28,7 @@ internal sealed class TextureChartGeometry
         for (var index = 0; index < surface.Faces.Count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
-            var face = surface.Faces[index];
+            var face = reader.Face(index);
             var a = Points[face[0]];
             var b = Points[face[1]];
             var c = Points[face[2]];

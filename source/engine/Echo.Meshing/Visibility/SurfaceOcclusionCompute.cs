@@ -18,6 +18,8 @@ internal sealed class SurfaceOcclusionCompute : IDisposable
     private readonly bool ownsSession;
     private readonly ComputeBackend backend;
     private bool failed;
+    private long sampledRays;
+    private long fallbackRays;
 
     internal SurfaceOcclusionCompute(IComputeSession session, SurfaceTriangleIndex index, V3 origin, bool ownsSession, ComputeBackend backend)
     {
@@ -76,10 +78,30 @@ internal sealed class SurfaceOcclusionCompute : IDisposable
                     }
                 }
 
+                // In Auto, stop duplicating BVH searches when most GPU queries
+                // require a complete CPU retry. Explicit Metal remains opt-in.
+                var useCpuForBatch = failed;
+                if (!failed && backend == ComputeBackend.Auto)
+                {
+                    sampledRays += count;
+                    for (var ray = 0; ray < count; ray++)
+                    {
+                        if (matches[ray * ResultStride] < 0)
+                        {
+                            fallbackRays++;
+                        }
+                    }
+
+                    if (sampledRays >= 16384 && fallbackRays * 2 > sampledRays)
+                    {
+                        failed = true;
+                    }
+                }
+
                 Parallel.For(0, count, parallel, ray =>
                 {
                     var query = queries[ray];
-                    var matchCount = failed ? -1 : matches[ray * ResultStride];
+                    var matchCount = useCpuForBatch ? -1 : matches[ray * ResultStride];
                     var blocked = matchCount < 0 && index.HasOccluder(query.Start, query.End);
                     for (var match = 0; match < matchCount && !blocked; match++)
                     {

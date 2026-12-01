@@ -1,6 +1,7 @@
 using System.Collections;
 using Echo.Geometry;
 using Echo.Meshing;
+using Echo.Meshing.Geometry;
 using Echo.Models;
 using SkiaSharp;
 
@@ -11,6 +12,7 @@ namespace Echo.Texturing.Rasterization;
 internal sealed class TextureRestorationPass
 {
     private readonly Surface mesh;
+    private readonly SurfaceGeometryReader geometry;
     private readonly TextureResult texture;
     private readonly IReadOnlyDictionary<string, RestorationPhoto> photos;
     private readonly IMeshRaycaster rays;
@@ -24,6 +26,7 @@ internal sealed class TextureRestorationPass
         IReadOnlyDictionary<string, LensFlareField> flare, CancellationToken cancellation)
     {
         this.mesh = mesh;
+        geometry = new SurfaceGeometryReader(mesh);
         this.texture = texture;
         this.photos = photos;
         this.rays = rays;
@@ -63,7 +66,7 @@ internal sealed class TextureRestorationPass
             foreach (var index in group)
             {
                 cancellation.ThrowIfCancellationRequested();
-                CorrectTriangle(photo, image, new RestorationTriangle(mesh, texture, index), pixels);
+                CorrectTriangle(photo, image, new RestorationTriangle(geometry, texture, index), pixels);
             }
         }
     }
@@ -119,7 +122,7 @@ internal sealed class TextureRestorationPass
                 continue;
             }
 
-            var triangle = new RestorationTriangle(mesh, texture, index);
+            var triangle = new RestorationTriangle(geometry, texture, index);
             PaintTriangle(stroke, photo, image, triangle, pixels);
         }
     }
@@ -168,10 +171,10 @@ internal sealed class TextureRestorationPass
 
     private bool Intersects(TextureRestorationStroke stroke, int index)
     {
-        var face = mesh.Faces[index];
-        var a = new V3(mesh.Vertices[face[0]]);
-        var b = new V3(mesh.Vertices[face[1]]);
-        var c = new V3(mesh.Vertices[face[2]]);
+        var face = geometry.Face(index);
+        var a = geometry.Vertex(face[0]);
+        var b = geometry.Vertex(face[1]);
+        var c = geometry.Vertex(face[2]);
         var centre = (a + b + c) / 3;
         var radius = Math.Max((a - centre).Length, Math.Max((b - centre).Length, (c - centre).Length));
         return stroke.Samples.Any(sample => (new V3(sample.Centre) - centre).Length <= sample.Radius + radius);

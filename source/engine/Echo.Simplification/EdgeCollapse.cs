@@ -640,6 +640,8 @@ public sealed class EdgeCollapse : IEdgeCollapse
                 queue.Remove(edge.B, neighbour);
             }
 
+            var previousSurvivorBoundary = boundaries[edge.A];
+            boundaries[edge.A] = BoundaryState.Unknown;
             Neighbours(edge.A, updatedNeighbours);
             foreach (var neighbour in neighboursA)
             {
@@ -666,9 +668,17 @@ public sealed class EdgeCollapse : IEdgeCollapse
 
                 var neighbourhood = neighbourhoods[neighbourhoodCount++];
                 neighbourhood.Vertex = vi;
-                var previousBoundary = boundaries[vi];
-                boundaries[vi] = BoundaryState.Unknown;
-                Neighbours(vi, neighbourhood.Neighbours);
+                var previousBoundary = vi == edge.A ? previousSurvivorBoundary : boundaries[vi];
+                if (vi == edge.A)
+                {
+                    neighbourhood.Neighbours.Clear();
+                    neighbourhood.Neighbours.UnionWith(updatedNeighbours);
+                }
+                else
+                {
+                    boundaries[vi] = BoundaryState.Unknown;
+                    Neighbours(vi, neighbourhood.Neighbours);
+                }
                 if (previousBoundary != boundaries[vi])
                 {
                     costChanged.Add(vi);

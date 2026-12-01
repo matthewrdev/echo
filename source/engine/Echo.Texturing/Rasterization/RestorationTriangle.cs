@@ -1,32 +1,37 @@
 using Echo.Geometry;
 using Echo.Models;
+using Echo.Meshing.Geometry;
+using Echo.Texturing.Charts;
 
 namespace Echo.Texturing.Rasterization;
 
-internal sealed class RestorationTriangle
+internal readonly struct RestorationTriangle
 {
     private readonly V3 a;
     private readonly V3 b;
     private readonly V3 c;
-    private readonly double[] u;
-    private readonly double[] v;
-    private readonly double[] w;
+    private readonly TextureCoordinate u;
+    private readonly TextureCoordinate v;
+    private readonly TextureCoordinate w;
     private readonly double determinant;
 
-    public RestorationTriangle(Surface mesh, TextureResult texture, int index)
+    public RestorationTriangle(SurfaceGeometryReader geometry, TextureResult texture, int index)
     {
-        var face = mesh.Faces[index];
-        a = new V3(mesh.Vertices[face[0]]);
-        b = new V3(mesh.Vertices[face[1]]);
-        c = new V3(mesh.Vertices[face[2]]);
-        u = texture.Uvs[face[0]].Select(value => value * texture.Size).ToArray();
-        v = texture.Uvs[face[1]].Select(value => value * texture.Size).ToArray();
-        w = texture.Uvs[face[2]].Select(value => value * texture.Size).ToArray();
-        determinant = (v[1] - w[1]) * (u[0] - w[0]) + (w[0] - v[0]) * (u[1] - w[1]);
-        Left = Math.Clamp((int)Math.Floor(Math.Min(u[0], Math.Min(v[0], w[0]))), 0, texture.Size - 1);
-        Right = Math.Clamp((int)Math.Ceiling(Math.Max(u[0], Math.Max(v[0], w[0]))), 0, texture.Size - 1);
-        Top = Math.Clamp((int)Math.Floor(Math.Min(u[1], Math.Min(v[1], w[1]))), 0, texture.Size - 1);
-        Bottom = Math.Clamp((int)Math.Ceiling(Math.Max(u[1], Math.Max(v[1], w[1]))), 0, texture.Size - 1);
+        var face = geometry.Face(index);
+        a = geometry.Vertex(face[0]);
+        b = geometry.Vertex(face[1]);
+        c = geometry.Vertex(face[2]);
+        var uv = texture.Uvs[face[0]];
+        u = new TextureCoordinate(uv[0] * texture.Size, uv[1] * texture.Size);
+        var vv = texture.Uvs[face[1]];
+        v = new TextureCoordinate(vv[0] * texture.Size, vv[1] * texture.Size);
+        var wv = texture.Uvs[face[2]];
+        w = new TextureCoordinate(wv[0] * texture.Size, wv[1] * texture.Size);
+        determinant = (v.Y - w.Y) * (u.X - w.X) + (w.X - v.X) * (u.Y - w.Y);
+        Left = Math.Clamp((int)Math.Floor(Math.Min(u.X, Math.Min(v.X, w.X))), 0, texture.Size - 1);
+        Right = Math.Clamp((int)Math.Ceiling(Math.Max(u.X, Math.Max(v.X, w.X))), 0, texture.Size - 1);
+        Top = Math.Clamp((int)Math.Floor(Math.Min(u.Y, Math.Min(v.Y, w.Y))), 0, texture.Size - 1);
+        Bottom = Math.Clamp((int)Math.Ceiling(Math.Max(u.Y, Math.Max(v.Y, w.Y))), 0, texture.Size - 1);
         Normal = (b - a).Cross(c - a).Unit;
     }
 
@@ -58,8 +63,8 @@ internal sealed class RestorationTriangle
             return false;
         }
 
-        var first = ((v[1] - w[1]) * (x - w[0]) + (w[0] - v[0]) * (y - w[1])) / determinant;
-        var second = ((w[1] - u[1]) * (x - w[0]) + (u[0] - w[0]) * (y - w[1])) / determinant;
+        var first = ((v.Y - w.Y) * (x - w.X) + (w.X - v.X) * (y - w.Y)) / determinant;
+        var second = ((w.Y - u.Y) * (x - w.X) + (u.X - w.X) * (y - w.Y)) / determinant;
         var third = 1 - first - second;
         var inside = first >= -1e-7 && second >= -1e-7 && third >= -1e-7;
         if (!inside)

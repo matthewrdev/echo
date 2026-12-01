@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Echo.Compute;
+using Echo.Texturing;
 using Echo.Geometry;
 using Echo.Meshing.Geometry;
 using Echo.Meshing.Photographs;
@@ -441,10 +442,43 @@ public sealed class MeshingOptimizationTests
             File.AppendAllText(path, " ");
             Check(!scope.TryGetChecksum(path, out _), "Modified file retained a stale checksum");
         }));
+        tests.Run("Restoration geometry agrees for paged and resident surfaces", () => InDirectory(directory =>
+        {
+            using var data = new BulkDataSession(65536, 0);
+            using var work = new WorkBuffers(data, directory);
+            var resident = new Surface
+            {
+                Vertices = [[1000000, 0, 2], [1000002, 0, 2], [1000000, 2, 2]],
+                Faces = [[0, 1, 2]]
+            };
+            var paged = work.Surface();
+            foreach (var vertex in resident.Vertices)
+            {
+                paged.Vertices.Add(vertex);
+            }
+
+            paged.Faces.Add(resident.Faces[0]);
+            var texture = new TextureResult { Size = 32, Uvs = [[0, 0], [1, 0], [0, 1]] };
+            var expected = new Echo.Texturing.Rasterization.RestorationTriangle(new SurfaceGeometryReader(resident), texture, 0);
+            var actual = new Echo.Texturing.Rasterization.RestorationTriangle(new SurfaceGeometryReader(paged), texture, 0);
+            Check(actual.Normal == expected.Normal && actual.Left == expected.Left && actual.Right == expected.Right,
+                "Paged restoration changed its normal or horizontal bounds");
+            Check(actual.Top == expected.Top && actual.Bottom == expected.Bottom, "Paged restoration changed vertical bounds");
+            for (var y = -1; y <= 32; y++)
+            {
+                for (var x = -1; x <= 32; x++)
+                {
+                    var expectedHit = expected.TryPoint(x + .5, y + .5, out var expectedPoint);
+                    var actualHit = actual.TryPoint(x + .5, y + .5, out var actualPoint);
+                    Check(actualHit == expectedHit && actualPoint == expectedPoint, "Paged restoration changed a projected point");
+                }
+            }
+        }));
         tests.Run("Incremental ear clipping preserves the original triangulation order", () =>
         {
             var random = new Random(51);
-            for (var count = 4; count < 130; count += 3)
+            // Descending sizes also exercise reused pool buckets with unused tails.
+            foreach (var count in Enumerable.Range(0, 42).Select(index => 4 + index * 3).Concat(Enumerable.Range(0, 42).Select(index => 127 - index * 3)))
             {
                 var points = new V3[count];
                 for (var index = 0; index < count; index++)

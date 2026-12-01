@@ -20,7 +20,7 @@ internal static class SurfaceHoleRepair
             throw new ArgumentException("Inferred patches require a visibility check.", nameof(acceptsTriangle));
         }
 
-        using var scratch = work?.CreateScope();
+        using var scratch = work?.CreateScope(preferResident: true);
         work = scratch;
         var maximumLoop = supportsSurface != null ? 8192 : allowCurvedInference ? 1024 : 256;
         var edges = new BinaryHashIndex<SurfaceEdge, BoundaryEdge>(mesh.Faces.Count, new SurfaceEdgeRecordCodec(), new BoundaryEdgeRecordCodec(), work, cancellation);

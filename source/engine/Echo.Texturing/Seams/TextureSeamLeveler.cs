@@ -117,8 +117,9 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         progress?.Invoke(new OperationProgress("Seam indexing", "Photographic seams indexed.", mesh.Faces.Count, mesh.Faces.Count, "triangles"));
         ReadColours(store, project, scene, imageIds, samples, nodes, cancellation, progress, semantics);
         progress?.Invoke(new OperationProgress("Seam sampling", "Photographic seam colours sampled.", imageIds.Length, imageIds.Length, "photographs"));
+        var boundaries = Enumerable.Range(0, nodes.Count).Where(index => nodes[index].Weight > 0).GroupBy(index => nodes[index].Vertex).ToArray();
         var links = new List<TextureSeamLink>();
-        foreach (var group in Enumerable.Range(0, nodes.Count).Where(index => nodes[index].Weight > 0).GroupBy(index => nodes[index].Vertex))
+        foreach (var group in boundaries)
         {
             var boundary = group.ToArray();
             for (var first = 0; first < boundary.Length; first++)
@@ -133,7 +134,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         var global = GlobalOffsets(nodes, links, imageIds.Length, cancellation, progress);
         progress?.Invoke(new OperationProgress("Exposure correction", "Photograph exposure offsets solved.", 160, 160, "iterations"));
         progress?.Invoke(new OperationProgress("Local seam correction", "Diffusing local seam corrections…", 0, 32, "iterations"));
-        var local = LocalOffsets(nodes, global, cancellation, progress, project.Settings.ComputeBackend);
+        var local = LocalOffsets(nodes, boundaries, global, cancellation, progress, project.Settings.ComputeBackend);
         progress?.Invoke(new OperationProgress("Local seam correction", "Local seam corrections solved.", 32, 32, "iterations"));
         var offsets = new V3[corners.Length];
         for (var corner = 0; corner < corners.Length; corner++)
@@ -252,10 +253,10 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         return offsets;
     }
 
-    private V3[] LocalOffsets(List<TextureSeamNode> nodes, V3[] global, CancellationToken cancellation, Action<OperationProgress>? progress, ComputeBackend backend)
+    private V3[] LocalOffsets(List<TextureSeamNode> nodes, IReadOnlyList<IGrouping<int, int>> boundaries, V3[] global, CancellationToken cancellation, Action<OperationProgress>? progress, ComputeBackend backend)
     {
         var local = new V3[nodes.Count];
-        foreach (var group in Enumerable.Range(0, nodes.Count).Where(index => nodes[index].Weight > 0).GroupBy(index => nodes[index].Vertex))
+        foreach (var group in boundaries)
         {
             var mean = new V3();
             var count = 0;

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Echo.Compute;
 using Echo.Geometry;
+using Echo.Meshing.Geometry;
 using Echo.Imaging;
 using Echo.Models;
 using Echo.Projects;
@@ -45,6 +46,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
         Action<OperationProgress>? progress, WorkBuffers? work, bool useCompute, IReadOnlyDictionary<string, SemanticMap>? semantics)
     {
         var size = texture.Size;
+        var geometry = new SurfaceGeometryReader(mesh);
         var photographedFaces = mesh.SourceImages.Count(source => !string.IsNullOrEmpty(source));
         progress?.Invoke(new OperationProgress("Texture projection", "Preparing photographic projection…", 0, photographedFaces, "triangles"));
         var byteColour = atlas.ColorType is SKColorType.Bgra8888 or SKColorType.Rgba8888;
@@ -103,10 +105,10 @@ public sealed class TextureRasterizer : ITextureRasterizer
                     progress?.Invoke(new OperationProgress("Texture projection", "Projecting source pixels into the atlas…", completedFaces, photographedFaces, "triangles"));
                 }
 
-                var face = mesh.Faces[index];
+                var face = geometry.Face(index);
                 for (var corner = 0; corner < 3; corner++)
                 {
-                    projected[corner] = projection.Project(new V3(mesh.Vertices[face[corner]]))
+                    projected[corner] = projection.Project(geometry.Vertex(face[corner]))
                         ?? throw new EchoException("Texture source lies behind its assigned camera.");
                     var offsets = texture.Corrections?.CornerOffsets;
                     corrections[corner] = offsets is { Length: > 0 } ? offsets[index * 3 + corner] : default;
@@ -166,7 +168,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
                     continue;
                 }
 
-                var face = mesh.Faces[index];
+                var face = geometry.Face(index);
                 for (var corner = 0; corner < 3; corner++)
                 {
                     var coordinate = texture.Uvs[face[corner]];

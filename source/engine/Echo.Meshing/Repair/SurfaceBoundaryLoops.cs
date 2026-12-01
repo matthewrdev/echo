@@ -14,7 +14,7 @@ internal static class SurfaceBoundaryLoops
     public static IEnumerable<SurfaceBoundaryLoop> Find(Surface mesh, CancellationToken cancellation, WorkBuffers? work = null, Action<OperationProgress>? progress = null,
         BinaryHashIndex<SurfaceEdge, BoundaryEdge>? repairEdges = null, SurfaceTopologyReport? topology = null)
     {
-        using var scratch = work?.CreateScope();
+        using var scratch = work?.CreateScope(preferResident: true);
         work = scratch;
         var faceCount = mesh.Faces.Count;
         var reader = new SurfaceGeometryReader(mesh);
@@ -59,7 +59,8 @@ internal static class SurfaceBoundaryLoops
                     var opposite = false;
                     if (repairEdges != null)
                     {
-                        found = repairEdges.TryGetValue(key, out var existing);
+                        found = repairEdges.AddOrUpdate(key, new BoundaryEdge(from, to, normals[index], 1, slot),
+                            static existing => existing with { Count = existing.Count + 1 }, out var existing);
                         other = existing.Halfedge;
                         opposite = existing.From == to;
                         if (topology != null && found && existing.Count == 1 && existing.From == from)
@@ -67,12 +68,7 @@ internal static class SurfaceBoundaryLoops
                             topology.WindingConflicts++;
                         }
 
-                        repairEdges[key] = found
-                            ? existing with
-                            {
-                                Count = existing.Count + 1
-                            }
-                            : new BoundaryEdge(from, to, normals[index], 1, slot);
+
                     }
                     else
                     {
@@ -185,23 +181,27 @@ internal static class SurfaceBoundaryLoops
             // entire boundary. Split repeated vertices into simple cycles.
             var positions = new Dictionary<int, int>();
             var path = new List<int>();
-            foreach (var halfedge in boundary.Append(start))
+            for (var boundaryIndex = 0; boundaryIndex <= boundary.Count; boundaryIndex++)
             {
+                var halfedge = boundaryIndex == boundary.Count ? start : boundary[boundaryIndex];
                 var vertex = reader.Face(halfedge / 3)[halfedge % 3];
                 if (positions.TryGetValue(vertex, out var first))
                 {
-                    var cycle = path.GetRange(first, path.Count - first);
-                    if (cycle.Count >= 3)
+                    var cycleCount = path.Count - first;
+                    if (cycleCount >= 3)
                     {
                         var normal = new V3();
-                        foreach (var edge in cycle)
+                        var vertices = new List<int>(cycleCount);
+                        for (var index = first; index < path.Count; index++)
                         {
+                            var edge = path[index];
                             normal += normals[edge / 3];
+                            vertices.Add(reader.Face(edge / 3)[edge % 3]);
                         }
 
                         yield return new SurfaceBoundaryLoop
                         {
-                            Vertices = cycle.Select(edge => reader.Face(edge / 3)[edge % 3]).ToList(),
+                            Vertices = vertices,
                             AdjacentNormal = normal.Unit
                         };
                     }

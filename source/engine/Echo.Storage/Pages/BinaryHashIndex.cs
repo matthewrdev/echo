@@ -78,6 +78,26 @@ public sealed class BinaryHashIndex<TKey, TValue> : IReadOnlyDictionary<TKey, TV
         }
     }
 
+    public bool AddOrUpdate(TKey key, TValue initial, Func<TValue, TValue> update, out TValue previous)
+    {
+        var bucket = Bucket(key);
+        var head = buckets[bucket];
+        var index = Find(key, head, out var entry);
+        if (index >= 0)
+        {
+            previous = entry.Value;
+            entries[index] = entry with
+            {
+                Value = update(previous)
+            };
+            return true;
+        }
+
+        previous = default!;
+        Append(key, initial, bucket, head);
+        return false;
+    }
+
     public bool TryAdd(TKey key, TValue value)
     {
         var bucket = Bucket(key);
