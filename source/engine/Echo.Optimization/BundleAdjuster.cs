@@ -1,19 +1,21 @@
 using Echo.Models;
 using Echo.Telemetry;
 using Echo.Geometry;
-using MathNet.Numerics.LinearAlgebra;
-using MathNet.Numerics.LinearAlgebra.Double;
 
 namespace Echo.Optimization;
 
 public sealed class BundleAdjuster : IBundleAdjuster
 {
     private readonly IPerformanceTrace? trace;
+    private readonly IBundleLinearSolver solver;
 
-    public BundleAdjuster(IPerformanceTrace? trace = null)
+    public BundleAdjuster(IBundleLinearSolver solver, IPerformanceTrace? trace = null)
     {
+        this.solver = solver;
         this.trace = trace;
     }
+
+    public string SolverImplementation => solver.Implementation;
 
     public void Refine(ProjectData project,
         ReconstructionScene scene,
@@ -203,9 +205,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
         Span<double> pointStep = stackalloc double[3];
         var h = new double[checked(parameter * parameter)];
         var b = new double[parameter];
-        var matrix = new DenseMatrix(parameter, parameter, h);
-        var rightHandSide = new DenseVector(b);
-        var delta = new DenseVector(parameter);
+        var delta = new double[parameter];
         var transformedRows = new double[checked(parameter * 3)];
         var blocks = new PointBlock[tracks.Count];
         trace?.Measurement("Bundle cameras per solve", cameras.Count, "cameras");
@@ -400,29 +400,10 @@ public sealed class BundleAdjuster : IBundleAdjuster
             }
 
             reporting.Report(new OperationProgress("Solve bundle camera system", "Solving camera increments"), iteration);
-            try
-            {
-                MathNet.Numerics.LinearAlgebra.Factorization.Cholesky<double> factor;
-                using (trace?.Begin("Factor bundle camera matrix", PerformanceSpanKind.Operation))
-                {
-                    factor = matrix.Cholesky();
-                }
-
-                using (trace?.Begin("Back-substitute bundle update", PerformanceSpanKind.Operation))
-                {
-                    factor.Solve(rightHandSide, delta);
-                }
-            }
-            catch (ArgumentException)
+            trace?.Measurement($"Bundle {solver.Implementation} solves", 1, "solves");
+            if (!solver.TrySolve(parameter, h, b, delta, cancellation))
             {
                 trace?.Measurement("Bundle factorisation failures", 1, "iterations");
-                lambda *= 10;
-                continue;
-            }
-
-            if (!delta.All(double.IsFinite))
-            {
-                trace?.Measurement("Bundle non-finite updates", 1, "iterations");
                 lambda *= 10;
                 continue;
             }

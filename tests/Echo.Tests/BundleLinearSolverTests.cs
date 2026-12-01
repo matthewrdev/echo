@@ -1,0 +1,179 @@
+using Echo.Geometry;
+using Echo.Models;
+using Echo.Optimization;
+
+namespace Echo.Tests;
+
+public sealed class BundleLinearSolverTests
+{
+    private readonly IBundleLinearSolver solver;
+    private readonly ManagedBundleLinearSolver managed;
+
+    public BundleLinearSolverTests(IBundleLinearSolver solver, ManagedBundleLinearSolver managed)
+    {
+        this.solver = solver;
+        this.managed = managed;
+    }
+
+    internal void Run(TestSuite tests)
+    {
+        tests.Run("Bundle solver uses the packaged Accelerate bridge on supported Macs", () =>
+        {
+            var nativeExpected = OperatingSystem.IsMacOSVersionAtLeast(13, 3)
+                && File.Exists(Path.Combine(AppContext.BaseDirectory, "libEchoAccelerate.dylib"));
+            Check(solver.Implementation == (nativeExpected ? "accelerate-cholesky-v1" : managed.Implementation), "Unexpected solver selection");
+        });
+
+        tests.Run("Bundle solvers agree on scaled positive-definite systems and preserve the right-hand side", () =>
+        {
+            foreach (var implementation in new[] { managed, solver })
+            {
+                foreach (var dimension in new[] { 1, 7, 64, 257 })
+                {
+                    foreach (var scale in new[] { 1e-12, 1.0, 1e12 })
+                    {
+                        VerifySystem(implementation, dimension, scale);
+                    }
+                }
+            }
+        });
+
+        tests.Run("Bundle solvers reject indefinite, singular and non-finite systems", () =>
+        {
+            foreach (var implementation in new[] { managed, solver })
+            {
+                foreach (var matrix in new double[][] { [1, 2, 2, 1], [1, 1, 1, 1], [double.NaN, 0, 0, 1], [1, 0, 0, double.PositiveInfinity] })
+                {
+                    Check(!implementation.TrySolve(2, matrix, [1, 1], new double[2], default), "Invalid matrix accepted");
+                }
+
+                Check(!implementation.TrySolve(1, [1], [double.NaN], new double[1], default), "Non-finite right-hand side accepted");
+                Throws<ArgumentException>(() => implementation.TrySolve(2, [1], [1, 1], new double[2], default));
+                Throws<ArgumentOutOfRangeException>(() => implementation.TrySolve(0, [], [], [], default));
+                var alias = new double[] { 1 };
+                Throws<ArgumentException>(() => implementation.TrySolve(1, alias, [1], alias, default));
+                Throws<OperationCanceledException>(() => implementation.TrySolve(1, [1], [1], new double[1], new CancellationToken(true)));
+                VerifySystem(implementation, 7, 1);
+            }
+        });
+
+        tests.Run("Bundle solvers can solve independent camera systems concurrently", () =>
+        {
+            Parallel.For(0, 16, index => VerifySystem(solver, 32 + index, 1));
+        });
+
+        tests.Run("Accelerate bundle refinement preserves reconstruction quality", CompareReconstruction);
+    }
+
+    private void VerifySystem(IBundleLinearSolver implementation, int dimension, double scale)
+    {
+        // A dense rank-one update of a positive diagonal has a known solution,
+        // with enough off-diagonal structure to exercise triangular storage.
+        var matrix = new double[dimension * dimension];
+        var expected = Enumerable.Range(0, dimension).Select(index => Math.Sin(index + .25)).ToArray();
+        var rhs = new double[dimension];
+        for (var column = 0; column < dimension; column++)
+        {
+            for (var row = 0; row < dimension; row++)
+            {
+                var value = scale * ((row == column ? 2 + row * .1 : 0) + Math.Cos(row) * Math.Cos(column));
+                matrix[column * dimension + row] = value;
+                rhs[row] += value * expected[column];
+            }
+        }
+
+        var original = (double[])matrix.Clone();
+        var originalRhs = (double[])rhs.Clone();
+        var solution = new double[dimension];
+        Check(implementation.TrySolve(dimension, matrix, rhs, solution, default), "Positive-definite solve failed");
+        Check(rhs.SequenceEqual(originalRhs), "Right-hand side was modified");
+        for (var row = 0; row < dimension; row++)
+        {
+            Check(Math.Abs(solution[row] - expected[row]) < 1e-10, "Incorrect solution");
+            double reconstructed = 0;
+            for (var column = 0; column < dimension; column++)
+            {
+                reconstructed += original[column * dimension + row] * solution[column];
+            }
+
+            Check(Math.Abs(reconstructed - rhs[row]) / scale < 1e-9, "Large linear-system residual");
+        }
+    }
+
+    private void CompareReconstruction()
+    {
+        var project = new ProjectData { Settings = new Settings { BundleIterations = 20 } };
+        var random = new Random(615);
+        var points = Enumerable.Range(0, 80).Select(_ => new V3(random.NextDouble() * 6, random.NextDouble() * 4 - 2, 14 + random.NextDouble() * 8)).ToArray();
+        var reference = new ReconstructionScene();
+        var accelerated = new ReconstructionScene();
+        var pixels = new double[8][][];
+        for (var index = 0; index < pixels.Length; index++)
+        {
+            var photo = new Photo { Id = $"solver-{index}", Width = 1000, Height = 700, FocalPixels = 850 };
+            project.Images.Add(photo);
+            var camera = new CameraPose { ImageId = photo.Id, Centre = [index * .45, Math.Sin(index * .3) * .2, 0], FocalPixels = 850 };
+            pixels[index] = points.Select(point => CameraGeometry.Project(photo, camera, point)!).ToArray();
+            foreach (var scene in new[] { reference, accelerated })
+            {
+                scene.Cameras.Add(new CameraPose
+                {
+                    ImageId = camera.ImageId,
+                    Centre = [camera.Centre[0], camera.Centre[1] + (index < 2 ? 0 : Math.Sin(index) * .02), 0],
+                    FocalPixels = 850
+                });
+            }
+        }
+
+        var pairs = new List<ImagePair>();
+        for (var index = 0; index < pixels.Length - 1; index++)
+        {
+            var pair = new ImagePair { A = project.Images[index].Id, B = project.Images[index + 1].Id };
+            for (var point = 0; point < points.Length; point++)
+            {
+                pair.Matches.Add(new Match { A = pixels[index][point], B = pixels[index + 1][point], Manual = true });
+            }
+
+            pairs.Add(pair);
+        }
+
+        new BundleAdjuster(managed).Refine(project, reference, pairs, default);
+        new BundleAdjuster(solver).Refine(project, accelerated, pairs, default);
+        Check(accelerated.Bundle!.FinalMedianError < .01, "Reprojection error did not converge");
+        Check(Math.Abs(reference.Bundle!.FinalMedianError - accelerated.Bundle.FinalMedianError) < 1e-6, "Reprojection quality changed");
+        Check(reference.Points.Count == accelerated.Points.Count, "Reconstructed point count changed");
+        for (var index = 0; index < reference.Cameras.Count; index++)
+        {
+            var expected = reference.Cameras[index];
+            var actual = accelerated.Cameras[index];
+            Check((new V3(expected.Centre) - new V3(actual.Centre)).Length < 1e-5, "Camera position changed");
+            Check(Math.Abs(expected.FocalPixels - actual.FocalPixels) < 1e-4, "Focal length changed");
+            for (var element = 0; element < expected.Rotation.Length; element++)
+            {
+                Check(Math.Abs(expected.Rotation[element] - actual.Rotation[element]) < 1e-6, "Camera rotation changed");
+            }
+        }
+    }
+
+    private void Throws<T>(Action action) where T : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (T)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException($"Expected {typeof(T).Name}");
+    }
+
+    private void Check(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
+}

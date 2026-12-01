@@ -16,6 +16,7 @@ using Echo.Meshing;
 using Echo.Metadata;
 using Echo.Migrate;
 using Echo.Optimization;
+using Echo.Optimization.Accelerate;
 using Echo.Pipeline;
 using Echo.Projects;
 using Echo.Reconstruction;
@@ -49,7 +50,7 @@ services
     .AddMatching()
     .AddMeshing()
     .AddMetadata()
-    .AddOptimization()
+    .AddAccelerateOptimization()
     .AddPipeline()
     .AddProjects()
     .AddReconstruction()
@@ -99,6 +100,12 @@ if (args.Contains("--reconstruction", StringComparer.Ordinal))
     return provider.GetRequiredService<ReconstructionTests>().Run();
 }
 var scaleTests = new TestSuite();
+provider.GetRequiredService<BundleLinearSolverTests>().Run(scaleTests);
+if (args.Contains("--bundle-solver", StringComparer.Ordinal))
+{
+    return scaleTests.Finish();
+}
+
 if (args.Contains("--island-reuse", StringComparer.Ordinal))
 {
     provider.GetRequiredService<TextureIslandReuseTests>().Run(scaleTests);

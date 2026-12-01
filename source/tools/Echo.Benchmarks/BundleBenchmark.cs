@@ -81,6 +81,7 @@ public sealed class BundleBenchmark
             Console.WriteLine(json.Encode(new
             {
                 iteration,
+                solver = bundle.SolverImplementation,
                 seconds = watch.Elapsed.TotalSeconds,
                 allocatedBytes = allocated,
                 hash = files.Hash(scene),

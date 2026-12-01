@@ -74,7 +74,8 @@ public sealed class AlignmentStage : IPipelineStage
 
         var initial = context.Build("alignment-initial", new Dictionary<string, object?>
         {
-            ["algorithmVersion"] = 12,
+            ["algorithmVersion"] = 13,
+            ["bundleSolver"] = bundleAdjuster.SolverImplementation,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Alignment),
             ["pairUnits"] = pairUnits,
@@ -88,13 +89,14 @@ public sealed class AlignmentStage : IPipelineStage
             progress.Begin(AlignmentPhase.SaveInitial, "Saving initial cameras and sparse points…");
             fileOperations.AtomicData(Path.Combine(directory, "scene.json"), scene);
             WriteSparsePoints(directory, scene);
-        }, sources: pairUnits);
+        }, algorithmVersion: "echo-alignment-initial13-accelerate1", sources: pairUnits);
 
         var recoveryUnits = project.Settings.GuidedAlignmentPass ? RecoverPairs(context, pairUnits, loadedPairs, LoadPair, progress) : [];
         var hasSurveyPoints = project.Hints.Any(hint => hint.Enabled && hint.Type is "ground-control" or "survey-check");
         var alignment = context.Build(Name, new Dictionary<string, object?>
         {
-            ["algorithmVersion"] = hasSurveyPoints ? 10 : 9,
+            ["algorithmVersion"] = hasSurveyPoints ? 12 : 11,
+            ["bundleSolver"] = bundleAdjuster.SolverImplementation,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Alignment),
             ["initial"] = initial,
@@ -202,7 +204,7 @@ public sealed class AlignmentStage : IPipelineStage
             }
 
             progress.Report(new OperationProgress("Save alignment", "Cameras and sparse points saved.", 3, 3, "files"));
-        }, sources: [initial, .. recoveryUnits]);
+        }, algorithmVersion: "echo-0.1.0-bundle8-accelerate1", sources: [initial, .. recoveryUnits]);
         context.Publish(Name, alignment);
     }
 

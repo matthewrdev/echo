@@ -27,6 +27,7 @@
     <Project Path="source/engine/Echo.Meshing/Echo.Meshing.csproj" />
     <Project Path="source/engine/Echo.Metadata/Echo.Metadata.csproj" />
     <Project Path="source/engine/Echo.Optimization/Echo.Optimization.csproj" />
+    <Project Path="source/engine/Echo.Optimization.Accelerate/Echo.Optimization.Accelerate.csproj" />
     <Project Path="source/engine/Echo.Pipeline/Echo.Pipeline.csproj" />
     <Project Path="source/engine/Echo.Projects/Echo.Projects.csproj" />
     <Project Path="source/engine/Echo.Reconstruction/Echo.Reconstruction.csproj" />

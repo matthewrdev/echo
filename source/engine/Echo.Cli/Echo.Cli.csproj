@@ -10,6 +10,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
     <ProjectReference Include="../Echo.Compute.Metal/Echo.Compute.Metal.csproj" />
+    <ProjectReference Include="../Echo.Optimization.Accelerate/Echo.Optimization.Accelerate.csproj" />
     <ProjectReference Include="../Echo.Depth.Metal/Echo.Depth.Metal.csproj" />
     <ProjectReference Include="../Echo.Logging/Echo.Logging.csproj" />
     <ProjectReference Include="../Echo.Texturing.Metal/Echo.Texturing.Metal.csproj" />

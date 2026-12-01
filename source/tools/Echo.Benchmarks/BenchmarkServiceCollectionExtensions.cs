@@ -8,6 +8,7 @@ public static class BenchmarkServiceCollectionExtensions
     {
         services.AddSingleton<AlignmentBenchmark>();
         services.AddSingleton<BundleBenchmark>();
+        services.AddSingleton<BundleSolverBenchmark>();
         services.AddSingleton<CloudBenchmark>();
         services.AddSingleton<CloudComparison>();
         services.AddSingleton<CloudPublicationBenchmark>();

@@ -57,6 +57,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<MatchingMigrationTests>();
         services.AddSingleton<MatchingStorageTests>();
         services.AddSingleton<Matrix3InverterTests>();
+        services.AddSingleton<BundleLinearSolverTests>();
         services.AddSingleton<MeshQualityTests>();
         services.AddSingleton<MeshingOptimizationTests>();
         services.AddSingleton<MetadataTests>();

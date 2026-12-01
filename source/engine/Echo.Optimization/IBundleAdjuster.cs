@@ -4,6 +4,11 @@ namespace Echo.Optimization;
 
 public interface IBundleAdjuster
 {
+    string SolverImplementation
+    {
+        get;
+    }
+
     void Refine(ProjectData project,
         ReconstructionScene scene,
         IReadOnlyList<ImagePair> pairs,

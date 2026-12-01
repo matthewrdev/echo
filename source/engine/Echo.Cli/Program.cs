@@ -16,6 +16,7 @@ using Echo.Matching;
 using Echo.Meshing;
 using Echo.Metadata;
 using Echo.Optimization;
+using Echo.Optimization.Accelerate;
 using Echo.Pipeline;
 using Echo.Projects;
 using Echo.Reconstruction;
@@ -49,7 +50,7 @@ services
     .AddMatching()
     .AddMeshing()
     .AddMetadata()
-    .AddOptimization()
+    .AddAccelerateOptimization()
     .AddPipeline()
     .AddProjects()
     .AddReconstruction()

@@ -14,6 +14,7 @@ using Echo.Matching;
 using Echo.Meshing;
 using Echo.Metadata;
 using Echo.Optimization;
+using Echo.Optimization.Accelerate;
 using Echo.Pipeline;
 using Echo.Projects;
 using Echo.Reconstruction;
@@ -43,7 +44,7 @@ services
     .AddMatching()
     .AddMeshing()
     .AddMetadata()
-    .AddOptimization()
+    .AddAccelerateOptimization()
     .AddPipeline()
     .AddProjects()
     .AddReconstruction()
@@ -55,6 +56,11 @@ services
     .AddTexturing()
     .AddMetalTexturing()
     .AddBenchmarks();
+
+if (args.Contains("--managed-bundle", StringComparer.Ordinal))
+{
+    services.AddSingleton<IBundleLinearSolver, ManagedBundleLinearSolver>();
+}
 
 using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
 
@@ -117,6 +123,10 @@ if (args.FirstOrDefault() == "pairs")
 if (args.FirstOrDefault() == "bundle")
 {
     return provider.GetRequiredService<BundleBenchmark>().Run();
+}
+if (args.FirstOrDefault() == "bundle-solver")
+{
+    return provider.GetRequiredService<BundleSolverBenchmark>().Run();
 }
 if (args.FirstOrDefault() == "features")
 {
