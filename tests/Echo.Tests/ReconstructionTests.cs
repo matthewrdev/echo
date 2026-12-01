@@ -882,9 +882,9 @@ public sealed class ReconstructionTests
                 var restored = processor.Execute(store, "export", default);
                 Check(restored.Artifacts["mesh"] == closed.Artifacts["mesh"], "Restoring closure reuses the correct hull checkpoint");
             });
-            tests.Run("Island trimming edits reuse fusion and rebuild the completed mesh and downstream artifacts", () =>
+            tests.Run("New runs enforce main-surface cleanup despite legacy island choices", () =>
             {
-                foreach (var mode in new[] { IslandTrimMode.Small, IslandTrimMode.Main })
+                foreach (var mode in new[] { IslandTrimMode.Off, IslandTrimMode.Small, IslandTrimMode.Main })
                 {
                     var before = store.GetRun();
                     store.Edit(p => p.Settings.MeshIslandMode = mode);
@@ -896,13 +896,14 @@ public sealed class ReconstructionTests
 
                     foreach (var stage in new[] { "mesh", "texture", "export" })
                     {
-                        Check(changed.Artifacts[stage] != before.Artifacts[stage], "Island trimming rebuilds " + stage);
+                        Check(changed.Artifacts[stage] == before.Artifacts[stage], "Legacy island choices retain main-surface " + stage);
                     }
 
                     using var report = JsonDocument.Parse(File.ReadAllText(store.PathFor(changed.Artifacts["mesh"] + "/mesh.report.json")));
                     var trimming = report.RootElement.GetProperty("islandTrimming");
-                    Check(trimming.GetProperty("mode").GetString() == mode.ToString().ToLowerInvariant() && trimming.GetProperty("inputComponents").GetInt32() > 0,
-                        "Mesh reports the requested post-completion trimming pass");
+                    Check(trimming.GetProperty("mode").GetString() == "main" && trimming.GetProperty("inputComponents").GetInt32() > 0,
+                        "Mesh reports the enforced post-completion trimming pass");
+                    Check(changed.Snapshot.Settings.MeshIslandMode == IslandTrimMode.Main, "The run records its effective policy");
                 }
 
                 var previous = store.GetRun();
@@ -950,7 +951,7 @@ public sealed class ReconstructionTests
                 store.Edit(p => p.Settings.FusionIslandMode = IslandTrimMode.Main);
                 var trimmed = processor.Execute(store, "export", default);
                 Check(trimmed.Artifacts["cloud"] == before.Artifacts["cloud"], "Early island cleanup reuses the dense cloud");
-                Check(trimmed.Artifacts["fusion"] != before.Artifacts["fusion"] && trimmed.Artifacts["mesh"] != before.Artifacts["mesh"], "Early cleanup rebuilds fusion and meshing");
+                Check(trimmed.Artifacts["fusion"] == before.Artifacts["fusion"] && trimmed.Artifacts["mesh"] == before.Artifacts["mesh"], "Main-region cleanup is already enforced");
                 using var report = JsonDocument.Parse(File.ReadAllText(store.PathFor(trimmed.Artifacts["fusion"] + "/fusion.report.json")));
                 Check(report.RootElement.GetProperty("islandTrimming").GetProperty("mode").GetString() == "main", "Early cleanup is recorded in the fusion artifact");
                 store.Edit(p => p.Settings.TextureSuppressSky = true);

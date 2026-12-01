@@ -29,7 +29,7 @@ public sealed class RunScriptingTests
                 store.Init("Run settings test");
                 var before = store.Load();
                 var settingsPath = Path.Combine(scratch.FullName, "settings.json");
-                files.AtomicJson(settingsPath, new Settings { FeatureWidth = 500 });
+                files.AtomicJson(settingsPath, new Settings { FeatureWidth = 500, FusionIslandMode = IslandTrimMode.Off, MeshIslandMode = IslandTrimMode.Small });
 
                 // A project without images fails source validation after saving the run snapshot.
                 var result = application.Run(["--project", store.Root, "run", "start", "--target", "features",
@@ -41,6 +41,11 @@ public sealed class RunScriptingTests
                 if (!savedRunSettings || !keptProjectSettings)
                 {
                     throw new InvalidOperationException("Expected the settings override to affect only the run snapshot.");
+                }
+
+                if (run.Snapshot.Settings.FusionIslandMode != IslandTrimMode.Main || run.Snapshot.Settings.MeshIslandMode != IslandTrimMode.Main)
+                {
+                    throw new InvalidOperationException("A settings file must not disable main-region cleanup on a new run.");
                 }
 
                 var resume = application.Run(["--project", store.Root, "run", "resume", run.Id, "--settings", settingsPath]);

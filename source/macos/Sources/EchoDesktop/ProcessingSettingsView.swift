@@ -56,7 +56,11 @@ struct ProcessingSettingsView: View {
                 }
             }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .onAppear { if let settings = workspace.inspection?.project.settings { draft = settings } }
+        .onAppear {
+            if let settings = workspace.inspection?.project.settings { draft = settings }
+            draft.fusionIslandMode = .main
+            draft.meshIslandMode = .main
+        }
     }
 
     private func sectionButton(_ title: String, stage item: PipelineStage?) -> some View {

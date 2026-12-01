@@ -205,19 +205,9 @@ struct StageSettingsEditor: View {
                 .font(.caption).foregroundStyle(.secondary)
             case .fusion:
                 FusionSettingsEditor(settings: $settings)
-                Picker("Trim islands before meshing", selection: $settings.fusionIslandMode) {
-                    Text("Off").tag(IslandTrimMode.off)
-                    Text("Remove small regions").tag(IslandTrimMode.small)
-                    Text("Keep main region only").tag(IslandTrimMode.main)
-                }
-                if settings.fusionIslandMode == .small {
-                    DecimalSettingSlider(
-                        title: "Minimum region size (% of main region)",
-                        value: $settings.fusionIslandMinimumSizePercent,
-                        range: 0...100, step: 0.01)
-                }
+                Label("Keep main region only · Always on", systemImage: "checkmark.circle.fill")
                 Text(
-                    "Removes disconnected observed volume before mesh extraction and hole closing. Region size uses the number of fusion samples. Main region only can also remove real detached objects. Nearby fragments joined by the fusion band may remain; Mesh island trimming can clean up later."
+                    "New runs remove disconnected volume before mesh extraction and hole closing. Only the largest region remains, including when an older project saved a different setting. This also removes detached objects. Mesh cleanup removes remaining disconnected surfaces."
                 ).font(.caption).foregroundStyle(.secondary)
             case .mesh:
                 Toggle("Infer missing surfaces", isOn: $settings.meshCompleteSurface)
@@ -250,18 +240,9 @@ struct StageSettingsEditor: View {
                 Text(
                     "Reduces the reconstructed surface while preserving shape and boundaries. Flat areas use fewer triangles; complex areas retain more. Changing this budget reuses fusion. Topology may prevent reaching very low budgets."
                 ).foregroundStyle(.secondary)
-                Picker("Island trimming", selection: $settings.meshIslandMode) {
-                    Text("Off").tag(IslandTrimMode.off)
-                    Text("Remove small islands").tag(IslandTrimMode.small)
-                    Text("Keep main surface only").tag(IslandTrimMode.main)
-                }
-                if settings.meshIslandMode == .small {
-                    DecimalSettingSlider(
-                        title: "Minimum island area (% of main surface)",
-                        value: $settings.meshIslandMinimumAreaPercent, range: 0...100, step: 0.01)
-                }
+                Label("Keep main surface only · Always on", systemImage: "checkmark.circle.fill")
                 Text(
-                    "Runs after hole closing. Small islands are measured by surface area, independent of triangle density. Main surface only removes every disconnected patch, including detached rocks. Connected protrusions are retained. Changing this setting rebuilds Mesh, Texture and Export."
+                    "New runs keep the largest connected surface after hole closing, removing disconnected patches and detached rocks. Connected protrusions remain."
                 ).font(.caption).foregroundStyle(.secondary)
             case .texture:
                 Toggle("Reuse similar islands", isOn: $settings.textureReuseIslands)
