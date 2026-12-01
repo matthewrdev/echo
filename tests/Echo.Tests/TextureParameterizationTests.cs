@@ -21,6 +21,54 @@ public sealed class TextureParameterizationTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Sparse UV solves preserve boundary values when constraints and scratch sizes change", () =>
+        {
+            var system = new TextureLinearSystem(0);
+            foreach (var size in new[] { 9, 4, 12 })
+            {
+                system.Reset(size);
+                for (var row = 0; row < size; row++)
+                {
+                    system.Add(row, row, 2);
+                    if (row > 0)
+                    {
+                        system.Add(row, row - 1, -1);
+                    }
+
+                    if (row + 1 < size)
+                    {
+                        system.Add(row, row + 1, -1);
+                    }
+
+                    system.Add(row, (row + 2) % size, 3);
+                    system.Add(row, (row + 2) % size, -3);
+                }
+
+                foreach (var start in new[] { 0, 1, 0 })
+                {
+                    var constraints = new Dictionary<int, double> { [start] = start, [size - 1] = size - 1 };
+                    if (start == 1)
+                    {
+                        constraints[0] = 0;
+                    }
+
+                    var solution = system.Solve(constraints, default);
+                    Check(solution != null, "The constrained chain must solve");
+                    for (var row = 0; row < size; row++)
+                    {
+                        Check(Math.Abs(solution![row] - row) < 1e-9, "Interior coordinates interpolate the pinned endpoints");
+                    }
+
+                    foreach (var entry in constraints)
+                    {
+                        Check(solution![entry.Key] == entry.Value, "Pinned coordinates stay exact");
+                    }
+                }
+
+                var pinned = Enumerable.Range(0, size).ToDictionary(row => row, row => (double)row);
+                Check(system.Solve(pinned, default)!.SequenceEqual(pinned.Values), "A fully constrained chart retains every coordinate");
+            }
+        });
         tests.Run("Conformal charts unwrap a deeply curved strip without camera or local-normal seams", () =>
         {
             var mesh = Strip(48, 4, 1);

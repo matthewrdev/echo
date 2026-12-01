@@ -14,10 +14,12 @@ internal sealed class TextureLinearSystem
     private int[] rowOffsets = new int[1];
     private double[] diagonalValues = [];
     private bool[] fixedRowFlags = [];
+    private int[] freeRowIndices = [];
     private double[] residualValues = [];
     private double[] directionValues = [];
     private double[] productValues = [];
     private int count;
+    private int freeRowCount;
 
     public TextureLinearSystem(int size)
     {
@@ -43,6 +45,7 @@ internal sealed class TextureLinearSystem
             rowOffsets = new int[size + 1];
             diagonalValues = new double[size];
             fixedRowFlags = new bool[size];
+            freeRowIndices = new int[size];
             residualValues = new double[size];
             directionValues = new double[size];
             productValues = new double[size];
@@ -70,6 +73,7 @@ internal sealed class TextureLinearSystem
         }
 
         var entries = 0;
+        freeRowCount = 0;
         for (var row = 0; row < count; row++)
         {
             var required = entries + rows[row].Count;
@@ -82,6 +86,14 @@ internal sealed class TextureLinearSystem
 
             foreach (var entry in rows[row])
             {
+                // Conformal assembly includes exact zeros (including cancelled
+                // coefficients). Keep nonzero order, but do not multiply zeros
+                // on every conjugate-gradient iteration.
+                if (entry.Value == 0)
+                {
+                    continue;
+                }
+
                 columnIndices[entries] = entry.Key;
                 coefficientValues[entries++] = entry.Value;
             }
@@ -92,6 +104,11 @@ internal sealed class TextureLinearSystem
                 return null;
             }
 
+            if (!fixedRows[row])
+            {
+                freeRowIndices[freeRowCount++] = row;
+            }
+
             rowOffsets[row + 1] = entries;
         }
 
@@ -100,15 +117,12 @@ internal sealed class TextureLinearSystem
         var product = productValues;
         residual.AsSpan(0, count).Clear();
         direction.AsSpan(0, count).Clear();
+        product.AsSpan(0, count).Clear();
         Multiply(solution, product);
         var energy = 0.0;
-        for (var row = 0; row < count; row++)
+        for (var index = 0; index < freeRowCount; index++)
         {
-            if (fixedRows[row])
-            {
-                continue;
-            }
-
+            var row = freeRowIndices[index];
             residual[row] = -product[row];
             direction[row] = residual[row] / diagonal[row];
             energy += residual[row] * direction[row];
@@ -127,25 +141,21 @@ internal sealed class TextureLinearSystem
         {
             Multiply(warm, product);
             var warmEnergy = 0.0;
-            for (var row = 0; row < count; row++)
+            for (var index = 0; index < freeRowCount; index++)
             {
-                if (!fixedRows[row])
-                {
-                    warmEnergy += product[row] * product[row] / diagonal[row];
-                }
+                var row = freeRowIndices[index];
+                warmEnergy += product[row] * product[row] / diagonal[row];
             }
 
             if (double.IsFinite(warmEnergy) && warmEnergy < energy * .5)
             {
                 solution = warm;
                 energy = warmEnergy;
-                for (var row = 0; row < count; row++)
+                for (var index = 0; index < freeRowCount; index++)
                 {
-                    if (!fixedRows[row])
-                    {
-                        residual[row] = -product[row];
-                        direction[row] = residual[row] / diagonal[row];
-                    }
+                    var row = freeRowIndices[index];
+                    residual[row] = -product[row];
+                    direction[row] = residual[row] / diagonal[row];
                 }
             }
         }
@@ -160,8 +170,9 @@ internal sealed class TextureLinearSystem
 
             Multiply(direction, product);
             var denominator = 0.0;
-            for (var row = 0; row < count; row++)
+            for (var index = 0; index < freeRowCount; index++)
             {
+                var row = freeRowIndices[index];
                 denominator += direction[row] * product[row];
             }
 
@@ -172,25 +183,19 @@ internal sealed class TextureLinearSystem
 
             var step = energy / denominator;
             var nextEnergy = 0.0;
-            for (var row = 0; row < count; row++)
+            for (var index = 0; index < freeRowCount; index++)
             {
-                if (fixedRows[row])
-                {
-                    continue;
-                }
-
+                var row = freeRowIndices[index];
                 solution[row] += step * direction[row];
                 residual[row] -= step * product[row];
                 nextEnergy += residual[row] * residual[row] / diagonal[row];
             }
 
             var beta = nextEnergy / energy;
-            for (var row = 0; row < count; row++)
+            for (var index = 0; index < freeRowCount; index++)
             {
-                if (!fixedRows[row])
-                {
-                    direction[row] = residual[row] / diagonal[row] + beta * direction[row];
-                }
+                var row = freeRowIndices[index];
+                direction[row] = residual[row] / diagonal[row] + beta * direction[row];
             }
 
             energy = nextEnergy;
@@ -204,16 +209,14 @@ internal sealed class TextureLinearSystem
         var offsets = rowOffsets;
         var indices = columnIndices;
         var values = coefficientValues;
-        for (var row = 0; row < count; row++)
+        for (var index = 0; index < freeRowCount; index++)
         {
+            var row = freeRowIndices[index];
             var sum = 0.0;
-            if (!fixedRowFlags[row])
+            var end = offsets[row + 1];
+            for (var entry = offsets[row]; entry < end; entry++)
             {
-                var end = offsets[row + 1];
-                for (var entry = offsets[row]; entry < end; entry++)
-                {
-                    sum += values[entry] * vector[indices[entry]];
-                }
+                sum += values[entry] * vector[indices[entry]];
             }
 
             result[row] = sum;
