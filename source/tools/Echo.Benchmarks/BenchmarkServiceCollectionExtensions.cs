@@ -7,6 +7,7 @@ public static class BenchmarkServiceCollectionExtensions
     public static IServiceCollection AddBenchmarks(this IServiceCollection services)
     {
         services.AddSingleton<AlignmentBenchmark>();
+        services.AddSingleton<TextureChartBenchmark>();
         services.AddSingleton<BundleBenchmark>();
         services.AddSingleton<BundleSolverBenchmark>();
         services.AddSingleton<CloudBenchmark>();

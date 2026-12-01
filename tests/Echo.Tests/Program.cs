@@ -95,6 +95,15 @@ if (referenceAssetsIndex >= 0)
     provider.GetRequiredService<ReferenceDatasetTests>().Run(referenceTests, assetsRoot);
     return referenceTests.Finish();
 }
+if (args.Contains("--texture-charts", StringComparer.Ordinal))
+{
+    var chartTests = new TestSuite();
+    provider.GetRequiredService<TextureChartDiagnosticTests>().Run(chartTests);
+    provider.GetRequiredService<TextureCompletionBudgetTests>().Run(chartTests);
+    provider.GetRequiredService<TextureParameterizationTests>().Run(chartTests);
+    return chartTests.Finish();
+}
+
 if (args.Contains("--reconstruction", StringComparer.Ordinal))
 {
     return provider.GetRequiredService<ReconstructionTests>().Run();
@@ -214,6 +223,7 @@ if (args.Contains("--texture", StringComparer.Ordinal))
     provider.GetRequiredService<TextureRestorationTests>().Run(scaleTests);
     provider.GetRequiredService<TexturePriorityTests>().Run(scaleTests);
     provider.GetRequiredService<TextureCompletionBudgetTests>().Run(scaleTests);
+    provider.GetRequiredService<TextureChartDiagnosticTests>().Run(scaleTests);
     provider.GetRequiredService<TextureIslandReuseTests>().Run(scaleTests);
     provider.GetRequiredService<TexturePriorityPipelineTests>().Run(scaleTests);
     provider.GetRequiredService<TexturePackingTests>().Run(scaleTests, args.Contains("--require-metal", StringComparer.Ordinal));
@@ -335,6 +345,7 @@ provider.GetRequiredService<TexturePackingTests>().Run(scaleTests);
 provider.GetRequiredService<TextureRestorationTests>().Run(scaleTests);
 provider.GetRequiredService<TexturePriorityTests>().Run(scaleTests);
 provider.GetRequiredService<TextureCompletionBudgetTests>().Run(scaleTests);
+provider.GetRequiredService<TextureChartDiagnosticTests>().Run(scaleTests);
 provider.GetRequiredService<TextureIslandReuseTests>().Run(scaleTests);
 provider.GetRequiredService<TexturePriorityPipelineTests>().Run(scaleTests);
 provider.GetRequiredService<ComputeContractTests>().Run(scaleTests);

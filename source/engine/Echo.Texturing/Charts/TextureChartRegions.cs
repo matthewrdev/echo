@@ -5,7 +5,7 @@ namespace Echo.Texturing.Charts;
 internal static class TextureChartRegions
 {
     public static List<List<int>> Build(TextureChartGeometry geometry, int maximumFaces, double angle,
-        IReadOnlyList<int>? materials, CancellationToken cancellation)
+        IReadOnlyList<int>? materials, CancellationToken cancellation, TextureChartDiagnostics? diagnostics = null)
     {
         var owner = new int[geometry.Surface.Faces.Count];
         Array.Fill(owner, -1);
@@ -19,8 +19,12 @@ internal static class TextureChartRegions
                 continue;
             }
 
-            var region = Grow(geometry, owner, regions.Count, seed, maximumFaces, angle, materials, cancellation);
+            var region = Grow(geometry, owner, regions.Count, seed, maximumFaces, angle, materials, cancellation, diagnostics);
             regions.Add(region);
+            if (diagnostics != null && region.Count == maximumFaces)
+            {
+                diagnostics.FaceLimitedRegions++;
+            }
         }
 
         MergeSmall(geometry, regions, owner, maximumFaces, materials, cancellation);
@@ -28,7 +32,7 @@ internal static class TextureChartRegions
     }
 
     private static List<int> Grow(TextureChartGeometry geometry, int[] owner, int id, int seed,
-        int maximumFaces, double angle, IReadOnlyList<int>? materials, CancellationToken cancellation)
+        int maximumFaces, double angle, IReadOnlyList<int>? materials, CancellationToken cancellation, TextureChartDiagnostics? diagnostics = null)
     {
         var region = new List<int>();
         var vertices = new HashSet<int>();
@@ -46,6 +50,11 @@ internal static class TextureChartRegions
 
             if (region.Count > 0 && !CanAppend(geometry, face, vertices, owner, id))
             {
+                if (diagnostics != null)
+                {
+                    diagnostics.TopologyRejectedCandidates++;
+                }
+
                 continue;
             }
 

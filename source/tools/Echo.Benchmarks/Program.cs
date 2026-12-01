@@ -64,6 +64,10 @@ if (args.Contains("--managed-bundle", StringComparer.Ordinal))
 
 using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true });
 
+if (args.FirstOrDefault() == "texture-charts")
+{
+    return provider.GetRequiredService<TextureChartBenchmark>().Run(args[1..]);
+}
 if (args.FirstOrDefault() == "simplification")
 {
     return provider.GetRequiredService<SimplificationBenchmark>().Run(args[1..]);

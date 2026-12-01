@@ -10,7 +10,7 @@ internal static class TextureChartMerger
 {
     public static List<TexturePatch> Merge(TextureChartGeometry geometry, List<TexturePatch> patches, int maximumFaces,
         IReadOnlyList<int>? materials, CancellationToken cancellation, Action<string>? progress, IComputeService? compute = null,
-        ComputeBackend backend = ComputeBackend.Auto, IPerformanceTrace? trace = null, bool compactAtlas = false)
+        ComputeBackend backend = ComputeBackend.Auto, IPerformanceTrace? trace = null, bool compactAtlas = false, TextureChartDiagnostics? diagnostics = null)
     {
         var owner = new int[geometry.Surface.Faces.Count];
         for (var index = 0; index < patches.Count; index++)
@@ -84,17 +84,17 @@ internal static class TextureChartMerger
                     var started = Stopwatch.GetTimestamp();
                     var coordinates = TextureConformalMap.Solve(chart, cancellation, compute, backend, scratch);
                     var solved = Stopwatch.GetTimestamp();
-                    var accepted = coordinates != null && TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas);
+                    var accepted = TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas, diagnostics, "merge", "conformal");
                     if (!accepted)
                     {
                         coordinates = TexturePlanarMap.Solve(chart, cancellation);
-                        accepted = coordinates != null && TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas);
+                        accepted = TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas, diagnostics, "merge", "planar");
                     }
 
                     if (!accepted && faces.Count <= 64)
                     {
                         coordinates = TextureHarmonicMap.Solve(chart, cancellation, compute, backend);
-                        accepted = coordinates != null && TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas);
+                        accepted = TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas, diagnostics, "merge", "harmonic");
                     }
 
                     solveTicks += solved - started;

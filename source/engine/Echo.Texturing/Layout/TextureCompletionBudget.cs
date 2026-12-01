@@ -38,7 +38,7 @@ internal static class TextureCompletionBudget
             }
             else
             {
-                photographedArea += area;
+                photographedArea += Area(patch, inferredFaces);
             }
         }
 
@@ -68,11 +68,17 @@ internal static class TextureCompletionBudget
         return inferred.Count;
     }
 
-    private static double Area(TexturePatch patch)
+    private static double Area(TexturePatch patch, IReadOnlyList<bool>? excludeInferred = null)
     {
         var area = 0d;
-        foreach (var triangle in patch.Triangles)
+        for (var index = 0; index < patch.Triangles.Count; index++)
         {
+            if (excludeInferred?[patch.Faces[index]] == true)
+            {
+                continue;
+            }
+
+            var triangle = patch.Triangles[index];
             var a = patch.Coordinates[triangle[0]];
             var b = patch.Coordinates[triangle[1]];
             var c = patch.Coordinates[triangle[2]];

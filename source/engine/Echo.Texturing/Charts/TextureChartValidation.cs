@@ -2,11 +2,26 @@ namespace Echo.Texturing.Charts;
 
 internal static class TextureChartValidation
 {
-    public static bool Accept(TextureChartMesh chart, double[] coordinates, CancellationToken cancellation, bool compactAtlas = false)
+    public static bool Accept(TextureChartMesh chart, double[]? coordinates, CancellationToken cancellation,
+        bool compactAtlas = false, TextureChartDiagnostics? diagnostics = null, string phase = "unwrap", string method = "conformal")
     {
-        if (coordinates.Any(value => !double.IsFinite(value)) || chart.Boundary.Length < 3)
+        var failure = coordinates == null
+            ? chart.Boundary.Length < 3 ? TextureChartFailure.Topology : TextureChartFailure.Solver
+            : Evaluate(chart, coordinates, cancellation, compactAtlas);
+        diagnostics?.Record(phase, method, failure, chart.Triangles.Count);
+        return failure == TextureChartFailure.None;
+    }
+
+    private static TextureChartFailure Evaluate(TextureChartMesh chart, double[] coordinates, CancellationToken cancellation, bool compactAtlas = false)
+    {
+        if (chart.Boundary.Length < 3)
         {
-            return false;
+            return TextureChartFailure.Topology;
+        }
+
+        if (coordinates.Any(value => !double.IsFinite(value)))
+        {
+            return TextureChartFailure.NonFinite;
         }
 
         var area = 0.0;
@@ -15,7 +30,7 @@ internal static class TextureChartValidation
             var determinant = Cross(coordinates, triangle[0], triangle[1], triangle[2]);
             if (!(determinant > 0))
             {
-                return false;
+                return TextureChartFailure.Foldover;
             }
 
             area += determinant * .5;
@@ -23,7 +38,7 @@ internal static class TextureChartValidation
 
         if (!(chart.Area > 0) || !double.IsFinite(area))
         {
-            return false;
+            return TextureChartFailure.DegenerateGeometry;
         }
         // Equal total surface and UV areas give density a consistent world-space
         // meaning. Stretch tests then bound both anisotropy and local scale.
@@ -51,7 +66,7 @@ internal static class TextureChartValidation
             var doubledArea = edge.Cross(other).Length;
             if (!(length > 0) || !(doubledArea > 0))
             {
-                return false;
+                return TextureChartFailure.DegenerateGeometry;
             }
 
             var x = edge.Dot(other) / length;
@@ -66,7 +81,7 @@ internal static class TextureChartValidation
             var minimum = determinant / maximum;
             if (!double.IsFinite(maximum) || !(minimum > 0))
             {
-                return false;
+                return TextureChartFailure.NonFinite;
             }
 
             var severeStretch = minimum < .1 || maximum > 10 || maximum > minimum * 16;
@@ -85,11 +100,11 @@ internal static class TextureChartValidation
             var excessiveSevereStretch = Math.Max(severelyDistortedArea, severelyDistortedUvArea) > severeLimit;
             if (excessiveSevereStretch || distortedArea > appreciableLimit)
             {
-                return false;
+                return excessiveSevereStretch ? TextureChartFailure.SevereDistortion : TextureChartFailure.Distortion;
             }
         }
 
-        return HasSimpleBoundary(chart, coordinates, cancellation);
+        return HasSimpleBoundary(chart, coordinates, cancellation) ? TextureChartFailure.None : TextureChartFailure.BoundaryOverlap;
     }
 
     public static bool HasSimpleBoundary(TextureChartMesh chart, double[] coordinates, CancellationToken cancellation)
