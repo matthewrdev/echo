@@ -21,6 +21,7 @@ internal static class ExternalCameraEstimator
         var inliers = new List<RegistrationMatch>();
         var random = new Random(2419);
         var sample = new RegistrationMatch[6];
+        var workspace = new CameraNullspaceWorkspace(12);
         var limit = controls ? 256 : 8192;
         for (var attempt = -1; attempt < limit; attempt++)
         {
@@ -31,25 +32,25 @@ internal static class ExternalCameraEstimator
                 Sample(matches, pool, random, sample);
             }
 
-            var pose = Fit(photo, attempt < 0 ? matches : sample, focalPixels);
+            var pose = Fit(photo, attempt < 0 ? matches : sample, focalPixels, workspace);
             if (pose == null)
             {
                 continue;
             }
 
-            var agreeing = Agreeing(photo, pose, matches, threshold);
-            if (agreeing.Count <= inliers.Count)
+            var agreeingCount = CountAgreeing(photo, pose, matches, threshold);
+            if (agreeingCount <= inliers.Count)
             {
                 continue;
             }
 
             best = pose;
-            inliers = agreeing;
-            var fraction = (double)agreeing.Count / matches.Count;
+            inliers = Agreeing(photo, pose, matches, threshold);
+            var fraction = (double)agreeingCount / matches.Count;
             var miss = Math.Clamp(1 - Math.Pow(fraction, 6), 1e-12, 1 - 1e-12);
             var required = Math.Ceiling(Math.Log(.001) / Math.Log(miss));
             limit = Math.Min(limit, (int)Math.Clamp(required, Math.Min(96, limit), limit));
-            if (agreeing.Count == matches.Count)
+            if (agreeingCount == matches.Count)
             {
                 break;
             }
@@ -120,7 +121,24 @@ internal static class ExternalCameraEstimator
         return matches.Where(match => Error(projection, match) < threshold).ToList();
     }
 
-    private static CameraPose? Fit(Photo photo, IReadOnlyList<RegistrationMatch> matches, double? focalPixels)
+    private static int CountAgreeing(Photo photo, CameraPose pose,
+        IReadOnlyList<RegistrationMatch> matches, double threshold)
+    {
+        var projection = new CameraProjector(photo, pose);
+        var count = 0;
+        foreach (var match in matches)
+        {
+            if (Error(projection, match) < threshold)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    internal static CameraPose? Fit(Photo photo, IReadOnlyList<RegistrationMatch> matches, double? focalPixels,
+        CameraNullspaceWorkspace workspace)
     {
         var mean = matches.Aggregate(default(V3), (sum, point) => sum + point.Position) / matches.Count;
         var scale = matches.Average(point => (point.Position - mean).Length);
@@ -130,7 +148,8 @@ internal static class ExternalCameraEstimator
         }
 
         var imageScale = focalPixels ?? photo.Width;
-        var design = DenseMatrix.Create(matches.Count * 2, 12, 0);
+        workspace.Reset(matches.Count);
+        Span<double> equation = stackalloc double[12];
         Span<double> coordinates = stackalloc double[4];
         coordinates[3] = 1;
         for (var i = 0; i < matches.Count; i++)
@@ -141,17 +160,26 @@ internal static class ExternalCameraEstimator
             coordinates[2] = point.Z;
             var x = (matches[i].Pixel[0] - photo.Width * .5) / imageScale;
             var y = (matches[i].Pixel[1] - photo.Height * .5) / imageScale;
+            equation.Clear();
             for (var j = 0; j < coordinates.Length; j++)
             {
-                design[i * 2, j] = coordinates[j];
-                design[i * 2 + 1, 4 + j] = coordinates[j];
-                design[i * 2, 8 + j] = -x * coordinates[j];
-                design[i * 2 + 1, 8 + j] = -y * coordinates[j];
+                equation[j] = coordinates[j];
+                equation[8 + j] = -x * coordinates[j];
             }
+
+            workspace.AddEquation(equation);
+            equation.Clear();
+            for (var j = 0; j < coordinates.Length; j++)
+            {
+                equation[4 + j] = coordinates[j];
+                equation[8 + j] = -y * coordinates[j];
+            }
+
+            workspace.AddEquation(equation);
         }
 
-        var svd = design.Svd(true);
-        if (svd.S[10] < svd.S[0] * 1e-9)
+        var coefficients = workspace.Solve();
+        if (workspace.SingularValues[10] < workspace.SingularValues[0] * 1e-9)
         {
             if (focalPixels == null)
             {
@@ -169,7 +197,6 @@ internal static class ExternalCameraEstimator
             return pose;
         }
 
-        var coefficients = svd.VT.Row(11);
         var xAxis = new V3(coefficients[0], coefficients[1], coefficients[2]);
         var yAxis = new V3(coefficients[4], coefficients[5], coefficients[6]);
         var zAxis = new V3(coefficients[8], coefficients[9], coefficients[10]);
@@ -204,13 +231,17 @@ internal static class ExternalCameraEstimator
         var current = start;
         var cost = Cost(photo, current, matches, threshold);
         var count = fixedFocal ? 6 : 7;
+        var normal = DenseMatrix.Create(count, count, 0);
+        var right = DenseVector.Create(count, 0);
+        Span<double> jx = stackalloc double[7];
+        Span<double> jy = stackalloc double[7];
         for (var iteration = 0; iteration < 16; iteration++)
         {
-            var normal = DenseMatrix.Create(count, count, 0);
-            var right = DenseVector.Create(count, 0);
+            normal.Clear();
+            right.Clear();
             foreach (var match in matches)
             {
-                var relative = new V3((rotation * DenseVector.OfArray((match.Position - origin).Array)).ToArray());
+                var relative = Transform(rotation, match.Position - origin);
                 var position = relative + offset;
                 if (position.Z <= 1e-8)
                 {
@@ -225,8 +256,20 @@ internal static class ExternalCameraEstimator
                 var dy = new V3(0, focal / position.Z, -y / position.Z);
                 var ax = relative.Cross(dx);
                 var ay = relative.Cross(dy);
-                double[] jx = [ax.X, ax.Y, ax.Z, dx.X, dx.Y, dx.Z, x];
-                double[] jy = [ay.X, ay.Y, ay.Z, dy.X, dy.Y, dy.Z, y];
+                jx[0] = ax.X;
+                jx[1] = ax.Y;
+                jx[2] = ax.Z;
+                jx[3] = dx.X;
+                jx[4] = dx.Y;
+                jx[5] = dx.Z;
+                jx[6] = x;
+                jy[0] = ay.X;
+                jy[1] = ay.Y;
+                jy[2] = ay.Z;
+                jy[3] = dy.X;
+                jy[4] = dy.Y;
+                jy[5] = dy.Z;
+                jy[6] = y;
                 var weight = Math.Min(1, threshold / Math.Max(1e-8, Math.Sqrt(residualX * residualX + residualY * residualY)));
                 for (var row = 0; row < count; row++)
                 {
@@ -266,6 +309,15 @@ internal static class ExternalCameraEstimator
         }
 
         return current;
+    }
+
+    private static V3 Transform(Matrix<double> rotation, V3 point)
+    {
+        // Retain the matrix-vector product's accumulation order.
+        return new V3(
+            rotation[0, 0] * point.X + rotation[0, 1] * point.Y + rotation[0, 2] * point.Z,
+            rotation[1, 0] * point.X + rotation[1, 1] * point.Y + rotation[1, 2] * point.Z,
+            rotation[2, 0] * point.X + rotation[2, 1] * point.Y + rotation[2, 2] * point.Z);
     }
 
     private static double Cost(Photo photo, CameraPose pose, IReadOnlyList<RegistrationMatch> matches, double threshold)

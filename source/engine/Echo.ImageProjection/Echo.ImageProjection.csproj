@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Echo.Tests" />
     <ProjectReference Include="../Echo.Features/Echo.Features.csproj" />
     <ProjectReference Include="../Echo.Imaging/Echo.Imaging.csproj" />
     <ProjectReference Include="../Echo.Infrastructure/Echo.Infrastructure.csproj" />

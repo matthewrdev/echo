@@ -16,6 +16,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<AlignmentVerificationTests>();
         services.AddSingleton<FundamentalMatrixEstimatorTests>();
         services.AddSingleton<CameraRegistrationTests>();
+        services.AddSingleton<ProcessingAllocationTests>();
         services.AddSingleton<EpipolarReductionTests>();
         services.AddSingleton<ArtifactStorageTests>();
         services.AddSingleton<CommandHelpTests>();
