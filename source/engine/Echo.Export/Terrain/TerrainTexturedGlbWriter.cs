@@ -55,13 +55,31 @@ internal sealed class TerrainTexturedGlbWriter
             });
             var material = materials.Count;
             var imageView = AddView(surface.Image.Length, null, writer => writer.Write(surface.Image));
-            images.Add(new { name = surface.Name, bufferView = imageView, mimeType = "image/jpeg" });
-            textures.Add(new { source = material, sampler = 0 });
+            images.Add(new
+            {
+                name = surface.Name,
+                bufferView = imageView,
+                mimeType = "image/jpeg"
+            });
+            textures.Add(new
+            {
+                source = material,
+                sampler = 0
+            });
             materials.Add(new
             {
                 name = surface.Name,
                 doubleSided = true,
-                pbrMetallicRoughness = new { metallicFactor = 0, roughnessFactor = 1, baseColorTexture = new { index = material, texCoord = surface.TextureCoordinate } }
+                pbrMetallicRoughness = new
+                {
+                    metallicFactor = 0,
+                    roughnessFactor = 1,
+                    baseColorTexture = new
+                    {
+                        index = material,
+                        texCoord = surface.TextureCoordinate
+                    }
+                }
             });
             var attributes = new Dictionary<string, int> { ["POSITION"] = positions, ["NORMAL"] = normals, ["TEXCOORD_0"] = terrainUv };
             if (surface.TextureCoordinate == 1)
@@ -69,7 +87,12 @@ internal sealed class TerrainTexturedGlbWriter
                 attributes["TEXCOORD_1"] = wallUv;
             }
 
-            primitives.Add(new { attributes, indices = indexView, material });
+            primitives.Add(new
+            {
+                attributes,
+                indices = indexView,
+                material
+            });
         }
 
         var asset = new Dictionary<string, string> { ["version"] = "2.0", ["generator"] = "Echo terrain stitch" };
@@ -119,8 +142,19 @@ internal sealed class TerrainTexturedGlbWriter
         {
             var index = views.Count;
             views.Add(target is int usage
-                ? (object)new { buffer = 0, byteOffset, byteLength = length, target = usage }
-                : new { buffer = 0, byteOffset, byteLength = length });
+                ? (object)new
+                {
+                    buffer = 0,
+                    byteOffset,
+                    byteLength = length,
+                    target = usage
+                }
+                : new
+                {
+                    buffer = 0,
+                    byteOffset,
+                    byteLength = length
+                });
             var padding = Padding(length);
             writeBinary.Add(writer =>
             {
@@ -140,8 +174,22 @@ internal sealed class TerrainTexturedGlbWriter
             var index = accessors.Count;
             var view = AddView(length, target, action);
             accessors.Add(min == null
-                ? (object)new { bufferView = view, componentType, count, type }
-                : new { bufferView = view, componentType, count, type, min, max });
+                ? (object)new
+                {
+                    bufferView = view,
+                    componentType,
+                    count,
+                    type
+                }
+                : new
+                {
+                    bufferView = view,
+                    componentType,
+                    count,
+                    type,
+                    min,
+                    max
+                });
             return index;
         }
 
@@ -156,7 +204,7 @@ internal sealed class TerrainTexturedGlbWriter
             });
     }
 
-    private static V3[] BuildNormals(TerrainMeshAsset mesh)
+    private V3[] BuildNormals(TerrainMeshAsset mesh)
     {
         var normal = new V3[mesh.Positions.Count];
         foreach (var material in mesh.Materials)
@@ -183,5 +231,5 @@ internal sealed class TerrainTexturedGlbWriter
         return normal;
     }
 
-    private static int Padding(int length) => (4 - (length & 3)) & 3;
+    private int Padding(int length) => (4 - (length & 3)) & 3;
 }

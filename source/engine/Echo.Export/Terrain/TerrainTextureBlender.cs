@@ -34,7 +34,7 @@ internal sealed class TerrainTextureBlender
         }
     }
 
-    private static void Paint(SKBitmap terrain, SKBitmap scan, double[][] points, double[][] scanUvs)
+    private void Paint(SKBitmap terrain, SKBitmap scan, double[][] points, double[][] scanUvs)
     {
         var left = Math.Max(0, (int)Math.Floor(points.Min(point => point[0]) * terrain.Width));
         var right = Math.Min(terrain.Width - 1, (int)Math.Ceiling(points.Max(point => point[0]) * terrain.Width));
@@ -61,7 +61,7 @@ internal sealed class TerrainTextureBlender
         }
     }
 
-    private static void PaintPixel(SKBitmap terrain, SKBitmap scan, double[][] scanUvs, int x, int y, double a, double b, double c)
+    private void PaintPixel(SKBitmap terrain, SKBitmap scan, double[][] scanUvs, int x, int y, double a, double b, double c)
     {
         Span<double> weights = [a, b, c];
         var weight = 0d;

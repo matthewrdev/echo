@@ -80,7 +80,13 @@ internal sealed class TerrainStitchWriter : ITerrainStitchWriter
             }
 
             materials.Add(new TerrainMaterial(wall.Name, wall.Indices.Select(index => checked((int)index + offset)).ToArray(), wall.Texture, 1));
-            report.Add(new { name = wall.Name, triangles = wall.Indices.Length / 3, maximumSeamErrorMetres = wall.SeamMax, seamRmsMetres = wall.SeamRms });
+            report.Add(new
+            {
+                name = wall.Name,
+                triangles = wall.Indices.Length / 3,
+                maximumSeamErrorMetres = wall.SeamMax,
+                seamRmsMetres = wall.SeamRms
+            });
         }
 
         for (var row = 0; row < grid.Rows - 1; row++)

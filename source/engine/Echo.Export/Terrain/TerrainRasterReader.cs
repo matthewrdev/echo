@@ -120,7 +120,7 @@ internal sealed class TerrainRasterReader
         return new TerrainGrid(window.Width, window.Height, west, north, longitudeStep, latitudeStep, cropped, jpeg, origin, mask);
     }
 
-    private static TerrainGridWindow Trim(float[] heights, int columns, int rows)
+    private TerrainGridWindow Trim(float[] heights, int columns, int rows)
     {
         var left = 0;
         var right = columns - 1;
@@ -139,17 +139,25 @@ internal sealed class TerrainRasterReader
 
             switch (Array.IndexOf(edges, maximum))
             {
-                case 0: top++; break;
-                case 1: bottom--; break;
-                case 2: left++; break;
-                default: right--; break;
+                case 0:
+                    top++;
+                    break;
+                case 1:
+                    bottom--;
+                    break;
+                case 2:
+                    left++;
+                    break;
+                default:
+                    right--;
+                    break;
             }
         }
 
         throw new EchoException("The elevation raster has no usable rectangular terrain window.", 2);
     }
 
-    private static bool Invalid(float value) => !float.IsFinite(value) || value == Missing;
-    private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
-    private static string Integer(int value) => value.ToString(CultureInfo.InvariantCulture);
+    private bool Invalid(float value) => !float.IsFinite(value) || value == Missing;
+    private string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
+    private string Integer(int value) => value.ToString(CultureInfo.InvariantCulture);
 }

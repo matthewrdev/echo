@@ -121,7 +121,7 @@ internal sealed class TerrainWallReader
             Math.Sqrt(squareError / samples), maximum);
     }
 
-    private static int[] Boundary(uint[] faces, int[] welded, string label, CancellationToken cancellation)
+    private int[] Boundary(uint[] faces, int[] welded, string label, CancellationToken cancellation)
     {
         var edges = new Dictionary<ulong, TerrainWallEdge>();
         var parent = Enumerable.Range(0, welded.Length).ToArray();
@@ -216,11 +216,14 @@ internal sealed class TerrainWallReader
                 throw new EchoException($"{label} has non-manifold or inconsistently oriented edges.", 2);
             }
 
-            edges[key] = previous with { References = 2 };
+            edges[key] = previous with
+            {
+                References = 2
+            };
         }
     }
 
-    private static DracoGlbSource ReadMesh(string path)
+    private DracoGlbSource ReadMesh(string path)
     {
         using var reader = new BinaryReader(File.OpenRead(path));
         if (reader.ReadUInt32() != 0x46546c67 || reader.ReadUInt32() != 2 || reader.ReadUInt32() != reader.BaseStream.Length)

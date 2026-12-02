@@ -73,7 +73,7 @@ public sealed class TerrainStitchService : ITerrainStitchService
         }
     }
 
-    private static void Validate(TerrainStitchManifest manifest)
+    private void Validate(TerrainStitchManifest manifest)
     {
         var hasSources = !string.IsNullOrWhiteSpace(manifest.Elevation) && !string.IsNullOrWhiteSpace(manifest.Imagery)
             && !string.IsNullOrWhiteSpace(manifest.VerticalDatum);

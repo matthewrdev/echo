@@ -103,7 +103,7 @@ public sealed class TerrainStitchTests
         });
     }
 
-    private static void Manifest(string path, string first, string second, double offset)
+    private void Manifest(string path, string first, string second, double offset)
     {
         File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -159,7 +159,7 @@ public sealed class TerrainStitchTests
         return id;
     }
 
-    private static void VerifyModel(string root, string output)
+    private void VerifyModel(string root, string output)
     {
         var bytes = File.ReadAllBytes(Path.Combine(output, "cliff.glb"));
         var jsonLength = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(12, 4));
@@ -228,7 +228,7 @@ public sealed class TerrainStitchTests
         }
     }
 
-    private static void Image(string path, int size, SKColor color)
+    private void Image(string path, int size, SKColor color)
     {
         using var bitmap = new SKBitmap(size, size);
         bitmap.Erase(color);
@@ -236,7 +236,7 @@ public sealed class TerrainStitchTests
         File.WriteAllBytes(path, image.ToArray());
     }
 
-    private static void Check(bool value, string message)
+    private void Check(bool value, string message)
     {
         if (!value)
         {
