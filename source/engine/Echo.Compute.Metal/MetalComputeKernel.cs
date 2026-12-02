@@ -34,6 +34,8 @@ internal static class MetalComputeKernel
             ComputeKernel.TexturePadding => "texture_padding",
             ComputeKernel.EpipolarCandidates => "epipolar_candidates",
             ComputeKernel.EpipolarCounts => "epipolar_counts",
+            ComputeKernel.EpipolarPartialCounts => "epipolar_partial_counts",
+            ComputeKernel.EpipolarReduceCounts => "epipolar_reduce_counts",
             ComputeKernel.TriangulatePairs => "triangulate_pairs",
             ComputeKernel.UvWarmStart => "uv_warm_start",
             ComputeKernel.LodBoundaryClear => "lod_boundary_clear",

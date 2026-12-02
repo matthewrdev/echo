@@ -23,6 +23,8 @@ internal sealed class MetalComputeLibrary
 
     private string Fingerprint(IReadOnlyDictionary<string, string> sources, ComputeOperation operation)
     {
+        // EpipolarReduction preserves the conservative predicate and exact integer
+        // counts of 07Epipolar; its temporary layout does not change geometry.
         // Integer-only LOD boundary indexing preserves every CPU boundary flag,
         // like fusion compaction it does not alter reconstruction fingerprints.
         string[] files = operation switch

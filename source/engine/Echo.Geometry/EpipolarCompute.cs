@@ -67,11 +67,12 @@ internal static class EpipolarCompute
         }
 
         session.Upload<float>(1, values);
-        session.Allocate(2, checked(count * matches * sizeof(int)));
+        var tiles = (matches + 1023) / 1024;
+        session.Allocate(2, checked(count * tiles * sizeof(int)));
         session.Allocate(3, count * sizeof(int));
-        Span<int> parameters = stackalloc int[] { matches, count, BitConverter.SingleToInt32Bits((float)threshold) };
-        session.Dispatch(ComputeKernel.EpipolarCandidates, checked(count * matches), parameters);
-        session.Dispatch(ComputeKernel.EpipolarCounts, count * 256, parameters);
+        Span<int> parameters = stackalloc int[] { matches, count, BitConverter.SingleToInt32Bits((float)threshold), tiles };
+        session.Dispatch(ComputeKernel.EpipolarPartialCounts, checked(count * tiles * 256), parameters);
+        session.Dispatch(ComputeKernel.EpipolarReduceCounts, count * 256, parameters);
         session.Read<int>(3, result[..count]);
     }
 }

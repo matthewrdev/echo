@@ -134,6 +134,7 @@ final class ComputeSession {
         let pipeline = try owner.pipeline(name)
         let fixedGroups =
             name == "fusion_retained_counts" || name == "fusion_compact_results" || name == "descriptor_tiles"
+            || name == "epipolar_partial_counts" || name == "epipolar_reduce_counts" || name == "epipolar_counts"
         if fixedGroups && pipeline.maxTotalThreadsPerThreadgroup < 256 {
             throw ComputeDevice.failure("This compute kernel requires 256-thread groups")
         }

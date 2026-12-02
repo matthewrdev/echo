@@ -9,7 +9,8 @@ internal static class ComputeKernelOperation
             ComputeKernel.GaussianHorizontal or ComputeKernel.GaussianVertical => ComputeOperation.Features,
             ComputeKernel.DescriptorPairs or ComputeKernel.DescriptorLeft or ComputeKernel.DescriptorRight
                 or ComputeKernel.DescriptorTiles or ComputeKernel.DescriptorTileLeft or ComputeKernel.DescriptorTileRight => ComputeOperation.Matching,
-            ComputeKernel.EpipolarCandidates or ComputeKernel.EpipolarCounts or ComputeKernel.TriangulatePairs => ComputeOperation.Alignment,
+            ComputeKernel.EpipolarCandidates or ComputeKernel.EpipolarCounts or ComputeKernel.TriangulatePairs
+                or ComputeKernel.EpipolarPartialCounts or ComputeKernel.EpipolarReduceCounts => ComputeOperation.Alignment,
             ComputeKernel.DepthFilter => ComputeOperation.Depth,
             ComputeKernel.CloudSupport => ComputeOperation.Cloud,
             ComputeKernel.FusionIntegrate or ComputeKernel.FusionRetainedCounts or ComputeKernel.FusionRetainedOffsets or ComputeKernel.FusionCompactResults => ComputeOperation.Fusion,

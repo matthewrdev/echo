@@ -34,5 +34,7 @@ public enum ComputeKernel
     DescriptorTileRight,
     LodBoundaryClear,
     LodBoundaryCount,
-    LodBoundaryMark
+    LodBoundaryMark,
+    EpipolarPartialCounts,
+    EpipolarReduceCounts
 }

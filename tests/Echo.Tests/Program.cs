@@ -161,6 +161,7 @@ if (args.Contains("--project-catalog", StringComparer.Ordinal))
     return scaleTests.Finish();
 }
 
+provider.GetRequiredService<EpipolarReductionTests>().Run(scaleTests);
 provider.GetRequiredService<BundleLinearSolverTests>().Run(scaleTests);
 if (args.Contains("--bundle-solver", StringComparer.Ordinal))
 {
