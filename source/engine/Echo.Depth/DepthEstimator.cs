@@ -35,7 +35,8 @@ public sealed class DepthEstimator : IDepthEstimator
         Action<DepthLevelMetrics>? metrics = null,
         Action<ProcessingExecution>? execution = null,
         SubjectDistancePlan? subjectDistance = null,
-        DepthDecodedImageCache? decodedImages = null)
+        DepthDecodedImageCache? decodedImages = null,
+        SemanticMap? skySemantics = null)
     {
         trace?.Operation(new OperationProgress("Depth range and neighbours", "Planning depth search"));
         var photo = FindPhoto(project.Images, camera.ImageId);
@@ -91,7 +92,8 @@ public sealed class DepthEstimator : IDepthEstimator
             progress?.Invoke($"{label}: loading reference and neighbouring images");
             try
             {
-                prior = EstimateLevel(project, photo, camera, neighbours, range, width, prior, sources, maxWorkers, cancellation, label, progress, metrics, execution);
+                prior = EstimateLevel(project, photo, camera, neighbours, range, width, prior, sources, maxWorkers, cancellation, label, progress, metrics, execution,
+                    width == project.Settings.DepthWidth && project.Settings.DepthSuppressSky ? skySemantics : null);
             }
             finally
             {
@@ -144,7 +146,8 @@ public sealed class DepthEstimator : IDepthEstimator
         string levelLabel,
         Action<string>? progress,
         Action<DepthLevelMetrics>? metrics,
-        Action<ProcessingExecution>? execution)
+        Action<ProcessingExecution>? execution,
+        SemanticMap? skySemantics)
     {
         trace?.Operation(new OperationProgress($"Depth preparation {levelWidth}px", "Preparing image pyramid"));
         var preparationStart = Stopwatch.GetTimestamp();
@@ -166,6 +169,7 @@ public sealed class DepthEstimator : IDepthEstimator
             Depth = new float[width * height],
             Confidence = new float[width * height]
         };
+        var skyMask = skySemantics == null ? null : DepthSkyFilter.CreateSearchMask(skySemantics, photo.Id, width, height, cancellation);
         var near = range.Near;
         var far = range.Far;
         var focal = CameraGeometry.Focal(photo, camera) * width / photo.Width;
@@ -224,6 +228,7 @@ public sealed class DepthEstimator : IDepthEstimator
         var searchStart = Stopwatch.GetTimestamp();
         var globalSearches = 0;
         var recoveredSamples = 0;
+        var skippedSkyPixels = 0;
         long acceleratedSearches = 0;
         long matchedSearches = 0;
         long cpuSearches = 0;
@@ -247,7 +252,7 @@ public sealed class DepthEstimator : IDepthEstimator
             {
                 var end = Math.Min(height - margin, y + rowsPerBatch);
                 SearchAcceleratedRows(y, end, gray, width, height, patchSpacing, focal, camera, centre, views, prior, near, far,
-                    planeDepths, scratch, result, acceleration, validate, cancellation);
+                    planeDepths, scratch, result, acceleration, skyMask, validate, cancellation);
                 for (var row = y; row < end; row++)
                 {
                     levelProgress.CompleteRow();
@@ -263,6 +268,12 @@ public sealed class DepthEstimator : IDepthEstimator
             for (var x = margin; x < width - margin; x++)
             {
                 cancellation.ThrowIfCancellationRequested();
+                if (skyMask != null && skyMask[y * width + x])
+                {
+                    scratch.SkippedSkyPixels++;
+                    continue;
+                }
+
                 var norm = NormalizePatch(gray, width, x, y, patch, patchSpacing);
                 if (norm < .0008)
                 {
@@ -305,12 +316,18 @@ public sealed class DepthEstimator : IDepthEstimator
         {
             Interlocked.Add(ref globalSearches, scratch.GlobalSearches);
             Interlocked.Add(ref recoveredSamples, scratch.RecoveredSamples);
+            Interlocked.Add(ref skippedSkyPixels, scratch.SkippedSkyPixels);
             Interlocked.Add(ref acceleratedSearches, scratch.AcceleratedSearches);
             Interlocked.Add(ref matchedSearches, scratch.MatchedSearches);
             Interlocked.Add(ref cpuSearches, scratch.CpuSearches);
             Interlocked.Add(ref validatedSearches, scratch.ValidatedSearches);
             scratch.Dispose();
         });
+        if (skippedSkyPixels > 0)
+        {
+            progress?.Invoke($"{levelLabel}: skipped stereo search for {skippedSkyPixels:N0} confirmed sky pixels away from the skyline");
+        }
+
         trace?.Operation(new OperationProgress($"Depth filtering {levelWidth}px", "Filtering unsupported depths"));
         var filterStart = Stopwatch.GetTimestamp();
         progress?.Invoke($"{levelLabel}: filtering unsupported depth samples");
@@ -349,6 +366,7 @@ public sealed class DepthEstimator : IDepthEstimator
             Stopwatch.GetElapsedTime(filterStart).TotalSeconds)
         {
             GlobalSearches = globalSearches,
+            SkippedSkyPixels = skippedSkyPixels,
             RecoveredSamples = recoveredSamples,
             RetainedSamples = retainedSamples,
             SearchNear = range.Near,
@@ -476,7 +494,7 @@ public sealed class DepthEstimator : IDepthEstimator
     private void SearchAcceleratedRows(int firstRow, int endRow, float[] gray, int width, int height, int patchSpacing, double focal,
         CameraPose camera, V3 centre, StereoView[] views, DepthMap? prior, double near, double far,
         double[] planeDepths, DepthRowScratch scratch, DepthMap result, DepthAccelerationState acceleration,
-        bool validate, CancellationToken cancellation)
+        bool[]? skyMask, bool validate, CancellationToken cancellation)
     {
         var batch = scratch.Batch!;
         batch.Reset();
@@ -488,6 +506,12 @@ public sealed class DepthEstimator : IDepthEstimator
             for (var x = margin; x < width - margin; x++)
             {
                 cancellation.ThrowIfCancellationRequested();
+                if (skyMask != null && skyMask[y * width + x])
+                {
+                    scratch.SkippedSkyPixels++;
+                    continue;
+                }
+
                 var norm = NormalizePatch(gray, width, x, y, patch, patchSpacing);
                 if (norm < .0008)
                 {

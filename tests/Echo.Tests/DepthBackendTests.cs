@@ -46,6 +46,22 @@ public sealed class DepthBackendTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Final sky search skipping preserves depth and confidence at irregular silhouettes on CPU and accelerated paths", () =>
+            WithScene((store, project, scene) =>
+            {
+                project.Settings.DepthSuppressSky = true;
+                project.Settings.DepthBackend = "cpu";
+                CheckSkySkipping(new DepthEstimator(images, []), store, project, scene);
+                project.Settings.DepthBackend = "metal-validated";
+                CheckSkySkipping(new DepthEstimator(images, [new TestDepthCostAccelerator("incorrect")]), store, project, scene);
+                CheckSkySkipping(new DepthEstimator(images, [new TestDepthCostAccelerator("failure")]), store, project, scene);
+                if (Environment.GetEnvironmentVariable("ECHO_TEST_METAL") == "1")
+                {
+                    CheckSkySkipping(composedEstimator, store, project, scene);
+                    project.Settings.DepthBackend = "metal";
+                    CheckSkySkipping(composedEstimator, store, project, scene);
+                }
+            }));
         tests.Run("Depth batches keep independent patches and hypotheses until selection completes", () =>
         {
             using var batch = new DepthBatchScratch(3, 5, 7);
@@ -354,6 +370,39 @@ public sealed class DepthBackendTests
         Check(largeDifferences <= errors.Count * .001, "At most 0.1% of shared depths may differ by more than 1%");
         var wrongGeometry = actual.Depth.Count(value => value > 0 && Math.Abs(value - 10) > .15);
         Check(wrongGeometry <= errors.Count * .01, "Preserve the independently known plane at depth 10");
+    }
+
+    private void CheckSkySkipping(IDepthEstimator estimator, IProjectStore store, ProjectData project, ReconstructionScene scene)
+    {
+        var semantics = new SemanticMap { ImageId = scene.Cameras[0].ImageId, Width = 12, Height = 8, Sky = new byte[96] };
+        for (var y = 0; y < semantics.Height; y++)
+        {
+            for (var x = 0; x < semantics.Width; x++)
+            {
+                semantics.Sky[y * semantics.Width + x] = y < 3 + x / 4 ? (byte)255 : (byte)100;
+            }
+        }
+
+        var baselineMetrics = new List<DepthLevelMetrics>();
+        var baselineExecution = new List<ProcessingExecution>();
+        var baseline = estimator.Estimate(store, project, scene, scene.Cameras[0], default, 1,
+            metrics: baselineMetrics.Add, execution: baselineExecution.Add);
+        DepthSkyFilter.Apply(baseline, semantics, default);
+        var skippedMetrics = new List<DepthLevelMetrics>();
+        var skippedExecution = new List<ProcessingExecution>();
+        var actual = estimator.Estimate(store, project, scene, scene.Cameras[0], default, 3,
+            metrics: skippedMetrics.Add, execution: skippedExecution.Add, skySemantics: semantics);
+        DepthSkyFilter.Apply(actual, semantics, default);
+        Check(baseline.Depth.Count(depth => depth > 0) > 5000, "Preserve a substantial photographed surface below the irregular skyline");
+        Check(baseline.Depth.AsSpan().SequenceEqual(actual.Depth), "Skipping sky changed retained depth, including the horizon guard");
+        Check(baseline.Confidence.AsSpan().SequenceEqual(actual.Confidence), "Skipping sky changed retained confidence");
+        Check(skippedMetrics.Count == 2 && skippedMetrics[0].SkippedSkyPixels == 0, "Coarse estimates remain untouched");
+        Check(skippedMetrics[0].GlobalSearches == baselineMetrics[0].GlobalSearches
+            && skippedMetrics[0].RetainedSamples == baselineMetrics[0].RetainedSamples, "Coarse priors keep identical search and support results");
+        Check(skippedMetrics[^1].SkippedSkyPixels > 5000, "Confident sky avoids thousands of final-resolution searches");
+        var baselineSearches = baselineExecution[^1].CpuSearches + baselineExecution[^1].AcceleratedSearches;
+        var skippedSearches = skippedExecution[^1].CpuSearches + skippedExecution[^1].AcceleratedSearches;
+        Check(skippedSearches < baselineSearches * .8, "Sky skipping must reduce actual cost searches, not only reported pixels");
     }
 
     private void WithScene(Action<IProjectStore, ProjectData, ReconstructionScene> action, int seed = 61, bool lowContrast = false, double worldOffset = 0)

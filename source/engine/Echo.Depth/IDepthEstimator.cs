@@ -5,6 +5,8 @@ namespace Echo.Depth;
 
 public interface IDepthEstimator
 {
+    // Optional sky evidence only omits final-level work guaranteed to be removed.
+    // The caller must still apply DepthSkyFilter to finish suppressing sky.
     DepthMap Estimate(IProjectPaths store,
         ProjectData project,
         ReconstructionScene scene,
@@ -15,5 +17,6 @@ public interface IDepthEstimator
         Action<DepthLevelMetrics>? metrics = null,
         Action<ProcessingExecution>? execution = null,
         SubjectDistancePlan? subjectDistance = null,
-        DepthDecodedImageCache? decodedImages = null);
+        DepthDecodedImageCache? decodedImages = null,
+        SemanticMap? skySemantics = null);
 }

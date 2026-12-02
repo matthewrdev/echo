@@ -31,6 +31,10 @@ internal sealed class DepthRowScratch : IDisposable
         get;
     }
 
+    public int SkippedSkyPixels
+    {
+        get; set;
+    }
     public int GlobalSearches
     {
         get; set;

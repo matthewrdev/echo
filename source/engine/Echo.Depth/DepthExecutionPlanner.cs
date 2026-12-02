@@ -31,6 +31,12 @@ public sealed class DepthExecutionPlanner : IDepthExecutionPlanner
         // Pooled grayscale buffers can round up to twice the requested pixel count.
         // This is a scheduling estimate rather than a hard process-memory limit.
         var baseBytes = largestSource * 4 * (neighbours + 3) + largestMap * (36 + neighbours * 8);
+        if (settings.DepthSuppressSky)
+        {
+            // Final-resolution search exclusions use one byte per depth pixel.
+            baseBytes += largestMap;
+        }
+
         var workers = settings.DepthWorkerThreads > 0 ? settings.DepthWorkerThreads : Math.Max(1, Environment.ProcessorCount - 2);
         long workerBytes = 0;
         if (settings.DepthBackend != "cpu")

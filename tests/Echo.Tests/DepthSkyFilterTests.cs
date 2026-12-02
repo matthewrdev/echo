@@ -11,6 +11,50 @@ public sealed class DepthSkyFilterTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Sky search masks protect every surviving pixel's full raw-depth neighbourhood", () =>
+        {
+            var semantics = new SemanticMap
+            {
+                ImageId = "guard",
+                Width = 4,
+                Height = 4,
+                Sky = [255, 255, 255, 255, 255, 255, 255, 255, 255, 100, 255, 255, 0, 0, 255, 255]
+            };
+            foreach (var width in new[] { 3, 17, 32 })
+            {
+                const int height = 19;
+                var mask = DepthSkyFilter.CreateSearchMask(semantics, "guard", width, height, default);
+                var map = new DepthMap
+                {
+                    ImageId = "guard",
+                    Width = width,
+                    Height = height,
+                    Depth = Enumerable.Repeat(10f, width * height).ToArray(),
+                    Confidence = Enumerable.Repeat(.9f, width * height).ToArray()
+                };
+                DepthSkyFilter.Apply(map, semantics, default);
+                Check(mask.Any(skip => skip), "The interior still permits useful work reduction");
+                for (var y = 0; y < height; y++)
+                {
+                    for (var x = 0; x < width; x++)
+                    {
+                        if (!mask[y * width + x])
+                        {
+                            continue;
+                        }
+
+                        for (var dy = -1; dy <= 1; dy++)
+                        {
+                            for (var dx = -1; dx <= 1; dx++)
+                            {
+                                var sample = Math.Clamp(y + dy, 0, height - 1) * width + Math.Clamp(x + dx, 0, width - 1);
+                                Check(map.Depth[sample] == 0, "An omitted search must never influence a surviving filter output");
+                            }
+                        }
+                    }
+                }
+            }
+        });
         tests.Run("Sky depth filtering removes confident clouds, preserves uncertain silhouettes and clears confidence", () =>
         {
             var semantics = new SemanticMap

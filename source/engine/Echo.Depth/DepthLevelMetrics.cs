@@ -12,6 +12,10 @@ public sealed record DepthLevelMetrics(string ImageId, int Width, int Height, in
         get; init;
     }
     public string RangeSource { get; init; } = "";
+    public int SkippedSkyPixels
+    {
+        get; init;
+    }
     public int GlobalSearches
     {
         get; init;

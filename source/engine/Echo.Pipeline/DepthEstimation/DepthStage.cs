@@ -118,7 +118,8 @@ public sealed class DepthStage : IPipelineStage
                     {
                         context.ReportProgress(Name, $"Image {index + 1}/{scene.Cameras.Count} · {photo.Name} · {message}", completed, scene.Cameras.Count);
                     }
-                }, execution: processing.Executions.Add, subjectDistance: subjectDistance, decodedImages: decodedImages);
+                }, execution: processing.Executions.Add, subjectDistance: subjectDistance, decodedImages: decodedImages,
+                    skySemantics: project.Settings.DepthSuppressSky ? semantics[camera.ImageId] : null);
                 if (project.Settings.DepthSuppressSky)
                 {
                     var removed = DepthSkyFilter.Apply(map, semantics[camera.ImageId], cancellation);
