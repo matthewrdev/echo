@@ -2,7 +2,7 @@ import SwiftUI
 
 struct TextureAtlasStatisticsView: View {
     let statistics: TextureAtlasStatistics
-    let coverageMode: Bool
+    let mode: TextureAtlasViewMode
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -24,14 +24,18 @@ struct TextureAtlasStatisticsView: View {
                 if let reused = statistics.reusedIslandCount { metric("Reused islands", reused.formatted()) }
                 if let shared = statistics.sharedSwatchCount { metric("Shared patches", shared.formatted()) }
             }
-            if coverageMode {
-                HStack(spacing: 16) {
+            HStack(spacing: 16) {
+                if mode == .coverage {
                     Label("Cyan: \(statistics.gutterPixels) px padding", systemImage: "square.fill").foregroundStyle(
                         .cyan)
                     Label("Purple: unused gaps", systemImage: "square.fill").foregroundStyle(.purple)
                     Text("Original colour: mapped surface").foregroundStyle(.secondary)
-                }.font(.caption)
-            }
+                } else if mode == .uvs {
+                    Label("Cyan: UV triangle edges", systemImage: "triangle").foregroundStyle(.cyan)
+                } else {
+                    Text("Baked texture atlas").foregroundStyle(.secondary)
+                }
+            }.font(.caption)
         }
         .padding(10)
         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))

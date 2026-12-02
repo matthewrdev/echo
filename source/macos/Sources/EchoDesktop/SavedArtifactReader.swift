@@ -183,13 +183,15 @@ final class SavedArtifactReader: ArtifactReader {
                 artifact.meshFile.map { folder.appendingPathComponent($0) }
                 ?? root.appendingPathComponent(meshPath).appendingPathComponent("mesh.json")
             let surface: Surface = try read(surfaceFile)
-            if mode == "Atlas" || mode == "Coverage" {
+            if mode == "Atlas" {
                 let coverage = try TextureAtlasCoverageRaster.render(
                     surface: surface, artifact: artifact, image: image,
                     gutter: artifact.gutterPixels ?? run.snapshot.settings.textureGutter, metricScale: metricScale())
                 return ArtifactPresentation(
-                    title: stage.title, detail: detail, image: mode == "Coverage" ? coverage.image : image,
-                    atlas: coverage.statistics)
+                    title: stage.title, detail: detail,
+                    atlas: TextureAtlasPresentation(
+                        image: image, coverage: coverage,
+                        triangles: try TextureAtlasWireframe.paths(surface: surface, artifact: artifact)))
             }
             let reconstruction = try cameraScene(root: root, run: run)
             let scene = scenes.make(

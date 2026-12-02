@@ -9,6 +9,7 @@ struct ArtifactViewer: View {
     @State private var editingCrop = false
     @State private var editingTexture = false
     @State private var editingColour = false
+    @State private var atlasMode = TextureAtlasViewMode.atlas
     @AppStorage("viewer.showGroundGrid") private var showGround = false
 
     private var artifactKey: String {
@@ -257,10 +258,9 @@ struct ArtifactViewer: View {
                 if value.scene == nil, value.depthImage == nil {
                     Text(value.detail).font(.caption).foregroundStyle(.secondary)
                 }
-                if let statistics = value.atlas {
-                    TextureAtlasStatisticsView(statistics: statistics, coverageMode: model.mode == "Coverage")
-                }
-                if let features = value.features {
+                if let atlas = value.atlas {
+                    TextureAtlasViewport(data: atlas, mode: $atlasMode)
+                } else if let features = value.features {
                     FeatureViewer(data: features) { link in
                         model.requestMatch(link)
                         workspace.selectedStage = .matching
