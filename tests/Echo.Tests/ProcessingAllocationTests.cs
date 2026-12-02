@@ -18,7 +18,12 @@ public sealed class ProcessingAllocationTests
     {
         tests.Run("External camera fitting retains reference poses, inliers and focal lengths", Registration);
         tests.Run("External camera refits eliminate quadratic SVD storage", RegistrationAllocation);
+        tests.Run("Seam tiles and indexed bands preserve every output byte", Seams);
+        tests.Run("Sparse seam snapshots avoid full atlas copies", SeamAllocation);
+        tests.Run("Seam band events preserve strip order with bounded index storage", SeamBands);
+        tests.Run("Chart workspaces retain accepted and rejected reference joins", Charts);
         tests.Run("Depth selection preserves exact sorted statistics and source samples", DepthStatistics);
+        tests.Run("Four-reference selection retains stable ties and visibility scores", FlareSelection);
     }
 
     private void Registration()
@@ -98,6 +103,169 @@ public sealed class ProcessingAllocationTests
         return matches;
     }
 
+    private void Seams()
+    {
+        var random = new Random(183);
+        var mesh = SeamMesh();
+        foreach (var size in new[] { 32, 64, 256, 1024 })
+        {
+            var pixels = Enumerable.Range(0, size * size).Select(_ =>
+                new SKColor((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256),
+                    (byte)(random.Next(8) == 0 ? 0 : 255))).ToArray();
+            foreach (var width in new[] { 0, 1, 4, 16 })
+            {
+                for (var attempt = 0; attempt < 12; attempt++)
+                {
+                    // Different orientations, long diagonals, borders and distant islands.
+                    var uvs = Enumerable.Range(0, 6).Select(_ => new[] { random.NextDouble(), random.NextDouble() }).ToArray();
+                    var expected = (SKColor[])pixels.Clone();
+                    var actual = (SKColor[])pixels.Clone();
+                    ReferenceTextureSeamSoftener.Apply(expected, size, mesh, uvs, width, default);
+                    TextureSeamSoftener.Apply(actual, size, mesh, uvs, width, default);
+                    Check(expected.AsSpan().SequenceEqual(actual), $"Seam bytes changed at {size}px, width {width}, sample {attempt}");
+                }
+            }
+        }
+    }
+
+    private void SeamAllocation()
+    {
+        const int size = 2048;
+        var pixels = Enumerable.Repeat(new SKColor(100, 80, 60), size * size).ToArray();
+        var first = new TextureSeamTriangle(new V3(20, 20, 0), new V3(100, 80, 0), new V3(20, 100, 0));
+        var second = new TextureSeamTriangle(new V3(1500, 1500, 0), new V3(1600, 1600, 0), new V3(1500, 1600, 0));
+        var snapshot = new TextureSeamSnapshot(pixels, size, [new TextureSeamPair(first, second)], 16, default);
+        Check(snapshot.CopiedPixelCount < pixels.Length / 20, "Sparse seams still copy the full atlas");
+        Console.WriteLine($"Sparse seam snapshot: {pixels.Length * 4:N0} -> {snapshot.CopiedPixelCount * 4:N0} pixel bytes.");
+        ExpectCancelled(() => new TextureSeamSnapshot(pixels, size, [new TextureSeamPair(first, second)], 16, new CancellationToken(true)));
+    }
+
+    private void SeamBands()
+    {
+        var random = new Random(123);
+        var seams = new List<TextureSeamPair>();
+        for (var index = 0; index < 1000; index++)
+        {
+            var first = new TextureSeamTriangle(new V3(0, random.Next(-32, 8192), 0),
+                new V3(4000, random.Next(8192), 0), new V3(0, 8192, 0));
+            var second = first with
+            {
+                MaximumBlendWidth = index % 5 == 0 ? 0 : 4
+            };
+            seams.Add(new TextureSeamPair(first, second));
+        }
+
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        var bands = new TextureSeamBands(seams, 8192, 32, 4);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Check(allocated < 200000, "Band indexing duplicates long seams into every band");
+        for (var band = 0; band < 256; band++)
+        {
+            var expected = new List<int>();
+            for (var strip = 0; strip < seams.Count * 2; strip++)
+            {
+                var seam = seams[strip / 2];
+                var triangle = strip % 2 == 0 ? seam.First : seam.Second;
+                var width = Math.Min(4, triangle.MaximumBlendWidth);
+                var intersects = Math.Max(triangle.A.Y, triangle.B.Y) + width >= band * 32
+                    && Math.Min(triangle.A.Y, triangle.B.Y) - width < (band + 1) * 32;
+                if (width >= .25 && intersects)
+                {
+                    expected.Add(strip);
+                }
+            }
+
+            Check(expected.SequenceEqual(bands.Advance(band)), "Active seam order or band membership changed");
+        }
+    }
+
+    private Surface SeamMesh() => new Surface
+    {
+        Vertices = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+        Faces = [[0, 1, 2], [3, 4, 5]],
+        SourceImages = ["a", "b"]
+    };
+
+    private void Charts()
+    {
+        var workspace = new TextureChartMergeWorkspace();
+        foreach (var rows in new[] { 1, 5, 16, 1 })
+        {
+            var mesh = new Surface();
+            for (var y = 0; y <= rows; y++)
+            {
+                for (var x = 0; x <= rows * 2; x++)
+                {
+                    mesh.Vertices.Add([(double)x, (double)y, 0]);
+                }
+            }
+
+            TexturePatch[] patches = [new TexturePatch(), new TexturePatch()];
+            for (var y = 0; y < rows; y++)
+            {
+                for (var x = 0; x < rows * 2; x++)
+                {
+                    var vertex = y * (rows * 2 + 1) + x;
+                    var patch = patches[x < rows ? 0 : 1];
+                    Add([vertex, vertex + 1, vertex + rows * 2 + 1], patch);
+                    Add([vertex + 1, vertex + rows * 2 + 2, vertex + rows * 2 + 1], patch);
+                }
+            }
+
+            void Add(int[] triangle, TexturePatch patch)
+            {
+                patch.Faces.Add(mesh.Faces.Count);
+                mesh.Faces.Add(triangle);
+                patch.Triangles.Add(triangle);
+                foreach (var vertex in triangle)
+                {
+                    var point = mesh.Vertices[vertex];
+                    patch.Coordinates.TryAdd(vertex, [point[0], point[1]]);
+                }
+            }
+
+            var geometry = new TextureChartGeometry(mesh, default);
+            foreach (var scale in new[] { 1d, 2, 10 })
+            {
+                var first = patches[0];
+                var second = patches[1];
+                foreach (var entry in second.Coordinates)
+                {
+                    var point = mesh.Vertices[entry.Key];
+                    entry.Value[0] = point[0] * scale + 3;
+                    entry.Value[1] = point[1] * scale + 3;
+                }
+
+                var expected = ReferenceTextureChartStitcher.Join(geometry, first, second, default, false, null, "test");
+                for (var repeat = 0; repeat < 3; repeat++)
+                {
+                    var actual = TextureChartStitcher.Join(geometry, first, second, default, false, null, "test", workspace);
+                    Check((expected == null) == (actual == null), "Chart acceptance changed");
+                    if (expected != null)
+                    {
+                        Check(expected.Faces.SequenceEqual(actual!.Faces), "Chart face order changed");
+                        Check(expected.Triangles.SelectMany(triangle => triangle).SequenceEqual(actual.Triangles.SelectMany(triangle => triangle)), "Chart topology changed");
+                        Check(expected.Coordinates.SelectMany(entry => entry.Value).SequenceEqual(actual.Coordinates.SelectMany(entry => entry.Value)), "Chart coordinates changed");
+                    }
+                }
+
+                if (rows == 16 && scale == 1)
+                {
+                    var start = GC.GetAllocatedBytesForCurrentThread();
+                    ReferenceTextureChartStitcher.Join(geometry, first, second, default, false, null, "test");
+                    var before = GC.GetAllocatedBytesForCurrentThread() - start;
+                    start = GC.GetAllocatedBytesForCurrentThread();
+                    TextureChartStitcher.Join(geometry, first, second, default, false, null, "test", workspace);
+                    var after = GC.GetAllocatedBytesForCurrentThread() - start;
+                    Check(after < before, "Chart candidate reuse did not reduce allocations");
+                    Console.WriteLine($"Chart candidate allocations: {before:N0} -> {after:N0} bytes for {mesh.Faces.Count:N0} triangles.");
+                }
+            }
+
+            workspace.Release(patches[0], patches[1]);
+        }
+    }
+
     private void DepthStatistics()
     {
         var random = new Random(42);
@@ -158,6 +326,26 @@ public sealed class ProcessingAllocationTests
         }
 
         ExpectCancelled(() => AcceptedDepthRange.Measure(new float[100], new CancellationToken(true)));
+    }
+
+    private void FlareSelection()
+    {
+        var source = new RestorationPhoto(new Photo { Id = "source", Width = 1600, Height = 1200, FocalPixels = 1200 }, new CameraPose());
+        var photos = Enumerable.Range(0, 50).Select(index => new RestorationPhoto(
+            new Photo { Id = index.ToString(), Width = 1600, Height = 1200, FocalPixels = index % 4 == 0 ? 600 : 1200 },
+            new CameraPose { Centre = [index % 5 * .1, 0, 0] })).Append(source).ToArray();
+        var references = new RestorationPhoto[4];
+        var scores = new double[4];
+        foreach (var point in new[] { new V3(0, 0, 10), new V3(50, 0, 10), new V3(0, 0, -10) })
+        {
+            var normal = new V3(0, 0, 1);
+            var score = source.Score(point, normal);
+            var expected = photos.Where(photo => photo.Photo.Id != source.Photo.Id)
+                .Where(photo => photo.Score(point, normal) >= score * .5)
+                .OrderByDescending(photo => photo.Score(point, normal)).Take(4).ToArray();
+            var count = LensFlareReferenceSelector.Select(photos, source, point, normal, score, references, scores);
+            Check(expected.SequenceEqual(references.Take(count)), "Stable top-four selection changed");
+        }
     }
 
     private void Compare(CameraPose expected, CameraPose actual)

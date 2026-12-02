@@ -6,30 +6,57 @@ namespace Echo.Texturing.Charts;
 internal static class TextureChartStitcher
 {
     public static TexturePatch? Join(TextureChartGeometry geometry, TexturePatch first, TexturePatch second,
-        CancellationToken cancellation, bool compactAtlas, TextureChartDiagnostics? diagnostics, string phase)
+        CancellationToken cancellation, bool compactAtlas, TextureChartDiagnostics? diagnostics, string phase, TextureChartMergeWorkspace? workspace = null)
     {
         cancellation.ThrowIfCancellationRequested();
-        var firstKeys = Keys(first, 0);
-        var secondKeys = Keys(second, firstKeys.Count);
-        var seams = Seams(geometry, first, second, firstKeys, secondKeys, cancellation);
+        workspace ??= new TextureChartMergeWorkspace();
+        var firstIndex = workspace.Index(geometry, first);
+        var secondIndex = workspace.Index(geometry, second);
+        var firstKeys = firstIndex.Keys;
+        var secondKeys = secondIndex.Keys;
+        var seams = Seams(geometry, first, second, firstIndex, secondIndex, cancellation);
+        var vertexCount = firstKeys.Count + secondKeys.Count;
+        workspace.Prepare(vertexCount, first, second);
         if (seams.Count == 0)
         {
             return null;
         }
 
-        var sources = firstKeys.Keys.Select(first.SourceVertex).Concat(secondKeys.Keys.Select(second.SourceVertex)).ToArray();
-        var points = sources.Select(source => geometry.Points[source]).ToArray();
-        var original = firstKeys.Keys.SelectMany(key => first.Coordinates[key])
-            .Concat(secondKeys.Keys.SelectMany(key => second.Coordinates[key])).ToArray();
-        var triangles = first.Triangles.Select(triangle => triangle.Select(key => firstKeys[key]).ToArray())
-            .Concat(second.Triangles.Select(triangle => triangle.Select(key => secondKeys[key]).ToArray())).ToList();
-        var faces = first.Faces.Concat(second.Faces).ToList();
+        Copy(first, firstKeys, 0);
+        Copy(second, secondKeys, firstKeys.Count);
+        var sources = workspace.Sources;
+        var points = workspace.Points;
+        var original = workspace.Original;
+        var triangles = workspace.Triangles;
+        var faces = workspace.Faces;
         var area = faces.Sum(face => geometry.Areas[face]);
+        var aligned = workspace.Aligned;
+
+        void Copy(TexturePatch patch, IReadOnlyDictionary<int, int> keys, int offset)
+        {
+            foreach (var entry in keys)
+            {
+                var index = offset + entry.Value;
+                var source = patch.SourceVertex(entry.Key);
+                workspace.Sources[index] = source;
+                workspace.Points[index] = geometry.Points[source];
+                var coordinate = patch.Coordinates[entry.Key];
+                workspace.Original[index * 2] = coordinate[0];
+                workspace.Original[index * 2 + 1] = coordinate[1];
+            }
+
+            foreach (var triangle in patch.Triangles)
+            {
+                workspace.Triangles.Add(new TextureChartTriangle(offset + keys[triangle[0]],
+                    offset + keys[triangle[1]], offset + keys[triangle[2]]));
+            }
+        }
+
         foreach (var seam in seams.OrderByDescending(seam => seam.Length).ThenBy(seam => seam.FirstA)
             .ThenBy(seam => seam.SecondA).Take(3))
         {
             cancellation.ThrowIfCancellationRequested();
-            var coordinates = Align(original, firstKeys.Count, seam);
+            var coordinates = Align(original, aligned, firstKeys.Count, vertexCount, seam);
             if (coordinates == null)
             {
                 continue;
@@ -46,60 +73,45 @@ internal static class TextureChartStitcher
         return null;
     }
 
-    private static Dictionary<int, int> Keys(TexturePatch patch, int offset)
-    {
-        var keys = new Dictionary<int, int>(patch.Coordinates.Count);
-        foreach (var key in patch.Coordinates.Keys)
-        {
-            keys.Add(key, offset + keys.Count);
-        }
-
-        return keys;
-    }
-
     private static List<TextureChartSeam> Seams(TextureChartGeometry geometry, TexturePatch first, TexturePatch second,
-        IReadOnlyDictionary<int, int> firstKeys, IReadOnlyDictionary<int, int> secondKeys, CancellationToken cancellation)
+        TextureChartPatchIndex firstIndex, TextureChartPatchIndex secondIndex, CancellationToken cancellation)
     {
-        var lookup = new Dictionary<int, int>(second.Faces.Count);
-        for (var face = 0; face < second.Faces.Count; face++)
-        {
-            lookup.Add(second.Faces[face], face);
-        }
-
+        var firstKeys = firstIndex.Keys;
+        var secondKeys = secondIndex.Keys;
+        var lookup = secondIndex.Faces;
         var seams = new List<TextureChartSeam>();
-        for (var face = 0; face < first.Faces.Count; face++)
+        foreach (var corner in firstIndex.BoundaryCorners)
         {
             cancellation.ThrowIfCancellationRequested();
-            for (var edge = 0; edge < 3; edge++)
+            var face = corner / 3;
+            var edge = corner % 3;
+            var neighbour = geometry.Neighbours[first.Faces[face] * 3 + edge];
+            if (!lookup.TryGetValue(neighbour, out var adjacent))
             {
-                var neighbour = geometry.Neighbours[first.Faces[face] * 3 + edge];
-                if (!lookup.TryGetValue(neighbour, out var adjacent))
+                continue;
+            }
+
+            for (var opposite = 0; opposite < 3; opposite++)
+            {
+                if (geometry.Neighbours[neighbour * 3 + opposite] != first.Faces[face])
                 {
                     continue;
                 }
 
-                for (var opposite = 0; opposite < 3; opposite++)
-                {
-                    if (geometry.Neighbours[neighbour * 3 + opposite] != first.Faces[face])
-                    {
-                        continue;
-                    }
-
-                    var a = first.Triangles[face][edge];
-                    var b = first.Triangles[face][(edge + 1) % 3];
-                    var c = second.Triangles[adjacent][(opposite + 1) % 3];
-                    var d = second.Triangles[adjacent][opposite];
-                    var length = (geometry.Points[first.SourceVertex(a)] - geometry.Points[first.SourceVertex(b)]).Length;
-                    seams.Add(new TextureChartSeam(firstKeys[a], firstKeys[b], secondKeys[c], secondKeys[d], length));
-                    break;
-                }
+                var a = first.Triangles[face][edge];
+                var b = first.Triangles[face][(edge + 1) % 3];
+                var c = second.Triangles[adjacent][(opposite + 1) % 3];
+                var d = second.Triangles[adjacent][opposite];
+                var length = (geometry.Points[first.SourceVertex(a)] - geometry.Points[first.SourceVertex(b)]).Length;
+                seams.Add(new TextureChartSeam(firstKeys[a], firstKeys[b], firstKeys.Count + secondKeys[c], firstKeys.Count + secondKeys[d], length));
+                break;
             }
         }
 
         return seams;
     }
 
-    private static double[]? Align(double[] original, int firstVertices, TextureChartSeam seam)
+    private static double[]? Align(double[] original, double[] coordinates, int firstVertices, int vertexCount, TextureChartSeam seam)
     {
         var ax = original[seam.FirstB * 2] - original[seam.FirstA * 2];
         var ay = original[seam.FirstB * 2 + 1] - original[seam.FirstA * 2 + 1];
@@ -116,8 +128,8 @@ internal static class TextureChartStitcher
 
         // A similarity transform preserves each island's angles and existing
         // cuts. The full joined map still has to pass the normal stretch gates.
-        var coordinates = (double[])original.Clone();
-        for (var vertex = firstVertices; vertex < original.Length / 2; vertex++)
+        original.AsSpan(0, vertexCount * 2).CopyTo(coordinates);
+        for (var vertex = firstVertices; vertex < vertexCount; vertex++)
         {
             var x = original[vertex * 2] - original[seam.SecondA * 2];
             var y = original[vertex * 2 + 1] - original[seam.SecondA * 2 + 1];
@@ -128,7 +140,7 @@ internal static class TextureChartStitcher
         return coordinates;
     }
 
-    private static TextureChartParameterization Weld(V3[] points, int[] sources, List<int[]> triangles,
+    private static TextureChartParameterization Weld(V3[] points, int[] sources, List<TextureChartTriangle> triangles,
         double[] coordinates, IReadOnlyList<TextureChartSeam> seams, double area, double tolerance, CancellationToken cancellation)
     {
         var groups = new TextureChartUnion(points.Length);
@@ -147,11 +159,11 @@ internal static class TextureChartStitcher
         var joinedPoints = new List<V3>();
         var joinedSources = new List<int>();
         var joinedCoordinates = new List<double>();
-        var joinedTriangles = new List<int[]>(triangles.Count);
+        var joinedTriangles = new List<TextureChartTriangle>(triangles.Count);
         foreach (var triangle in triangles)
         {
             cancellation.ThrowIfCancellationRequested();
-            var joined = new int[3];
+            var joined = new TextureChartTriangle();
             for (var corner = 0; corner < 3; corner++)
             {
                 var root = groups.Find(triangle[corner]);

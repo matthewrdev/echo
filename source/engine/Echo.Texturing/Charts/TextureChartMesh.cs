@@ -14,7 +14,7 @@ internal sealed class TextureChartMesh
         foreach (var face in faces)
         {
             var vertices = reader.Face(face);
-            var triangle = new int[3];
+            var triangle = new TextureChartTriangle();
             for (var corner = 0; corner < 3; corner++)
             {
                 var vertex = vertices[corner];
@@ -40,6 +40,11 @@ internal sealed class TextureChartMesh
     }
 
     internal TextureChartMesh(V3[] points, List<int[]> triangles, IReadOnlyList<int> sourceVertices, double area)
+        : this(points, triangles.Select(triangle => new TextureChartTriangle(triangle[0], triangle[1], triangle[2])).ToList(), sourceVertices, area)
+    {
+    }
+
+    internal TextureChartMesh(V3[] points, List<TextureChartTriangle> triangles, IReadOnlyList<int> sourceVertices, double area)
     {
         Points = points;
         Triangles.AddRange(triangles);
@@ -55,7 +60,7 @@ internal sealed class TextureChartMesh
     {
         get;
     }
-    public List<int[]> Triangles { get; } = [];
+    public List<TextureChartTriangle> Triangles { get; } = [];
     public int[] Boundary
     {
         get;

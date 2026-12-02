@@ -9,9 +9,9 @@ internal sealed class TextureChartGraph
         foreach (var triangle in chart.Triangles)
         {
             cancellation.ThrowIfCancellationRequested();
-            foreach (var vertex in triangle)
+            for (var corner = 0; corner < 3; corner++)
             {
-                Offsets[vertex + 1] += 2;
+                Offsets[triangle[corner] + 1] += 2;
             }
         }
 

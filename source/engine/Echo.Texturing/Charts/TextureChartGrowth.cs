@@ -29,6 +29,7 @@ internal static class TextureChartGrowth
         var versions = new int[patches.Count];
         var rejected = new HashSet<TextureChartMergeKey>();
         var neighbours = new Dictionary<int, double>();
+        var workspace = new TextureChartMergeWorkspace();
         var merged = 0;
         const int maximumPasses = 8;
         for (var pass = 0; pass < maximumPasses; pass++)
@@ -85,10 +86,10 @@ internal static class TextureChartGrowth
                     }
 
                     var union = TextureChartStitcher.Join(geometry, patch, active[other]!, cancellation,
-                        compactAtlas, diagnostics, "grow");
+                        compactAtlas, diagnostics, "grow", workspace);
                     if (union == null)
                     {
-                        var faces = patch.Faces.Concat(active[other]!.Faces).ToList();
+                        var faces = workspace.Faces;
                         var chart = new TextureChartMesh(geometry, faces);
                         var coordinates = TexturePlanarMap.Solve(chart, cancellation);
                         // Curvature is accepted through measured stretch, not a
@@ -106,6 +107,7 @@ internal static class TextureChartGrowth
                         continue;
                     }
 
+                    workspace.Release(patch, active[other]!);
                     active[index] = union;
                     active[other] = null;
                     versions[index]++;

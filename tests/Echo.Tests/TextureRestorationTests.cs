@@ -227,6 +227,16 @@ public sealed class TextureRestorationTests
 
             using var rays = raycasters.Create(mesh, default);
             var fields = flareEstimator.Estimate(store, mesh, photos, rays, default);
+            var referenceFields = new ReferenceLensFlareEstimator().Estimate(store, mesh, photos, rays, default);
+            foreach (var id in photos.Keys)
+            {
+                for (var sample = 0; sample <= 128; sample++)
+                {
+                    var coordinate = sample / 128d;
+                    Check(fields[id].At(coordinate, 1 - coordinate) == referenceFields[id].At(coordinate, 1 - coordinate),
+                        "Allocation cleanup preserves the complete flare correction field");
+                }
+            }
             Check(fields["0"].At(.5, .5).X > 10, "Registered clean views establish a correction for the washed source");
             Check(fields["1"].At(.5, .5) == default, "Clean reference images stay unchanged");
             var project = new ProjectData

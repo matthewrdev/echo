@@ -24,6 +24,7 @@ internal static class TextureChartMerger
         var versions = new int[patches.Count];
         var rejected = new HashSet<TextureChartMergeKey>();
         var active = patches.Select(patch => (TexturePatch?)patch).ToArray();
+        var workspace = new TextureChartMergeWorkspace();
         var merged = 0;
         var attempts = 0;
         var solveTicks = 0L;
@@ -80,10 +81,10 @@ internal static class TextureChartMerger
                     attempts++;
                     var started = Stopwatch.GetTimestamp();
                     var union = TextureChartStitcher.Join(geometry, patch, active[other]!, cancellation,
-                        compactAtlas, diagnostics, "merge");
+                        compactAtlas, diagnostics, "merge", workspace);
                     if (union == null)
                     {
-                        var faces = patch.Faces.Concat(active[other]!.Faces).ToList();
+                        var faces = workspace.Faces;
                         var chart = new TextureChartMesh(geometry, faces);
                         var solution = TextureChartParameterizer.Solve(chart, cancellation, compute, backend, scratch,
                             compactAtlas, diagnostics, "merge", harmonic: faces.Count <= 64);
@@ -99,6 +100,7 @@ internal static class TextureChartMerger
                         continue;
                     }
 
+                    workspace.Release(patch, active[other]!);
                     active[index] = union;
                     active[other] = null;
                     versions[index]++;

@@ -37,18 +37,21 @@ public static class TextureSeamSoftener
 
         // Read every strip from the same original atlas. Applying a completed
         // band must not change the colours sampled by a later band.
-        var source = pixels.ToArray();
+        var source = new TextureSeamSnapshot(pixels, size, seams, width, cancellation);
         var changes = new Dictionary<int, TextureSeamPixelCorrection>();
         var bandRows = Math.Max(1, Math.Min(64, 262144 / size));
+        var bands = new TextureSeamBands(seams, size, bandRows, width);
         for (var firstRow = 0; firstRow < size; firstRow += bandRows)
         {
             cancellation.ThrowIfCancellationRequested();
             var lastRow = Math.Min(size, firstRow + bandRows);
             changes.Clear();
-            foreach (var seam in seams)
+            foreach (var strip in bands.Advance(firstRow / bandRows))
             {
-                AccumulateStrip(source, size, seam.First, seam.Second, width, changes, firstRow, lastRow, cancellation);
-                AccumulateStrip(source, size, seam.Second, seam.First, width, changes, firstRow, lastRow, cancellation);
+                var seam = seams[strip / 2];
+                var own = strip % 2 == 0 ? seam.First : seam.Second;
+                var other = strip % 2 == 0 ? seam.Second : seam.First;
+                AccumulateStrip(source, size, own, other, width, changes, firstRow, lastRow, cancellation);
             }
 
             foreach (var entry in changes)
@@ -110,7 +113,7 @@ public static class TextureSeamSoftener
         return seams;
     }
 
-    private static void AccumulateStrip(SKColor[] source, int size, TextureSeamTriangle own, TextureSeamTriangle other,
+    private static void AccumulateStrip(TextureSeamSnapshot source, int size, TextureSeamTriangle own, TextureSeamTriangle other,
         int maximumWidth, Dictionary<int, TextureSeamPixelCorrection> changes, int firstRow, int lastRow, CancellationToken cancellation)
     {
         var width = Math.Min(maximumWidth, own.MaximumBlendWidth);
@@ -195,7 +198,7 @@ public static class TextureSeamSoftener
         }
     }
 
-    private static bool Sample(SKColor[] source, int size, V3 point, out V3 colour)
+    private static bool Sample(TextureSeamSnapshot source, int size, V3 point, out V3 colour)
     {
         var px = Math.Clamp(point.X - .5, 0, size - 1);
         var py = Math.Clamp(point.Y - .5, 0, size - 1);

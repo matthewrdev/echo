@@ -27,7 +27,7 @@ internal static class TextureChartJointSolver
         var keys = new Dictionary<int, int>();
         var points = new List<V3>();
         var remappedSources = new List<int>();
-        var triangles = new List<int[]>(first.Faces.Count + second.Faces.Count);
+        var triangles = new List<TextureChartTriangle>(first.Faces.Count + second.Faces.Count);
         Append(first, firstKeys, groups, sources, geometry, keys, points, remappedSources, triangles, cancellation);
         Append(second, secondKeys, groups, sources, geometry, keys, points, remappedSources, triangles, cancellation);
         var faces = first.Faces.Concat(second.Faces).ToList();
@@ -92,12 +92,12 @@ internal static class TextureChartJointSolver
 
     private static void Append(TexturePatch patch, IReadOnlyDictionary<int, int> inputKeys, TextureChartUnion groups,
         int[] sources, TextureChartGeometry geometry, Dictionary<int, int> keys, List<V3> points,
-        List<int> remappedSources, List<int[]> triangles, CancellationToken cancellation)
+        List<int> remappedSources, List<TextureChartTriangle> triangles, CancellationToken cancellation)
     {
         foreach (var triangle in patch.Triangles)
         {
             cancellation.ThrowIfCancellationRequested();
-            var remapped = new int[3];
+            var remapped = new TextureChartTriangle();
             for (var corner = 0; corner < 3; corner++)
             {
                 var root = groups.Find(inputKeys[triangle[corner]]);

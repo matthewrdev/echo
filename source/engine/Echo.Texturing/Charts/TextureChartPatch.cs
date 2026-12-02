@@ -9,7 +9,10 @@ internal static class TextureChartPatch
     {
         var patch = new TexturePatch();
         patch.Faces.AddRange(faces);
-        patch.Triangles.AddRange(chart.Triangles);
+        foreach (var triangle in chart.Triangles)
+        {
+            patch.Triangles.Add([triangle.A, triangle.B, triangle.C]);
+        }
         for (var vertex = 0; vertex < chart.Points.Length; vertex++)
         {
             patch.SourceVertices.Add(vertex, chart.SourceVertices[vertex]);

@@ -78,7 +78,16 @@ internal static class TextureChartCutter
                 continue;
             }
 
-            var interior = chart.Triangles[face].FirstOrDefault(vertex => parents[vertex] >= 0, -1);
+            var interior = -1;
+            for (var corner = 0; corner < 3; corner++)
+            {
+                var vertex = chart.Triangles[face][corner];
+                if (parents[vertex] >= 0)
+                {
+                    interior = vertex;
+                    break;
+                }
+            }
             if (interior >= 0)
             {
                 target = interior;
@@ -124,11 +133,11 @@ internal static class TextureChartCutter
         var vertices = new Dictionary<int, int>();
         var points = new List<V3>();
         var sources = new List<int>();
-        var triangles = new List<int[]>(chart.Triangles.Count);
+        var triangles = new List<TextureChartTriangle>(chart.Triangles.Count);
         for (var face = 0; face < chart.Triangles.Count; face++)
         {
             cancellation.ThrowIfCancellationRequested();
-            var triangle = new int[3];
+            var triangle = new TextureChartTriangle();
             for (var corner = 0; corner < 3; corner++)
             {
                 var root = corners.Find(face * 3 + corner);
