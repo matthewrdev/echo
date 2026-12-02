@@ -18,5 +18,6 @@ public interface IProcessor
         TextureRunOptions? textureOptions = null,
         SubjectDistanceRunOptions? subjectDistanceOptions = null,
         bool headless = false,
-        Settings? settings = null);
+        Settings? settings = null,
+        string? artifactId = null);
 }

@@ -13,4 +13,5 @@ public sealed class ProjectData
     public List<Hint> Hints { get; set; } = [];
     public Dictionary<string, string> StageRevisions { get; set; } = [];
     public Settings Settings { get; set; } = new();
+    public ProjectCatalog Catalog { get; set; } = new();
 }

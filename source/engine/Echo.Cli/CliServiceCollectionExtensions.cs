@@ -44,6 +44,7 @@ public static class CliServiceCollectionExtensions
         services.AddSingleton<ICliCommand, PipelineCommand>();
         services.AddSingleton<ICliCommand, PreviewCommand>();
         services.AddSingleton<ICliCommand, ProjectCommand>();
+        services.AddSingleton<ICliCommand, ProjectCatalogCommand>();
         services.AddSingleton<ICliCommand, ProjectImageGeometryCommand>();
         services.AddSingleton<ICliCommand, RenderCommand>();
         services.AddSingleton<ICliCommand, RunCommand>();

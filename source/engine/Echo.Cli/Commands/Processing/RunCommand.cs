@@ -39,8 +39,8 @@ public sealed class RunCommand : ICliCommand
     public IReadOnlyList<CommandUsage> Usage =>
     [
         new("run start",
-            "--project PATH run start [--target STAGE] [--settings FILE] [--events human|ndjson|none] [--json] [--headless]\n    [--colour-tuning on|off|0..1] [--edge-softening on|off|0..16] [--lens-flare-correction on|off]\n    [--subject-distance auto|off|METRES]\n    [--packing-ratio auto|1:1|1:2|1:4] [--reuse-islands on|off] [--reuse-colour-tolerance 0..32] [--reuse-variation-tolerance 0..64]",
-            "Start a run without changing the saved project settings. --settings FILE replaces the settings for this run only. Explicit run options apply on top of the file. The default target is alignment.\nStages are features, matching, alignment, depth, cloud, fusion, mesh, texture and export.\n--headless skips live preview files. Saved checkpoints and final outputs are still produced.\nHuman-readable output is the default (--events human): stage transitions and progress updates at most every five seconds per stage and a short result summary. Use --events ndjson for machine events or --events none for quiet output. Progress goes to stderr; --json keeps the final result as JSON on stdout.\nTexture defaults are 0.5 colour tuning and 4 pixels of edge softening. Packing defaults to 1:2 (half the atlas resolution); auto uses a grid up to 2048 pixels. --packing-ratio selects packing-grid pixels per output-atlas pixels: 1:1 uses full resolution, 1:2 half and 1:4 quarter. Finer grids cost more time and memory; atlas output size is unchanged. Island reuse is on for matching colours and small patterns, including rotated matches. Defaults: average colour tolerance 3 (0–32) and detail tolerance 6 (0–64), in RGB channel levels. High-priority islands remain unique; photo restoration and lens flare correction skip reuse."),
+            "--project PATH run start [--target STAGE] [--settings FILE] [--artifact ID] [--events human|ndjson|none] [--json] [--headless]\n    [--colour-tuning on|off|0..1] [--edge-softening on|off|0..16] [--lens-flare-correction on|off]\n    [--subject-distance auto|off|METRES]\n    [--packing-ratio auto|1:1|1:2|1:4] [--reuse-islands on|off] [--reuse-colour-tolerance 0..32] [--reuse-variation-tolerance 0..64]",
+            "Start a run for the default artefact, or select one with --artifact ID, without changing saved settings. --settings FILE replaces the settings for this run only. Explicit run options apply on top of the file. The default target is alignment.\nStages are features, matching, alignment, depth, cloud, fusion, mesh, texture and export.\n--headless skips live preview files. Saved checkpoints and final outputs are still produced.\nHuman-readable output is the default (--events human): stage transitions and progress updates at most every five seconds per stage and a short result summary. Use --events ndjson for machine events or --events none for quiet output. Progress goes to stderr; --json keeps the final result as JSON on stdout.\nTexture defaults are 0.5 colour tuning and 4 pixels of edge softening. Packing defaults to 1:2 (half the atlas resolution); auto uses a grid up to 2048 pixels. --packing-ratio selects packing-grid pixels per output-atlas pixels: 1:1 uses full resolution, 1:2 half and 1:4 quarter. Finer grids cost more time and memory; atlas output size is unchanged. Island reuse is on for matching colours and small patterns, including rotated matches. Defaults: average colour tolerance 3 (0–32) and detail tolerance 6 (0–64), in RGB channel levels. High-priority islands remain unique; photo restoration and lens flare correction skip reuse."),
         new("run resume",
             "--project PATH run resume RUN_ID [--events human|ndjson|none] [--json] [--headless]",
             "Resume from saved checkpoints using the original inputs. Progress and the result summary are human-readable by default. Use --json for the final JSON result, --events ndjson for machine events, or --events none for quiet output."),
@@ -103,7 +103,7 @@ public sealed class RunCommand : ICliCommand
         var valid = action switch
         {
             "start" => args.Words.Count == 2 && args.Options.Keys.All(key => key is "project" or "target"
-                or "settings" or "events" or "headless" or "colour-tuning" or "edge-softening" or "lens-flare-correction" or "subject-distance" or "json"
+                or "settings" or "artifact" or "events" or "headless" or "colour-tuning" or "edge-softening" or "lens-flare-correction" or "subject-distance" or "json"
                 or "packing-ratio" or "reuse-islands" or "reuse-colour-tolerance" or "reuse-variation-tolerance"),
             "resume" => args.Words.Count == 3 && args.Options.Keys.All(key => key is "project" or "events" or "headless" or "json"),
             "list" => args.Words.Count == 2 && args.Options.Keys.All(key => key is "project" or "json"),
@@ -121,6 +121,7 @@ public sealed class RunCommand : ICliCommand
     {
         var settingsFile = args.Get("settings", null);
         var settings = settingsFile == null ? null : json.Read<Settings>(settingsFile);
+        var artifactId = args.Get("artifact", null);
         var textureOptions = TextureRunOptionParser.Parse(args);
         var subjectDistanceOptions = SubjectDistanceRunOptionParser.Parse(args);
         using var cancellation = new CancellationTokenSource();
@@ -144,7 +145,8 @@ public sealed class RunCommand : ICliCommand
                 textureOptions,
                 subjectDistanceOptions,
                 headless: args.Options.ContainsKey("headless"),
-                settings: settings);
+                settings: settings,
+                artifactId: artifactId);
             var writeResult = !silent || args.Options.ContainsKey("json");
             if (!args.IsNdjson && writeResult)
             {

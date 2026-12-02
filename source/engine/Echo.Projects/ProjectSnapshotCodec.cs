@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Storage.Journals;
 
@@ -14,6 +16,7 @@ public sealed class ProjectSnapshotCodec
     private const uint PhotoRestorationMagic = 0x36525045; // EPR6
     private const uint IslandReuseMagic = 0x37525045; // EPR7
     private const uint PackingResolutionMagic = 0x38525045; // EPR8
+    private const uint CatalogMagic = 0x39525045; // EPR9
     private readonly PhotoRecordCodec photos = new();
 
     public ProjectData Read(string path)
@@ -21,7 +24,7 @@ public sealed class ProjectSnapshotCodec
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         using var reader = new BinaryReader(stream);
         var magic = reader.ReadUInt32();
-        if (magic is not (Magic or GpsPolygonMagic or CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic))
+        if (magic is not (Magic or GpsPolygonMagic or CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic))
         {
             throw new InvalidDataException("Unsupported project snapshot.");
         }
@@ -42,12 +45,12 @@ public sealed class ProjectSnapshotCodec
             project.StageRevisions.Add(reader.ReadString(), reader.ReadString());
         }
 
-        if (magic is GpsPolygonMagic or CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic)
+        if (magic is GpsPolygonMagic or CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic)
         {
             project.Settings.GpsPolygons = GpsPolygonCodec.Read(reader);
         }
 
-        if (magic is CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic)
+        if (magic is CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic)
         {
             var count = reader.ReadCount();
             var hints = project.Hints.ToDictionary(hint => hint.Id, StringComparer.Ordinal);
@@ -58,14 +61,14 @@ public sealed class ProjectSnapshotCodec
             }
         }
 
-        if (magic is LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic)
+        if (magic is LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic)
         {
             project.Settings.ProcessingKind = reader.ReadBoolean() ? ProcessingKind.Lod : ProcessingKind.Model;
             project.Settings.LodDepth = reader.ReadInt32();
             project.Settings.LodTextureSize = reader.ReadInt32();
         }
 
-        var hasBudgets = magic is PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic ? reader.ReadBoolean() : magic == LodBudgetMagic;
+        var hasBudgets = magic is PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic ? reader.ReadBoolean() : magic == LodBudgetMagic;
         if (hasBudgets)
         {
             var count = reader.ReadInt32();
@@ -77,20 +80,20 @@ public sealed class ProjectSnapshotCodec
             project.Settings.LodTriangleBudgets = Enumerable.Range(0, count).Select(_ => reader.ReadInt32()).ToList();
         }
 
-        if (magic is PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic)
+        if (magic is PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic)
         {
             project.Settings.TextureCorrectLensFlare = reader.ReadBoolean();
             project.Settings.TextureRestoration = reader.ReadBoolean() ? TextureRestorationCodec.Read(reader) : null;
         }
 
-        if (magic is IslandReuseMagic or PackingResolutionMagic)
+        if (magic is IslandReuseMagic or PackingResolutionMagic or CatalogMagic)
         {
             project.Settings.TextureReuseIslands = reader.ReadBoolean();
             project.Settings.TextureReuseColourTolerance = reader.ReadInt32();
             project.Settings.TextureReuseVariationTolerance = reader.ReadInt32();
         }
 
-        if (magic == PackingResolutionMagic)
+        if (magic is PackingResolutionMagic or CatalogMagic)
         {
             project.Settings.TexturePackingDivisor = reader.ReadInt32();
         }
@@ -98,6 +101,13 @@ public sealed class ProjectSnapshotCodec
         {
             // Earlier snapshots used automatic packing, regardless of new-project defaults.
             project.Settings.TexturePackingDivisor = 0;
+        }
+
+        if (magic == CatalogMagic)
+        {
+            project.Catalog = JsonSerializer.Deserialize(reader.ReadString(), CoreJsonReadContext.Default.ProjectCatalog)
+                ?? throw new InvalidDataException("Missing project catalogue.");
+            ProjectCatalogValidation.Validate(project.Catalog);
         }
 
         if (stream.Position != stream.Length)
@@ -111,10 +121,16 @@ public sealed class ProjectSnapshotCodec
     public void Write(Stream stream, ProjectData project)
     {
         using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        ProjectCatalogValidation.Validate(project.Catalog);
         var polygons = project.Settings.GpsPolygons;
         var hasPolygons = polygons is { Count: > 0 };
         var accuracyHints = project.Hints.Where(hint => hint.VerticalUncertaintyMetres.HasValue).ToArray();
-        var hasPackingResolution = project.Settings.TexturePackingDivisor != 0;
+        var hasSelections = project.Catalog.Artifacts[0].ImageIds != null || project.Catalog.Artifacts[0].GeoPolygonIds != null;
+        var hasCatalog = hasSelections || project.Catalog.ActiveArtifactId != null || project.Catalog.GeoPolygons.Count > 0
+            || project.Catalog.TerrainLayers.Count > 0 || project.Catalog.Artifacts.Count != 1
+            || project.Catalog.Artifacts[0].Name != "Default" || project.Catalog.Artifacts[0].Settings != null
+            || project.Catalog.Artifacts[0].GeoPolygonId != null || project.Catalog.Artifacts[0].Metadata.Count > 0;
+        var hasPackingResolution = hasCatalog || project.Settings.TexturePackingDivisor != 0;
         var changedReuse = !project.Settings.TextureReuseIslands || project.Settings.TextureReuseColourTolerance != 3
             || project.Settings.TextureReuseVariationTolerance != 6;
         var hasReuseSettings = hasPackingResolution || changedReuse;
@@ -122,7 +138,7 @@ public sealed class ProjectSnapshotCodec
         var hasLodBudgets = project.Settings.LodTriangleBudgets != null;
         var hasLodSettings = hasRestoration || hasLodBudgets || project.Settings.ProcessingKind == ProcessingKind.Lod || project.Settings.LodDepth != 2
             || project.Settings.LodTextureSize != 2048;
-        writer.Write(hasPackingResolution ? PackingResolutionMagic : hasReuseSettings ? IslandReuseMagic : hasRestoration ? PhotoRestorationMagic : hasLodBudgets ? LodBudgetMagic : hasLodSettings ? LodMagic : accuracyHints.Length > 0 ? CameraAccuracyMagic : hasPolygons ? GpsPolygonMagic : Magic);
+        writer.Write(hasCatalog ? CatalogMagic : hasPackingResolution ? PackingResolutionMagic : hasReuseSettings ? IslandReuseMagic : hasRestoration ? PhotoRestorationMagic : hasLodBudgets ? LodBudgetMagic : hasLodSettings ? LodMagic : accuracyHints.Length > 0 ? CameraAccuracyMagic : hasPolygons ? GpsPolygonMagic : Magic);
         writer.Write(project.SchemaVersion);
         writer.Write(project.Id);
         writer.Write(project.Name);
@@ -189,6 +205,11 @@ public sealed class ProjectSnapshotCodec
         if (hasPackingResolution)
         {
             writer.Write(project.Settings.TexturePackingDivisor);
+        }
+
+        if (hasCatalog)
+        {
+            writer.Write(JsonSerializer.Serialize(project.Catalog, CoreJsonReadContext.Default.ProjectCatalog));
         }
     }
 }

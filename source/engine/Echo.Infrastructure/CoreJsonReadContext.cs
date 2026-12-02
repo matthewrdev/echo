@@ -11,6 +11,7 @@ namespace Echo.Infrastructure;
 [JsonSerializable(typeof(PerformanceTraceHeader))]
 [JsonSerializable(typeof(List<PerformanceTraceSummary>))]
 [JsonSerializable(typeof(ProjectData))]
+[JsonSerializable(typeof(ProjectCatalog))]
 [JsonSerializable(typeof(RunData))]
 [JsonSerializable(typeof(StoredRunState))]
 [JsonSerializable(typeof(RunEvent))]

@@ -141,6 +141,12 @@ if (args.Contains("--reconstruction", StringComparer.Ordinal))
 }
 var scaleTests = new TestSuite();
 provider.GetRequiredService<MeshMeasurementTests>().Run(scaleTests);
+provider.GetRequiredService<ProjectCatalogTests>().Run(scaleTests);
+if (args.Contains("--project-catalog", StringComparer.Ordinal))
+{
+    return scaleTests.Finish();
+}
+
 provider.GetRequiredService<BundleLinearSolverTests>().Run(scaleTests);
 if (args.Contains("--bundle-solver", StringComparer.Ordinal))
 {

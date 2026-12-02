@@ -38,7 +38,8 @@ public sealed class Processor : IProcessor
         TextureRunOptions? textureOptions = null,
         SubjectDistanceRunOptions? subjectDistanceOptions = null,
         bool headless = false,
-        Settings? settings = null)
+        Settings? settings = null,
+        string? artifactId = null)
     {
         if (resumeId != null && textureOptions != null)
         {
@@ -55,9 +56,14 @@ public sealed class Processor : IProcessor
             throw new EchoException("Resume preserves its saved settings. Use run start to apply a settings file.", 2);
         }
 
+        if (resumeId != null && artifactId != null)
+        {
+            throw new EchoException("Resume preserves its saved artefact. Use run start to choose another artefact.", 2);
+        }
+
         using var lease = store.Lock("run");
         var run = resumeId == null
-            ? CreateRun(store, target)
+            ? CreateRun(store, target, artifactId)
             : store.GetRun(resumeId);
 
         if (!Stages.Contains(run.Target))
@@ -73,6 +79,13 @@ public sealed class Processor : IProcessor
         if (settings != null)
         {
             run.Snapshot.Settings = json.Clone(settings);
+        }
+
+        if (resumeId == null)
+        {
+            var artifact = ProjectArtifactSelection.Resolve(run.Snapshot, artifactId);
+            ProjectArtifactSelection.ApplyImages(run.Snapshot, artifact);
+            ProjectArtifactSelection.ApplyPolygon(run.Snapshot, artifact);
         }
 
         textureOptions?.Apply(run.Snapshot.Settings);
@@ -190,13 +203,17 @@ public sealed class Processor : IProcessor
         }
     }
 
-    private RunData CreateRun(IProjectStore store, string target)
+    private RunData CreateRun(IProjectStore store, string target, string? artifactId)
     {
+        var snapshot = store.Load();
+        var artifact = ProjectArtifactSelection.Resolve(snapshot, artifactId);
+        snapshot.Settings = json.Clone(artifact.Settings ?? snapshot.Settings);
+        snapshot.Catalog.ActiveArtifactId = artifact.Id;
         return new RunData
         {
             StorageVersion = 3,
             Id = Guid.NewGuid().ToString("N"),
-            Snapshot = store.Load(),
+            Snapshot = snapshot,
             Target = target
         };
     }
