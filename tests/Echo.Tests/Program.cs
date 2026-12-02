@@ -104,6 +104,21 @@ if (args.Contains("--texture-charts", StringComparer.Ordinal))
     return chartTests.Finish();
 }
 
+if (args.Contains("--alignment-verification", StringComparer.Ordinal))
+{
+    var verificationTests = new TestSuite();
+    provider.GetRequiredService<AlignmentVerificationTests>().Run(verificationTests);
+    provider.GetRequiredService<FundamentalMatrixEstimatorTests>().Run(verificationTests);
+    return verificationTests.Finish();
+}
+
+if (args.Contains("--photograph-sharpness", StringComparer.Ordinal))
+{
+    var sharpnessTests = new TestSuite();
+    provider.GetRequiredService<MeshPhotographRefinerTests>().Run(sharpnessTests);
+    return sharpnessTests.Finish();
+}
+
 if (args.Contains("--reconstruction", StringComparer.Ordinal))
 {
     return provider.GetRequiredService<ReconstructionTests>().Run();
@@ -271,6 +286,7 @@ if (args.Contains("--mesh", StringComparer.Ordinal))
     provider.GetRequiredService<RunRecoveryTests>().Run(scaleTests);
     provider.GetRequiredService<MeshQualityTests>().Run(scaleTests);
     provider.GetRequiredService<PhotographSelectionTests>().Run(scaleTests);
+    provider.GetRequiredService<MeshPhotographRefinerTests>().Run(scaleTests);
     provider.GetRequiredService<PagingTests>().Run(scaleTests);
     provider.GetRequiredService<SurfaceCompletionTests>().Run(scaleTests);
     provider.GetRequiredService<FinalHoleRepairTests>().Run(scaleTests);
@@ -308,6 +324,7 @@ provider.GetRequiredService<PhotoDeduplicationTests>().Run(scaleTests);
 provider.GetRequiredService<ScaleSpaceFeatureTests>().Run(scaleTests);
 provider.GetRequiredService<GuidedMatchingTests>().Run(scaleTests);
 provider.GetRequiredService<AlignmentVerificationTests>().Run(scaleTests);
+provider.GetRequiredService<FundamentalMatrixEstimatorTests>().Run(scaleTests);
 provider.GetRequiredService<Matrix3InverterTests>().Run(scaleTests);
 provider.GetRequiredService<RunRecoveryTests>().Run(scaleTests);
 provider.GetRequiredService<DepthProgressTests>().Run(scaleTests);
@@ -334,6 +351,7 @@ provider.GetRequiredService<OrderedWorkTests>().Run(scaleTests);
 provider.GetRequiredService<ImageStageConcurrencyTests>().Run(scaleTests);
 provider.GetRequiredService<MeshQualityTests>().Run(scaleTests);
 provider.GetRequiredService<PhotographSelectionTests>().Run(scaleTests);
+provider.GetRequiredService<MeshPhotographRefinerTests>().Run(scaleTests);
 provider.GetRequiredService<SurfaceCompletionTests>().Run(scaleTests);
 provider.GetRequiredService<FinalHoleRepairTests>().Run(scaleTests);
 provider.GetRequiredService<SurfaceIslandTests>().Run(scaleTests);

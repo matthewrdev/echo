@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Echo.Compute;
 using Echo.Models;
 using Echo.Infrastructure;
 using Echo.Optimization;
@@ -14,14 +15,17 @@ public sealed class AlignmentBenchmark
     private readonly IFileOperations files;
     private readonly IReconstructor reconstructor;
     private readonly IBundleAdjuster bundle;
+    private readonly IComputeService compute;
 
-    public AlignmentBenchmark(IProjectStoreFactory stores, IJsonCodec json, IFileOperations files, IReconstructor reconstructor, IBundleAdjuster bundle)
+    public AlignmentBenchmark(IProjectStoreFactory stores, IJsonCodec json, IFileOperations files, IReconstructor reconstructor, IBundleAdjuster bundle,
+        IComputeService compute)
     {
         this.stores = stores;
         this.json = json;
         this.files = files;
         this.reconstructor = reconstructor;
         this.bundle = bundle;
+        this.compute = compute;
     }
 
     public int Run(string[] args)
@@ -73,7 +77,7 @@ public sealed class AlignmentBenchmark
 
         if (index > 0)
         {
-            pairs = AlignmentRecoveryFilter.Filter(run.Snapshot, scene, originals, pairs, default);
+            pairs = AlignmentRecoveryFilter.Filter(run.Snapshot, scene, originals, pairs, default, compute: compute);
             bundle.Refine(run.Snapshot, scene, pairs, default, preview =>
             {
                 Console.WriteLine($"{clock.Elapsed.TotalSeconds:F1}s: second pass, {preview.Bundle?.AcceptedIterations ?? 0} accepted iterations");

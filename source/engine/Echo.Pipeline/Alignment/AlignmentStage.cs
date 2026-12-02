@@ -25,11 +25,12 @@ public sealed class AlignmentStage : IPipelineStage
     private readonly IAlignmentPreviewWriter previewWriter;
     private readonly IMatchArtifactStore matchArtifacts;
     private readonly ISurveyControl surveyControl;
+    private readonly IComputeService compute;
 
     public AlignmentStage(IFileOperations fileOperations, IJsonCodec jsonCodec, IReconstructor reconstructor, IPlyWriter plyWriter,
         IGuidedFeatureMatcher guidedMatcher, IBundleAdjuster bundleAdjuster, IImageWorkPlanner workPlanner,
         IOrderedWorkExecutor workExecutor, IFeatureSetCacheFactory cacheFactory, IAlignmentPreviewWriter previewWriter, IMatchArtifactStore matchArtifacts,
-        ISurveyControl surveyControl)
+        ISurveyControl surveyControl, IComputeService compute)
     {
         this.fileOperations = fileOperations;
         this.jsonCodec = jsonCodec;
@@ -43,6 +44,7 @@ public sealed class AlignmentStage : IPipelineStage
         this.previewWriter = previewWriter;
         this.matchArtifacts = matchArtifacts;
         this.surveyControl = surveyControl;
+        this.compute = compute;
     }
 
     public string Name => "alignment";
@@ -136,7 +138,7 @@ public sealed class AlignmentStage : IPipelineStage
                 context.ReportProgress(Name, $"Second alignment: jointly refining cameras and points with {recoveredPairs:N0} strengthened image pairs.");
                 var validated = AlignmentRecoveryFilter.Filter(project, established, originalPairs, pairs, context.Cancellation,
                     (completed, total) => progress.Report(new OperationProgress("Validate recovery",
-                        $"Checking image pair {completed:N0} of {total:N0} against existing 3D landmarks.", completed, total, "image pairs")));
+                        $"Checking image pair {completed:N0} of {total:N0} against existing 3D landmarks.", completed, total, "image pairs")), compute);
                 // Keep speculative recovery local until its support has been assessed.
                 scene = CopyForBundle(established);
                 try

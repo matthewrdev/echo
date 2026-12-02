@@ -6,10 +6,15 @@ namespace Echo.Geometry;
 
 internal static class EpipolarCompute
 {
-    public static IComputeSession? Open(IComputeService? compute, ComputeBackend backend, IReadOnlyList<Match> matches, CancellationToken cancellation)
+    public static bool CanAccelerate(ComputeBackend backend, int matchCount)
     {
         var minimumSize = backend == ComputeBackend.Metal ? 1024 : 16384;
-        if (compute == null || matches.Count < minimumSize)
+        return backend != ComputeBackend.Cpu && matchCount >= minimumSize;
+    }
+
+    public static IComputeSession? Open(IComputeService? compute, ComputeBackend backend, IReadOnlyList<Match> matches, CancellationToken cancellation)
+    {
+        if (compute == null || !CanAccelerate(backend, matches.Count))
         {
             return null;
         }

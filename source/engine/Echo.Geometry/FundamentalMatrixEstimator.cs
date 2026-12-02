@@ -1,7 +1,5 @@
 using Echo.Models;
 using Echo.Compute;
-using MathNet.Numerics.LinearAlgebra;
-using MathNet.Numerics.LinearAlgebra.Double;
 
 namespace Echo.Geometry;
 
@@ -25,6 +23,7 @@ public static class FundamentalMatrixEstimator
 
         var random = new Random(817);
         var sample = new Match[8];
+        var workspace = new FundamentalMatrixWorkspace();
         var best = new List<Match>();
         var inliers = new List<Match>(matches.Count);
         double[]? bestMatrix = null;
@@ -47,7 +46,7 @@ public static class FundamentalMatrixEstimator
                 {
                     cancellation.ThrowIfCancellationRequested();
                     RandomSampleSelector.Select<Match>(matches, random, sample);
-                    matrices[hypothesis] = Fit(sample);
+                    matrices[hypothesis] = Fit(sample, workspace);
                 }
 
                 Array.Fill(upperBounds, int.MaxValue);
@@ -84,7 +83,7 @@ public static class FundamentalMatrixEstimator
             // especially useful when only a small part of two photographs overlaps.
             for (var refinement = 0; refinement < 3; refinement++)
             {
-                var refined = Fit(inliers);
+                var refined = Fit(inliers, workspace);
                 if (refined == null)
                 {
                     break;
@@ -150,7 +149,7 @@ public static class FundamentalMatrixEstimator
         }
     }
 
-    private static double[]? Fit(IReadOnlyList<Match> matches)
+    private static double[]? Fit(IReadOnlyList<Match> matches, FundamentalMatrixWorkspace workspace)
     {
         if (matches.Count < 8)
         {
@@ -190,26 +189,7 @@ public static class FundamentalMatrixEstimator
             AddEquation(triangular, equation);
         }
 
-        var compact = DenseMatrix.Create(9, 9, 0);
-        for (var row = 0; row < 9; row++)
-        {
-            for (var column = row; column < 9; column++)
-            {
-                compact[row, column] = triangular[row * 9 + column];
-            }
-        }
-
-        var decomposition = compact.Svd(true);
-        if (decomposition.S[7] < decomposition.S[0] * 1e-8)
-        {
-            return null;
-        }
-
-        var vector = decomposition.VT.Row(8);
-        Matrix<double> matrix = DenseMatrix.Create(3, 3, (row, column) => vector[row * 3 + column]);
-        var singular = matrix.Svd(true);
-        matrix = singular.U * DenseMatrix.OfDiagonalArray([singular.S[0], singular.S[1], 0]) * singular.VT;
-        return (Transform(second).Transpose() * matrix * Transform(first)).ToRowMajorArray();
+        return workspace.Solve(triangular, first, second);
     }
 
     private static void AddEquation(Span<double> triangular, Span<double> equation)
@@ -262,16 +242,5 @@ public static class FundamentalMatrixEstimator
         return distance > 1e-8 && double.IsFinite(distance)
             ? new PixelNormalization(centreX, centreY, Math.Sqrt(2) * matches.Count / distance)
             : null;
-    }
-
-    private static Matrix<double> Transform(PixelNormalization normalization)
-    {
-        var matrix = DenseMatrix.Create(3, 3, 0);
-        matrix[0, 0] = normalization.Scale;
-        matrix[0, 2] = -normalization.CentreX * normalization.Scale;
-        matrix[1, 1] = normalization.Scale;
-        matrix[1, 2] = -normalization.CentreY * normalization.Scale;
-        matrix[2, 2] = 1;
-        return matrix;
     }
 }

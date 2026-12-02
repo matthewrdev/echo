@@ -42,6 +42,24 @@ public static class ImagePairVerifier
         return result;
     }
 
+    public static ImagePair VerifyCpu(Photo leftPhoto, Photo rightPhoto, ImagePair candidates, CancellationToken cancellation,
+        IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var automaticCount = candidates.Matches.Count(match => !match.Manual);
+        if (compute != null && !EpipolarCompute.CanAccelerate(backend, automaticCount))
+        {
+            // Matching and initial alignment stamp the configured implementation even
+            // when this pair is too small to accelerate. Keep that identity to reuse
+            // their exact CPU result, while still checking the full fingerprint.
+            return Verify(leftPhoto, rightPhoto, candidates, cancellation, compute, backend);
+        }
+
+        // Recovery historically uses CPU verification. Potentially accelerated
+        // certificates cannot replace that reference result without equivalence proof.
+        return Verify(leftPhoto, rightPhoto, candidates, cancellation);
+    }
+
     public static ImagePair Verify(Photo leftPhoto, Photo rightPhoto, ImagePair candidates, CancellationToken cancellation, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto)
     {
         cancellation.ThrowIfCancellationRequested();

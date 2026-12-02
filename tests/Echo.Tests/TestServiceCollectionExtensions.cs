@@ -12,6 +12,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<Echo.Mobile.MobileEngineComposition>();
         services.AddSingleton<MobileAlignmentTests>();
         services.AddSingleton<AlignmentVerificationTests>();
+        services.AddSingleton<FundamentalMatrixEstimatorTests>();
         services.AddSingleton<ArtifactStorageTests>();
         services.AddSingleton<CommandHelpTests>();
         services.AddSingleton<HumanOutputTests>();
@@ -70,6 +71,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<PerformanceTraceTests>();
         services.AddSingleton<PhotoDeduplicationTests>();
         services.AddSingleton<PhotographSelectionTests>();
+        services.AddSingleton<MeshPhotographRefinerTests>();
         services.AddSingleton<ProcessingEfficiencyTests>();
         services.AddSingleton<ProcessingMetadataTests>();
         services.AddSingleton<ProcessingSettingsTests>();

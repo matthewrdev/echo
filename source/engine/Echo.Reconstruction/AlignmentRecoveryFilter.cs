@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Echo.Compute;
 using Echo.Models;
 using Echo.Geometry;
 
@@ -7,7 +8,8 @@ namespace Echo.Reconstruction;
 public static class AlignmentRecoveryFilter
 {
     public static List<ImagePair> Filter(ProjectData project, ReconstructionScene scene, IReadOnlyList<ImagePair> originalPairs,
-        IReadOnlyList<ImagePair> proposedPairs, CancellationToken cancellation, Action<int, int>? progress = null)
+        IReadOnlyList<ImagePair> proposedPairs, CancellationToken cancellation, Action<int, int>? progress = null,
+        IComputeService? compute = null)
     {
         var photos = new Dictionary<string, Photo>(StringComparer.Ordinal);
         var cameras = new Dictionary<string, CameraPose>(StringComparer.Ordinal);
@@ -44,7 +46,7 @@ public static class AlignmentRecoveryFilter
             var proposed = proposedPairs[index];
             var left = photos[original.A];
             var right = photos[original.B];
-            var filtered = ImagePairVerifier.Verify(left, right, original, cancellation);
+            var filtered = ImagePairVerifier.VerifyCpu(left, right, original, cancellation, compute, project.Settings.ComputeBackend);
             output.Add(filtered);
             if (!cameras.TryGetValue(original.A, out var leftCamera) || !cameras.TryGetValue(original.B, out var rightCamera))
             {

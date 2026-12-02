@@ -6,7 +6,9 @@ using Echo.Meshing.Photographs;
 using Echo.Meshing.Visibility;
 using Echo.Models;
 using Echo.Pipeline.Exporting;
+using Echo.Pipeline.Features;
 using Echo.Pipeline.Runs;
+using Echo.Projects;
 
 namespace Echo.Pipeline.Meshes;
 
@@ -17,15 +19,19 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
     private readonly IFileOperations files;
     private readonly IJsonCodec json;
     private readonly IPlyWriter ply;
+    private readonly IImageWorkPlanner workPlanner;
+    private readonly IOrderedWorkExecutor workExecutor;
 
     public MeshPhotographRefiner(IPhotographSharpnessSource sharpness, IMeshBuilder meshes,
-        IFileOperations files, IJsonCodec json, IPlyWriter ply)
+        IFileOperations files, IJsonCodec json, IPlyWriter ply, IImageWorkPlanner workPlanner, IOrderedWorkExecutor workExecutor)
     {
         this.sharpness = sharpness;
         this.meshes = meshes;
         this.files = files;
         this.json = json;
         this.ply = ply;
+        this.workPlanner = workPlanner;
+        this.workExecutor = workExecutor;
     }
 
     public IReadOnlyDictionary<string, PhotographSharpnessMap> Refine(RunContext context, string directory, Action<OperationProgress> progress)
@@ -34,13 +40,8 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
         var cancellation = context.Cancellation;
         var scene = context.Scene();
         var photos = project.Images.ToDictionary(photo => photo.Id);
-        var focus = new Dictionary<string, PhotographSharpnessMap>();
-        foreach (var camera in scene.Cameras)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            progress(new OperationProgress("Measure photograph sharpness", "Measuring local photographic detail…", focus.Count, scene.Cameras.Count, "photographs"));
-            focus[camera.ImageId] = sharpness.Read(context.Store.PathFor(photos[camera.ImageId].Source), cancellation);
-        }
+        var cameraPhotos = scene.Cameras.Select(camera => photos[camera.ImageId]).ToArray();
+        var focus = ReadSharpness(context.Store, project.Settings, cameraPhotos, progress, cancellation);
 
         var maps = context.DepthMaps();
         using var work = context.Work?.CreateScope();
@@ -74,6 +75,34 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
         report["sharpnessRefinedFaces"] = changed;
         files.AtomicJson(reportPath, report);
         context.ReportProgress("mesh", $"Local sharpness refined {changed:N0} face photographs; geometry and visibility constraints are unchanged.");
+        return focus;
+    }
+
+    internal IReadOnlyDictionary<string, PhotographSharpnessMap> ReadSharpness(IProjectPaths paths, Settings settings,
+        IReadOnlyList<Photo> cameraPhotos, Action<OperationProgress> progress, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var plan = workPlanner.Sharpness(settings, cameraPhotos);
+        var sources = cameraPhotos.Select(photo => paths.PathFor(photo.Source)).ToArray();
+        var results = new PhotographSharpnessMap[cameraPhotos.Count];
+        progress(new OperationProgress("Measure photograph sharpness", "Measuring local photographic detail…", 0, cameraPhotos.Count, "photographs"));
+        workExecutor.Run(cameraPhotos.Count, plan.Workers,
+            index => sharpness.Read(sources[index], cancellation),
+            (index, result) =>
+            {
+                results[index] = result;
+                // Ordered publication runs only on the coordinator, never inside
+                // a decoder worker or concurrently with another progress callback.
+                progress(new OperationProgress("Measure photograph sharpness", "Measuring local photographic detail…", index + 1, cameraPhotos.Count, "photographs"));
+            }, cancellation);
+
+        var focus = new Dictionary<string, PhotographSharpnessMap>();
+        for (var index = 0; index < cameraPhotos.Count; index++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            focus[cameraPhotos[index].Id] = results[index];
+        }
+
         return focus;
     }
 }

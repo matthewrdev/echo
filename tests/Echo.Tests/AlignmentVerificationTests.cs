@@ -1,4 +1,5 @@
 using Echo.Models;
+using Echo.Compute;
 using Echo.Geometry;
 using Echo.Reconstruction;
 
@@ -7,14 +8,27 @@ namespace Echo.Tests;
 public sealed class AlignmentVerificationTests
 {
     private readonly IReconstructor reconstructor;
+    private readonly IComputeService compute;
 
-    public AlignmentVerificationTests(IReconstructor reconstructor)
+    public AlignmentVerificationTests(IReconstructor reconstructor, IComputeService compute)
     {
         this.reconstructor = reconstructor;
+        this.compute = compute;
     }
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Recovery reuses unchanged CPU certificates across matching and initial alignment", () =>
+        {
+            RecoveryCertificate(ComputeBackend.Auto, 6000, reuse: true);
+            RecoveryCertificate(ComputeBackend.Cpu, 16384, reuse: true);
+            RecoveryCertificate(ComputeBackend.Metal, 1023, reuse: true, manualTie: true);
+        });
+        tests.Run("Recovery preserves CPU reference verification for potentially accelerated pairs", () =>
+        {
+            RecoveryCertificate(ComputeBackend.Metal, 1024, reuse: false);
+            RecoveryCertificate(ComputeBackend.Auto, 16384, reuse: false);
+        });
         tests.Run("Rejected matches cannot bias initial cameras or appear in the first point cloud", () =>
         {
             var origin = new GeoPosition { Latitude = -33, Longitude = 150, Altitude = 100 };
@@ -105,6 +119,90 @@ public sealed class AlignmentVerificationTests
             Check(retained.Matches.Count == 1 && ReferenceEquals(retained.Matches[0], manual), "A failed fit must reject automatic matches while retaining explicit manual ties");
             Check(manual.GeometricInlier == null, "Manual ties must not be mislabeled as geometrically verified");
         });
+    }
+
+    private void RecoveryCertificate(ComputeBackend backend, int automaticCount, bool reuse, bool manualTie = false)
+    {
+        var left = new Photo { Id = "left", Width = 1000, Height = 700, FocalPixels = 850 };
+        var right = new Photo { Id = "right", Width = 1000, Height = 700, FocalPixels = 850 };
+        var leftPose = new CameraPose();
+        var rightPose = new CameraPose { Centre = [1, 0, 0] };
+        var pair = new ImagePair { A = left.Id, B = right.Id };
+        var random = new Random(812);
+        for (var index = 0; index < automaticCount; index++)
+        {
+            var point = new V3(random.NextDouble() * 4 - 2, random.NextDouble() * 3 - 1, 8 + random.NextDouble() * 8);
+            pair.Matches.Add(new Match
+            {
+                A = CameraGeometry.Project(left, leftPose, point)![..2],
+                B = CameraGeometry.Project(right, rightPose, point)![..2]
+            });
+        }
+
+        if (manualTie)
+        {
+            pair.Matches.Add(new Match { A = [100, 100], B = [110, 100], Manual = true });
+        }
+
+        var project = new ProjectData { Images = [left, right], Settings = new Settings { ComputeBackend = backend } };
+        var expected = reuse
+            ? ImagePairVerifier.Verify(left, right, pair, default, compute, backend)
+            : ImagePairVerifier.Verify(left, right, pair, default);
+        Check(expected.Matches.Count == pair.Matches.Count, "Synthetic geometry has a complete, nonempty consensus");
+        if (!reuse)
+        {
+            // Represent a saved accelerated certificate without requiring a GPU in
+            // this dispatch/cache test. Its consensus matches the CPU reference, but
+            // recovery must still reject its identity at the acceleration threshold.
+            var verified = pair.Verification!;
+            pair.Verification = new PairVerification
+            {
+                AlgorithmVersion = verified.AlgorithmVersion,
+                ThresholdPixels = verified.ThresholdPixels,
+                CandidateCount = verified.CandidateCount,
+                InlierCount = verified.InlierCount,
+                Fingerprint = PairVerificationFingerprint.Compute(pair, verified.ThresholdPixels,
+                    backend + ":" + compute.GetImplementation(ComputeOperation.Alignment))
+            };
+        }
+
+        var certificate = pair.Verification;
+        var photos = new Dictionary<string, Photo> { [left.Id] = left, [right.Id] = right };
+        var initial = ImagePairVerifier.VerifyAll(photos, [pair], 1, default, compute, backend);
+        Check(ReferenceEquals(certificate, pair.Verification), "Initial alignment reuses the matching implementation certificate");
+        Check(initial[0].Matches.SequenceEqual(expected.Matches), "Initial alignment preserves accepted correspondence order");
+        var recovered = AlignmentRecoveryFilter.Filter(project, new ReconstructionScene(), [pair], [pair], default, compute: compute);
+        Check(ReferenceEquals(certificate, pair.Verification) == reuse,
+            "Recovery reuses configured certificates only when that numerical path is necessarily CPU");
+        Check(recovered[0].Matches.SequenceEqual(expected.Matches), "Recovery preserves exact CPU consensus and ordering");
+        if (!reuse)
+        {
+            Check(pair.Verification!.Fingerprint == PairVerificationFingerprint.Compute(pair, 1, "Auto:"),
+                "Potentially accelerated pairs retain the original CPU recovery certificate identity");
+        }
+
+        if (backend == ComputeBackend.Auto && reuse)
+        {
+            certificate = pair.Verification;
+            pair.Matches[0].GeometricInlier = false;
+            recovered = AlignmentRecoveryFilter.Filter(project, new ReconstructionScene(), [pair], [pair], default, compute: compute);
+            Check(!ReferenceEquals(certificate, pair.Verification) && pair.Matches[0].GeometricInlier == true,
+                "An edited flag invalidates recovery's reused certificate and is reverified");
+            Check(recovered[0].Matches.SequenceEqual(expected.Matches), "Reverification restores the same valid correspondences");
+        }
+
+        certificate = pair.Verification;
+        var cancelled = false;
+        try
+        {
+            AlignmentRecoveryFilter.Filter(project, new ReconstructionScene(), [pair], [pair], new CancellationToken(true), compute: compute);
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+        }
+
+        Check(cancelled && ReferenceEquals(certificate, pair.Verification), "Cancellation is honored before reusing or replacing a certificate");
     }
 
     private void Check(bool condition, string message)

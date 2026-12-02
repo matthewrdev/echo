@@ -16,5 +16,6 @@ internal sealed class FixedImageWorkPlanner : IImageWorkPlanner
     }
 
     public ImageWorkPlan Features(Settings settings, IReadOnlyList<Photo> images) => new(workers, 0, 0);
+    public ImageWorkPlan Sharpness(Settings settings, IReadOnlyList<Photo> images) => new(workers, 0, 0);
     public ImageWorkPlan Matching(Settings settings, int pairCount) => new(workers, 0, cacheBytes);
 }

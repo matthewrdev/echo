@@ -37,6 +37,35 @@ public sealed class ImageWorkPlanner : IImageWorkPlanner
         return Plan(images.Count, largest, threadsPerImage, 0, budget);
     }
 
+    public ImageWorkPlan Sharpness(Settings settings, IReadOnlyList<Photo> images)
+    {
+        var available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        var requested = (long)settings.ProcessingMemoryBudgetMb * 1024 * 1024;
+        var budget = Math.Max(1, Math.Min(available / 2, requested > 0 ? requested * 3 / 4 : available / 4));
+        const long decoderHeadroom = 16L * 1024 * 1024;
+        var largest = decoderHeadroom;
+        foreach (var image in images)
+        {
+            if (image.Width <= 0 || image.Height <= 0)
+            {
+                // An unknown full-resolution decode must run alone.
+                largest = Math.Max(largest, budget);
+                continue;
+            }
+
+            var pixels = (long)image.Width * image.Height;
+            // Full source bitmap and float grayscale, possible orientation/pixel
+            // copies, native decoder working storage and a small retained focus map.
+            // The fixed margin covers codec overhead, not a process-wide hard cap.
+            var bytes = pixels > (long.MaxValue - decoderHeadroom) / 32
+                ? long.MaxValue : pixels * 32 + decoderHeadroom;
+            largest = Math.Max(largest, bytes);
+        }
+
+        // More simultaneous decodes compete with the mesh's resident data and I/O.
+        return Plan(Math.Min(images.Count, 4), largest, 1, 0, budget);
+    }
+
     public ImageWorkPlan Matching(Settings settings, int pairCount)
     {
         // Include two decoded inputs, correspondence objects and verification scratch.
