@@ -79,6 +79,20 @@ final class SavedArtifactPresentationTests: XCTestCase {
                 .retainedStages.isEmpty)
     }
 
+    func testCompatibleResultsFromAnotherArtefactAreNotPresentedAsThisArtefactsOutputs() throws {
+        let saved = try run(id: "default-run", status: "completed", artifacts: ["texture": "texture/default"])
+        var snapshot = saved.snapshot
+        snapshot.catalog = ProjectCatalog(
+            artifacts: [ProjectArtifact(id: "default", name: "Default"), ProjectArtifact(id: "cliff", name: "Cliff")],
+            activeArtifactId: "cliff")
+        let current = RunData(
+            id: "cliff-run", status: "cancelled", target: "texture", snapshot: snapshot, artifacts: [:], error: nil)
+        let presentation = SavedArtifactPresentation(current: current, candidates: [saved])
+        XCTAssertTrue(presentation.run.artifacts.isEmpty)
+        XCTAssertTrue(presentation.sourceRuns.isEmpty)
+        XCTAssertTrue(presentation.retainedStages.isEmpty)
+    }
+
     private func run(
         id: String, status: String, artifacts: [String: String] = [:], settings: [String: Any] = [:],
         revisions: [String: String] = [:]

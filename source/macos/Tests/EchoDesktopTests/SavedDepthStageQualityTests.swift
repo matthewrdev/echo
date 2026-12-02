@@ -36,7 +36,7 @@ final class SavedDepthStageQualityTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for width in [250.0, 310.0] {
             let host = NSHostingView(
-                rootView: ArtifactTreeView(workspace: workspace, depthQuality: quality)
+                rootView: ArtifactTreeView(workspace: workspace)
                     .environment(\.colorScheme, .light).background(Color.white))
             host.frame = CGRect(x: 0, y: 0, width: width, height: 800)
             let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)

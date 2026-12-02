@@ -29,6 +29,17 @@ struct TerrainProcessingView: View {
                 if let run = workspace.geographicRun {
                     Text("Saved run: \(run.id.prefix(8))").font(.caption).monospaced()
                 }
+                if !workspace.projectCatalog.terrainLayers.isEmpty {
+                    Menu("Use project terrain layer") {
+                        ForEach(workspace.projectCatalog.terrainLayers) { layer in
+                            Button(layer.name) {
+                                elevation = layer.elevationSource
+                                if let source = layer.imagerySource { imagery = source }
+                                datum = layer.metadata["verticalDatum"] ?? ""
+                            }
+                        }
+                    }
+                }
                 TerrainSourcePicker(kind: .elevation, library: sources, selected: $elevationID, input: $elevation) {
                     datum = $0?.verticalDatum ?? ""
                 }

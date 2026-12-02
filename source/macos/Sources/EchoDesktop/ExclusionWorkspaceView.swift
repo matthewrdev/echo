@@ -57,7 +57,7 @@ struct ExclusionWorkspaceView: View {
                 },
                 restoreFromPhoto: { id in
                     restorationModel.followRun(
-                        workspace.inspection?.project.settings.textureRestoration, alignment: alignment)
+                        workspace.processingSettings?.textureRestoration, alignment: alignment)
                     restorationModel.sourceImageId = id
                     restoringPhotos = true
                     editingTexture = true
@@ -91,6 +91,11 @@ struct ExclusionWorkspaceView: View {
                 }.frame(width: 300)
             }
         }
+        .onChange(of: workspace.selectedArtifactID) { _, _ in
+            loadCropRegions()
+            placing = false
+            paintingCrop = false
+        }
         .onChange(of: editing) { _, active in
             if active { loadCropRegions() }
             placing = false
@@ -99,29 +104,29 @@ struct ExclusionWorkspaceView: View {
         .onChange(of: editingTexture) { _, active in
             if active {
                 restorationModel.followRun(
-                    workspace.inspection?.project.settings.textureRestoration, alignment: alignment)
-                textureModel.followRun(workspace.inspection?.project.settings.texturePriority, alignment: alignment)
+                    workspace.processingSettings?.textureRestoration, alignment: alignment)
+                textureModel.followRun(workspace.processingSettings?.texturePriority, alignment: alignment)
             }
             placing = false
             paintingCrop = false
         }
         .onChange(of: alignment) { _, _ in
             editingTexture = false
-            restorationModel.followRun(workspace.inspection?.project.settings.textureRestoration, alignment: alignment)
-            textureModel.followRun(workspace.inspection?.project.settings.texturePriority, alignment: alignment)
+            restorationModel.followRun(workspace.processingSettings?.textureRestoration, alignment: alignment)
+            textureModel.followRun(workspace.processingSettings?.texturePriority, alignment: alignment)
         }
         .onChange(of: workspace.displayedRun?.id) { _, _ in
             editing = false
             editingTexture = false
-            restorationModel.followRun(workspace.inspection?.project.settings.textureRestoration, alignment: alignment)
-            textureModel.followRun(workspace.inspection?.project.settings.texturePriority, alignment: alignment)
+            restorationModel.followRun(workspace.processingSettings?.textureRestoration, alignment: alignment)
+            textureModel.followRun(workspace.processingSettings?.texturePriority, alignment: alignment)
             placing = false
             paintingCrop = false
         }
         .onAppear {
             if editing { loadCropRegions() }
-            restorationModel.followRun(workspace.inspection?.project.settings.textureRestoration, alignment: alignment)
-            textureModel.followRun(workspace.inspection?.project.settings.texturePriority, alignment: alignment)
+            restorationModel.followRun(workspace.processingSettings?.textureRestoration, alignment: alignment)
+            textureModel.followRun(workspace.processingSettings?.texturePriority, alignment: alignment)
         }
     }
 
@@ -138,7 +143,7 @@ struct ExclusionWorkspaceView: View {
     }
 
     private func loadCropRegions() {
-        regions = workspace.inspection?.project.settings.exclusionRegions ?? []
+        regions = workspace.processingSettings?.exclusionRegions ?? []
         selectedID = regions.first?.id
         paintedIDs = []
     }
@@ -227,13 +232,13 @@ struct ExclusionWorkspaceView: View {
             Text("Save, then process again from Fusion. The point cloud and texture priorities stay reusable.")
                 .font(.caption).foregroundStyle(.secondary)
             Button(workspace.busy ? "Saving…" : "Save crop regions") {
-                guard var settings = workspace.inspection?.project.settings else { return }
+                guard var settings = workspace.processingSettings else { return }
                 settings.exclusionRegions = regions
                 workspace.save(settings: settings)
             }
             .buttonStyle(.borderedProminent)
             .disabled(!workspace.canEdit || !regions.allSatisfy(\.isValid))
-            if workspace.inspection?.project.settings.exclusionRegions == regions {
+            if workspace.processingSettings?.exclusionRegions == regions {
                 Label("Saved", systemImage: "checkmark.circle").font(.caption).foregroundStyle(.green)
             }
         }

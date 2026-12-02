@@ -1,0 +1,11 @@
+import Foundation
+
+struct ProjectArtifact: Codable, Identifiable {
+    var id = UUID().uuidString
+    var name = "Untitled artefact"
+    var imageIds: [String]?
+    var geoPolygonIds: [String]?
+    var geoPolygonId: String?
+    var settings: ProcessingSettings?
+    var metadata: [String: String] = [:]
+}

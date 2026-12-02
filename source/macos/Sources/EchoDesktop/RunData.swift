@@ -10,4 +10,5 @@ struct RunData: Decodable, Identifiable {
     var progress: RunProgress?
     var storageVersion: Int? = nil
     var snapshotToken: String? = nil
+    var artifactID: String { snapshot.catalog?.activeArtifactId ?? "default" }
 }

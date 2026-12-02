@@ -11,7 +11,7 @@ struct SavedArtifactPresentation {
         var sources: [PipelineStage: RunData] = [:]
         for saved in candidates
         where saved.id != current.id && saved.snapshot.id == current.snapshot.id
-            && saved.storageVersion == current.storageVersion
+            && saved.storageVersion == current.storageVersion && saved.artifactID == current.artifactID
         {
             let firstChanged = ProcessingImpact().firstChangedStage(from: saved.snapshot, to: current.snapshot)
             for stage in PipelineStage.allCases {

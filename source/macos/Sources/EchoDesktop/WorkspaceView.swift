@@ -9,6 +9,7 @@ struct WorkspaceView: View {
     var showRuntimeInfo: () -> Void
     let canReceiveFromPhone: Bool
     let showMobileReceiver: () -> Void
+    @State private var photoImportRequest: PhotoFolderImportRequest?
     @AppStorage("workspace.sidebarWidth") private var sidebarWidth = 280.0
 
     var body: some View {
@@ -20,6 +21,7 @@ struct WorkspaceView: View {
                 projectWorkspace
             }
         }
+        .modifier(PhotoFolderDropTarget(workspace: workspace, request: $photoImportRequest))
         .navigationTitle(workspace.inspection?.project.name ?? "Projects")
         .modifier(ProjectTitleDisplay(hasProject: workspace.inspection != nil))
         .disabled(workspace.sheet == .georeference)

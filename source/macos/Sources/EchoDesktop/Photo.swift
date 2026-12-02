@@ -11,7 +11,7 @@ struct Photo: Decodable, Identifiable {
     let capturedAt: String?
     let camera: String
     let focalPixels: Double
-    let enabled: Bool
+    var enabled: Bool
     let sets: [String]
     let gps: GeoPosition?
     let attitude: Attitude?

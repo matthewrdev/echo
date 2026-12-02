@@ -4,10 +4,12 @@ struct RunHistoryView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Choose which saved results to inspect. Processing controls always show the active job.")
-                .foregroundStyle(.secondary)
-            Button("Follow the latest run") { choose("latest") }
-            List(workspace.runs) { run in
+            Text(
+                "Saved results for \(workspace.selectedProjectArtifact.name). Processing controls always show the active job."
+            )
+            .foregroundStyle(.secondary)
+            Button("Follow this artefact’s latest run") { choose("latest") }
+            List(workspace.artifactRuns) { run in
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(PipelineStage(rawValue: run.target)?.title ?? run.target).font(.headline)

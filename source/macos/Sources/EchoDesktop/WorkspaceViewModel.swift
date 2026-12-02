@@ -7,6 +7,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         guard let run = savedArtifactSources[.mesh] ?? displayedRun else { throw CocoaError(.fileNoSuchFile) }
         return try await client.measureVolume(root: root, run: run.id, surface: surface)
     }
+
     private let client: ProjectClient
     private let clipboard: TextClipboard
     private let recentProjectStore: RecentProjectStore
@@ -17,6 +18,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     private let commandLog: CLICommandLog?
     private var applyingProgress = false
     private var refreshing = false
+    private var pendingArtifactReload = false
     private var lastPollFiles: WorkspacePollFiles?
     private var lastPollRoot = ""
     private var lastPollSelection = ""
@@ -43,16 +45,13 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     @Published var inspection: Inspection? {
         didSet {
             if let project = inspection?.project, project.id != oldValue?.project.id {
-                colourGrading.cancel()
-                colourGrading.load(project.settings.colourGrade)
-                textureRestorationEditor.load(
-                    project.settings.textureRestoration, alignment: displayedRun?.artifacts["alignment"] ?? "")
-                texturePriorityEditor.load(
-                    project.settings.texturePriority, alignment: displayedRun?.artifacts["alignment"] ?? "")
+                selectedArtifactID = "default"
+                loadArtifactEditors()
             }
             guard !applyingProgress else { return }
             if let project = inspection?.project, let saved = inspection?.run?.snapshot {
-                firstOutdatedStage = ProcessingImpact().firstChangedStage(from: saved, to: project)
+                firstOutdatedStage = ProcessingImpact().firstChangedStage(
+                    from: saved, to: project.selectingArtifact(selectedArtifactID))
             } else {
                 firstOutdatedStage = nil
             }
@@ -61,7 +60,30 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     @Published private(set) var firstOutdatedStage: PipelineStage?
     @Published var storageInventory: ArtifactStorageInventory?
     @Published var runs: [RunSummary] = []
+    @Published private(set) var artifactRuns: [RunSummary] = []
     @Published var selectedRun = "latest"
+    @Published var selectedArtifactID = "default" {
+        didSet {
+            guard selectedArtifactID != oldValue else { return }
+            selectedRun = "latest"
+            displayedRun = nil
+            retainedStages = []
+            savedArtifactSources = [:]
+            artifactRuns = []
+            if let current = inspection {
+                inspection = Inspection(
+                    projectRoot: current.projectRoot, project: current.project, run: nil,
+                    reconstruction: nil, cloud: nil)
+            }
+            loadArtifactEditors()
+            lastPollFiles = nil
+            if refreshing {
+                pendingArtifactReload = true
+            } else if inspection != nil {
+                Task { await reload() }
+            }
+        }
+    }
     @Published var selectedPhotoID: String?
     @Published var query = ""
     @Published var selectedSet = "All sets"
@@ -102,6 +124,28 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         self.commandLog = commandLog
         self.projectThumbnails = projectThumbnails
         root = project
+    }
+
+    var projectCatalog: ProjectCatalog {
+        inspection?.project.catalog ?? ProjectCatalog()
+    }
+
+    var selectedProjectArtifact: ProjectArtifact {
+        projectCatalog.artifacts.first { $0.id == selectedArtifactID }
+            ?? ProjectArtifact(id: "default", name: "Default")
+    }
+
+    var processingSettings: ProcessingSettings? {
+        selectedProjectArtifact.settings ?? inspection?.project.settings
+    }
+
+    private func loadArtifactEditors() {
+        let settings = processingSettings
+        colourGrading.cancel()
+        colourGrading.load(settings?.colourGrade)
+        let alignment = displayedRun?.artifacts["alignment"] ?? ""
+        textureRestorationEditor.load(settings?.textureRestoration, alignment: alignment)
+        texturePriorityEditor.load(settings?.texturePriority, alignment: alignment)
     }
 
     var selectedPhoto: Photo? {
@@ -147,7 +191,9 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         return isWorking || needsAttention || showsTelemetry
     }
     var viewingDescription: String {
-        selectedRun == "latest" ? "Following latest results" : "Viewing saved run \(selectedRun.prefix(8))"
+        selectedRun == "latest"
+            ? "Latest results · \(selectedProjectArtifact.name)"
+            : "Viewing saved run \(selectedRun.prefix(8))"
     }
     var savedResultsNotice: String {
         inspection?.run?.status == "running"
@@ -351,10 +397,12 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         guard !root.isEmpty, !refreshing, !renamingProject else { return }
         let requestedRoot = root
         let requestedRun = selectedRun
+        let requestedArtifact = selectedArtifactID
         let inspectedID = inspection?.run?.id
         let workingID = activeRun?.id
         let files = await client.pollFiles(root: requestedRoot, selectedRun: inspectedID, activeRun: workingID)
-        guard requestedRoot == root, requestedRun == selectedRun, !refreshing else { return }
+        guard requestedRoot == root, requestedRun == selectedRun, requestedArtifact == selectedArtifactID, !refreshing
+        else { return }
 
         let previous = lastPollRoot == root && lastPollSelection == selectedRun ? lastPollFiles : nil
         let runFilesChanged = previous?.runs != files?.runs
@@ -397,7 +445,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         }
         if files.events != previous.events, let id = inspectedID,
             let entries = try? await logReader.read(root: requestedRoot, runID: id),
-            requestedRoot == root, requestedRun == selectedRun
+            requestedRoot == root, requestedRun == selectedRun, requestedArtifact == selectedArtifactID
         {
             replaceLogs(entries)
         }
@@ -411,34 +459,64 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     private func loadWorkspace(refreshRuns: Bool) async -> Bool {
         guard !root.isEmpty, !refreshing else { return false }
         refreshing = true
-        defer { refreshing = false }
+        defer {
+            refreshing = false
+            if pendingArtifactReload {
+                pendingArtifactReload = false
+                Task { await reload() }
+            }
+        }
         let requestedRoot = root
         let requestedRun = selectedRun
+        let requestedArtifact = selectedArtifactID
         do {
             let cachedRuns = runs
             async let summaries = refreshRuns ? client.runs(root: requestedRoot) : cachedRuns
             let cachedInspection = lastPollRoot == requestedRoot ? inspection : nil
             async let snapshot = client.inspect(root: requestedRoot, run: requestedRun, cached: cachedInspection)
             let result = try await (summaries, snapshot)
-            guard requestedRoot == root, requestedRun == selectedRun, !renamingProject else { return false }
-            if let run = result.1.run, requestedRun == "latest" {
-                let key = requestedRoot + "/" + run.id
-                let history = result.0.filter { $0.id != run.id && $0.status != "running" }
-                let previousHistory = runs.filter { $0.id != run.id && $0.status != "running" }
-                if key != savedRunKey || history != previousHistory {
-                    var previous: [RunData] = []
-                    // Latest may be an older run being resumed. Explicit history views stay unchanged.
-                    for summary in history {
-                        if let saved = try? await client.run(root: requestedRoot, id: summary.id) {
-                            previous.append(saved)
-                        }
+            guard requestedRoot == root, requestedRun == selectedRun,
+                requestedArtifact == selectedArtifactID, !renamingProject
+            else { return false }
+            let inspectedRun = result.1.run
+            let key = requestedRoot + "/" + (inspectedRun?.id ?? "none")
+            let history = result.0.filter { $0.id != inspectedRun?.id && $0.status != "running" }
+            let previousHistory = runs.filter { $0.id != inspectedRun?.id && $0.status != "running" }
+            if key != savedRunKey || history != previousHistory {
+                var previous: [RunData] = []
+                for summary in history {
+                    if let saved = try? await client.run(root: requestedRoot, id: summary.id) {
+                        previous.append(saved)
                     }
-                    guard requestedRoot == root, requestedRun == selectedRun, !renamingProject else { return false }
-                    savedRuns = previous
-                    savedRunKey = key
                 }
+                guard requestedRoot == root, requestedRun == selectedRun,
+                    requestedArtifact == selectedArtifactID, !renamingProject
+                else { return false }
+                savedRuns = previous
+                savedRunKey = key
+            }
+            let available = inspectedRun.map { [$0] + savedRuns } ?? savedRuns
+            let matching = available.filter { $0.artifactID == requestedArtifact }
+            let matchingIDs = Set(matching.map(\.id))
+            artifactRuns = result.0.filter { matchingIDs.contains($0.id) }
+            var visibleInspection = result.1
+            if requestedRun == "latest" {
+                if let latest = matching.first {
+                    if latest.id != inspectedRun?.id {
+                        visibleInspection = try await client.inspect(root: requestedRoot, run: latest.id)
+                    }
+                } else {
+                    visibleInspection = Inspection(
+                        projectRoot: result.1.projectRoot, project: result.1.project, run: nil,
+                        reconstruction: nil, cloud: nil)
+                }
+            }
+            guard requestedRoot == root, requestedRun == selectedRun,
+                requestedArtifact == selectedArtifactID, !renamingProject
+            else { return false }
+            if let run = visibleInspection.run, requestedRun == "latest" {
                 let projectURL = URL(fileURLWithPath: requestedRoot)
-                let presentation = SavedArtifactPresentation(current: run, candidates: savedRuns) { path in
+                let presentation = SavedArtifactPresentation(current: run, candidates: matching) { path in
                     FileManager.default.fileExists(
                         atPath: projectURL.appendingPathComponent(path).appendingPathComponent("manifest.json").path)
                 }
@@ -446,11 +524,9 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                 retainedStages = presentation.retainedStages
                 savedArtifactSources = presentation.sourceRuns
             } else {
-                displayedRun = result.1.run
+                displayedRun = visibleInspection.run
                 retainedStages = []
-                savedRuns = []
                 savedArtifactSources = [:]
-                savedRunKey = ""
             }
             runs = result.0
             let selectOpeningStage = inspection == nil && destination == .images
@@ -462,7 +538,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             {
                 selectedStage = stage
             }
-            inspection = result.1
+            inspection = visibleInspection
             openingProject = false
             openingError = nil
             if recordedRoot != requestedRoot {
@@ -478,9 +554,9 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                 cancelRequested = false
                 cancellationRequestedAt = nil
             }
-            let measuredRun = workingRun ?? result.1.run
+            let measuredRun = workingRun ?? visibleInspection.run
             telemetry.record(root: requestedRoot, runID: measuredRun?.id, resources: measuredRun?.progress?.resources)
-            if let run = result.1.run {
+            if let run = visibleInspection.run {
                 replaceLogs(try await logReader.read(root: requestedRoot, runID: run.id))
             } else {
                 replaceLogs([])
@@ -488,11 +564,15 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             commands = await commandLog?.entries(root: requestedRoot) ?? []
             commandLogError = await commandLog?.persistenceError(root: requestedRoot)
             if !busy {
-                status = result.1.run.map { "\($0.target.capitalized) · \($0.status)" } ?? "Ready to import photos."
+                status =
+                    visibleInspection.run.map { "\($0.target.capitalized) · \($0.status)" }
+                    ?? "No saved runs for \(selectedProjectArtifact.name)."
             }
             return true
         } catch {
-            guard requestedRoot == root, requestedRun == selectedRun else { return false }
+            guard requestedRoot == root, requestedRun == selectedRun, requestedArtifact == selectedArtifactID else {
+                return false
+            }
             status = error.localizedDescription
             openingProject = false
             if inspection == nil { openingError = error.localizedDescription }
@@ -651,6 +731,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         displayedRun = nil
         retainedStages = []
         savedRuns = []
+        artifactRuns = []
         savedArtifactSources = [:]
         savedRunKey = ""
         runs = []
@@ -675,6 +756,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         displayedRun = nil
         retainedStages = []
         savedRuns = []
+        artifactRuns = []
         savedArtifactSources = [:]
         savedRunKey = ""
         runs = []
@@ -721,8 +803,62 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         }
     }
 
+    func choosePhotoFolders() -> PhotoFolderImportRequest? {
+        guard canEdit, let project = inspection?.project else { return nil }
+        let panel = NSOpenPanel()
+        panel.title = "Add photo sets from folders"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        guard fileDialogLocations.choose(panel, for: .importPhotos) != nil else { return nil }
+        do {
+            return try PhotoFolderImportRequest(directories: panel.urls, projectRoot: root, projectName: project.name)
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    func importPhotoFolders(_ request: PhotoFolderImportRequest, completion: @escaping ([String]) -> Void = { _ in }) {
+        guard canEdit, inspection != nil, root == request.projectRoot else { return }
+        let validSets =
+            !request.entries.isEmpty
+            && request.entries.allSatisfy {
+                !$0.setName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+        guard validSets else { return }
+        perform("Importing photo sets…") {
+            self.importingPhotos = true
+            defer { self.importingPhotos = false }
+            for entry in request.entries {
+                self.photoImportProgress = nil
+                try await self.executeCommand(["images", "import", entry.directory.path, "--set", entry.setName])
+            }
+            let project = try await self.client.project(root: request.projectRoot)
+            let sets = Set(request.entries.map(\.setName))
+            completion(project.images.filter { !sets.isDisjoint(with: $0.sets) }.map(\.id))
+        }
+    }
+
+    func createPhotoSet(name: String, imageIDs: [String], completion: @escaping () -> Void) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canEdit, !trimmedName.isEmpty, !imageIDs.isEmpty else { return }
+        perform("Creating photo set…") {
+            for id in Set(imageIDs).sorted() {
+                try await self.executeCommand(["sets", "assign", id, "--set", trimmedName])
+            }
+            completion()
+        }
+    }
+
     var canRunGroups: Bool {
-        canEdit && (inspection?.project.images.filter(\.enabled).count ?? 0) >= 2
+        canRunArtifact(selectedArtifactID)
+    }
+
+    func canRunArtifact(_ artifactID: String) -> Bool {
+        guard canEdit, let project = inspection?.project else { return false }
+        let selectedIDs = project.catalog?.artifacts.first { $0.id == artifactID }?.imageIds.map { Set($0) }
+        return project.images.lazy.filter { $0.enabled && (selectedIDs?.contains($0.id) ?? true) }.prefix(2).count == 2
     }
 
     func start(group: PipelineGroup) {
@@ -733,9 +869,14 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     func start(through stage: PipelineStage? = nil) {
         guard canEdit else { return }
         selectedRun = "latest"
-        execute(
-            "Processing saved inputs…",
-            ["run", "start", "--target", (stage ?? selectedStage).rawValue, "--events", "none"])
+        var arguments = [
+            "run", "start", "--target", (stage ?? selectedStage).rawValue,
+            "--events", "none",
+        ]
+        if selectedArtifactID != "default" {
+            arguments += ["--artifact", selectedArtifactID]
+        }
+        execute("Processing saved inputs…", arguments)
     }
 
     func resume() {
@@ -836,7 +977,26 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     func save(settings: ProcessingSettings) {
         perform("Saving processing settings…") {
-            try await self.client.importValue(root: self.root, command: "config", value: settings)
+            if self.selectedArtifactID == "default" && self.selectedProjectArtifact.settings == nil {
+                try await self.client.importValue(root: self.root, command: "config", value: settings)
+            } else {
+                var catalog = self.projectCatalog
+                guard let index = catalog.artifacts.firstIndex(where: { $0.id == self.selectedArtifactID }) else {
+                    return
+                }
+                catalog.artifacts[index].settings = settings
+                try await self.client.importValue(root: self.root, command: "project-catalog", value: catalog)
+            }
+        }
+    }
+
+    func save(catalog: ProjectCatalog, completion: @escaping @MainActor () -> Void = {}) {
+        perform("Saving project artefacts…") {
+            try await self.client.importValue(root: self.root, command: "project-catalog", value: catalog)
+            if !catalog.artifacts.contains(where: { $0.id == self.selectedArtifactID }) {
+                self.selectedArtifactID = "default"
+            }
+            completion()
         }
     }
 

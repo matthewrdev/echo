@@ -7,7 +7,7 @@ struct ColourGradingEditor: View {
     @State private var scope = "included"
     @State private var logarithmic = false
 
-    private var regions: [ExclusionRegion] { workspace.inspection?.project.settings.exclusionRegions ?? [] }
+    private var regions: [ExclusionRegion] { workspace.processingSettings?.exclusionRegions ?? [] }
     private var histogramRegions: [ExclusionRegion] {
         if scope == "all" { return [] }
         if scope == "included" { return regions }
@@ -21,7 +21,7 @@ struct ColourGradingEditor: View {
         return workspace.root + (workspace.displayedRun?.artifacts["cloud"] ?? "") + String(minimumSupport) + encoded
     }
     private var saved: Bool {
-        (workspace.inspection?.project.settings.colourGrade ?? ColourGrade()) == model.grade
+        (workspace.processingSettings?.colourGrade ?? ColourGrade()) == model.grade
     }
 
     var body: some View {
@@ -98,7 +98,7 @@ struct ColourGradingEditor: View {
                         model.grade = ColourGrade()
                         model.showOriginal = false
                     }
-                    Button("Revert to saved") { model.load(workspace.inspection?.project.settings.colourGrade) }
+                    Button("Revert to saved") { model.load(workspace.processingSettings?.colourGrade) }
                         .disabled(saved)
                 }
             }.padding(.trailing, 8)
@@ -125,7 +125,7 @@ struct ColourGradingEditor: View {
     private var saveControls: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button(workspace.busy ? "Saving…" : "Save colour grade") {
-                guard var settings = workspace.inspection?.project.settings else { return }
+                guard var settings = workspace.processingSettings else { return }
                 settings.colourGrade = model.grade.savedValue
                 workspace.save(settings: settings)
             }

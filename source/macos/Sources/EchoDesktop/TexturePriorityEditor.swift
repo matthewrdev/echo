@@ -53,13 +53,13 @@ struct TexturePriorityEditor: View {
             Text("Save, then process Texture again. Existing runs keep their original painting.")
                 .font(.caption).foregroundStyle(.secondary)
             Button(workspace.busy ? "Saving…" : "Save texture priorities") {
-                guard var settings = workspace.inspection?.project.settings else { return }
+                guard var settings = workspace.processingSettings else { return }
                 settings.texturePriority = model.savedValue
                 workspace.save(settings: settings)
             }
             .buttonStyle(.borderedProminent)
             .disabled(!workspace.canEdit || model.incompatible || !model.painting.isValid)
-            if workspace.inspection?.project.settings.texturePriority == model.savedValue {
+            if workspace.processingSettings?.texturePriority == model.savedValue {
                 Label("Saved", systemImage: "checkmark.circle").font(.caption).foregroundStyle(.green)
             } else {
                 Text("Unsaved painting").font(.caption).foregroundStyle(.secondary)

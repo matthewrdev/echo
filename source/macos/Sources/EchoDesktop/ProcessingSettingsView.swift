@@ -37,7 +37,7 @@ struct ProcessingSettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                if let current = workspace.inspection?.project.settings,
+                if let current = workspace.processingSettings,
                     let changed = ProcessingImpact().firstChangedStage(from: current, to: draft)
                 {
                     Label(ProcessingImpact().warning(from: changed), systemImage: "exclamationmark.triangle.fill")
@@ -57,7 +57,7 @@ struct ProcessingSettingsView: View {
             }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .onAppear {
-            if let settings = workspace.inspection?.project.settings { draft = settings }
+            if let settings = workspace.processingSettings { draft = settings }
             draft.fusionIslandMode = .main
             draft.meshIslandMode = .main
         }

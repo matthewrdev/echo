@@ -8,7 +8,7 @@ struct TextureRestorationEditor: View {
     @State private var preview: NSImage?
 
     private var isSaved: Bool {
-        workspace.inspection?.project.settings.textureRestoration == model.savedValue
+        workspace.processingSettings?.textureRestoration == model.savedValue
     }
 
     var body: some View {
@@ -85,7 +85,7 @@ struct TextureRestorationEditor: View {
             Divider()
             HStack {
                 Button(workspace.busy ? "Saving…" : "Save") {
-                    guard var settings = workspace.inspection?.project.settings else { return }
+                    guard var settings = workspace.processingSettings else { return }
                     settings.textureRestoration = model.savedValue
                     workspace.save(settings: settings)
                 }

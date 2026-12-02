@@ -69,9 +69,27 @@ final class PipelineGroupTests: XCTestCase {
         let workspace = try workspace(cli: TestPipelineGroupCLIClient())
         await workspace.reload()
         workspace.destination = .artifact(.mesh)
-        let view = NSHostingView(rootView: ProjectSidebar(workspace: workspace))
+        var project = try XCTUnwrap(workspace.inspection?.project)
+        project.catalog = ProjectCatalog(
+            artifacts: [ProjectArtifact(id: "default", name: "Default"), ProjectArtifact(id: "cliff", name: "Cliff")],
+            geoPolygons: [
+                ProjectGeoPolygon(id: "north", name: "North face"), ProjectGeoPolygon(id: "south", name: "South face"),
+            ])
+        workspace.inspection = Inspection(
+            projectRoot: workspace.root, project: project, run: nil, reconstruction: nil, cloud: nil)
+        try await capture(ProjectSidebar(workspace: workspace), width: 300, height: 900, path: path)
+        try await capture(
+            ProjectArtifactEditor(
+                workspace: workspace,
+                artifact: ProjectArtifact(name: "New artefact", imageIds: ["photo-0"], geoPolygonIds: ["north"])),
+            width: 580, height: 640, path: path + "-editor.png")
+    }
+
+    @MainActor
+    private func capture<Content: View>(_ content: Content, width: Double, height: Double, path: String) async throws {
+        let view = NSHostingView(rootView: content.environment(\.colorScheme, .light).background(Color.white))
         let window = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 300, height: 900), styleMask: [.borderless],
+            contentRect: CGRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless],
             backing: .buffered, defer: false)
         window.contentView = view
         window.orderFront(nil)
