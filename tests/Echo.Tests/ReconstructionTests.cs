@@ -867,17 +867,29 @@ public sealed class ReconstructionTests
                 Check(mesh.Faces.Count > 0, "Observed geometry survives without inferred completion");
                 store.Edit(project => project.Settings.MeshCompleteSurface = true);
             });
-            tests.Run("Closed hull survives the final mesh and export while closure edits reuse fusion", () =>
+            tests.Run("Measurement hull is separate from the supported model while closure edits reuse fusion", () =>
             {
                 var closed = processor.Execute(store, "export", default);
                 using var report = JsonDocument.Parse(File.ReadAllText(store.PathFor(closed.Artifacts["mesh"] + "/mesh.report.json")));
-                Check(report.RootElement.GetProperty("topology").GetProperty("closed").GetBoolean(), "Completed main hull has zero open edges and valid topology");
+                Check(report.RootElement.GetProperty("measurementHull").GetBoolean(), "Requested measurement hull is retained separately");
+                Check(!report.RootElement.GetProperty("closeHull").GetBoolean(), "Visible model does not claim inferred hull closure");
+                Check(report.RootElement.GetProperty("islandTrimming").GetProperty("beforeEvidenceClipping").GetBoolean(),
+                    "Main-body selection precedes evidence cuts so supported pieces are retained");
+                using var hull = JsonDocument.Parse(File.ReadAllText(store.PathFor(closed.Artifacts["mesh"] + "/hull.report.json")));
+                Check(hull.RootElement.GetProperty("topology").GetProperty("closed").GetBoolean(), "Separate measurement shell has zero open edges and valid topology");
+                Check(File.Exists(store.PathFor(closed.Artifacts["mesh"] + "/hull.json")), "Measurement shell geometry is saved");
                 using var exported = JsonDocument.Parse(File.ReadAllText(store.PathFor(closed.Artifacts["export"] + "/cliff.report.json")));
-                Check(exported.RootElement.GetProperty("topology").GetProperty("boundaryEdges").GetInt32() == 0, "Export carries the verified hull result");
+                Check(exported.RootElement.GetProperty("topology").GetProperty("boundaryEdges").GetInt32()
+                    == report.RootElement.GetProperty("topology").GetProperty("boundaryEdges").GetInt32(), "Export carries supported model topology");
                 store.Edit(project => project.Settings.MeshCloseHull = false);
                 var bounded = processor.Execute(store, "export", default);
                 Check(bounded.Artifacts["fusion"] == closed.Artifacts["fusion"], "Closure reuses observed fusion");
                 Check(bounded.Artifacts["mesh"] != closed.Artifacts["mesh"], "Closure changes rebuild mesh geometry");
+                Check(!File.Exists(store.PathFor(bounded.Artifacts["mesh"] + "/hull.json")), "Disabling measurement hull omits its artifact");
+                var supportedWithHull = jsonCodec.Read<Surface>(store.PathFor(closed.Artifacts["mesh"] + "/mesh.json"));
+                var supportedWithoutHull = jsonCodec.Read<Surface>(store.PathFor(bounded.Artifacts["mesh"] + "/mesh.json"));
+                Check(supportedWithHull.Faces.Count == supportedWithoutHull.Faces.Count,
+                    "Saving a separate shell does not expand the supported visible model");
                 store.Edit(project => project.Settings.MeshCloseHull = true);
                 var restored = processor.Execute(store, "export", default);
                 Check(restored.Artifacts["mesh"] == closed.Artifacts["mesh"], "Restoring closure reuses the correct hull checkpoint");

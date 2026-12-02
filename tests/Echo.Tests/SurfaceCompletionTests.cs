@@ -144,6 +144,22 @@ public sealed class SurfaceCompletionTests
             Expect<ArgumentOutOfRangeException>(() => SurfaceSupportFilter.Filter(completed, observed, double.NaN, default));
             Expect<OperationCanceledException>(() => SurfaceSupportFilter.Filter(completed, observed, .2, new CancellationToken(true)));
         });
+        tests.Run("Completion support rejects a bridge whose corners alone touch measured islands", () =>
+        {
+            var observed = new Surface
+            {
+                Vertices = [[0, 0, 0], [.1, 0, 0], [0, .1, 0], [10, 0, 0], [10.1, 0, 0], [10, .1, 0], [0, 10, 0], [.1, 10, 0], [0, 10.1, 0]],
+                Faces = [[0, 1, 2], [3, 4, 5], [6, 7, 8]]
+            };
+            var reconstruction = new Surface
+            {
+                Vertices = observed.Vertices,
+                Faces = [[0, 1, 2], [0, 3, 6]]
+            };
+            var result = SurfaceSupportFilter.Filter(reconstruction, observed, .2, default);
+            Check(result.Faces.Count == 1, "Unsupported triangle interiors cannot join distant measured islands");
+            Check(result.Vertices.All(vertex => vertex[0] <= .1 && vertex[1] <= .1), "The measured triangle remains exact");
+        });
         tests.Run("Triangle queries distinguish shared edges, overlap, crossing and endpoint self-occlusion", () =>
         {
             var triangle = new SurfaceTriangle(new V3(0, 0, 0), new V3(2, 0, 0), new V3(0, 2, 0));

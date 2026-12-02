@@ -74,7 +74,7 @@ public sealed class MeshStage : IPipelineStage
             ["fusionPath"] = fusionPath,
             ["depthUnits"] = depthUnits,
             ["alignment"] = alignment,
-            ["completionVersion"] = (project.Settings.MeshCompleteSurface ? 16 : 10)
+            ["completionVersion"] = (project.Settings.MeshCompleteSurface ? 19 : 10)
                 + (project.Settings.ExclusionRegions.Any(region => region.Shape == ExclusionShape.ProjectedHull) ? 1 : 0),
             ["meshCompleteSurface"] = project.Settings.MeshCompleteSurface,
             ["closeHull"] = project.Settings.MeshCompleteSurface && project.Settings.MeshCloseHull,
@@ -82,7 +82,7 @@ public sealed class MeshStage : IPipelineStage
             ["simplificationVersion"] = 5,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Mesh),
-            ["photographSelectionVersion"] = 2,
+            ["photographSelectionVersion"] = 4,
             ["vegetationVersion"] = 2,
             ["semanticsPath"] = semanticsPath,
             ["optimiseVegetation"] = project.Settings.OptimiseVegetation,
@@ -116,7 +116,7 @@ public sealed class MeshStage : IPipelineStage
             progress.Begin(MeshPhase.LoadInputs);
             var prepared = context.Build(tiled ? "mesh-prepared" : "mesh",
                 GpsCropFingerprint.Apply(tiled ? preparedInputs : originalInputs, project.Settings.GpsPolygons),
-                folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface10",
+                folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface11-supported-model",
                 sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
             payloads.Copy(store.PathFor(prepared), dir, cancellation);
             progress.Begin(MeshPhase.SelectPhotographs);
@@ -182,6 +182,7 @@ public sealed class MeshStage : IPipelineStage
         reduced = geometryBuffers.Replace(work => SurfaceVisibilityFilter.Filter(reduced, project, scene, maps, cancellation, work, progress.Report, compute, depthContext));
         var rejectedBeforeCompletion = facesBeforeVisibility - reduced.Faces.Count;
         var rejectedAfterCompletion = 0;
+        SurfaceIslandTrimResult? completionTrimming = null;
         context.ReportProgress(Name, $"Rejected {rejectedBeforeCompletion:N0} triangles contradicted by observed empty space.");
         progress.Report(new OperationProgress("Find surface gaps", project.Settings.MeshCompleteSurface
             ? "Checking the surface for gaps…" : "Inferred surface completion is disabled."));
@@ -198,25 +199,30 @@ public sealed class MeshStage : IPipelineStage
             var reconstructed = completionBuffers.Replace(work => surfaceReconstructor.Reconstruct(observed, scene, volume.VoxelSize, cancellation,
                 message => context.ReportProgress(Name, message), context.Memory, work));
             reconstructed = completionBuffers.Replace(work => SurfaceExclusionFilter.Filter(reconstructed, depthContext.Crop, cancellation, work));
-            var supported = reconstructed;
-            if (!project.Settings.MeshCloseHull)
+            context.ReportProgress(Name, "Restoring observed detail on the completed surface…");
+            reconstructed = completionBuffers.Replace(work => detailRefitter.Refit(reconstructed, observed, volume.VoxelSize * 6.5, cancellation, work));
+            context.ReportProgress(Name, "Adapting the completed surface to its geometric detail…");
+            reconstructed = completionBuffers.Replace(work => edgeCollapse.Reduce(reconstructed, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
+            reconstructed = completionBuffers.Replace(work =>
             {
-                context.ReportProgress(Name, "Restricting surface completion to the scanned neighbourhood…");
-                supported = completionBuffers.Replace(work => SurfaceSupportFilter.Filter(reconstructed, observed, volume.VoxelSize * 24, cancellation, work, progress.Report));
+                completionTrimming = SurfaceIslandTrimmer.Trim(reconstructed, project.Settings.MeshIslandMode,
+                    project.Settings.MeshIslandMinimumAreaPercent, cancellation, work, progress.Report);
+                return completionTrimming.Surface;
+            });
+            if (project.Settings.MeshCloseHull)
+            {
+                SaveMeasurementHull(context, dir, reconstructed, preparedWork);
             }
 
-            context.ReportProgress(Name, "Restoring observed detail on the completed surface…");
-            supported = completionBuffers.Replace(work => detailRefitter.Refit(supported, observed, volume.VoxelSize * 6.5, cancellation, work));
-            context.ReportProgress(Name, "Adapting the completed surface to its geometric detail…");
-            reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(supported, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
-            if (!project.Settings.MeshCloseHull)
-            {
-                context.ReportProgress(Name, "Checking completed surfaces against observed empty space…");
-                facesBeforeVisibility = reduced.Faces.Count;
-                reduced = geometryBuffers.Replace(work => SurfaceVisibilityFilter.Filter(reduced, project, scene, maps, cancellation, work, progress.Report, compute, depthContext));
-                rejectedAfterCompletion = facesBeforeVisibility - reduced.Faces.Count;
-                context.ReportProgress(Name, $"Rejected {rejectedAfterCompletion:N0} completed triangles contradicted by observed empty space.");
-            }
+            // A measurement shell may extend behind and below the scan. Retain it
+            // separately; requesting closure must never disable visible-model evidence.
+            context.ReportProgress(Name, "Restricting visible completion to the scanned neighbourhood…");
+            reduced = geometryBuffers.Replace(work => SurfaceSupportFilter.Filter(reconstructed, observed, volume.VoxelSize * 24, cancellation, work, progress.Report));
+            context.ReportProgress(Name, "Checking completed surfaces against observed empty space…");
+            facesBeforeVisibility = reduced.Faces.Count;
+            reduced = geometryBuffers.Replace(work => SurfaceVisibilityFilter.Filter(reduced, project, scene, maps, cancellation, work, progress.Report, compute, depthContext));
+            rejectedAfterCompletion = facesBeforeVisibility - reduced.Faces.Count;
+            context.ReportProgress(Name, $"Rejected {rejectedAfterCompletion:N0} completed triangles contradicted by observed empty space.");
         }
 
         context.ReportProgress(Name, "Repairing bounded enclosed holes after visibility cleanup…");
@@ -268,8 +274,19 @@ public sealed class MeshStage : IPipelineStage
             context.ReportProgress(Name, "Trimming disconnected islands after surface completion…");
         }
 
-        var trimming = SurfaceIslandTrimmer.Trim(reduced, project.Settings.MeshIslandMode,
-            project.Settings.MeshIslandMinimumAreaPercent, cancellation, preparedWork, progress.Report);
+        // Removing unsupported bridges can split the scanned body into valid
+        // pieces. Select the body before those cuts, then preserve its evidence.
+        var trimming = completionTrimming == null
+            ? SurfaceIslandTrimmer.Trim(reduced, project.Settings.MeshIslandMode,
+                project.Settings.MeshIslandMinimumAreaPercent, cancellation, preparedWork, progress.Report)
+            : new SurfaceIslandTrimResult
+            {
+                Surface = reduced,
+                InputComponents = completionTrimming.InputComponents,
+                RemovedComponents = completionTrimming.RemovedComponents,
+                RemovedFaces = completionTrimming.RemovedFaces,
+                RemovedArea = completionTrimming.RemovedArea
+            };
         if (trimming.InputComponents.HasValue)
         {
             context.ReportProgress(Name, $"Removed {trimming.RemovedComponents:N0} disconnected islands ({trimming.RemovedFaces:N0} triangles).");
@@ -311,7 +328,9 @@ public sealed class MeshStage : IPipelineStage
             detailTolerance,
             completed,
             completionEnabled = project.Settings.MeshCompleteSurface,
-            closeHull = project.Settings.MeshCompleteSurface && project.Settings.MeshCloseHull,
+            closeHull = false,
+            measurementHull = completed && project.Settings.MeshCloseHull,
+            hullArtifact = completed && project.Settings.MeshCloseHull ? "hull.json" : null,
             topology,
             visibilityFiltering = new
             {
@@ -319,10 +338,11 @@ public sealed class MeshStage : IPipelineStage
                 rejectedAfterCompletion
             },
             finalHoleRepair = finalRepair,
-            completionDistance = completed && project.Settings.MeshCloseHull ? (double?)null : completed ? volume.VoxelSize * 24 : 0,
+            completionDistance = completed ? volume.VoxelSize * 24 : 0,
             islandTrimming = new
             {
                 mode = project.Settings.MeshIslandMode,
+                beforeEvidenceClipping = completionTrimming != null,
                 minimumAreaPercent = project.Settings.MeshIslandMinimumAreaPercent,
                 trimming.InputComponents,
                 trimming.RemovedComponents,
@@ -330,16 +350,28 @@ public sealed class MeshStage : IPipelineStage
                 trimming.RemovedArea
             },
             method = completed
-                ? project.Settings.MeshCloseHull
-                    ? "Closed screened Poisson hull, adaptive simplification and graph-cut photographic view selection"
-                    : "Visibility-constrained screened Poisson completion, adaptive simplification and graph-cut photographic view selection"
+                ? "Visibility-constrained screened Poisson completion, adaptive simplification and graph-cut photographic view selection"
                 : "Observed surface extraction, supported hole repair, adaptive simplification and graph-cut photographic view selection",
             note = completed
-                ? project.Settings.MeshCloseHull
-                    ? "Completed regions include inferred back and bottom surfaces beyond the photographed area. The closed hull is retained after reconstruction; explicit crop cuts remain open. Consult topology for the measured closure result."
-                    : "Completed regions are inferred geometry. Distant extrapolation and surfaces contradicted by multiple visible depth rays are removed; missing and occluded depths remain neutral."
+                ? "Completed regions are inferred geometry. Distant extrapolation and surfaces contradicted by visible depth rays are removed. Any requested measurement hull is saved separately and is not part of the visible model."
                 : "No inferred surface completion was applied. Small local holes may be repaired; missing and occluded depths remain neutral."
         });
+    }
+
+    private void SaveMeasurementHull(RunContext context, string directory, Surface surface,
+        Echo.Storage.Resources.WorkBuffers? work)
+    {
+        using var hullWork = work?.CreateScope();
+        var hull = surface;
+        var topology = SurfaceTopology.Measure(hull, context.Cancellation, hullWork);
+        fileOperations.AtomicData(Path.Combine(directory, "hull.json"), hull, context.Cancellation);
+        fileOperations.AtomicJson(Path.Combine(directory, "hull.report.json"), new
+        {
+            surfaceKind = "inferredHull",
+            topology,
+            note = "Separate inferred shell for explicit volume inspection. Includes unobserved back and bottom surfaces; its volume is not a surveyed quantity. Crop cuts can leave this shell open."
+        });
+        context.ReportProgress(Name, $"Saved a separate measurement hull with {hull.Faces.Count:N0} triangles and {topology.BoundaryEdges:N0} open edges.");
     }
 
     private void RequireWorkingMeshBudget(Surface surface, int budget)

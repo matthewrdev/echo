@@ -104,44 +104,48 @@ internal static class FaceViewSelection
         FaceViewCandidateRanking.RetainBest(candidates, 32);
     }
 
-    internal static double Score(DepthView view, V3 a, V3 b, V3 c, V3 centre, double density)
+    internal static double Score(DepthView view, V3 a, V3 b, V3 c, V3 centre, double density, bool fallback = false)
     {
-        var direction = view.Centre - centre;
-        var distance = direction.Length;
-        var tolerance = Math.Max(distance * .025, distance / view.Focal * 3);
-        var difference = view.Difference(centre);
-        var confidence = 1.0;
-        if (double.IsFinite(difference))
+        ReadOnlySpan<V3> samples = [centre, BoundarySample(a, centre), BoundarySample(b, centre), BoundarySample(c, centre)];
+        var supported = 0;
+        var centreSupported = false;
+        var residual = 0.0;
+        var localNormal = CameraGeometry.Rotate(view.Inverse, (b - a).Cross(c - a));
+        var planeDistance = localNormal.Dot(CameraGeometry.Rotate(view.Inverse, centre - view.Centre));
+        for (var index = 0; index < samples.Length; index++)
         {
-            if (Math.Abs(difference) > tolerance)
+            var observation = FaceViewDepthSampling.Sample(view, samples[index], localNormal, planeDistance);
+            if (!observation.HasDepth)
             {
-                return 0;
-            }
-        }
-        else
-        {
-            // A repaired hole can have no depth at its centre. Permit a source
-            // only when two boundary vertices agree with its measured depths.
-            var support = 0;
-            ReadOnlySpan<V3> boundary = [a, b, c];
-            foreach (var point in boundary)
-            {
-                var residual = view.Difference(point);
-                if (double.IsFinite(residual) && Math.Abs(residual) <= tolerance)
-                {
-                    support++;
-                }
+                continue;
             }
 
-            if (support < 2)
+            var error = observation.Error;
+            if (error > 1)
             {
                 return 0;
             }
 
-            difference = 0;
-            confidence = .6;
+            centreSupported |= index == 0;
+            supported++;
+            residual += error;
         }
 
-        return confidence * density / (1 + .25 * Math.Abs(difference) / tolerance);
+        if (fallback)
+        {
+            return centreSupported ? 0 : density;
+        }
+
+        if (!centreSupported && supported < 2)
+        {
+            return 0;
+        }
+
+        // A supported footprint is preferred to a triangle with only one
+        // reliable sample, without removing cliffs whose depth maps have gaps.
+        var confidence = .5 + .5 * supported / samples.Length;
+        return confidence * density / (1 + .25 * residual / supported);
     }
+
+    internal static V3 BoundarySample(V3 corner, V3 centre) => corner * .8 + centre * .2;
 }

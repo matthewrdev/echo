@@ -1,5 +1,6 @@
 using Echo.Geometry;
 using Echo.Meshing.Photographs;
+using Echo.Meshing.Geometry;
 using Echo.Meshing.Repair;
 using Echo.Meshing.Visibility;
 using Echo.Meshing;
@@ -21,6 +22,150 @@ public sealed class PhotographSelectionTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Source detail measures the least resolved direction instead of grazing projected area", () =>
+        {
+            var frontal = new Photo { Id = "frontal", Width = 1000, Height = 1000, FocalPixels = 100 };
+            var grazing = new Photo { Id = "grazing", Width = 1000, Height = 1000, FocalPixels = 300 };
+            var angle = 80 * Math.PI / 180;
+            var sine = Math.Sin(angle);
+            var cosine = Math.Cos(angle);
+            var scene = new ReconstructionScene
+            {
+                Cameras =
+                [
+                    new CameraPose { ImageId = frontal.Id },
+                    new CameraPose
+                    {
+                        ImageId = grazing.Id,
+                        Centre = [-10 * sine, 0, 10 - 10 * cosine],
+                        Rotation = [cosine, 0, sine, 0, 1, 0, -sine, 0, cosine]
+                    }
+                ]
+            };
+            var project = new ProjectData { Images = [frontal, grazing] };
+            var maps = new[] { Map(frontal.Id, 100, 0), Map(grazing.Id, 100, 0) };
+            var views = MeshDepthViews.Build(project, scene, maps);
+            var mesh = Triangle();
+            var a = new V3(mesh.Vertices[0]);
+            var b = new V3(mesh.Vertices[1]);
+            var c = new V3(mesh.Vertices[2]);
+            var projectedA = views[1].Projection.Project(a)!.Value;
+            var projectedB = views[1].Projection.Project(b)!.Value;
+            var projectedC = views[1].Projection.Project(c)!.Value;
+            var projectedU = projectedB - projectedA;
+            var projectedV = projectedC - projectedA;
+            var projectedArea = Math.Abs(projectedU.X * projectedV.Y - projectedU.Y * projectedV.X);
+            Check(projectedArea / (b - a).Cross(c - a).Length > 100, "The grazing photograph must win the old area score");
+            Check(FaceViewResolution.Density(views[1], grazing, a, b, c) < 100, "Grazing foreshortening must reduce minimum directional detail");
+            var selected = FaceViewSelection.Select(mesh, views, project.Images.ToDictionary(photo => photo.Id), default);
+            Check(selected.Single() == 0, "The high-magnification grazing image hid detail loss across the surface");
+            selected = FaceViewSelection.Select(mesh, [views[1]], project.Images.ToDictionary(photo => photo.Id), default);
+            Check(selected.Single() == 0, "A cliff must retain its only geometrically valid photo regardless of incidence angle");
+
+            var measured = Map(grazing.Id, 100, 0);
+            var pose = scene.Cameras[1];
+            for (var y = 0; y < measured.Height; y++)
+            {
+                for (var x = 0; x < measured.Width; x++)
+                {
+                    var ray = CameraGeometry.Rotate(pose.Rotation, new V3((x - 50) / 30.0, (y - 50) / 30.0, 1));
+                    var depth = (10 - pose.Centre[2]) / ray.Z;
+                    measured.Depth[y * measured.Width + x] = depth > 0 ? (float)depth : 0;
+                }
+            }
+
+            var observed = new DepthView(grazing, pose, measured);
+            var centre = (a + b + c) / 3;
+            Check(!observed.Observe(centre, .025).IsValid, "The steep plane must exceed a generic depth-gradient limit");
+            Check(FaceViewSelection.Score(observed, a, b, c, centre, 100) > 0,
+                "Plane-consistent measured cliff depth was rejected as a discontinuity");
+            selected = FaceViewSelection.Select(mesh, [observed], project.Images.ToDictionary(photo => photo.Id), default);
+            Check(selected.Single() == 0, "An accurately measured steep cliff lost its only usable photograph");
+        });
+        tests.Run("A visible centre cannot hide foreground depth elsewhere in the photo footprint", () =>
+        {
+            var preferred = new Photo { Id = "preferred", Width = 100, Height = 100, FocalPixels = 100 };
+            var reliable = new Photo { Id = "reliable", Width = 100, Height = 100, FocalPixels = 90 };
+            var project = new ProjectData { Images = [preferred, reliable] };
+            var scene = new ReconstructionScene { Cameras = [new CameraPose { ImageId = preferred.Id }, new CameraPose { ImageId = reliable.Id }] };
+            foreach (var missingCentre in new[] { false, true })
+            {
+                var map = Map(preferred.Id, 100, 5);
+                for (var y = 44; y <= 49; y++)
+                {
+                    for (var x = 48; x <= 52; x++)
+                    {
+                        map.Depth[y * 100 + x] = missingCentre ? 0 : 10;
+                    }
+                }
+
+                var views = MeshDepthViews.Build(project, scene, [map, Map(reliable.Id, 100, 10)]);
+                var selected = FaceViewSelection.Select(Triangle(), views, project.Images.ToDictionary(photo => photo.Id), default);
+                Check(selected.Single() == 1, "Centre agreement or a missing centre bypassed contradictory boundary depths");
+            }
+        });
+        tests.Run("Interpolated foreground and background depths cannot invent photographic support", () =>
+        {
+            var photo = new Photo { Id = "photo", Width = 100, Height = 100, FocalPixels = 100 };
+            var map = Map(photo.Id, 100, 0);
+            for (var index = 0; index < map.Depth.Length; index++)
+            {
+                map.Depth[index] = index % 100 < 51 ? 5 : 15;
+            }
+
+            var view = new DepthView(photo, new CameraPose { ImageId = photo.Id }, map);
+            var centre = new V3(.05, 0, 10);
+            Check(Math.Abs(view.Difference(centre)) < 1e-8, "The test must interpolate a false centre match");
+            var score = FaceViewSelection.Score(view, new V3(-1, -1, 10), new V3(1.1, -1, 10), new V3(.05, 2, 10), centre, 100);
+            Check(score == 0, "Depth discontinuity interpolation invented an observed surface");
+        });
+        tests.Run("Photo footprint rays reject an occluded corner with a clear centre", () =>
+        {
+            var detailed = new Photo { Id = "detailed", Width = 400, Height = 400, FocalPixels = 200 };
+            var coarse = new Photo { Id = "coarse", Width = 100, Height = 100, FocalPixels = 50 };
+            var project = new ProjectData { Images = [detailed, coarse] };
+            var scene = new ReconstructionScene
+            {
+                Cameras = [new CameraPose { ImageId = detailed.Id }, new CameraPose { ImageId = coarse.Id, Centre = [-5, 0, 0] }]
+            };
+            var surface = Triangle();
+            surface.Vertices = [.. surface.Vertices, [-.55, -.55, 5], [-.25, -.55, 5], [-.4, -.25, 5]];
+            surface.Faces.Add([3, 4, 5]);
+            using var visibility = new SurfaceTriangleIndex(surface, default);
+            Check(!visibility.HasOccluder(new V3(0, 0, 0), new V3(0, -1.0 / 3, 10)), "The central ray must be clear");
+            foreach (var measured in new[] { false, true })
+            {
+                var maps = project.Images.Select(photo => Map(photo.Id, 100, measured ? 10 : 0)).ToArray();
+                var views = MeshDepthViews.Build(project, scene, maps);
+                var selected = FaceViewSelection.Select(surface, views, project.Images.ToDictionary(photo => photo.Id), default);
+                Check(selected[0] == 1, "The clear centre hid a foreground object over the triangle corner");
+            }
+        });
+        tests.Run("Connected observed faces retain a coherent source despite small local sharpness changes", () =>
+        {
+            var project = new ProjectData
+            {
+                Images = [new Photo { Id = "left", Width = 100, Height = 100, FocalPixels = 100 },
+                    new Photo { Id = "right", Width = 100, Height = 100, FocalPixels = 100 }]
+            };
+            var scene = new ReconstructionScene { Cameras = project.Images.Select(photo => new CameraPose { ImageId = photo.Id }).ToList() };
+            var views = MeshDepthViews.Build(project, scene, project.Images.Select(photo => Map(photo.Id, 100, 10)).ToArray());
+            var mesh = new Surface
+            {
+                Vertices = [[-2, -2, 10], [2, -2, 10], [2, 2, 10], [-2, 2, 10]],
+                Faces = [[0, 1, 2], [0, 2, 3]]
+            };
+            var focus = new Dictionary<string, PhotographSharpnessMap>
+            {
+                ["left"] = new(2, 2, [1, .9f, 1, .9f]),
+                ["right"] = new(2, 2, [.9f, 1, .9f, 1])
+            };
+            var photos = project.Images.ToDictionary(photo => photo.Id);
+            var individual = FaceViewSelection.Select(mesh, views, photos, default, optimizeSeams: false, sharpness: focus);
+            Check(individual[0] != individual[1], "The fixture must prefer different photos before coherence");
+            var coherent = FaceViewSelection.Select(mesh, views, photos, default, sharpness: focus);
+            Check(coherent[0] >= 0 && coherent[0] == coherent[1], "Small sharpness differences fragmented a connected observed surface");
+        });
         tests.Run("High-camera visibility batches preserve measured and gap selection under a small memory budget", () =>
         {
             var photos = Enumerable.Range(0, 439).Select(index => new Photo

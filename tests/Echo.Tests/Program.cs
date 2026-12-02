@@ -112,6 +112,13 @@ if (args.Contains("--alignment-verification", StringComparer.Ordinal))
     return verificationTests.Finish();
 }
 
+if (args.Contains("--photographs", StringComparer.Ordinal))
+{
+    var photographTests = new TestSuite();
+    provider.GetRequiredService<PhotographSelectionTests>().Run(photographTests);
+    return photographTests.Finish();
+}
+
 if (args.Contains("--photograph-sharpness", StringComparer.Ordinal))
 {
     var sharpnessTests = new TestSuite();
@@ -119,11 +126,20 @@ if (args.Contains("--photograph-sharpness", StringComparer.Ordinal))
     return sharpnessTests.Finish();
 }
 
+if (args.Contains("--surface-completion", StringComparer.Ordinal))
+{
+    var completionTests = new TestSuite();
+    provider.GetRequiredService<SurfaceCompletionTests>().Run(completionTests);
+    provider.GetRequiredService<FinalHoleRepairTests>().Run(completionTests);
+    return completionTests.Finish();
+}
+
 if (args.Contains("--reconstruction", StringComparer.Ordinal))
 {
     return provider.GetRequiredService<ReconstructionTests>().Run();
 }
 var scaleTests = new TestSuite();
+provider.GetRequiredService<MeshMeasurementTests>().Run(scaleTests);
 provider.GetRequiredService<BundleLinearSolverTests>().Run(scaleTests);
 if (args.Contains("--bundle-solver", StringComparer.Ordinal))
 {

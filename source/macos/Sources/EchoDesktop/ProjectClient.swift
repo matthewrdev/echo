@@ -1,6 +1,7 @@
 import Foundation
 
 protocol ProjectClient {
+    func measureVolume(root: String, run: String, surface: MeshMeasurementSurface) async throws -> MeshMeasurementResult
     func pollFiles(root: String, selectedRun: String?, activeRun: String?) async -> WorkspacePollFiles?
     func project(root: String) async throws -> ProjectData
     func rename(root: String, name: String, renameFolder: Bool) async throws -> ProjectRenameResult
@@ -21,6 +22,12 @@ protocol ProjectClient {
 }
 
 extension ProjectClient {
+    func measureVolume(root: String, run: String, surface: MeshMeasurementSurface = .model) async throws
+        -> MeshMeasurementResult
+    {
+        throw CocoaError(.featureUnsupported)
+    }
+
     func inspect(root: String, run: String, cached: Inspection?) async throws -> Inspection {
         try await inspect(root: root, run: run)
     }

@@ -3,6 +3,10 @@ import SwiftUI
 
 @MainActor
 final class WorkspaceViewModel: ObservableObject, ApplicationWork {
+    func measureVolume(surface: MeshMeasurementSurface = .model) async throws -> MeshMeasurementResult {
+        guard let run = savedArtifactSources[.mesh] ?? displayedRun else { throw CocoaError(.fileNoSuchFile) }
+        return try await client.measureVolume(root: root, run: run.id, surface: surface)
+    }
     private let client: ProjectClient
     private let clipboard: TextClipboard
     private let recentProjectStore: RecentProjectStore

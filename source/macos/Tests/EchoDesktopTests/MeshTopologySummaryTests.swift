@@ -26,5 +26,23 @@ final class MeshTopologySummaryTests: XCTestCase {
         let report = try JSONDecoder().decode(MeshArtifactReport.self, from: Data("{}".utf8))
         XCTAssertNil(report.topology)
         XCTAssertNil(report.closeHull)
+        XCTAssertNil(report.measurementHull)
+        XCTAssertNil(report.hullArtifact)
+    }
+
+    func testSeparateMeasurementHullDoesNotDescribeTheVisibleModelAsClosed() throws {
+        let report = try JSONDecoder().decode(
+            MeshArtifactReport.self,
+            from: Data(
+                """
+                {"closeHull":false,"measurementHull":true,"hullArtifact":"hull.json",
+                "topology":{"mainHullFaces":3,"boundaryEdges":3,
+                "nonManifoldEdges":0,"windingConflicts":0,"degenerateFaces":0}}
+                """.utf8))
+        XCTAssertFalse(try XCTUnwrap(report.topology).closed)
+        XCTAssertEqual(report.measurementHull, true)
+        XCTAssertEqual(report.hullArtifact, "hull.json")
+        XCTAssertTrue(try XCTUnwrap(report.detail).contains("3 open edges"))
+        XCTAssertTrue(try XCTUnwrap(report.detail).contains("separate inferred measurement hull saved"))
     }
 }

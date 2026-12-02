@@ -9,6 +9,9 @@ internal static class FaceViewResolution
         => Density(view, photo, a, b, c, (b - a).Cross(c - a).Length);
 
     public static double Density(DepthView view, Photo photo, V3 a, V3 b, V3 c, double surfaceArea)
+        => Measure(view, photo, a, b, c, surfaceArea).Density;
+
+    public static FaceViewFootprint Measure(DepthView view, Photo photo, V3 a, V3 b, V3 c, double surfaceArea)
     {
         var first = view.Projection.Project(a);
         var second = view.Projection.Project(b);
@@ -16,21 +19,37 @@ internal static class FaceViewResolution
         var covered = Inside(first, photo) && Inside(second, photo) && Inside(third, photo);
         if (!covered)
         {
-            return 0;
+            return default;
         }
 
         if (!(surfaceArea > 0))
         {
-            return 0;
+            return default;
         }
 
         var u = second!.Value - first!.Value;
         var v = third!.Value - first.Value;
-        // Both areas omit the same factor of one half. Original-photo pixels
-        // account for proximity, focal length and foreshortening independently
-        // of the resolution at which a supporting depth map was computed.
-        var density = Math.Abs(u.X * v.Y - u.Y * v.X) / surfaceArea;
-        return double.IsFinite(density) ? density : 0;
+        // Express the photo projection in an orthonormal basis on the surface.
+        // Area alone rewards a grazing image with many pixels along one axis
+        // even when its other axis cannot resolve the photographed detail.
+        var edge = b - a;
+        var length = edge.Length;
+        var x = edge.Dot(c - a) / length;
+        var y = surfaceArea / length;
+        var j00 = u.X / length;
+        var j10 = u.Y / length;
+        var j01 = (v.X - j00 * x) / y;
+        var j11 = (v.Y - j10 * x) / y;
+        var trace = j00 * j00 + j10 * j10 + j01 * j01 + j11 * j11;
+        var determinant = j00 * j11 - j01 * j10;
+        var squaredDeterminant = determinant * determinant;
+        var maximum = .5 * (trace + Math.Sqrt(Math.Max(0, trace * trace - 4 * squaredDeterminant)));
+        // det(J)^2 / largest eigenvalue avoids cancellation near grazing angles.
+        var density = maximum > 0 ? squaredDeterminant / maximum : 0;
+        var thirdEdge = v - u;
+        var extent = Math.Max(u.X * u.X + u.Y * u.Y, Math.Max(v.X * v.X + v.Y * v.Y,
+            thirdEdge.X * thirdEdge.X + thirdEdge.Y * thirdEdge.Y));
+        return double.IsFinite(density) ? new FaceViewFootprint(density, extent > 1) : default;
     }
 
     private static bool Inside(V3? pixel, Photo photo)

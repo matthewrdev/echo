@@ -27,6 +27,7 @@ struct WorkspaceModal: View {
     @ViewBuilder
     private var content: some View {
         switch sheet {
+        case .measurement: MeshMeasurementView(workspace: workspace)
         case .photo: PhotoInspector(workspace: workspace, artifacts: artifacts)
         case .settings: ProcessingSettingsView(workspace: workspace)
         case .georeference: EmptyView()  // Presented inside the window by WorkspaceView.

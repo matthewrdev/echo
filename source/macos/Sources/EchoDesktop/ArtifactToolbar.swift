@@ -23,6 +23,8 @@ struct ArtifactToolbar: ToolbarContent {
             }
             .help("\(workspace.selectedStage.shortTitle) settings")
             Menu {
+                Button("Measure volume…") { workspace.sheet = .measurement }
+                    .disabled(workspace.displayedRun?.artifacts["mesh"] == nil)
                 Button("Stitch terrain…") { workspace.sheet = .terrain }
                     .disabled(!workspace.canStitchTerrain)
                 Divider()

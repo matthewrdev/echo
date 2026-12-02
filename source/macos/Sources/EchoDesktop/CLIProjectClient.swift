@@ -20,6 +20,14 @@ final class CLIProjectClient: ProjectClient {
         return try JSONDecoder().decode(ProjectData.self, from: bytes)
     }
 
+    func measureVolume(root: String, run: String, surface: MeshMeasurementSurface = .model) async throws
+        -> MeshMeasurementResult
+    {
+        let bytes = try await cli.execute(
+            ["--project", root, "measure", "volume", "--run", run, "--surface", surface.rawValue], progress: { _ in })
+        return try JSONDecoder().decode(MeshMeasurementResult.self, from: bytes)
+    }
+
     func rename(root: String, name: String, renameFolder: Bool) async throws -> ProjectRenameResult {
         var arguments = ["--project", root, "project", "rename", "--name", name]
         if renameFolder { arguments.append("--rename-folder") }

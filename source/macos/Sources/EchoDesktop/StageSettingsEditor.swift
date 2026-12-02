@@ -214,10 +214,10 @@ struct StageSettingsEditor: View {
                 Text(
                     "Completes missing surfaces. Turn off to inspect the measured shape without inferred surface completion. Small local hole repairs still run. Changing this setting reuses fusion."
                 ).font(.caption).foregroundStyle(.secondary)
-                Toggle("Close main hull", isOn: $settings.meshCloseHull)
+                Toggle("Keep measurement hull", isOn: $settings.meshCloseHull)
                     .disabled(!settings.meshCompleteSurface)
                 Text(
-                    "Retains the closed reconstructed hull, including an inferred back and bottom. Turn off to restrict completion to the scanned neighbourhood and preserve observed openings. Explicit crop cuts remain open. The mesh report records any remaining boundary edges."
+                    "Saves a separate inferred shell for volume measurement, including an unobserved back and bottom. The visible model stays restricted to supported surfaces and preserves observed openings. Select Inferred hull explicitly when measuring. Explicit crop cuts remain open in both surfaces."
                 ).font(.caption).foregroundStyle(.secondary)
                 Toggle("Optimise vegetation", isOn: $settings.optimiseVegetation)
                 Text(

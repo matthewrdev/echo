@@ -1,10 +1,12 @@
 import Foundation
 
 enum WorkspaceSheet: String, Identifiable {
+    case measurement
     case photo, settings, georeference, hints, history, storage, performance, surveyExport, printExport, terrain
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .measurement: return "Mesh measurements"
         case .photo: return "Photograph & metadata"
         case .settings: return "Project settings"
         case .georeference: return "Georeference"

@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/source/engine/">
+    <Project Path="source/engine/Echo.Measurements/Echo.Measurements.csproj" />
     <Project Path="source/engine/Echo.Handoff/Echo.Handoff.csproj" />
     <Project Path="source/engine/Echo.Compute/Echo.Compute.csproj" />
     <Project Path="source/engine/Echo.Compute.Metal/Echo.Compute.Metal.csproj" />

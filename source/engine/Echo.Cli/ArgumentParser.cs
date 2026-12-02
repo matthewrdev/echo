@@ -35,6 +35,7 @@ public sealed class ArgumentParser : IArgumentParser
             "target",
             "settings",
             "source",
+            "surface",
             "accuracy",
             "colour-tuning",
             "edge-softening",

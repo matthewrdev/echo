@@ -13,8 +13,8 @@ struct MeshTopologySummary: Decodable {
     }
 
     var detail: String {
-        if closed { return "Closed main hull · 0 open edges" }
-        if mainHullFaces == 0 { return "Main hull is empty" }
+        if closed { return "Closed surface · 0 open edges" }
+        if mainHullFaces == 0 { return "Surface is empty" }
         let defects = nonManifoldEdges + windingConflicts + degenerateFaces
         let boundary = "\(boundaryEdges.formatted()) open edges"
         return defects > 0 ? "\(boundary) · \(defects.formatted()) topology defects" : boundary

@@ -3,6 +3,7 @@ using Echo.Cli.Commands.Export;
 using Echo.Cli.Commands.Geography;
 using Echo.Cli.Commands.Hints;
 using Echo.Cli.Commands.Images;
+using Echo.Cli.Commands.Measurements;
 using Echo.Cli.Commands.ImageProjection;
 using Echo.Cli.Commands.Processing;
 using Echo.Cli.Commands.Previews;
@@ -35,6 +36,7 @@ public static class CliServiceCollectionExtensions
         services.AddSingleton<IHintFactory, HintFactory>();
         services.AddSingleton<ICliCommand, HintsCommand>();
         services.AddSingleton<ICliCommand, ImagesCommand>();
+        services.AddSingleton<ICliCommand, MeasureCommand>();
         services.AddSingleton<ICliCommand, MobileCommand>();
         services.AddSingleton<ICliCommand, InspectCommand>();
         services.AddSingleton<ICliCommand, MappingCommand>();

@@ -60,7 +60,10 @@ public sealed class SkyGuardTests
         {
             var sky = new SKColor(100, 170, 230);
             var foreground = new SKColor(80, 110, 60);
-            var pixels = Enumerable.Range(0, 128 * 128).Select(index => index % 128 is >= 60 and <= 68 ? sky : foreground).ToArray();
+            // Establish the broad top-border seed required by the conservative
+            // sky detector, then narrow the opening around the tied samples.
+            var pixels = Enumerable.Range(0, 128 * 128).Select(index =>
+                index / 128 < 16 || index % 128 is >= 60 and <= 68 ? sky : foreground).ToArray();
             var guard = TextureSkyGuardBuilder.Build(pixels, 128, 128, false, 2, default)!;
 
             Check(guard.Adjust(64, 64).X == 56.5, "The earlier safe cell wins at equal distance");

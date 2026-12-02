@@ -15,11 +15,12 @@ internal static class FaceViewEvaluation
         int[] selected, bool fallback, PhotographSelectionProgress reporter, CancellationToken cancellation, WorkBuffers? work = null,
         IReadOnlyDictionary<string, PhotographSharpnessMap>? sharpness = null)
     {
-        var bytesPerFace = checked(Math.Max(1, views.Count) * 80L + 128);
+        var bytesPerFace = checked(Math.Max(1, views.Count) * 81L + 128);
         var batchSize = (int)Math.Max(1, Math.Min(256, 16L * 1024 * 1024 / bytesPerFace));
         using var reservation = Reserve(work, bytesPerFace, ref batchSize);
         var cullingSize = Math.Max(1, Math.Min(32, 4096 / Math.Max(1, views.Count)));
         var options = new FaceViewCandidate[checked(batchSize * views.Count)];
+        var boundaryVisibility = new bool[options.Length];
         var rays = new SurfaceRay[options.Length];
         var raySlots = new int[options.Length];
         var hidden = new bool[options.Length];
@@ -86,15 +87,14 @@ internal static class FaceViewEvaluation
                 scales[face] = Math.Sqrt(area);
                 foreach (var view in visibleViews[local / cullingSize])
                 {
-                    var density = FaceViewResolution.Density(views[view], photos[view], triangle.A, triangle.B, triangle.C, area);
+                    var footprint = FaceViewResolution.Measure(views[view], photos[view], triangle.A, triangle.B, triangle.C, area);
+                    var density = footprint.Density;
                     if (!(density > 0))
                     {
                         continue;
                     }
 
-                    var score = fallback
-                        ? double.IsFinite(views[view].Difference(centre)) ? 0 : density
-                        : FaceViewSelection.Score(views[view], triangle.A, triangle.B, triangle.C, centre, density);
+                    var score = FaceViewSelection.Score(views[view], triangle.A, triangle.B, triangle.C, centre, density, fallback);
                     if (score > 0)
                     {
                         if (sharpness != null && sharpness.TryGetValue(photos[view].Id, out var focus))
@@ -106,40 +106,61 @@ internal static class FaceViewEvaluation
                             }
                         }
 
-                        options[local * views.Count + view] = new FaceViewCandidate(view, score, density);
+                        var slot = local * views.Count + view;
+                        options[slot] = new FaceViewCandidate(view, score, density);
+                        boundaryVisibility[slot] = footprint.RequiresBoundaryVisibility;
                     }
                 }
             });
-            var rayCount = 0;
-            for (var local = 0; local < count; local++)
+            // Reuse bounded ray buffers for each footprint sample. Check the
+            // centre first, so occluded candidates never pay for boundary rays.
+            // Subpixel triangles need only the central geometric visibility ray.
+            for (var sample = 0; sample < 4; sample++)
             {
-                var triangle = triangles[local];
-                var centre = (triangle.A + triangle.B + triangle.C) / 3;
-                foreach (var view in visibleViews[local / cullingSize])
+                var rayCount = 0;
+                for (var local = 0; local < count; local++)
                 {
-                    var slot = local * views.Count + view;
-                    if (options[slot].Cost > 0)
+                    var triangle = triangles[local];
+                    var centre = (triangle.A + triangle.B + triangle.C) / 3;
+                    var point = sample switch
                     {
-                        raySlots[rayCount] = slot;
-                        rays[rayCount++] = new SurfaceRay(views[view].Centre, centre);
+                        1 => FaceViewSelection.BoundarySample(triangle.A, centre),
+                        2 => FaceViewSelection.BoundarySample(triangle.B, centre),
+                        3 => FaceViewSelection.BoundarySample(triangle.C, centre),
+                        _ => centre
+                    };
+                    foreach (var view in visibleViews[local / cullingSize])
+                    {
+                        var slot = local * views.Count + view;
+                        var needsSample = sample == 0 || boundaryVisibility[slot];
+                        if (options[slot].Cost > 0 && needsSample)
+                        {
+                            raySlots[rayCount] = slot;
+                            rays[rayCount++] = new SurfaceRay(views[view].Centre, point);
+                        }
                     }
                 }
-            }
 
-            if (occlusion != null)
-            {
-                occlusion.Evaluate(rays.AsSpan(0, rayCount), hidden.AsSpan(0, rayCount), cancellation);
-            }
-            else
-            {
-                Parallel.For(0, rayCount, parallel, ray => hidden[ray] = visibility.HasOccluder(rays[ray].Start, rays[ray].End));
-            }
-
-            for (var ray = 0; ray < rayCount; ray++)
-            {
-                if (hidden[ray])
+                if (rayCount == 0)
                 {
-                    options[raySlots[ray]] = default;
+                    break;
+                }
+
+                if (occlusion != null)
+                {
+                    occlusion.Evaluate(rays.AsSpan(0, rayCount), hidden.AsSpan(0, rayCount), cancellation);
+                }
+                else
+                {
+                    Parallel.For(0, rayCount, parallel, ray => hidden[ray] = visibility.HasOccluder(rays[ray].Start, rays[ray].End));
+                }
+
+                for (var ray = 0; ray < rayCount; ray++)
+                {
+                    if (hidden[ray])
+                    {
+                        options[raySlots[ray]] = default;
+                    }
                 }
             }
 

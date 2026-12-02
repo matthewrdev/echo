@@ -51,9 +51,9 @@ public static class SurfaceSupportFilter
         using var scratch = work?.CreateScope();
         using var index = new SurfaceTriangleIndex(observed, cancellation, work);
         var reader = new SurfaceGeometryReader(reconstruction);
-        IList<bool> supported = scratch?.List(new BoolRecordCodec()) ?? new List<bool>(reconstruction.Vertices.Count);
+        IList<double> reach = scratch?.List(new DoubleRecordCodec()) ?? new List<double>(reconstruction.Vertices.Count);
         var points = new V3[4096];
-        var accepted = new bool[points.Length];
+        var distances = new double[points.Length];
         var options = new ParallelOptions
         {
             CancellationToken = cancellation,
@@ -65,16 +65,20 @@ public static class SurfaceSupportFilter
             var count = Math.Min(points.Length, reconstruction.Vertices.Count - start);
             reader.ReadVertices(start, points.AsSpan(0, count));
             Parallel.For(0, count, options, vertex =>
-                accepted[vertex] = index.Nearest(points[vertex], maximumDistance).Normal.Length > .5);
-            if (supported is PagedList<bool> paged)
             {
-                paged.AddRange(accepted.AsSpan(0, count));
+                var nearest = index.Nearest(points[vertex], maximumDistance);
+                distances[vertex] = nearest.Normal.Length > .5
+                    ? maximumDistance - Math.Sqrt(nearest.DistanceSquared) : double.NegativeInfinity;
+            });
+            if (reach is PagedList<double> paged)
+            {
+                paged.AddRange(distances.AsSpan(0, count));
             }
             else
             {
                 for (var vertex = 0; vertex < count; vertex++)
                 {
-                    supported.Add(accepted[vertex]);
+                    reach.Add(distances[vertex]);
                 }
             }
 
@@ -90,10 +94,33 @@ public static class SurfaceSupportFilter
             cancellation.ThrowIfCancellationRequested();
             var face = reader.Face(faceIndex);
             var a = reader.Vertex(face.A);
-            var normal = (reader.Vertex(face.B) - a).Cross(reader.Vertex(face.C) - a).Unit;
+            var b = reader.Vertex(face.B);
+            var c = reader.Vertex(face.C);
+            var normal = (b - a).Cross(c - a).Unit;
             var validNormal = normal.Length > .5;
-            var nearSurface = supported[face[0]] && supported[face[1]] && supported[face[2]];
+            var firstReach = reach[face.A];
+            var secondReach = reach[face.B];
+            var thirdReach = reach[face.C];
+            var nearSurface = firstReach >= 0 && secondReach >= 0 && thirdReach >= 0;
             if (!validNormal || !nearSurface)
+            {
+                continue;
+            }
+
+            // Supported corners alone can bridge an unobserved gap. Check the
+            // interior and edges as well, without assuming consistent scan winding.
+            // If the whole triangle is within one measured neighbour's distance
+            // budget, the triangle inequality proves support without more BVH walks.
+            var ab = (b - a).Length;
+            var bc = (c - b).Length;
+            var ca = (a - c).Length;
+            var locallySupported = Math.Max(ab, ca) <= firstReach
+                || Math.Max(ab, bc) <= secondReach || Math.Max(bc, ca) <= thirdReach;
+            var sampledFootprint = locallySupported || index.Nearest((a + b + c) / 3, maximumDistance).Normal.Length > .5
+                && index.Nearest((a + b) * .5, maximumDistance).Normal.Length > .5
+                && index.Nearest((b + c) * .5, maximumDistance).Normal.Length > .5
+                && index.Nearest((c + a) * .5, maximumDistance).Normal.Length > .5;
+            if (!sampledFootprint)
             {
                 continue;
             }
