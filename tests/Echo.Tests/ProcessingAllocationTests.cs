@@ -18,6 +18,7 @@ public sealed class ProcessingAllocationTests
     {
         tests.Run("External camera fitting retains reference poses, inliers and focal lengths", Registration);
         tests.Run("External camera refits eliminate quadratic SVD storage", RegistrationAllocation);
+        tests.Run("Depth selection preserves exact sorted statistics and source samples", DepthStatistics);
     }
 
     private void Registration()
@@ -95,6 +96,68 @@ public sealed class ProcessingAllocationTests
         }
 
         return matches;
+    }
+
+    private void DepthStatistics()
+    {
+        var random = new Random(42);
+        foreach (var count in new[] { 0, 1, 2, 3, 100, 10001 })
+        {
+            foreach (var shape in new[] { 0, 1, 2, 3 })
+            {
+                var values = Enumerable.Range(0, count).Select(index => shape switch
+                {
+                    0 => (float)random.NextDouble() * 100,
+                    1 => (float)index,
+                    2 => (float)(count - index),
+                    _ => 5f
+                }).ToArray();
+                if (count > 20)
+                {
+                    values[0] = float.NaN;
+                    values[1] = float.PositiveInfinity;
+                    values[2] = -1;
+                    values[3] = 0;
+                }
+
+                var original = (float[])values.Clone();
+                var sorted = values.Where(value => float.IsFinite(value) && value > 0).Order().ToArray();
+                var actual = AcceptedDepthRange.Measure(values, default);
+                Check(values.AsSpan().SequenceEqual(original), "Statistics modified the source map");
+                if (sorted.Length == 0)
+                {
+                    Check(actual == null, "Empty range changed");
+                }
+                else
+                {
+                    Check(actual != null && actual.Near == sorted[0] && actual.Far == sorted[^1]
+                        && actual.Median == sorted[sorted.Length / 2] && actual.SampleCount == sorted.Length, "Depth statistics differ from sorting");
+                }
+            }
+        }
+
+        foreach (var paged in new[] { false, true })
+        {
+            var values = new[] { 0f, float.NaN, 2f, 3f };
+            var confidence = new[] { .1f, .2f, .3f, .4f };
+            var map = new DepthMap { Depth = values, Confidence = confidence };
+            if (paged)
+            {
+                map.Samples = new PagedDepthSamples(values, confidence);
+            }
+
+            var output = new float[2];
+            map.ReadDepth(1, output);
+            Check(output.AsSpan().SequenceEqual(values.AsSpan(1, 2)), "Bulk depth read changed samples");
+            map.ReadConfidence(1, output);
+            Check(output.AsSpan().SequenceEqual(confidence.AsSpan(1, 2)), "Bulk confidence read changed samples");
+            map.Confidence = [];
+            map.Samples = paged ? new PagedDepthSamples(values, Array.Empty<float>()) : null;
+            map.ReadConfidence(1, output);
+            Check(output.All(value => value == 0), "Absent confidence did not clear the destination");
+        }
+
+        ExpectCancelled(() => AcceptedDepthRange.Measure(new float[100], new CancellationToken(true)));
     }
 
     private void Compare(CameraPose expected, CameraPose actual)

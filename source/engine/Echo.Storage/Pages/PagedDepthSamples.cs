@@ -28,5 +28,24 @@ public sealed class PagedDepthSamples : IDepthSamples
             destination[index] = depths[start + index];
         }
     }
+    public void ReadConfidence(int start, Span<float> destination)
+    {
+        if (confidence.Count == 0)
+        {
+            destination.Clear();
+        }
+        else if (confidence is PagedList<float> paged)
+        {
+            paged.ReadRange(start, destination);
+        }
+        else
+        {
+            for (var index = 0; index < destination.Length; index++)
+            {
+                destination[index] = confidence[start + index];
+            }
+        }
+    }
+
     public float ConfidenceAt(int index) => confidence.Count == 0 ? 0 : confidence[index];
 }

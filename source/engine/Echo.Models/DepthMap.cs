@@ -37,5 +37,21 @@ public sealed class DepthMap
         }
     }
 
+    public void ReadConfidence(int start, Span<float> destination)
+    {
+        if (Samples != null)
+        {
+            Samples.ReadConfidence(start, destination);
+        }
+        else if (Confidence.Length == 0)
+        {
+            destination.Clear();
+        }
+        else
+        {
+            Confidence.AsSpan(start, destination.Length).CopyTo(destination);
+        }
+    }
+
     public float ConfidenceAt(int index) => Samples?.ConfidenceAt(index) ?? (Confidence.Length == 0 ? 0 : Confidence[index]);
 }

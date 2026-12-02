@@ -30,16 +30,23 @@ public sealed class CliffDepthRecovery : ICliffDepthRecovery
             ImageId = source.ImageId,
             Width = source.Width,
             Height = source.Height,
-            Depth = Enumerable.Range(0, source.SampleCount).Select(source.DepthAt).ToArray(),
-            Confidence = Enumerable.Range(0, source.SampleCount).Select(source.ConfidenceAt).ToArray()
+            Depth = new float[source.SampleCount],
+            Confidence = new float[source.SampleCount]
         };
-        var valid = result.Depth.Where(value => float.IsFinite(value) && value > 0).Order().ToArray();
-        if (valid.Length == 0)
+        for (var start = 0; start < source.SampleCount; start += 65536)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var count = Math.Min(65536, source.SampleCount - start);
+            source.ReadDepth(start, result.Depth.AsSpan(start, count));
+            source.ReadConfidence(start, result.Confidence.AsSpan(start, count));
+        }
+
+        var range = AcceptedDepthRange.Measure(result.Depth, cancellation);
+        if (range == null)
         {
             return new CliffRecoveryResult { Map = result };
         }
 
-        var range = new DepthSearchRange(valid[0], valid[^1], valid[valid.Length / 2], valid.Length, "accepted depth");
         var selected = DepthNeighbourSelector.Select(project, scene, camera, range, Math.Max(6, project.Settings.DepthNeighbours), cancellation, source)
             .Where(other => maps.ContainsKey(other.ImageId)).ToArray();
         if (selected.Length < 2)
