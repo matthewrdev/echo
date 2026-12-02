@@ -185,9 +185,13 @@ struct SettingsSearchCatalog {
                 key: .fusionMemoryBudgetMb, stage: .fusion, title: "Fusion memory",
                 concepts: "fusion memory ram limit budget allocation out of memory resources"),
             SettingsSearchItem(
-                key: .fusionIslandMode, stage: .fusion, title: "Keep main region only · Always on",
+                key: .fusionIslandMinimumSizePercent, stage: .fusion, title: "Minimum size (% of main region)",
+                concepts: "islands cleanup trim small regions threshold percent"),
+            SettingsSearchItem(
+                key: .fusionIslandMode, stage: .fusion, title: "Region cleanup",
                 concepts:
-                    "fusion islands disconnected detached floating regions noise noisy floaters cleanup main largest"),
+                    "fusion islands disconnected detached floating regions noise noisy floaters cleanup main hull largest off keep all trim small"
+            ),
             SettingsSearchItem(
                 key: .meshCompleteSurface, stage: .mesh, title: "Infer missing surfaces",
                 concepts:
@@ -209,9 +213,12 @@ struct SettingsSearchCatalog {
                     "mesh triangles polygons faces geometry complexity simplify simplification decimation detail smaller model file size"
             ),
             SettingsSearchItem(
-                key: .meshIslandMode, stage: .mesh, title: "Keep main surface only · Always on",
+                key: .meshIslandMinimumAreaPercent, stage: .mesh, title: "Minimum area (% of main surface)",
+                concepts: "islands cleanup trim small regions threshold percent"),
+            SettingsSearchItem(
+                key: .meshIslandMode, stage: .mesh, title: "Surface cleanup",
                 concepts:
-                    "mesh islands disconnected detached floating rocks regions noise noisy floaters cleanup main largest"
+                    "mesh islands disconnected detached floating rocks regions noise noisy floaters cleanup main hull largest off keep all trim small"
             ),
             SettingsSearchItem(
                 key: .texturePackingDivisor, stage: .texture, title: "Packing resolution",

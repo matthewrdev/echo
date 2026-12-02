@@ -91,12 +91,6 @@ public sealed class Processor : IProcessor
         textureOptions?.Apply(run.Snapshot.Settings);
         subjectDistanceOptions?.Apply(run.Snapshot.Settings);
         run.Snapshot.Settings.Validate();
-        if (resumeId == null)
-        {
-            // Freeze the effective policy into new runs without rewriting historical snapshots.
-            run.Snapshot.Settings.FusionIslandMode = IslandTrimMode.Main;
-            run.Snapshot.Settings.MeshIslandMode = IslandTrimMode.Main;
-        }
 
         var cancelFile = store.PathFor($"runs/{run.Id}/cancel");
         if (File.Exists(cancelFile))

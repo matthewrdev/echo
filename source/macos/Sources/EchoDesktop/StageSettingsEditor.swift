@@ -310,10 +310,22 @@ struct StageSettingsEditor: View {
                 .font(.caption).foregroundStyle(.secondary)
             case .fusion:
                 FusionSettingsEditor(settings: $settings)
-                Label("Keep main region only · Always on", systemImage: "checkmark.circle.fill")
-                    .settingsSearchTarget(.fusionIslandMode)
+                Picker("Region cleanup", selection: $settings.fusionIslandMode) {
+                    Text("Main hull").tag(IslandTrimMode.main)
+                    Text("Trim small regions").tag(IslandTrimMode.small)
+                    Text("Off (keep all regions)").tag(IslandTrimMode.off)
+                }
+                .settingsSearchTarget(.fusionIslandMode)
+                if settings.fusionIslandMode == .small || search.matches(.fusionIslandMinimumSizePercent) {
+                    DecimalSettingSlider(
+                        title: "Minimum size (% of main region)", value: $settings.fusionIslandMinimumSizePercent,
+                        range: 0...100, step: 0.1
+                    )
+                    .settingsSearchTarget(.fusionIslandMinimumSizePercent)
+                    .disabled(settings.fusionIslandMode != .small)
+                }
                 Text(
-                    "New runs remove detached reconstruction regions before surface cleanup. Evidence cuts can leave several supported pieces of the main region. Older projects use the same main-region cleanup."
+                    "Main hull keeps the largest reconstruction region before surface cleanup. Trim small regions keeps regions above the minimum size. Off keeps all regions. Evidence cuts can leave several supported pieces of the main region."
                 ).font(.caption).foregroundStyle(.secondary)
             case .mesh:
                 Toggle(isOn: $settings.meshCompleteSurface) {
@@ -359,10 +371,22 @@ struct StageSettingsEditor: View {
                 Text(
                     "Reduces the reconstructed surface while preserving shape and boundaries. Flat areas use fewer triangles; complex areas retain more. Changing this budget reuses fusion. Topology may prevent reaching very low budgets."
                 ).foregroundStyle(.secondary)
-                Label("Keep main surface only · Always on", systemImage: "checkmark.circle.fill")
-                    .settingsSearchTarget(.meshIslandMode)
+                Picker("Surface cleanup", selection: $settings.meshIslandMode) {
+                    Text("Main hull").tag(IslandTrimMode.main)
+                    Text("Trim small regions").tag(IslandTrimMode.small)
+                    Text("Off (keep all regions)").tag(IslandTrimMode.off)
+                }
+                .settingsSearchTarget(.meshIslandMode)
+                if settings.meshIslandMode == .small || search.matches(.meshIslandMinimumAreaPercent) {
+                    DecimalSettingSlider(
+                        title: "Minimum area (% of main surface)", value: $settings.meshIslandMinimumAreaPercent,
+                        range: 0...100, step: 0.1
+                    )
+                    .settingsSearchTarget(.meshIslandMinimumAreaPercent)
+                    .disabled(settings.meshIslandMode != .small)
+                }
                 Text(
-                    "New runs keep the largest connected surface after hole closing, removing disconnected patches and detached rocks. Connected protrusions remain."
+                    "Main hull keeps the largest connected surface before evidence cuts. Trim small regions keeps surfaces above the minimum area. Off keeps all surfaces. To retain detached regions throughout processing, also set Region cleanup to Off in Fusion."
                 ).font(.caption).foregroundStyle(.secondary)
             case .texture:
                 TexturePackingSettings(settings: $settings)

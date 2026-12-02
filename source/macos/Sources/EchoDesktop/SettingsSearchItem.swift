@@ -44,8 +44,12 @@ struct SettingsSearchItem: Identifiable {
                 ? nil : "Scene graph runs use Tile textures in General processing instead."
         case .textureSkyMarginPixels:
             return settings.textureSuppressSky ? nil : "Turn on Reduce sky colour bleed to edit this setting."
-        case .fusionIslandMode, .meshIslandMode:
-            return "This cleanup is always on for new runs."
+        case .fusionIslandMinimumSizePercent:
+            return settings.fusionIslandMode == .small
+                ? nil : "Choose Trim small regions for Region cleanup to edit this setting."
+        case .meshIslandMinimumAreaPercent:
+            return settings.meshIslandMode == .small
+                ? nil : "Choose Trim small regions for Surface cleanup to edit this setting."
         case .texturePriority:
             return "Edit painted priorities with the Texture priority tool in the point cloud viewer."
         default:

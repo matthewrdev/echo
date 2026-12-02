@@ -65,6 +65,28 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertNil(vegetation.unavailableReason(settings: settings, sceneGraphEnabled: true))
     }
 
+    func testCleanupModesAreEditableAndThresholdsDependOnSmallRegionMode() throws {
+        var settings = ProcessingSettings()
+        XCTAssertEqual(settings.fusionIslandMode, .main)
+        XCTAssertEqual(settings.meshIslandMode, .main)
+        let index = SettingsSearchIndex()
+        for key in [ProcessingSettingsKey.fusionIslandMode, .meshIslandMode] {
+            let item = try XCTUnwrap(index.items.first { $0.key == key })
+            XCTAssertNil(item.unavailableReason(settings: settings, sceneGraphEnabled: true))
+            XCTAssertTrue(index.search("main hull").contains { $0.item.key == key })
+        }
+        for key in [ProcessingSettingsKey.fusionIslandMinimumSizePercent, .meshIslandMinimumAreaPercent] {
+            let item = try XCTUnwrap(index.items.first { $0.key == key })
+            XCTAssertNotNil(item.unavailableReason(settings: settings, sceneGraphEnabled: true))
+        }
+        settings.fusionIslandMode = .small
+        settings.meshIslandMode = .small
+        for key in [ProcessingSettingsKey.fusionIslandMinimumSizePercent, .meshIslandMinimumAreaPercent] {
+            let item = try XCTUnwrap(index.items.first { $0.key == key })
+            XCTAssertNil(item.unavailableReason(settings: settings, sceneGraphEnabled: true))
+        }
+    }
+
     func testSharedSettingHasDistinctSectionDestinations() throws {
         let items = SettingsSearchIndex().items.filter { $0.key == .faceLimit }
         XCTAssertEqual(items.count, 2)

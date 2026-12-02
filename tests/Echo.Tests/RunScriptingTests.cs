@@ -43,9 +43,9 @@ public sealed class RunScriptingTests
                     throw new InvalidOperationException("Expected the settings override to affect only the run snapshot.");
                 }
 
-                if (run.Snapshot.Settings.FusionIslandMode != IslandTrimMode.Main || run.Snapshot.Settings.MeshIslandMode != IslandTrimMode.Main)
+                if (run.Snapshot.Settings.FusionIslandMode != IslandTrimMode.Off || run.Snapshot.Settings.MeshIslandMode != IslandTrimMode.Small)
                 {
-                    throw new InvalidOperationException("A settings file must not disable main-region cleanup on a new run.");
+                    throw new InvalidOperationException("A settings file must preserve the selected cleanup modes on a new run.");
                 }
 
                 var resume = application.Run(["--project", store.Root, "run", "resume", run.Id, "--settings", settingsPath]);

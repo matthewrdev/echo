@@ -100,8 +100,6 @@ struct ProcessingSettingsView: View {
         }
         .onAppear {
             if let settings = workspace.processingSettings { draft = settings }
-            draft.fusionIslandMode = .main
-            draft.meshIslandMode = .main
         }
     }
 

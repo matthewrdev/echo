@@ -132,9 +132,9 @@ public sealed class TextureRunOptionsTests
             Check(application.Run(["--project", directory, "run", "start", "--target", "features", "--colour-tuning", "off", "--edge-softening", "off"]) == 0,
                 "CLI starts a run with both operations disabled");
             var disabled = store.GetRun();
-            Check(disabled.Snapshot.Settings.FusionIslandMode == IslandTrimMode.Main
-                && disabled.Snapshot.Settings.MeshIslandMode == IslandTrimMode.Main,
-                "New runs enforce main-region cleanup for legacy project settings");
+            Check(disabled.Snapshot.Settings.FusionIslandMode == IslandTrimMode.Off
+                && disabled.Snapshot.Settings.MeshIslandMode == IslandTrimMode.Small,
+                "New runs preserve the project cleanup choices");
             Check(disabled.Snapshot.Settings.TextureColourEnhancement == 0 && disabled.Snapshot.Settings.TextureSeamBlendPixels == 0,
                 "The saved run records both overrides");
             Check(before.SequenceEqual(File.ReadAllBytes(store.PathFor("project.bin"))), "Per-run options do not edit the project");
