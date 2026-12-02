@@ -17,6 +17,8 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<FundamentalMatrixEstimatorTests>();
         services.AddSingleton<CameraRegistrationTests>();
         services.AddSingleton<ProcessingAllocationTests>();
+        services.AddSingleton<CloudResidencyTests>();
+        services.AddSingleton<CloudOverlapTests>();
         services.AddSingleton<EpipolarReductionTests>();
         services.AddSingleton<ArtifactStorageTests>();
         services.AddSingleton<CommandHelpTests>();

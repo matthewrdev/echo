@@ -73,6 +73,7 @@ public sealed class CloudBuilder : ICloudBuilder
             neighbours[index] = SelectNeighbours(views, index, project.Settings.CloudNeighbours);
         }
 
+        using var supportWorkspace = new CloudSupportWorkspace(compute, project.Settings, views);
         var plan = executionPlanner.Plan(project.Settings, maximumWidth, maximumHeight);
         var batches = new CloudRowBatch[plan.Workers];
         var previewSamples = preview == null ? null : new CloudPreviewSampler();
@@ -86,6 +87,11 @@ public sealed class CloudBuilder : ICloudBuilder
                 batches[slot] = new CloudRowBatch(maximumWidth * plan.RowsPerBatch);
             }
 
+            if (views.Length > 0)
+            {
+                supportWorkspace.Begin(views[0], neighbours[0], cancellation);
+            }
+
             for (var index = 0; index < views.Length; index++)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -97,7 +103,12 @@ public sealed class CloudBuilder : ICloudBuilder
                     throw new EchoException($"Depth-map dimensions do not match the source photograph: {photos[view.Map.ImageId].Name}.", 5);
                 }
 
-                var support = CloudSupportCompute.TryCalculate(compute, view, neighbours[index], project.Settings, cancellation);
+                var support = supportWorkspace.Complete(cancellation);
+                if (index + 1 < views.Length)
+                {
+                    supportWorkspace.Begin(views[index + 1], neighbours[index + 1], cancellation);
+                }
+
                 ProcessImage(view, neighbours[index], index, colours.Pixels, project.Settings, plan, batches, cloud, status, options, previewSamples, support);
             }
         }

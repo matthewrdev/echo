@@ -105,10 +105,26 @@ if (args.Contains("--texture-charts", StringComparer.Ordinal))
     return chartTests.Finish();
 }
 
+if (args.Contains("--cloud-overlap-benchmark", StringComparer.Ordinal))
+{
+    provider.GetRequiredService<CloudOverlapTests>().Benchmark();
+    return 0;
+}
+
+if (args.Contains("--cloud-overlap", StringComparer.Ordinal))
+{
+    var cloudTests = new TestSuite();
+    provider.GetRequiredService<CloudOverlapTests>().Run(cloudTests);
+    provider.GetRequiredService<CloudResidencyTests>().Run(cloudTests);
+    provider.GetRequiredService<CloudProcessingTests>().Run(cloudTests);
+    return cloudTests.Finish();
+}
+
 if (args.Contains("--processing-allocations", StringComparer.Ordinal))
 {
     var allocationTests = new TestSuite();
     provider.GetRequiredService<ProcessingAllocationTests>().Run(allocationTests);
+    provider.GetRequiredService<CloudResidencyTests>().Run(allocationTests);
     provider.GetRequiredService<TextureRestorationTests>().Run(allocationTests);
     return allocationTests.Finish();
 }
@@ -181,6 +197,8 @@ if (args.Contains("--project-catalog", StringComparer.Ordinal))
 
 provider.GetRequiredService<CameraRegistrationTests>().Run(scaleTests);
 provider.GetRequiredService<ProcessingAllocationTests>().Run(scaleTests);
+provider.GetRequiredService<CloudResidencyTests>().Run(scaleTests);
+provider.GetRequiredService<CloudOverlapTests>().Run(scaleTests);
 provider.GetRequiredService<EpipolarReductionTests>().Run(scaleTests);
 provider.GetRequiredService<BundleLinearSolverTests>().Run(scaleTests);
 if (args.Contains("--bundle-solver", StringComparer.Ordinal))
