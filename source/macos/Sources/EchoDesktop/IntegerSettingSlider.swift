@@ -5,11 +5,12 @@ struct IntegerSettingSlider: View {
     @Binding var value: Int
     let range: ClosedRange<Int>
     var step: Double = 1
+    var processingTimeWarning: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(title)
+                ProcessingSettingLabel(title: title, warning: processingTimeWarning)
                 Spacer()
                 TextField(title, value: $value, format: .number.grouping(.never))
                     .labelsHidden().multilineTextAlignment(.trailing).frame(width: 100)

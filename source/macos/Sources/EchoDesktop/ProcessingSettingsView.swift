@@ -4,6 +4,21 @@ struct ProcessingSettingsView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @State private var draft = ProcessingSettings()
     @State private var stage: PipelineStage?
+    @State private var query = ""
+    @State private var results: [SettingsSearchResult] = []
+    @State private var selectedResult: SettingsSearchItem?
+    @State private var navigationID = UUID()
+    @FocusState private var searchFocused: Bool
+    @AppStorage("echo.alpha.sceneGraph") private var sceneGraphEnabled = false
+    private let searchIndex = SettingsSearchIndex()
+
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    private var searchContext: SettingsSearchContext {
+        SettingsSearchContext(
+            matchedKeys: Set(results.filter { $0.item.stage == stage }.map { $0.item.key.rawValue }),
+            focusedKey: selectedResult?.key.rawValue)
+    }
 
     init(workspace: WorkspaceViewModel) {
         self.workspace = workspace
@@ -11,50 +26,77 @@ struct ProcessingSettingsView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 5) {
-                sectionButton("General processing", stage: nil)
-                Divider().padding(.vertical, 6)
-                ForEach(PipelineStage.allCases) { item in
-                    sectionButton(item.title, stage: item)
-                }
-                Spacer()
-            }.padding(12).frame(width: 220)
+        VStack(spacing: 0) {
+            searchBar.padding(.horizontal, 16).padding(.vertical, 12)
             Divider()
-            VStack(alignment: .leading, spacing: 12) {
-                if let stage {
-                    Text(stage.title).font(.title2.bold())
-                    StageSettingsEditor(
-                        stage: stage, settings: $draft, imageCount: workspace.inspection?.project.images.count ?? 0)
-                } else {
-                    Text("General processing").font(.title2.bold())
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            ProcessingKindEditor(settings: $draft)
-                            Divider()
-                            PagingSettingsEditor(settings: $draft)
+            HStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 5) {
+                        sectionButton("General processing", stage: nil)
+                        searchResults(in: nil)
+                        Divider().padding(.vertical, 6)
+                        ForEach(PipelineStage.allCases) { item in
+                            sectionButton(item.title, stage: item)
+                            searchResults(in: item)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                if let current = workspace.processingSettings,
-                    let changed = ProcessingImpact().firstChangedStage(from: current, to: draft)
-                {
-                    Label(ProcessingImpact().warning(from: changed), systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                }
+                    }.padding(12)
+                }.frame(width: searching ? 280 : 220)
                 Divider()
-                HStack {
-                    Text("Applies to new runs. Resuming uses saved settings.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button(workspace.busy ? "Saving…" : "Save") { workspace.save(settings: draft) }
-                        .buttonStyle(.borderedProminent).disabled(!workspace.canEdit)
-                }
-                if workspace.status == "Processing settings saved." {
-                    Label("Saved", systemImage: "checkmark.circle").font(.caption).foregroundStyle(.green)
-                }
-            }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                VStack(alignment: .leading, spacing: 12) {
+                    if searching {
+                        Text(results.isEmpty ? "No matching settings" : matchCount(results.count))
+                            .font(.callout.bold())
+                            .accessibilityIdentifier("settings.search.count")
+                        if results.isEmpty {
+                            Text("Try a setting name or a related concept, such as trees, fill holes, or memory.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if let selectedResult,
+                        let reason = selectedResult.unavailableReason(
+                            settings: draft, sceneGraphEnabled: sceneGraphEnabled)
+                    {
+                        Label(reason, systemImage: "info.circle")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ScrollViewReader { proxy in
+                        settingsContent
+                            .id(stage?.rawValue ?? "general")
+                            .environment(\.settingsSearch, searchContext)
+                            .task(id: navigationID) {
+                                guard let selectedResult else { return }
+                                await Task.yield()
+                                withAnimation { proxy.scrollTo(selectedResult.key.rawValue, anchor: .center) }
+                            }
+                    }
+                    if let current = workspace.processingSettings,
+                        let changed = ProcessingImpact().firstChangedStage(from: current, to: draft)
+                    {
+                        Label(ProcessingImpact().warning(from: changed), systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Divider()
+                    HStack {
+                        Text("Applies to new runs. Resuming uses saved settings.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button(workspace.busy ? "Saving…" : "Save") { workspace.save(settings: draft) }
+                            .buttonStyle(.borderedProminent).disabled(!workspace.canEdit)
+                    }
+                    if workspace.status == "Processing settings saved." {
+                        Label("Saved", systemImage: "checkmark.circle").font(.caption).foregroundStyle(.green)
+                    }
+                }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+        .onChange(of: query) { _, value in
+            results = searchIndex.search(value)
+            if let first = results.first {
+                select(first.item)
+            } else {
+                selectedResult = nil
+            }
         }
         .onAppear {
             if let settings = workspace.processingSettings { draft = settings }
@@ -63,18 +105,123 @@ struct ProcessingSettingsView: View {
         }
     }
 
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                searchFocused = true
+            } label: {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain).keyboardShortcut("f")
+            .help("Search all settings (⌘F)").accessibilityLabel("Focus settings search")
+            TextField("Search all settings or related concepts", text: $query)
+                .textFieldStyle(.plain).focused($searchFocused)
+                .accessibilityIdentifier("settings.search")
+                .onSubmit {
+                    if let first = results.first { select(first.item) }
+                }
+                .onExitCommand {
+                    if !query.isEmpty { query = "" } else { searchFocused = false }
+                }
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain).help("Clear search").accessibilityLabel("Clear settings search")
+            }
+        }
+        .padding(8)
+        .background(.background, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.quaternary))
+    }
+
+    private var settingsContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(stage?.title ?? "General processing").font(.title2.bold())
+            if let stage {
+                StageSettingsEditor(
+                    stage: stage, settings: $draft, imageCount: workspace.inspection?.project.images.count ?? 0)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ProcessingKindEditor(settings: $draft)
+                        Divider()
+                        PagingSettingsEditor(settings: $draft)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(5)
+                }
+            }
+        }
+    }
+
+    private func matchCount(_ count: Int) -> String {
+        count == 1 ? "1 matching setting" : "\(count) matching settings"
+    }
+
+    private func select(_ item: SettingsSearchItem) {
+        stage = item.stage
+        selectedResult = item
+        navigationID = UUID()
+    }
+
     private func sectionButton(_ title: String, stage item: PipelineStage?) -> some View {
-        Button {
+        let matches = results.filter { $0.item.stage == item }
+        return Button {
             stage = item
+            selectedResult = nil
+            if let first = matches.first { select(first.item) }
         } label: {
-            Text(title).font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                .background(
-                    stage == item ? Color.accentColor.opacity(0.15) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 6)
-                )
-                .contentShape(Rectangle())
+            HStack {
+                Text(title).font(.callout)
+                Spacer(minLength: 4)
+                if searching && !matches.isEmpty {
+                    Text(matches.count.formatted()).font(.caption.bold())
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.yellow.opacity(0.3), in: Capsule())
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+            .background(
+                stage == item
+                    ? Color.accentColor.opacity(0.15)
+                    : matches.isEmpty ? Color.clear : Color.yellow.opacity(0.12),
+                in: RoundedRectangle(cornerRadius: 6)
+            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(stage == item ? .isSelected : [])
+        .accessibilityValue(searching ? matchCount(matches.count) : "")
+    }
+
+    @ViewBuilder
+    private func searchResults(in section: PipelineStage?) -> some View {
+        if searching {
+            ForEach(results.filter { $0.item.stage == section }) { result in
+                Button {
+                    select(result.item)
+                } label: {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: selectedResult?.id == result.id ? "arrow.right.circle.fill" : "circle")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text(result.item.title).font(.caption).multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(7)
+                    .background(
+                        selectedResult?.id == result.id ? Color.accentColor.opacity(0.12) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 5)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 8)
+                .accessibilityLabel("\(result.item.title), \(result.item.sectionTitle)")
+                .accessibilityAddTraits(selectedResult?.id == result.id ? .isSelected : [])
+            }
+        }
     }
 }

@@ -9,11 +9,15 @@ struct PagingSettingsEditor: View {
                 Text("Paged to disk").tag(ProcessingMemoryMode.paged)
                 Text("In memory").tag(ProcessingMemoryMode.inMemory)
             }
+            .settingsSearchTarget(.processingMemoryMode)
             MemoryBudgetPicker(
-                title: "RAM budget", megabytes: $settings.processingMemoryBudgetMb, exponents: 8...18)
+                title: "RAM budget", megabytes: $settings.processingMemoryBudgetMb, exponents: 8...18
+            )
+            .settingsSearchTarget(.processingMemoryBudgetMb)
             HStack {
                 Text("Scratch disk budget (MiB)")
                 TextField("Available disk", value: $settings.processingDiskBudgetMb, format: .number)
+                    .settingsSearchTarget(.processingDiskBudgetMb)
                     .frame(width: 100)
             }
             Text(

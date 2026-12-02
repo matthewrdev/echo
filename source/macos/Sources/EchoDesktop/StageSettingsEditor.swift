@@ -3,104 +3,163 @@ import SwiftUI
 struct StageSettingsEditor: View {
     let stage: PipelineStage
     @Binding var settings: ProcessingSettings
+    @Environment(\.settingsSearch) private var search
     let imageCount: Int
+
+    private var showsReuseTolerances: Bool {
+        let matchedTolerance =
+            search.matches(.textureReuseColourTolerance) || search.matches(.textureReuseVariationTolerance)
+        return settings.textureReuseIslands || matchedTolerance
+    }
+
+    private func warning(_ key: ProcessingSettingsKey) -> String? {
+        ProcessingTimeWarnings(settings: settings).message(for: key)
+    }
+
+    private func settingLabel(_ title: String, _ key: ProcessingSettingsKey) -> some View {
+        ProcessingSettingLabel(title: title, warning: warning(key))
+    }
 
     var body: some View {
         Form {
             switch stage {
             case .features:
-                Picker("Processing acceleration", selection: $settings.computeBackend) {
+                Picker(selection: $settings.computeBackend) {
                     Text("Automatic (prefer Metal)").tag(ComputeBackend.auto)
                     Text("CPU").tag(ComputeBackend.cpu)
                     Text("Metal").tag(ComputeBackend.metal)
+                } label: {
+                    settingLabel("Processing acceleration", .computeBackend)
                 }
+                .settingsSearchTarget(.computeBackend)
                 Text(
                     "Applies across feature, matching, cloud, fusion, mesh and texture processing. Stereo depth has its own backend setting."
                 )
                 .font(.caption).foregroundStyle(.secondary)
-                Toggle("Scale and rotation invariance", isOn: $settings.scaleInvariantFeatures)
+                Toggle(isOn: $settings.scaleInvariantFeatures) {
+                    settingLabel("Scale and rotation invariance", .scaleInvariantFeatures)
+                }
+                .settingsSearchTarget(.scaleInvariantFeatures)
                 Text(
                     "Connects photos taken at different distances and angles. For cross-pass recovery, try at least 2000 px and 4000 features; this budget also limits the second alignment pass."
                 )
                 .font(.caption).foregroundStyle(.secondary)
                 Toggle("Detect line segments and junctions", isOn: $settings.detectLines)
+                    .settingsSearchTarget(.detectLines)
                 IntegerSettingSlider(title: "Maximum line segments", value: $settings.lineLimit, range: 1...5000)
+                    .settingsSearchTarget(.lineLimit)
                     .disabled(!settings.detectLines)
                 IntegerSettingSlider(
                     title: "Minimum line length (px)", value: $settings.lineMinimumLength, range: 8...1000
                 )
+                .settingsSearchTarget(.lineMinimumLength)
                 .disabled(!settings.detectLines)
                 DecimalSettingSlider(
                     title: "Minimum edge contrast", value: $settings.lineGradientThreshold,
                     range: 0.001...0.2, step: 0.001
-                ).disabled(!settings.detectLines)
+                )
+                .settingsSearchTarget(.lineGradientThreshold).disabled(!settings.detectLines)
                 Toggle("Recover straight sections of curved edges", isOn: $settings.lineSplitRegions)
+                    .settingsSearchTarget(.lineSplitRegions)
                     .disabled(!settings.detectLines)
                 Text(
                     "Lower contrast detects fainter edges and more noise. Length is measured at the analysis resolution."
                 )
                 .font(.caption).foregroundStyle(.secondary)
-                IntegerSettingSlider(title: "Analysis width (px)", value: $settings.featureWidth, range: 64...8192)
                 IntegerSettingSlider(
-                    title: "Maximum features per photo", value: $settings.featureLimit, range: 32...20000)
+                    title: "Analysis width (px)", value: $settings.featureWidth, range: 64...8192,
+                    processingTimeWarning: warning(.featureWidth)
+                )
+                .settingsSearchTarget(.featureWidth)
+                IntegerSettingSlider(
+                    title: "Maximum features per photo", value: $settings.featureLimit, range: 32...20000,
+                    processingTimeWarning: warning(.featureLimit)
+                )
+                .settingsSearchTarget(.featureLimit)
                 Text(
                     "Corners and line junctions support alignment; line segments are for inspection only. Larger feature limits increase matching work quadratically."
                 ).font(.callout).foregroundStyle(.secondary)
             case .matching:
                 Toggle("Exclude vegetation from matching", isOn: $settings.excludeVegetationFromMatching)
+                    .settingsSearchTarget(.excludeVegetationFromMatching)
                 Text(
                     "Skips confidently identified vegetation in automatic point matches, including the guided pass. "
                         + "Uses the same optional segmentation model as depth and mesh."
                 ).font(.caption).foregroundStyle(.secondary)
-                Toggle("Compare every image pair", isOn: $settings.matchAllPairs)
+                Toggle(isOn: $settings.matchAllPairs) {
+                    settingLabel("Compare every image pair", .matchAllPairs)
+                }
+                .settingsSearchTarget(.matchAllPairs)
                 IntegerSettingSlider(
-                    title: "Overlapping views per photo", value: $settings.frustumPairNeighbours, range: 0...100
+                    title: "Overlapping views per photo", value: $settings.frustumPairNeighbours, range: 0...100,
+                    processingTimeWarning: warning(.frustumPairNeighbours)
                 )
+                .settingsSearchTarget(.frustumPairNeighbours)
                 .disabled(settings.matchAllPairs)
                 DecimalSettingSlider(
                     title: "View search distance (m)", value: $settings.pairSearchDistance,
                     range: 1...5000, step: 1
-                ).disabled(settings.matchAllPairs)
+                )
+                .settingsSearchTarget(.pairSearchDistance).disabled(settings.matchAllPairs)
                 Text(
                     "Uses GPS, elevation, direction and field of view, reserving half the shortlist for different elevations or tilts. Missing metadata falls back to GPS and sequence neighbours."
                 )
                 .font(.caption).foregroundStyle(.secondary)
-                IntegerSettingSlider(title: "Following images to compare", value: $settings.pairWindow, range: 1...100)
-                    .disabled(
-                        settings.matchAllPairs)
                 IntegerSettingSlider(
-                    title: "Nearest GPS neighbours", value: $settings.gpsPairNeighbours, range: 0...100
+                    title: "Following images to compare", value: $settings.pairWindow, range: 1...100,
+                    processingTimeWarning: warning(.pairWindow)
                 )
+                .settingsSearchTarget(.pairWindow)
+                .disabled(
+                    settings.matchAllPairs)
+                IntegerSettingSlider(
+                    title: "Nearest GPS neighbours", value: $settings.gpsPairNeighbours, range: 0...100,
+                    processingTimeWarning: warning(.gpsPairNeighbours)
+                )
+                .settingsSearchTarget(.gpsPairNeighbours)
                 .disabled(settings.matchAllPairs)
                 Text(
                     "All pairs: \((imageCount * max(0, imageCount - 1) / 2).formatted()) comparisons. Overlap and tie hints always add their pairs."
                 ).font(.caption).foregroundStyle(.secondary)
                 DecimalSettingSlider(
-                    title: "Uniqueness ratio", value: $settings.matchRatioThreshold, range: 0.01...1, step: 0.01)
+                    title: "Uniqueness ratio", value: $settings.matchRatioThreshold, range: 0.01...1, step: 0.01
+                )
+                .settingsSearchTarget(.matchRatioThreshold)
                 DecimalSettingSlider(
                     title: "Maximum squared descriptor distance", value: $settings.matchDistanceThreshold,
-                    range: 0.01...4, step: 0.01)
+                    range: 0.01...4, step: 0.01
+                )
+                .settingsSearchTarget(.matchDistanceThreshold)
                 Text(
                     "Higher thresholds accept more matches, including false ones. Both use squared distances between normalized descriptors. Matches must be mutual nearest neighbours; alignment then checks geometry."
                 ).font(.callout).foregroundStyle(.secondary)
             case .alignment:
-                Toggle("Guided second pass", isOn: $settings.guidedAlignmentPass)
+                Toggle(isOn: $settings.guidedAlignmentPass) {
+                    settingLabel("Guided second pass", .guidedAlignmentPass)
+                }
+                .settingsSearchTarget(.guidedAlignmentPass)
                 Text(
                     "Finds and verifies additional matches using image geometry, then refines cameras and points. Each pair is checkpointed."
                 )
                 .font(.caption).foregroundStyle(.secondary)
                 IntegerSettingSlider(
-                    title: "Bundle-adjustment iterations", value: $settings.bundleIterations, range: 1...500)
+                    title: "Bundle-adjustment iterations", value: $settings.bundleIterations, range: 1...500,
+                    processingTimeWarning: warning(.bundleIterations)
+                )
+                .settingsSearchTarget(.bundleIterations)
                 Text(
                     "More iterations allow further refinement; the solve stops early on convergence. Extra iterations cannot repair incorrect matches or missing overlap."
                 ).foregroundStyle(.secondary)
             case .depth:
-                Picker("Compute backend", selection: $settings.depthBackend) {
+                Picker(selection: $settings.depthBackend) {
                     Text("Automatic (prefer Metal)").tag("auto")
                     Text("Metal").tag("metal")
                     Text("CPU").tag("cpu")
                     Text("Metal with CPU validation").tag("metal-validated")
+                } label: {
+                    settingLabel("Compute backend", .depthBackend)
                 }
+                .settingsSearchTarget(.depthBackend)
                 if settings.depthBackend == "auto" || settings.depthBackend == "metal" {
                     Text(
                         "Uses the GPU for faster depth processing, with CPU fallback if Metal is unavailable. Small numerical differences from CPU processing are expected."
@@ -111,10 +170,15 @@ struct StageSettingsEditor: View {
                     ).font(.caption).foregroundStyle(.secondary)
                 }
                 IntegerSettingSlider(
-                    title: "Concurrent photos (0 = automatic)", value: $settings.depthConcurrency, range: 0...16)
+                    title: "Concurrent photos (0 = automatic)", value: $settings.depthConcurrency, range: 0...16
+                )
+                .settingsSearchTarget(.depthConcurrency)
                 IntegerSettingSlider(
-                    title: "Total CPU workers (0 = automatic)", value: $settings.depthWorkerThreads, range: 0...256)
+                    title: "Total CPU workers (0 = automatic)", value: $settings.depthWorkerThreads, range: 0...256
+                )
+                .settingsSearchTarget(.depthWorkerThreads)
                 MemoryBudgetPicker(title: "Depth memory", megabytes: $settings.depthMemoryBudgetMb, exponents: 8...18)
+                    .settingsSearchTarget(.depthMemoryBudgetMb)
                 Text(
                     "Automatic uses the project’s working memory budget after reserving headroom and cache. Photo concurrency and CPU workers adapt to fit, without reducing image quality."
                 )
@@ -123,21 +187,38 @@ struct StageSettingsEditor: View {
                     "Photos share CPU workers. Concurrency falls when estimated memory exceeds the budget; this is not a hard memory limit. These execution settings preserve saved maps."
                 )
                 .font(.caption).foregroundStyle(.secondary)
-                IntegerSettingSlider(title: "Map width (px)", value: $settings.depthWidth, range: 32...8192)
                 IntegerSettingSlider(
-                    title: "Initial search samples", value: $settings.depthPlanes, range: 8...2048)
+                    title: "Map width (px)", value: $settings.depthWidth, range: 32...8192,
+                    processingTimeWarning: warning(.depthWidth)
+                )
+                .settingsSearchTarget(.depthWidth)
                 IntegerSettingSlider(
-                    title: "Refinement samples per level", value: $settings.depthRefinementSamples, range: 3...128)
+                    title: "Initial search samples", value: $settings.depthPlanes, range: 8...2048,
+                    processingTimeWarning: warning(.depthPlanes)
+                )
+                .settingsSearchTarget(.depthPlanes)
                 IntegerSettingSlider(
-                    title: "Minimum stereo neighbours", value: $settings.depthNeighbours, range: 1...32)
+                    title: "Refinement samples per level", value: $settings.depthRefinementSamples, range: 3...128,
+                    processingTimeWarning: warning(.depthRefinementSamples)
+                )
+                .settingsSearchTarget(.depthRefinementSamples)
+                IntegerSettingSlider(
+                    title: "Minimum stereo neighbours", value: $settings.depthNeighbours, range: 1...32,
+                    processingTimeWarning: warning(.depthNeighbours)
+                )
+                .settingsSearchTarget(.depthNeighbours)
                 Text(
                     "Chooses viewpoints that cover different parts of each photo. Adds views where needed, up to 12 or this minimum if higher, and updates coverage as depth refines."
                 ).font(.caption).foregroundStyle(.secondary)
                 Toggle("Exclude sky from depth", isOn: $settings.depthSuppressSky)
+                    .settingsSearchTarget(.depthSuppressSky)
                 Text(
                     "Removes confidently identified sky and clouds from depth maps, preserving uncertain skyline boundaries. Requires the optional 228 MB model from Hugging Face described below."
                 ).font(.caption).foregroundStyle(.secondary)
-                Toggle("Recover missing cliff detail", isOn: $settings.recoverCliffDepth)
+                Toggle(isOn: $settings.recoverCliffDepth) {
+                    settingLabel("Recover missing cliff detail", .recoverCliffDepth)
+                }
+                .settingsSearchTarget(.recoverCliffDepth)
                 Text(
                     "Searches small rock gaps using finer photographs and additional views. Requires two independent depth confirmations; existing samples stay fixed. Uses the same optional Hugging Face model as sky exclusion."
                 )
@@ -148,26 +229,35 @@ struct StageSettingsEditor: View {
                     Text("Custom").tag(SubjectDistanceMode.manual)
                     Text("Off").tag(SubjectDistanceMode.off)
                 }
-                if settings.subjectDistanceMode == .manual {
+                .settingsSearchTarget(.subjectDistanceMode)
+                if settings.subjectDistanceMode == .manual || search.matches(.subjectDistanceLimit) {
                     TextField(
                         "Maximum subject distance (m)", value: $settings.subjectDistanceLimit,
                         format: .number.grouping(.never)
                     )
+                    .settingsSearchTarget(.subjectDistanceLimit)
+                    .disabled(settings.subjectDistanceMode != .manual)
                     .textFieldStyle(.roundedBorder)
                 }
                 Text(
                     "Automatic uses the camera footprint and foreground observations to exclude distant background terrain. Custom sets a maximum camera depth; Off retains the full scene range. Manual near/far bounds take precedence over the automatic subject limit."
                 ).font(.caption).foregroundStyle(.secondary)
                 Toggle("Automatic depth range", isOn: $settings.depthRangeAutomatic)
+                    .settingsSearchTarget(.depthRangeAutomatic)
                 if settings.depthRangeAutomatic {
                     Text(
                         "Uses aligned scene points with a margin per photo, falling back to camera bounds. The range appears in the activity log."
                     )
                     .font(.caption).foregroundStyle(.secondary)
-                } else {
+                }
+                if !settings.depthRangeAutomatic || search.matches(.depthNear) || search.matches(.depthFar) {
                     TextField("Nearest distance (m)", value: $settings.depthNear, format: .number.grouping(.never))
+                        .settingsSearchTarget(.depthNear)
+                        .disabled(settings.depthRangeAutomatic)
                         .textFieldStyle(.roundedBorder)
                     TextField("Farthest distance (m)", value: $settings.depthFar, format: .number.grouping(.never))
+                        .settingsSearchTarget(.depthFar)
+                        .disabled(settings.depthRangeAutomatic)
                         .textFieldStyle(.roundedBorder)
                 }
                 Text(
@@ -175,30 +265,45 @@ struct StageSettingsEditor: View {
                 ).foregroundStyle(.secondary)
             case .cloud:
                 IntegerSettingSlider(
-                    title: "CPU workers (0 = automatic)", value: $settings.cloudWorkerThreads, range: 0...256)
+                    title: "CPU workers (0 = automatic)", value: $settings.cloudWorkerThreads, range: 0...256
+                )
+                .settingsSearchTarget(.cloudWorkerThreads)
                 IntegerSettingSlider(
-                    title: "Rows per batch", value: $settings.cloudBatchRows, range: 1...128)
+                    title: "Rows per batch", value: $settings.cloudBatchRows, range: 1...128
+                )
+                .settingsSearchTarget(.cloudBatchRows)
                 Text(
                     "Rows run in parallel and merge in image order. Worker buffers use up to 64 MB, plus memory for depth maps and the cloud. These execution settings preserve saved results."
                 ).font(.caption).foregroundStyle(.secondary)
                 IntegerSettingSlider(
-                    title: "Neighbours to check", value: $settings.cloudNeighbours, range: 1...64)
+                    title: "Neighbours to check", value: $settings.cloudNeighbours, range: 1...64,
+                    processingTimeWarning: warning(.cloudNeighbours)
+                )
+                .settingsSearchTarget(.cloudNeighbours)
                 IntegerSettingSlider(
                     title: "Minimum supporting neighbours", value: $settings.cloudMinimumSupport,
-                    range: 1...max(1, settings.cloudNeighbours))
+                    range: 1...max(1, settings.cloudNeighbours)
+                )
+                .settingsSearchTarget(.cloudMinimumSupport)
                 DecimalSettingSlider(
                     title: "Relative depth tolerance", value: $settings.cloudDepthTolerance, range: 0.001...0.1,
-                    step: 0.001)
+                    step: 0.001
+                )
+                .settingsSearchTarget(.cloudDepthTolerance)
                 Text(
                     "0.01 means 1% depth agreement, with a two-pixel projected footprint as the minimum tolerance. Source resolution comes from Depth maps. Viewer support filters affect only the preview."
                 ).foregroundStyle(.secondary)
                 DecimalSettingSlider(
                     title: "Round-trip tolerance (depth-map px)",
                     value: $settings.cloudReprojectionTolerancePixels,
-                    range: 0.1...10, step: 0.1)
+                    range: 0.1...10, step: 0.1
+                )
+                .settingsSearchTarget(.cloudReprojectionTolerancePixels)
                 DecimalSettingSlider(
                     title: "Minimum viewing-ray angle (°)", value: $settings.cloudMinimumParallaxDegrees,
-                    range: 0...10, step: 0.1)
+                    range: 0...10, step: 0.1
+                )
+                .settingsSearchTarget(.cloudMinimumParallaxDegrees)
                 Text(
                     "Support must agree in depth and project back to the source pixel. Require two or more neighbours to reduce floating noise, at the risk of losing thin or sparsely captured surfaces. These checks cannot repair camera alignment."
                 )
@@ -206,29 +311,40 @@ struct StageSettingsEditor: View {
             case .fusion:
                 FusionSettingsEditor(settings: $settings)
                 Label("Keep main region only · Always on", systemImage: "checkmark.circle.fill")
+                    .settingsSearchTarget(.fusionIslandMode)
                 Text(
-                    "New runs remove disconnected volume before mesh extraction and hole closing. Only the largest region remains, including when an older project saved a different setting. This also removes detached objects. Mesh cleanup removes remaining disconnected surfaces."
+                    "New runs remove detached reconstruction regions before surface cleanup. Evidence cuts can leave several supported pieces of the main region. Older projects use the same main-region cleanup."
                 ).font(.caption).foregroundStyle(.secondary)
             case .mesh:
-                Toggle("Infer missing surfaces", isOn: $settings.meshCompleteSurface)
+                Toggle(isOn: $settings.meshCompleteSurface) {
+                    settingLabel("Infer missing surfaces", .meshCompleteSurface)
+                }
+                .settingsSearchTarget(.meshCompleteSurface)
                 Text(
                     "Completes missing surfaces. Turn off to inspect the measured shape without inferred surface completion. Small local hole repairs still run. Changing this setting reuses fusion."
                 ).font(.caption).foregroundStyle(.secondary)
-                Toggle("Keep measurement hull", isOn: $settings.meshCloseHull)
-                    .disabled(!settings.meshCompleteSurface)
+                Toggle(isOn: $settings.meshCloseHull) {
+                    settingLabel("Keep measurement hull", .meshCloseHull)
+                }
+                .settingsSearchTarget(.meshCloseHull)
+                .disabled(!settings.meshCompleteSurface)
                 Text(
                     "Saves a separate inferred shell for volume measurement, including an unobserved back and bottom. The visible model stays restricted to supported surfaces and preserves observed openings. Select Inferred hull explicitly when measuring. Explicit crop cuts remain open in both surfaces."
                 ).font(.caption).foregroundStyle(.secondary)
                 Toggle("Optimise vegetation", isOn: $settings.optimiseVegetation)
+                    .settingsSearchTarget(.optimiseVegetation)
                 Text(
                     "Uses the optional Hugging Face model to identify vegetation before simplifying it. Requires the 228 MB download described below."
                 )
                 .font(.caption).foregroundStyle(.secondary)
                 ModelDependencyNotice()
-                if settings.optimiseVegetation {
+                if settings.optimiseVegetation || search.matches(.vegetationMeshToleranceMultiplier) {
                     DecimalSettingSlider(
                         title: "Vegetation mesh tolerance multiplier",
-                        value: $settings.vegetationMeshToleranceMultiplier, range: 1...4, step: 0.25)
+                        value: $settings.vegetationMeshToleranceMultiplier, range: 1...4, step: 0.25
+                    )
+                    .settingsSearchTarget(.vegetationMeshToleranceMultiplier)
+                    .disabled(!settings.optimiseVegetation)
                     Text(
                         "Simplifies vegetation confirmed by multiple views. Rock, uncertain regions and vegetation boundaries keep their detail. Also enables a separate vegetation texture budget."
                     )
@@ -236,29 +352,44 @@ struct StageSettingsEditor: View {
                 }
                 IntegerSettingSlider(
                     title: settings.processingKind == .lod ? "Working mesh triangle budget" : "Triangle budget",
-                    value: $settings.workingMeshTriangleBudget, range: 1...10_000_000)
+                    value: $settings.workingMeshTriangleBudget, range: 1...10_000_000,
+                    processingTimeWarning: warning(.faceLimit)
+                )
+                .settingsSearchTarget(.faceLimit)
                 Text(
                     "Reduces the reconstructed surface while preserving shape and boundaries. Flat areas use fewer triangles; complex areas retain more. Changing this budget reuses fusion. Topology may prevent reaching very low budgets."
                 ).foregroundStyle(.secondary)
                 Label("Keep main surface only · Always on", systemImage: "checkmark.circle.fill")
+                    .settingsSearchTarget(.meshIslandMode)
                 Text(
                     "New runs keep the largest connected surface after hole closing, removing disconnected patches and detached rocks. Connected protrusions remain."
                 ).font(.caption).foregroundStyle(.secondary)
             case .texture:
                 TexturePackingSettings(settings: $settings)
-                Toggle("Reuse similar islands", isOn: $settings.textureReuseIslands)
-                if settings.textureReuseIslands {
+                Toggle(isOn: $settings.textureReuseIslands) {
+                    settingLabel("Reuse similar islands", .textureReuseIslands)
+                }
+                .settingsSearchTarget(.textureReuseIslands)
+                if showsReuseTolerances {
                     IntegerSettingSlider(
-                        title: "Colour match tolerance", value: $settings.textureReuseColourTolerance, range: 0...32)
+                        title: "Colour match tolerance", value: $settings.textureReuseColourTolerance, range: 0...32
+                    )
+                    .settingsSearchTarget(.textureReuseColourTolerance)
+                    .disabled(!settings.textureReuseIslands)
                     IntegerSettingSlider(
                         title: "Detail tolerance", value: $settings.textureReuseVariationTolerance, range: 0...64
                     )
+                    .settingsSearchTarget(.textureReuseVariationTolerance)
+                    .disabled(!settings.textureReuseIslands)
                 }
                 Text(
                     "On by default. Matching colours and small texture patterns share atlas space, including rotated matches, freeing detail for other surfaces. Defaults: 3 levels for average colour matching and 6 for detail tolerance, on a 0–255 scale. Higher values allow more visible differences. High-priority islands stay unique. Reuse is skipped with photo restoration or lens flare correction, or when packing would reduce texture density."
                 )
                 .font(.caption).foregroundStyle(.secondary)
-                Toggle("Lens flare correction", isOn: $settings.textureCorrectLensFlare)
+                Toggle(isOn: $settings.textureCorrectLensFlare) {
+                    settingLabel("Lens flare correction", .textureCorrectLensFlare)
+                }
+                .settingsSearchTarget(.textureCorrectLensFlare)
                 Text(
                     "Off by default. Uses overlapping photographs to reduce a consistent bright wash where detail survives. Uncertain or clipped areas stay unchanged. Adds processing time; does not alter source photographs."
                 )
@@ -268,43 +399,68 @@ struct StageSettingsEditor: View {
                         ? "Paint texture priorities with the Texture priority tool in the point cloud viewer."
                         : "Painted texture priorities: \(settings.texturePriority?.strokes.count ?? 0) strokes. Edit them in the point cloud viewer."
                 )
+                .settingsSearchTarget(.texturePriority)
                 .font(.caption).foregroundStyle(.secondary)
-                if settings.optimiseVegetation {
+                if settings.optimiseVegetation || search.matches(.vegetationTextureScale) {
                     DecimalSettingSlider(
                         title: "Vegetation texture scale", value: $settings.vegetationTextureScale, range: 0.25...1,
-                        step: 0.05)
+                        step: 0.05,
+                        processingTimeWarning: warning(.vegetationTextureScale)
+                    )
+                    .settingsSearchTarget(.vegetationTextureScale)
+                    .disabled(!settings.optimiseVegetation)
                     Text(
                         "Defaults to 1, preserving full texture quality and skipping extra vegetation layout searches. Lower values compare additional layouts to reserve more space for rock, which can add substantial processing time. 0.65 uses about 42% as many texels per surface area. Uncertain faces retain full quality."
                     )
                     .font(.caption).foregroundStyle(.secondary)
                 }
-                if settings.processingKind == .model {
-                    Picker("Atlas size (px)", selection: $settings.textureSize) {
-                        ForEach([256, 512, 1024, 2048, 4096, 8192], id: \.self) { Text("\($0)").tag($0) }
-                    }.pickerStyle(.segmented)
+                if settings.processingKind == .model || search.matches(.textureSize) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        settingLabel("Atlas size (px)", .textureSize)
+                        Picker("Atlas size (px)", selection: $settings.textureSize) {
+                            ForEach([256, 512, 1024, 2048, 4096, 8192], id: \.self) { Text("\($0)").tag($0) }
+                        }
+                        .settingsSearchTarget(.textureSize)
+                        .disabled(settings.processingKind != .model).pickerStyle(.segmented).labelsHidden()
+                    }
                 }
                 IntegerSettingSlider(
-                    title: "Maximum triangles per UV chart", value: $settings.textureChartFaces, range: 16...8192)
+                    title: "Maximum triangles per UV chart", value: $settings.textureChartFaces, range: 16...8192,
+                    processingTimeWarning: warning(.textureChartFaces)
+                )
+                .settingsSearchTarget(.textureChartFaces)
                 DecimalSettingSlider(
                     title: "Maximum chart normal angle (°)", value: $settings.textureChartAngle, range: 10...80,
-                    step: 1)
+                    step: 1
+                )
+                .settingsSearchTarget(.textureChartAngle)
                 IntegerSettingSlider(title: "Island padding (px)", value: $settings.textureGutter, range: 1...16)
+                    .settingsSearchTarget(.textureGutter)
                 IntegerSettingSlider(title: "JPEG quality", value: $settings.textureJpegQuality, range: 25...100)
+                    .settingsSearchTarget(.textureJpegQuality)
                 DecimalSettingSlider(
-                    title: "Colour finish", value: $settings.textureColourEnhancement, range: 0...1, step: 0.05)
+                    title: "Colour finish", value: $settings.textureColourEnhancement, range: 0...1, step: 0.05
+                )
+                .settingsSearchTarget(.textureColourEnhancement)
                 Text(
                     "Lifts midtones, adds gentle contrast and brings out muted colours in the exported texture. Start with 0.5; 0 preserves the photographic colours. Does not change geometry."
                 ).font(.caption).foregroundStyle(.secondary)
                 IntegerSettingSlider(
-                    title: "Maximum seam softening (atlas px)", value: $settings.textureSeamBlendPixels, range: 0...16)
+                    title: "Maximum seam softening (atlas px)", value: $settings.textureSeamBlendPixels, range: 0...16
+                )
+                .settingsSearchTarget(.textureSeamBlendPixels)
                 Text(
                     "Softens colour transitions along photographic seams. The strip automatically narrows on small or thin islands to preserve their detail. This sets its maximum width; 0 disables it."
                 ).font(.caption).foregroundStyle(.secondary)
                 Toggle("Reduce sky colour bleed", isOn: $settings.textureSuppressSky)
-                if settings.textureSuppressSky {
+                    .settingsSearchTarget(.textureSuppressSky)
+                if settings.textureSuppressSky || search.matches(.textureSkyMarginPixels) {
                     IntegerSettingSlider(
                         title: "Skyline safety margin (source px)", value: $settings.textureSkyMarginPixels,
-                        range: 1...64)
+                        range: 1...64
+                    )
+                    .settingsSearchTarget(.textureSkyMarginPixels)
+                    .disabled(!settings.textureSuppressSky)
                 }
                 Text(
                     "Detects smooth sky-coloured regions touching the top of a photo, then samples slightly inside the foreground near that edge. Start with 8 px. Larger margins can soften edge detail. This is a conservative heuristic; pale objects can be mistaken for sky and large projection errors need a geometry fix. Only Texture and Export are rebuilt."
@@ -314,6 +470,7 @@ struct StageSettingsEditor: View {
                 ).foregroundStyle(.secondary)
             case .export:
                 Toggle("Validate saved GLB", isOn: $settings.exportValidate)
+                    .settingsSearchTarget(.exportValidate)
                 Text(
                     "Packages the mesh, texture and georeference data. Mesh and Texture settings control detail. Validation reads back the saved file to check its structure."
                 ).foregroundStyle(.secondary)

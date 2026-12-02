@@ -4,25 +4,39 @@ struct ProcessingKindEditor: View {
     @Binding var settings: ProcessingSettings
     @AppStorage("echo.alpha.sceneGraph") private var sceneGraphEnabled = false
 
+    private func settingLabel(_ title: String, _ key: ProcessingSettingsKey) -> some View {
+        ProcessingSettingLabel(
+            title: title,
+            warning: settings.processingKind == .lod
+                ? ProcessingTimeWarnings(settings: settings).message(for: key) : nil)
+    }
+
     var body: some View {
         GroupBox("Scene graph · Alpha") {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Build a scene graph", isOn: lodEnabled)
-                    .disabled(!sceneGraphEnabled && settings.processingKind != .lod)
-                    .toggleStyle(.checkbox)
-                    .accessibilityIdentifier("processing.lod.enabled")
+                Toggle(isOn: lodEnabled) {
+                    settingLabel("Build a scene graph", .processingKind)
+                }
+                .settingsSearchTarget(.processingKind)
+                .disabled(!sceneGraphEnabled && settings.processingKind != .lod)
+                .toggleStyle(.checkbox)
+                .accessibilityIdentifier("processing.lod.enabled")
                 if !sceneGraphEnabled {
                     Text("Enable Scene graph in Echo Settings → Alpha features to start new scene graph runs.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Stepper("Subdivision depth: \(settings.lodDepth)", value: $settings.lodDepth, in: 1...4)
+                    Stepper(value: $settings.lodDepth, in: 1...4) {
+                        settingLabel("Subdivision depth: \(settings.lodDepth)", .lodDepth)
+                    }
+                    .settingsSearchTarget(.lodDepth)
                     HStack {
-                        Text("Working mesh triangle budget")
+                        settingLabel("Working mesh triangle budget", .faceLimit)
                         TextField(
                             "Working mesh triangle budget", value: $settings.workingMeshTriangleBudget,
                             format: .number.grouping(.never)
                         )
+                        .settingsSearchTarget(.faceLimit)
                         .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 120)
                     }
                     ForEach(0...settings.lodDepth, id: \.self) { level in
@@ -37,13 +51,17 @@ struct ProcessingKindEditor: View {
                             .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 120)
                         }
                     }
+                    .settingsSearchTarget(.lodTriangleBudgets)
                     Button("Recalculate level budgets") {
                         settings.recalculateLodTriangleBudgets()
                     }
                     .accessibilityIdentifier("processing.lod.recalculate")
-                    Picker("Tile textures", selection: $settings.lodTextureSize) {
+                    Picker(selection: $settings.lodTextureSize) {
                         ForEach([1024, 2048, 4096], id: \.self) { Text("\($0) px").tag($0) }
+                    } label: {
+                        settingLabel("Tile textures", .lodTextureSize)
                     }
+                    .settingsSearchTarget(.lodTextureSize)
                 }
                 .disabled(settings.processingKind != .lod || !sceneGraphEnabled)
                 Text(

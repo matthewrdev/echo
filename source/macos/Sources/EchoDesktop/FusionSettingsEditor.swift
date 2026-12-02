@@ -2,10 +2,10 @@ import SwiftUI
 
 struct FusionSettingsEditor: View {
     @Binding var settings: ProcessingSettings
+    @Environment(\.settingsSearch) private var search
 
     var body: some View {
         Picker(
-            "Target voxel size",
             selection: Binding(
                 get: { FusionVoxelPreset(metres: settings.fusionVoxelSize) },
                 set: { settings.fusionVoxelSize = $0.metres ?? 0.25 })
@@ -13,14 +13,26 @@ struct FusionSettingsEditor: View {
             ForEach(FusionVoxelPreset.allCases) { preset in
                 Text(preset.title).tag(preset)
             }
+        } label: {
+            ProcessingSettingLabel(
+                title: "Target voxel size",
+                warning: ProcessingTimeWarnings(settings: settings).message(for: .fusionVoxelSize))
         }
-        if settings.fusionVoxelSize == 0 {
+        .settingsSearchTarget(.fusionVoxelSize)
+        if settings.fusionVoxelSize == 0 || search.matches(.fusionDetailMultiplier) {
             DecimalSettingSlider(
                 title: "Fusion detail multiplier", value: $settings.fusionDetailMultiplier, range: 0.25...16,
-                step: 0.25)
-        } else {
+                step: 0.25,
+                processingTimeWarning: ProcessingTimeWarnings(settings: settings).message(for: .fusionDetailMultiplier)
+            )
+            .settingsSearchTarget(.fusionDetailMultiplier)
+            .disabled(settings.fusionVoxelSize != 0)
+        }
+        if settings.fusionVoxelSize != 0 {
             HStack {
-                Text("Target voxel size (cm)")
+                ProcessingSettingLabel(
+                    title: "Target voxel size (cm)",
+                    warning: ProcessingTimeWarnings(settings: settings).message(for: .fusionVoxelSize))
                 TextField(
                     "Target voxel size (cm)",
                     value: Binding(
@@ -31,19 +43,16 @@ struct FusionSettingsEditor: View {
             }
             Text("Minimum: 2.5 cm").font(.caption).foregroundStyle(.secondary)
         }
-        if FusionVoxelPreset.needsDetailWarning(metres: settings.fusionVoxelSize) {
-            Label(
-                "Fine voxels can substantially increase fusion time and disk usage. Use 10 cm or 50 cm for a faster first pass.",
-                systemImage: "exclamationmark.triangle"
-            ).font(.caption).foregroundStyle(.orange)
-        }
         if settings.fusionVoxelSize == 0 {
             Text(
                 "Auto balances image detail against processing time and available memory, with a minimum of 2.5 cm. Large scans may use coarser voxels to keep meshing manageable. Choose an explicit size when fine geometric detail is essential. The selected spacing is reported before integration."
             )
             .font(.caption).foregroundStyle(.secondary)
-        } else {
+        }
+        if settings.fusionVoxelSize != 0 || search.matches(.fusionAllowCoarserResolution) {
             Toggle("Allow coarser voxels if the budget is exceeded", isOn: $settings.fusionAllowCoarserResolution)
+                .settingsSearchTarget(.fusionAllowCoarserResolution)
+                .disabled(settings.fusionVoxelSize == 0)
             Text(
                 settings.fusionAllowCoarserResolution
                     ? "Fusion may use larger voxels to fit the budget. Requested and actual sizes are reported."
@@ -51,6 +60,7 @@ struct FusionSettingsEditor: View {
             ).font(.caption).foregroundStyle(.secondary)
         }
         MemoryBudgetPicker(title: "Fusion memory", megabytes: $settings.fusionMemoryBudgetMb, exponents: 6...18)
+            .settingsSearchTarget(.fusionMemoryBudgetMb)
         Text(
             "Automatic allows 87.5% of the machine’s RAM, retaining system headroom. Memory grows as needed."
         )

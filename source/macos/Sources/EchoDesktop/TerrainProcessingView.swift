@@ -83,11 +83,23 @@ struct TerrainProcessingView: View {
                         TextField("Height offset (metres)", value: $heightOffset, format: .number)
                     }
                     TextField("Maximum seam error (metres)", value: $seamTolerance, format: .number)
-                    Picker("Terrain grid", selection: $gridSize) {
+                    Picker(selection: $gridSize) {
                         ForEach([256, 512, 1024, 2048], id: \.self) { Text("\($0) samples").tag($0) }
+                    } label: {
+                        ProcessingSettingLabel(
+                            title: "Terrain grid",
+                            warning: gridSize > 512
+                                ? "Doubling the terrain grid width roughly quadruples elevation samples and mesh cells to stitch."
+                                : nil)
                     }
-                    Picker("Terrain texture", selection: $textureSize) {
+                    Picker(selection: $textureSize) {
                         ForEach([1024, 2048, 4096, 8192], id: \.self) { Text("\($0) px").tag($0) }
+                    } label: {
+                        ProcessingSettingLabel(
+                            title: "Terrain texture",
+                            warning: textureSize > 2048
+                                ? "Doubling texture width quadruples pixels to fetch, blend and encode. Remote imagery can also require more downloads."
+                                : nil)
                     }
                 }.formStyle(.columns)
                 Text(
