@@ -64,6 +64,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
             ["computeBackend"] = settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(Echo.Compute.ComputeOperation.Texture)
         };
+        TextureJointSolveFingerprint.AddInputs(inputs, settings.TextureJointSolve);
         if (settings.TextureRestoration is { Strokes.Count: > 0 } || settings.TextureCorrectLensFlare)
         {
             inputs["photoRestorationVersion"] = 1;
@@ -72,6 +73,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         }
 
         var artifact = context.Build("texture", inputs, directory => Bake(context, meshPath, directory, inputs),
+            algorithmVersion: TextureJointSolveFingerprint.TextureVersion(settings.TextureJointSolve),
             sources: semanticPath == null ? [meshPath, alignment] : [meshPath, alignment, semanticPath]);
         context.Publish("texture", artifact);
     }
@@ -138,7 +140,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
                 PhotographicTextureSize = result.Size
             };
             files.AtomicJson(Path.Combine(folder, "tile.texture.json"), baked);
-        }, algorithmVersion: "echo-tile-texture16-seam-stitching", sources: [context.Artifact("mesh"), context.Artifact("alignment")]);
+        }, algorithmVersion: TextureJointSolveFingerprint.TileVersion(project.Settings.TextureJointSolve), sources: [context.Artifact("mesh"), context.Artifact("alignment")]);
         var path = context.Store.PathFor(artifact);
         var destination = tile.Id == "root" ? directory : Path.Combine(directory, "tiles", tile.Id);
         payloads.Copy(path, destination, context.Cancellation);

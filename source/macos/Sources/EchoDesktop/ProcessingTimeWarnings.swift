@@ -74,6 +74,9 @@ struct ProcessingTimeWarnings {
         case .textureReuseIslands where islandReuseActive:
             return
                 "Compares texture islands, tries another packing layout when matches are found, and rebakes photographs if reuse improves the atlas."
+        case .textureJointSolve where settings.textureJointSolve:
+            return
+                "Solves adjacent UV islands together and checks distortion and overlaps. This adds processing work to reduce seams and form larger islands."
         case .vegetationTextureScale where settings.optimiseVegetation && settings.vegetationTextureScale < 1:
             return
                 "Builds and packs additional candidate layouts to reduce vegetation detail. A scale of 1 skips these extra searches."

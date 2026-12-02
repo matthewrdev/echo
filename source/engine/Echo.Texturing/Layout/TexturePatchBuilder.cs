@@ -102,6 +102,11 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
                 progress, compute, project.Settings.ComputeBackend, trace, compactAtlas, diagnostics);
             patches = TextureChartGrowth.Grow(geometry, patches, project.Settings.TextureChartFaces, groups,
                 cancellation, diagnostics, compactAtlas, progress);
+            if (project.Settings.TextureJointSolve)
+            {
+                patches = TextureChartJointMerger.Merge(geometry, patches, groups, cancellation, diagnostics,
+                    compactAtlas, progress, compute, project.Settings.ComputeBackend, trace);
+            }
         }
 
         operationProgress?.Invoke(new OperationProgress("UV charts", "Orienting UV charts…") { Steps = steps, StepIndex = 4 });

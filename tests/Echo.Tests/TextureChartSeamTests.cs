@@ -30,6 +30,99 @@ public sealed class TextureChartSeamTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Joint solving welds the entire shared boundary without mutating input charts", () =>
+        {
+            var mesh = Grid();
+            var geometry = new TextureChartGeometry(mesh, default);
+            var patches = PlanarHalves(geometry);
+            var original = patches.SelectMany(patch => patch.Coordinates.Values.SelectMany(point => point)).ToArray();
+            var originalTriangles = patches.SelectMany(patch => patch.Triangles.SelectMany(triangle => triangle)).ToArray();
+            TexturePatch? Solve() => TextureChartJointSolver.Join(geometry, patches[0], patches[1], new TextureLinearSystem(0),
+                false, new TextureChartDiagnostics(), default, backend: ComputeBackend.Cpu);
+            var joined = Solve();
+            Check(joined != null, "Two mildly warped maps can be jointly solved");
+            Check(joined!.Coordinates.Count == mesh.Vertices.Count, "Every shared boundary vertex is identified, not only one edge");
+            Check(joined.Faces.Order().SequenceEqual(Enumerable.Range(0, mesh.Faces.Count)), "Joint solving retains every source face once");
+            Check(original.SequenceEqual(patches.SelectMany(patch => patch.Coordinates.Values.SelectMany(point => point))),
+                "Joint solving leaves both original maps unchanged");
+            Check(originalTriangles.SequenceEqual(patches.SelectMany(patch => patch.Triangles.SelectMany(triangle => triangle))),
+                "Joint solving leaves both original UV topologies unchanged");
+            var repeated = Solve();
+            Check(repeated != null && joined.Coordinates.Values.SelectMany(point => point)
+                .SequenceEqual(repeated.Coordinates.Values.SelectMany(point => point)), "Identical inputs produce identical joint coordinates");
+            CheckCorners(mesh, joined);
+        });
+        tests.Run("Joint solving preserves existing internal cylinder cuts", () =>
+        {
+            var mesh = Ring(false);
+            var geometry = new TextureChartGeometry(mesh, default);
+            var patches = new List<TexturePatch>();
+            for (var half = 0; half < 2; half++)
+            {
+                var faces = Enumerable.Range(half * 512, 512).ToList();
+                var sources = faces.SelectMany(face => mesh.Faces[face]).Distinct().ToArray();
+                var keys = sources.Select((source, index) => new KeyValuePair<int, int>(source, index)).ToDictionary();
+                var triangles = faces.Select(face => mesh.Faces[face].Select(source => keys[source]).ToArray()).ToList();
+                var chart = new TextureChartMesh(sources.Select(source => new V3(mesh.Vertices[source])).ToArray(),
+                    triangles, sources, faces.Sum(face => geometry.Areas[face]));
+                var coordinates = sources.SelectMany(source => new[] { source % 33 * 2 * Math.Sin(Math.PI / 32), source / 33 * .25 }).ToArray();
+                Check(TextureChartValidation.Accept(chart, coordinates, default), "Each half has a valid pre-existing longitudinal cut");
+                patches.Add(TextureChartPatch.Create(chart, faces, coordinates));
+            }
+
+            var joined = TextureChartJointSolver.Join(geometry, patches[0], patches[1], new TextureLinearSystem(0),
+                false, new TextureChartDiagnostics(), default, backend: ComputeBackend.Cpu);
+            Check(joined != null && joined.Faces.Count == mesh.Faces.Count, "The two cut cylinder sections form one island");
+            Check(joined!.SourceVertices.Values.Select(source => geometry.WeldedVertices[source]).Distinct().Count() < joined.Coordinates.Count,
+                "Joint solving retains distinct UV identities across the longitudinal cut");
+            CheckCorners(mesh, joined);
+        });
+        tests.Run("Joint solving respects every hard allocation edge and honours cancellation", () =>
+        {
+            var mesh = Grid();
+            mesh.SourceImages = Enumerable.Range(0, mesh.Faces.Count).Select(face => face % 40 < 20 ? "photo" : "").ToArray();
+            var sources = mesh.SourceImages.ToArray();
+            var geometry = new TextureChartGeometry(mesh, default);
+            var patches = PlanarHalves(geometry);
+            foreach (var group in new[] { 1, 2, 4 })
+            {
+                var groups = Enumerable.Range(0, mesh.Faces.Count).Select(face => face % 40 < 20 ? 0 : group).ToArray();
+                var separated = TextureChartJointMerger.Merge(geometry, patches, groups, default,
+                    new TextureChartDiagnostics(), false, null, backend: ComputeBackend.Cpu);
+                Check(separated.Count == 2, "Allocation, vegetation and priority boundaries remain separate");
+            }
+
+            var mixed = new int[mesh.Faces.Count];
+            mixed[21] = 1;
+            var blocked = TextureChartJointMerger.Merge(geometry, patches, mixed, default,
+                new TextureChartDiagnostics(), false, null, backend: ComputeBackend.Cpu);
+            Check(blocked.Count == 2, "One conflicting shared edge blocks a pair even when other edges match");
+            Check(mesh.SourceImages.SequenceEqual(sources), "Joint decisions never alter colour provenance");
+            var cancelled = new CancellationToken(true);
+            Expect<OperationCanceledException>(() => TextureChartJointMerger.Merge(geometry, patches, null, cancelled,
+                new TextureChartDiagnostics(), false, null));
+            Expect<OperationCanceledException>(() => TextureChartJointSolver.Join(geometry, patches[0], patches[1],
+                new TextureLinearSystem(0), false, new TextureChartDiagnostics(), cancelled));
+        });
+        tests.Run("Joint solving is configurable and can grow beyond the stitch growth limit", () =>
+        {
+            var mesh = Grid();
+            var project = Project();
+            project.Settings.TextureChartFaces = 64;
+            project.Settings.TextureJointSolve = false;
+            TextureChartReport? originalReport = null;
+            var original = builder.Build(project, new ReconstructionScene(), mesh, default,
+                chartReport: report => originalReport = report);
+            Check(original.Count > 1 && originalReport!.Attempts.All(attempt => attempt.Phase != "joint"),
+                "The disabled option retains the existing bounded stitch/growth path");
+            project.Settings.TextureJointSolve = true;
+            TextureChartReport? joinedReport = null;
+            var joined = builder.Build(project, new ReconstructionScene(), mesh, default,
+                chartReport: report => joinedReport = report);
+            Check(joined.Count == 1 && joinedReport!.Attempts.Any(attempt => attempt.Phase == "joint"),
+                "The enabled option jointly solves the remaining compatible islands");
+            Check(joined[0].Faces.Order().SequenceEqual(Enumerable.Range(0, mesh.Faces.Count)), "The additional pass preserves complete coverage");
+        });
         tests.Run("Stitching cylinder charts retains an open seam and preserves the input maps", () =>
         {
             var mesh = Ring(false);
@@ -296,6 +389,37 @@ public sealed class TextureChartSeamTests
     }
 
     private ProjectData Project() => new() { Settings = new Settings { TextureChartFaces = 2048, TextureSize = 8192, ComputeBackend = ComputeBackend.Cpu } };
+
+    private List<TexturePatch> PlanarHalves(TextureChartGeometry geometry)
+    {
+        var patches = new List<TexturePatch>();
+        for (var half = 0; half < 2; half++)
+        {
+            var faces = Enumerable.Range(0, geometry.Surface.Faces.Count).Where(face => face % 40 / 20 == half).ToList();
+            var chart = new TextureChartMesh(geometry, faces);
+            var coordinates = chart.Points.SelectMany(point => new[]
+            {
+                point.X + (half == 0 ? 0 : .12 * Math.Sin(point.Y)), point.Y
+            }).ToArray();
+            Check(TextureChartValidation.Accept(chart, coordinates, default), "Both slightly warped planar halves start valid");
+            patches.Add(TextureChartPatch.Create(chart, faces, coordinates));
+        }
+
+        return patches;
+    }
+
+    private void CheckCorners(Surface mesh, TexturePatch patch)
+    {
+        for (var face = 0; face < patch.Faces.Count; face++)
+        {
+            for (var corner = 0; corner < 3; corner++)
+            {
+                var original = mesh.Faces[patch.Faces[face]][corner];
+                var mapped = patch.SourceVertex(patch.Triangles[face][corner]);
+                Check(mesh.Vertices[original].SequenceEqual(mesh.Vertices[mapped]), "Joint solving preserves every original geometric corner");
+            }
+        }
+    }
 
     private Surface Ring(bool torus)
     {

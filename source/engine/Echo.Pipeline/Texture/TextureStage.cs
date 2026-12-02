@@ -78,6 +78,7 @@ public sealed class TextureStage : IPipelineStage
             ["textureSuppressSky"] = project.Settings.TextureSuppressSky,
             ["textureSkyMarginPixels"] = project.Settings.TextureSkyMarginPixels
         };
+        TextureJointSolveFingerprint.AddInputs(inputs, project.Settings.TextureJointSolve);
         // Preserve the existing photographic checkpoint exactly when finishing is off.
         var originalPhotographicFinish = project.Settings.TextureColourEnhancement == 0 && project.Settings.TextureSeamBlendPixels == 0;
         object fingerprint = originalPhotographicFinish ? inputs : new Dictionary<string, object?>
@@ -111,7 +112,7 @@ public sealed class TextureStage : IPipelineStage
                 {
                     var surface = context.ReadData<Surface>(store.PathFor(meshPath + "/mesh.json"));
                     TextureLayout? layout = null;
-                    layoutArtifact = context.Build("texture-layout", new Dictionary<string, object?>
+                    var layoutInputs = new Dictionary<string, object?>
                     {
                         ["meshPath"] = meshPath,
                         ["alignment"] = alignment,
@@ -126,14 +127,16 @@ public sealed class TextureStage : IPipelineStage
                         ["textureChartFaces"] = project.Settings.TextureChartFaces,
                         ["textureChartAngle"] = project.Settings.TextureChartAngle,
                         ["textureGutter"] = project.Settings.TextureGutter
-                    }, directory =>
+                    };
+                    TextureJointSolveFingerprint.AddInputs(layoutInputs, project.Settings.TextureJointSolve);
+                    layoutArtifact = context.Build("texture-layout", layoutInputs, directory =>
                     {
                         var vegetation = project.Settings.OptimiseVegetation
                             ? new FaceFlagsCodec().Read(store.PathFor(meshPath + "/vegetation.bin")) : null;
                         layout = layoutPlanner.Plan(project, scene, surface, cancellation,
                             message => context.ReportProgress(Name, message), vegetation, context.Work, progress.Report);
                         layouts.Write(Path.Combine(directory, "layout.bin"), layout, cancellation);
-                    }, algorithmVersion: "echo-texture-layout-v12-seam-stitching", sources: [meshPath, alignment]);
+                    }, algorithmVersion: TextureJointSolveFingerprint.LayoutVersion(project.Settings.TextureJointSolve), sources: [meshPath, alignment]);
                     if (layout == null)
                     {
                         progress.Report(new OperationProgress("UV charts", "Loading saved UV charts…") { Steps = [] });
@@ -159,7 +162,7 @@ public sealed class TextureStage : IPipelineStage
                     SourceArtifacts = semanticPath == null
                         ? [meshPath, alignment, layoutArtifact!]
                         : [meshPath, alignment, layoutArtifact!, semanticPath]
-                });
+                }, algorithmVersion: TextureJointSolveFingerprint.TextureVersion(project.Settings.TextureJointSolve));
         context.Publish("texture", texture);
     }
 }

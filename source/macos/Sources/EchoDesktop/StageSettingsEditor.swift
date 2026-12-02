@@ -366,6 +366,14 @@ struct StageSettingsEditor: View {
                 ).font(.caption).foregroundStyle(.secondary)
             case .texture:
                 TexturePackingSettings(settings: $settings)
+                Toggle(isOn: $settings.textureJointSolve) {
+                    settingLabel("Joint island solving", .textureJointSolve)
+                }
+                .settingsSearchTarget(.textureJointSolve)
+                Text(
+                    "Can produce larger continuous UV islands with fewer seams. Adds processing time; islands stay separate where a join fails distortion or overlap checks. Changing this setting rebuilds Texture and Export."
+                )
+                .font(.caption).foregroundStyle(.secondary)
                 Toggle(isOn: $settings.textureReuseIslands) {
                     settingLabel("Reuse similar islands", .textureReuseIslands)
                 }

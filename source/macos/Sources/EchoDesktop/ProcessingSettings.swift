@@ -100,6 +100,7 @@ struct ProcessingSettings: Codable {
     var meshIslandMinimumAreaPercent: Double = 0.1
     var textureChartFaces: Int = 512
     var textureChartAngle: Double = 60
+    var textureJointSolve = true
     var textureGutter: Int = 4
     var texturePackingDivisor = 2
     var textureReuseIslands = true
@@ -192,6 +193,8 @@ struct ProcessingSettings: Codable {
             try values.decodeIfPresent(Double.self, forKey: .meshIslandMinimumAreaPercent) ?? 0.1
         textureChartFaces = try values.decodeIfPresent(Int.self, forKey: .textureChartFaces) ?? 512
         textureChartAngle = try values.decodeIfPresent(Double.self, forKey: .textureChartAngle) ?? 60
+        // Saved runs without this field retain their original unwrapping behavior.
+        textureJointSolve = try values.decodeIfPresent(Bool.self, forKey: .textureJointSolve) ?? false
         texturePackingDivisor = try values.decodeIfPresent(Int.self, forKey: .texturePackingDivisor) ?? 2
         textureReuseIslands = try values.decodeIfPresent(Bool.self, forKey: .textureReuseIslands) ?? true
         textureReuseColourTolerance = try values.decodeIfPresent(Int.self, forKey: .textureReuseColourTolerance) ?? 3
@@ -286,6 +289,7 @@ struct ProcessingSettings: Codable {
         try values.encode(meshIslandMinimumAreaPercent, forKey: .meshIslandMinimumAreaPercent)
         try values.encode(textureChartFaces, forKey: .textureChartFaces)
         try values.encode(textureChartAngle, forKey: .textureChartAngle)
+        try values.encode(textureJointSolve, forKey: .textureJointSolve)
         try values.encode(texturePackingDivisor, forKey: .texturePackingDivisor)
         try values.encode(textureReuseIslands, forKey: .textureReuseIslands)
         try values.encode(textureReuseColourTolerance, forKey: .textureReuseColourTolerance)

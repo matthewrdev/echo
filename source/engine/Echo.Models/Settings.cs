@@ -1,6 +1,6 @@
 namespace Echo.Models;
 
-public sealed class Settings
+public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializing
 {
     public const double MinimumFusionVoxelSize = .025;
 
@@ -140,6 +140,7 @@ public sealed class Settings
     public double TextureChartAngle { get; set; } = 60;
     public int TextureGutter { get; set; } = 4;
     public int TexturePackingDivisor { get; set; } = 2;
+    public bool TextureJointSolve { get; set; } = true;
     public bool TextureReuseIslands { get; set; } = true;
     public int TextureReuseColourTolerance { get; set; } = 3;
     public int TextureReuseVariationTolerance { get; set; } = 6;
@@ -164,6 +165,13 @@ public sealed class Settings
     public bool MeshCloseHull { get; set; } = true;
     public IslandTrimMode MeshIslandMode { get; set; } = IslandTrimMode.Main;
     public double MeshIslandMinimumAreaPercent { get; set; } = .1;
+
+    void System.Text.Json.Serialization.IJsonOnDeserializing.OnDeserializing()
+    {
+        // Missing JSON fields belong to settings saved before joint solving existed.
+        // A newly constructed settings object still enables the feature by default.
+        TextureJointSolve = false;
+    }
 
     public void Validate()
     {

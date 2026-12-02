@@ -373,10 +373,10 @@ public sealed class LodProcessingTests
         {
             foreach (var settings in new[]
             {
-                new Settings { TexturePackingDivisor = 0 },
-                new Settings { TexturePackingDivisor = 0, ProcessingKind = ProcessingKind.Lod, LodDepth = 3, LodTextureSize = 4096 },
-                new Settings { TexturePackingDivisor = 0, ProcessingKind = ProcessingKind.Model, LodDepth = 4, LodTextureSize = 1024 },
-                new Settings { TexturePackingDivisor = 0, ProcessingKind = ProcessingKind.Lod, FaceLimit = 1000, LodTriangleBudgets = [100, 400, 1000] }
+                new Settings { TextureJointSolve = false, TexturePackingDivisor = 0 },
+                new Settings { TextureJointSolve = false, TexturePackingDivisor = 0, ProcessingKind = ProcessingKind.Lod, LodDepth = 3, LodTextureSize = 4096 },
+                new Settings { TextureJointSolve = false, TexturePackingDivisor = 0, ProcessingKind = ProcessingKind.Model, LodDepth = 4, LodTextureSize = 1024 },
+                new Settings { TextureJointSolve = false, TexturePackingDivisor = 0, ProcessingKind = ProcessingKind.Lod, FaceLimit = 1000, LodTriangleBudgets = [100, 400, 1000] }
             })
             {
                 using (var stream = File.Create(path))
@@ -665,6 +665,18 @@ public sealed class LodProcessingTests
             }
 
             Check(Bake(store).Artifacts["export"] == tiled.Artifacts["export"], "Unchanged LOD must reuse its checkpoint.");
+            var jointTiles = Directory.GetDirectories(store.PathFor("artifacts/texture-tile")).ToHashSet();
+            store.Edit(project => project.Settings.TextureJointSolve = false);
+            var independent = Bake(store);
+            Check(independent.Artifacts["mesh"] == tiled.Artifacts["mesh"], "Joint-solving changes preserve tile geometry");
+            Check(independent.Artifacts["texture"] != tiled.Artifacts["texture"]
+                && independent.Artifacts["export"] != tiled.Artifacts["export"], "Joint-solving changes invalidate tile textures and exports");
+            var independentTiles = Directory.GetDirectories(store.PathFor("artifacts/texture-tile")).Where(path => !jointTiles.Contains(path)).ToArray();
+            Check(independentTiles.Length > 0 && independentTiles.All(path =>
+                json.Read<Artifact>(Path.Combine(path, "manifest.json")).AlgorithmVersion == "echo-tile-texture16-seam-stitching"),
+                "Disabled joint solving regenerates tiles under the legacy independent-layout identity");
+            store.Edit(project => project.Settings.TextureJointSolve = true);
+            Check(Bake(store).Artifacts["texture"] == tiled.Artifacts["texture"], "Restoring joint solving reuses its original tile cache");
             store.Edit(project => project.Settings.LodTextureSize = 2048);
             var depth = Bake(store);
             Check(depth.Artifacts["export"] != tiled.Artifacts["export"], "LOD resolution must invalidate export.");

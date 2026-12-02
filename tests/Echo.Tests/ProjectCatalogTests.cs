@@ -3,6 +3,8 @@ using Echo.Imaging;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Projects;
+using Echo.Pipeline.Texture;
+using System.Text.Json;
 using SkiaSharp;
 
 namespace Echo.Tests;
@@ -35,12 +37,16 @@ public sealed class ProjectCatalogTests
         tests.Run("Default artefact input selections survive binary snapshots", DefaultSelectionsRoundTrip);
         tests.Run("Map crop polygons become reusable project areas without dropping saved regions", MapPolygons);
         tests.Run("Map crop imports preserve exclusions and replace the default artefact boundary", MapPolygonModes);
+        tests.Run("Joint texture solving defaults on and preserves immutable legacy snapshots", JointSolvePersistence);
+        tests.Run("Missing joint texture JSON fields preserve legacy project and artefact settings", JointSolveJson);
+        tests.Run("Disabling joint texture solving preserves legacy cache inputs and algorithm identities", JointSolveFingerprints);
     }
 
     private void LegacyDefault()
     {
         InProject(store =>
         {
+            store.Edit(project => project.Settings.TextureJointSolve = false);
             var original = File.ReadAllBytes(store.PathFor("project.bin"));
             Check(BitConverter.ToUInt32(original) == 0x38525045, "Default catalogue should retain EPR8 compatibility");
             var loaded = store.Load();
@@ -49,6 +55,84 @@ public sealed class ProjectCatalogTests
             new ProjectSnapshotCodec().Write(stream, loaded);
             Check(original.SequenceEqual(stream.ToArray()), "Reading an old project must not change its serialized settings");
         });
+    }
+
+    private void JointSolvePersistence()
+    {
+        InProject(store =>
+        {
+            Check(new Settings().TextureJointSolve && store.Load().Settings.TextureJointSolve,
+                "New settings and new projects enable joint solving");
+            Check(BitConverter.ToUInt32(File.ReadAllBytes(store.PathFor("project.bin"))) == 0x41525045,
+                "Enabled joint solving uses the versioned snapshot extension");
+            store.Edit(project => project.Settings.TextureJointSolve = false);
+            var legacy = store.Load();
+            Check(!legacy.Settings.TextureJointSolve, "Old-format project settings preserve disabled joint solving");
+            var run = new RunData { Id = Guid.NewGuid().ToString("N"), Snapshot = legacy, Target = "texture", Status = "completed" };
+            store.SaveRun(run);
+            var original = File.ReadAllBytes(store.PathFor($"runs/{run.Id}/snapshot.bin"));
+            store.Edit(project => project.Settings.TextureJointSolve = true);
+            store.SaveRun(run);
+            Check(!store.GetRun(run.Id).Snapshot.Settings.TextureJointSolve, "Saved runs keep the old solver after project opt-in");
+            Check(original.SequenceEqual(File.ReadAllBytes(store.PathFor($"runs/{run.Id}/snapshot.bin"))),
+                "Updating a run never rewrites its immutable legacy snapshot");
+
+            store.Edit(project =>
+            {
+                project.Settings.TextureJointSolve = false;
+                project.Catalog.Artifacts.Add(new ProjectArtifact
+                {
+                    Id = "joint",
+                    Name = "Joint",
+                    Settings = new Settings()
+                });
+            });
+            var selected = store.Load();
+            Check(!selected.Settings.TextureJointSolve && selected.Catalog.Artifacts[1].Settings!.TextureJointSolve,
+                "Project opt-out and artefact opt-in survive the same snapshot");
+            Check(BitConverter.ToUInt32(File.ReadAllBytes(store.PathFor("project.bin"))) == 0x41525045,
+                "An enabled artefact also requires the versioned extension");
+        });
+    }
+
+    private void JointSolveJson()
+    {
+        Check(!JsonSerializer.Deserialize("{}", CoreJsonReadContext.Default.Settings)!.TextureJointSolve,
+            "Missing JSON fields mean the old solver, not the new-project default");
+        var legacy = JsonSerializer.Deserialize(
+            "{\"artifacts\":[{\"id\":\"default\",\"name\":\"Default\",\"settings\":{}}]}",
+            CoreJsonReadContext.Default.ProjectCatalog)!;
+        Check(!legacy.Artifacts[0].Settings!.TextureJointSolve, "Nested legacy artefact settings remain disabled");
+        foreach (var enabled in new[] { false, true })
+        {
+            var settings = new Settings { TextureJointSolve = enabled };
+            Check(json.Clone(settings).TextureJointSolve == enabled, "Explicit JSON joint-solving flags round trip");
+            InProject(store =>
+            {
+                var path = store.PathFor("settings.json");
+                files.AtomicJson(path, settings);
+                Check(application.Run(["--project", store.Root, "config", "import", path]) == 0,
+                    "The configuration CLI accepts the joint-solving flag");
+                Check(store.Load().Settings.TextureJointSolve == enabled, "CLI configuration persists explicit on and off");
+            });
+        }
+    }
+
+    private void JointSolveFingerprints()
+    {
+        var inputs = new Dictionary<string, object?> { ["meshPath"] = "mesh", ["textureVersion"] = 26 };
+        var legacy = files.Hash(inputs);
+        TextureJointSolveFingerprint.AddInputs(inputs, false);
+        Check(files.Hash(inputs) == legacy, "Off does not add fields or alter existing fingerprint inputs");
+        Check(TextureJointSolveFingerprint.TextureVersion(false) == "echo-0.1.0-charts24-seam-stitching",
+            "Off keeps the previous texture algorithm identifier");
+        Check(TextureJointSolveFingerprint.LayoutVersion(false) == "echo-texture-layout-v12-seam-stitching",
+            "Off keeps the previous layout algorithm identifier");
+        Check(TextureJointSolveFingerprint.TileVersion(false) == "echo-tile-texture16-seam-stitching",
+            "Off keeps the previous tile algorithm identifier");
+        TextureJointSolveFingerprint.AddInputs(inputs, true);
+        Check(files.Hash(inputs) != legacy && inputs["textureJointSolve"] is true,
+            "On contributes a distinct setting and algorithm version to every texture cache layer");
     }
 
     private void RoundTrip()

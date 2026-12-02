@@ -38,7 +38,7 @@ public sealed class TextureChartDiagnosticTests
         tests.Run("Diagnostic observation does not change UV results and records the triangle limit", () =>
         {
             var mesh = Grid(10);
-            var project = new ProjectData { Settings = new Settings { TextureChartFaces = 16 } };
+            var project = new ProjectData { Settings = new Settings { TextureChartFaces = 16, TextureJointSolve = false } };
             TextureChartReport? report = null;
             var observed = builder.Build(project, new ReconstructionScene(), mesh, default,
                 chartReport: value => report = value, boundaryPolicy: TextureChartBoundaryPolicy.Geometry);

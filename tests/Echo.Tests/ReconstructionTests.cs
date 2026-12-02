@@ -642,6 +642,44 @@ public sealed class ReconstructionTests
                 var resumed = processor.Execute(store, "export", default, first.Id);
                 Check(resumed.Snapshot.Settings.TextureSize == 256 && resumed.Artifacts["texture"] == first.Artifacts["texture"], "Resume uses immutable snapshot");
             });
+            tests.Run("Joint texture solving rebuilds layout and export while preserving geometry and saved runs", () =>
+            {
+                store.Edit(project => project.Settings.TextureJointSolve = false);
+                var independent = processor.Execute(store, "export", default);
+                var independentLayout = jsonCodec.Read<ProcessingMetadata>(store.PathFor(independent.Artifacts["texture"] + "/processing.json"))
+                    .SourceArtifacts.Single(source => source.StartsWith("artifacts/texture-layout/", StringComparison.Ordinal));
+                store.Edit(project => project.Settings.TextureJointSolve = true);
+                var joint = processor.Execute(store, "export", default);
+                foreach (var stage in new[] { "features", "matching", "alignment", "depth", "cloud", "fusion", "mesh" })
+                {
+                    Check(joint.Artifacts[stage] == independent.Artifacts[stage], "Joint texture solving preserves " + stage);
+                }
+
+                Check(joint.Artifacts["texture"] != independent.Artifacts["texture"]
+                    && joint.Artifacts["export"] != independent.Artifacts["export"], "Joint solving invalidates texture and export");
+                var jointLayout = jsonCodec.Read<ProcessingMetadata>(store.PathFor(joint.Artifacts["texture"] + "/processing.json"))
+                    .SourceArtifacts.Single(source => source.StartsWith("artifacts/texture-layout/", StringComparison.Ordinal));
+                Check(jointLayout != independentLayout, "Joint solving uses a distinct UV layout even when both modes are cached");
+                Check(jsonCodec.Read<Artifact>(store.PathFor(independentLayout + "/manifest.json")).AlgorithmVersion
+                    == "echo-texture-layout-v12-seam-stitching", "Independent layout preserves its legacy algorithm identity");
+                Check(jsonCodec.Read<Artifact>(store.PathFor(jointLayout + "/manifest.json")).AlgorithmVersion
+                    == "echo-texture-layout-v13-joint-solve", "Joint layout records the new algorithm identity");
+                Check(jsonCodec.Read<Artifact>(store.PathFor(independent.Artifacts["texture"] + "/manifest.json")).AlgorithmVersion
+                    == "echo-0.1.0-charts24-seam-stitching", "Independent texture preserves its legacy algorithm identity");
+                Check(jsonCodec.Read<Artifact>(store.PathFor(joint.Artifacts["texture"] + "/manifest.json")).AlgorithmVersion
+                    == "echo-0.1.0-charts25-joint-solve", "Joint texture records the new algorithm identity");
+                var resumed = processor.Execute(store, "export", default, independent.Id);
+                Check(!resumed.Snapshot.Settings.TextureJointSolve && resumed.Artifacts["texture"] == independent.Artifacts["texture"],
+                    "Resuming the old run keeps the independent solver and texture cache");
+                store.Edit(project => project.Settings.TextureJointSolve = false);
+                var restored = processor.Execute(store, "export", default);
+                Check(restored.Artifacts["texture"] == independent.Artifacts["texture"]
+                    && restored.Artifacts["export"] == independent.Artifacts["export"], "Turning joint solving off restores the original outputs");
+                var restoredLayout = jsonCodec.Read<ProcessingMetadata>(store.PathFor(restored.Artifacts["texture"] + "/processing.json"))
+                    .SourceArtifacts.Single(source => source.StartsWith("artifacts/texture-layout/", StringComparison.Ordinal));
+                Check(restoredLayout == independentLayout, "Restoring the previous mode reuses its original UV layout");
+                store.Edit(project => project.Settings.TextureJointSolve = true);
+            });
             tests.Run("Processing kind and LOD depth rebuild mesh while tile resolution rebuilds texture", () =>
             {
                 var original = processor.Execute(store, "export", default);

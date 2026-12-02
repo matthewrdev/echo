@@ -219,6 +219,11 @@ struct SettingsSearchCatalog {
                     "texture atlas packing grid full half quarter automatic islands uv memory faster slow processing time"
             ),
             SettingsSearchItem(
+                key: .textureJointSolve, stage: .texture, title: "Joint island solving",
+                concepts:
+                    "texture uv charts islands larger bigger continuous fewer seams join joint solve boundaries unwrap quality processing time"
+            ),
+            SettingsSearchItem(
                 key: .textureReuseIslands, stage: .texture, title: "Reuse similar islands",
                 concepts:
                     "texture atlas deduplicate duplicate reuse islands colours colors patterns packing space rebake slow processing time"

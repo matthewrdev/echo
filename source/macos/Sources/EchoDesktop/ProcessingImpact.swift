@@ -70,6 +70,7 @@ struct ProcessingImpact {
             || (old.processingKind == .model && old.textureSize != new.textureSize)
             || old.textureJpegQuality != new.textureJpegQuality
             || old.textureChartFaces != new.textureChartFaces || old.textureChartAngle != new.textureChartAngle
+            || old.textureJointSolve != new.textureJointSolve
             || old.textureSeamBlendPixels != new.textureSeamBlendPixels
             || old.textureColourEnhancement != new.textureColourEnhancement
             || old.textureGutter != new.textureGutter
