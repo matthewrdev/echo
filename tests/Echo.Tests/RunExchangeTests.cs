@@ -32,6 +32,9 @@ public sealed class RunExchangeTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Model LOD outputs preserve saved UVs, report actual counts and reject invalid budgets", ModelLods);
+        tests.Run("Model LOD outputs reduce geometry while preserving texture coordinates", ReducedModelLods);
+        tests.Run("OpenSceneGraph export preserves hierarchy and portable textured tile assets", SceneGraph);
         tests.Run("Saved-run exchanges preserve mesh textures and coloured cloud coordinates", () =>
         {
             var root = Path.Combine(Path.GetTempPath(), "echo-exchange-" + Guid.NewGuid().ToString("N"));
@@ -277,6 +280,131 @@ public sealed class RunExchangeTests
         process.WaitForExit();
         Check(process.ExitCode == 0, $"PDAL opened {path}");
         return JsonDocument.Parse(result);
+    }
+
+    private void ReducedModelLods()
+    {
+        WithRun((store, run) =>
+        {
+            const int cells = 12;
+            var surface = new Surface();
+            var uvs = new TextureCoordinates();
+            for (var y = 0; y <= cells; y++)
+            {
+                for (var x = 0; x <= cells; x++)
+                {
+                    surface.Vertices.Add([x, y, 0]);
+                    uvs.Values.Add([(double)x / cells, (double)y / cells]);
+                }
+            }
+
+            for (var y = 0; y < cells; y++)
+            {
+                for (var x = 0; x < cells; x++)
+                {
+                    var first = y * (cells + 1) + x;
+                    surface.Faces.Add([first, first + 1, first + cells + 2]);
+                    surface.Faces.Add([first, first + cells + 2, first + cells + 1]);
+                }
+            }
+
+            File.Delete(store.PathFor("artifacts/mesh/exchange/mesh.json"));
+            File.Delete(store.PathFor("artifacts/texture/exchange/uvs.json"));
+            files.AtomicData(store.PathFor("artifacts/mesh/exchange/mesh.json"), surface);
+            files.AtomicData(store.PathFor("artifacts/texture/exchange/uvs.json"), uvs);
+            var output = Path.Combine(store.Root, "reduced-lods");
+            Check(cli.Run(["project", store.Root, "export", "model-lods", "--triangle-budgets", "64,144,288",
+                "--run", run.Id, "--output", output]) == 0, "Textured grid exports at multiple resolutions");
+            using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "model-lods.json")));
+            var levels = manifest.RootElement.GetProperty("levels");
+            var coarse = levels[0].GetProperty("triangles").GetInt32();
+            var middle = levels[1].GetProperty("triangles").GetInt32();
+            var fine = levels[2].GetProperty("triangles").GetInt32();
+            Check(coarse > 0 && coarse < middle && middle < fine, "Output levels contain genuinely different geometry resolutions");
+            Check(fine == surface.Faces.Count, "Finest output preserves original geometry when it fits its budget");
+            for (var level = 0; level < 3; level++)
+            {
+                using var document = OpenGlbJson(Path.Combine(output, levels[level].GetProperty("uri").GetString()!));
+                var attributes = document.RootElement.GetProperty("meshes")[0].GetProperty("primitives")[0].GetProperty("attributes");
+                var accessors = document.RootElement.GetProperty("accessors");
+                var position = accessors[attributes.GetProperty("POSITION").GetInt32()];
+                var uv = accessors[attributes.GetProperty("TEXCOORD_0").GetInt32()];
+                Check(position.GetProperty("count").GetInt32() == uv.GetProperty("count").GetInt32(),
+                    "Every reduced vertex retains texture coordinates");
+            }
+        });
+    }
+
+    private void ModelLods()
+    {
+        WithRun((store, run) =>
+        {
+            var output = Path.Combine(store.Root, "model-lods");
+            var code = cli.Run(["project", store.Root, "export", "model-lods", "--triangle-budgets", "4,8,16",
+                "--run", run.Id, "--output", output]);
+            Check(code == 0, "Multiple model outputs export without reconstruction");
+            using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "model-lods.json")));
+            var levels = manifest.RootElement.GetProperty("levels");
+            Check(levels.GetArrayLength() == 3, "Each requested budget has a manifest entry");
+            for (var level = 0; level < 3; level++)
+            {
+                var entry = levels[level];
+                Check(entry.GetProperty("triangleBudget").GetInt32() == 4 << level
+                    && entry.GetProperty("triangles").GetInt32() == 1, "Manifest distinguishes budget from actual triangle count");
+                using var document = OpenGlbJson(Path.Combine(output, entry.GetProperty("uri").GetString()!));
+                var attributes = document.RootElement.GetProperty("meshes")[0].GetProperty("primitives")[0].GetProperty("attributes");
+                Check(attributes.TryGetProperty("TEXCOORD_0", out _), "Every output preserves UV coordinates");
+            }
+
+            Check(File.Exists(Path.Combine(output, "cliff.geo.json")), "LOD package retains its georeference");
+            foreach (var budgets in new[] { "", "4,4", "8,4", "1,8", "4,no", "4,,8", "4,8,16,32,64,128,256,512,1024" })
+            {
+                var rejected = Path.Combine(store.Root, "rejected");
+                Check(cli.Run(["project", store.Root, "export", "model-lods", "--triangle-budgets", budgets,
+                    "--run", run.Id, "--output", rejected]) != 0, "Invalid output budgets are rejected");
+                Check(!Directory.Exists(rejected), "Rejected exports do not publish a partial package");
+            }
+        });
+    }
+
+    private void SceneGraph()
+    {
+        WithRun((store, run) =>
+        {
+            var source = store.PathFor(run.Artifacts["texture"]);
+            files.AtomicData(Path.Combine(source, "mesh.json"), new Surface
+            {
+                Vertices = [[0, 0, 0], [4, 0, 0], [1, 2, 3]],
+                Faces = [[0, 1, 2]]
+            });
+            files.AtomicJson(Path.Combine(source, "texture.json"), new TextureResult { MeshFile = "mesh.json" });
+            var child = Path.Combine(source, "tiles", "root-0");
+            Directory.CreateDirectory(child);
+            foreach (var file in Directory.GetFiles(source))
+            {
+                File.Copy(file, Path.Combine(child, Path.GetFileName(file)));
+            }
+
+            double[][] bounds = [[0, 0, 0], [4, 2, 3]];
+            var leaf = new Echo.Tiling.TileNode("root-0", "root-0.glb", bounds, 0, 1, 0, []);
+            var tile = new Echo.Tiling.TileNode("root", "root.glb", bounds, 1, 1, 0, [leaf]);
+            files.AtomicJson(Path.Combine(source, "tiles.json"), new Echo.Tiling.TileManifest(1, "Test", "Y", run.Id, tile));
+            var output = Export(store, run, "scene-graph", "osg");
+            var scene = File.ReadAllText(Path.Combine(output, "scene.osg"));
+            Check(scene.Contains("RangeMode PIXEL_SIZE_ON_SCREEN") && scene.Contains("num_children 2"),
+                "Scene switches between the parent and its complete child group");
+            foreach (var id in new[] { "root", "root-0" })
+            {
+                Check(scene.Contains(id + "/mesh.osg"), "Scene references each relative tile asset");
+                var mesh = File.ReadAllText(Path.Combine(output, id, "mesh.osg"));
+                Check(mesh.Contains("TexCoordArray 0 Vec2Array 3 {\n0 1") && mesh.Contains("1 2 3"),
+                    "Native OSG tile preserves UV orientation and Y-up vertex coordinates");
+                Check(File.ReadAllBytes(Path.Combine(source, "atlas.jpg")).SequenceEqual(
+                    File.ReadAllBytes(Path.Combine(output, id, "atlas.jpg"))), "Tile photographic atlas is preserved");
+            }
+
+            Check(File.Exists(Path.Combine(output, "cliff.geo.json")), "OpenSceneGraph package retains its georeference");
+        });
     }
 
     private void WithRun(Action<IProjectStore, RunData> check)

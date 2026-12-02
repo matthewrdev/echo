@@ -106,6 +106,9 @@ struct EchoApplication: App {
                 Button("Open Project…") { workspace.openProject() }.keyboardShortcut("o")
             }
         }
+        Settings {
+            AlphaFeaturesView()
+        }
     }
 
     private var canReceiveFromPhone: Bool {

@@ -876,6 +876,9 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         if selectedArtifactID != "default" {
             arguments += ["--artifact", selectedArtifactID]
         }
+        if UserDefaults.standard.bool(forKey: "echo.alpha.sceneGraph") {
+            arguments.append("--alpha-scene-graph")
+        }
         execute("Processing saved inputs…", arguments)
     }
 

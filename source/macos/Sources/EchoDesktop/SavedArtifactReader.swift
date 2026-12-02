@@ -169,7 +169,7 @@ final class SavedArtifactReader: ArtifactReader {
                 folder: folder, mode: mode, slice: slice, metricScale: metricScale(),
                 sceneIdentity: run.id + stage.rawValue, running: run.status == "running")
         case .texture:
-            if mode == "LOD" {
+            if mode == "Scene graph" {
                 return try await loadLod(root: root, run: run, folder: folder, stage: stage, metricScale: metricScale())
             }
             guard let image = NSImage(contentsOf: folder.appendingPathComponent("atlas.jpg")) else {
@@ -201,7 +201,7 @@ final class SavedArtifactReader: ArtifactReader {
                     root: root, cameras: reconstruction?.cameras ?? [], photos: photos),
                 metricScale: metricScale())
         case .export:
-            if mode == "LOD" {
+            if mode == "Scene graph" {
                 return try await loadLod(root: root, run: run, folder: folder, stage: stage, metricScale: metricScale())
             }
             let asset = try glb.read(folder.appendingPathComponent("cliff.glb"))
@@ -355,9 +355,9 @@ final class SavedArtifactReader: ArtifactReader {
             }
         }
         return ArtifactPresentation(
-            title: "LOD",
+            title: "Scene graph",
             detail:
-                "Saved LOD hierarchy · \(manifest.root.tileCount) tiles · \(manifest.root.maximumLevel) subdivision levels",
+                "Saved Scene graph hierarchy · \(manifest.root.tileCount) tiles · \(manifest.root.maximumLevel) subdivision levels",
             scene: scene, sceneIdentity: run.id + stage.rawValue,
             cameraInspection: CameraInspectionData(
                 root: root, cameras: reconstruction?.cameras ?? [], photos: run.snapshot.images),

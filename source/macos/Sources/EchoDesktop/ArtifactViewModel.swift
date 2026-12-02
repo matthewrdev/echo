@@ -52,13 +52,13 @@ final class ArtifactViewModel: ObservableObject {
             let standard = ["Textured model", "Atlas", "Coverage"]
             guard let root, let artifact = run?.artifacts["texture"] else { return standard }
             let manifest = root.appendingPathComponent(artifact).appendingPathComponent("tiles.json")
-            return FileManager.default.fileExists(atPath: manifest.path) ? standard + ["LOD"] : standard
+            return FileManager.default.fileExists(atPath: manifest.path) ? standard + ["Scene graph"] : standard
         case .mesh: return MeshViewMode.allCases.map(\.rawValue)
         case .export:
             let standard = MeshViewMode.allCases.map(\.rawValue)
             guard let root, let artifact = run?.artifacts["export"] else { return standard }
             let manifest = root.appendingPathComponent(artifact).appendingPathComponent("lod/guide-tiles.json")
-            return FileManager.default.fileExists(atPath: manifest.path) ? standard + ["LOD"] : standard
+            return FileManager.default.fileExists(atPath: manifest.path) ? standard + ["Scene graph"] : standard
         default: return []
         }
     }

@@ -5,7 +5,7 @@ struct WorkspaceModal: View {
     @ObservedObject var workspace: WorkspaceViewModel
     let artifacts: ArtifactViewModel
     let terrainSources: TerrainSourceLibrary
-    private var compact: Bool { sheet == .surveyExport || sheet == .printExport }
+    private var compact: Bool { sheet == .surveyExport || sheet == .printExport || sheet == .modelLodExport }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,6 +37,7 @@ struct WorkspaceModal: View {
         case .performance: PerformanceTraceView(workspace: workspace, model: workspace.performance)
         case .surveyExport: SurveyExportView(workspace: workspace)
         case .printExport: PrintMeshExportView(workspace: workspace)
+        case .modelLodExport: ModelLodExportView(workspace: workspace)
         case .terrain: TerrainProcessingView(workspace: workspace, sources: terrainSources)
         }
     }

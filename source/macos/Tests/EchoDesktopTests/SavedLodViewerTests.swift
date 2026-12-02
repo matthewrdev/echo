@@ -24,8 +24,9 @@ final class SavedLodViewerTests: XCTestCase {
             fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
         let model = ArtifactViewModel(reader: reader)
         await model.configure(root: path, run: run, stage: stage)
-        XCTAssertTrue(model.modes.contains("LOD"))
-        let presentation = try await reader.load(root: root, run: run, stage: stage, unit: nil, mode: "LOD", slice: 0)
+        XCTAssertTrue(model.modes.contains("Scene graph"))
+        let presentation = try await reader.load(
+            root: root, run: run, stage: stage, unit: nil, mode: "Scene graph", slice: 0)
         let lod = try XCTUnwrap(presentation.lod)
         let controller = SceneViewportController()
         let host = NSHostingView(

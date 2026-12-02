@@ -16,6 +16,7 @@ public static class ExportServiceCollectionExtensions
         services.AddSingleton<IMappingMosaicWriter, MappingMosaicWriter>();
         services.AddSingleton<IMappingProductWriter, MappingProductWriter>();
         services.AddSingleton<IMeshExchangeWriter, MeshExchangeWriter>();
+        services.AddSingleton<IOpenSceneGraphWriter, OpenSceneGraphWriter>();
         services.AddSingleton<IPointCloudExchangeWriter, PointCloudExchangeWriter>();
         services.AddSingleton<IPrintMeshWriter, ThreeMfWriter>();
         services.AddSingleton<ISurveyCloudWriter, PdalSurveyCloudWriter>();

@@ -5,7 +5,7 @@ struct TileControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("LOD level", selection: $lod.level) {
+            Picker("Scene graph level", selection: $lod.level) {
                 Text("Automatic").tag(-1)
                 Text("0 · Overview").tag(0)
                 if lod.manifest.root.maximumLevel > 0 {
@@ -16,10 +16,10 @@ struct TileControls: View {
             }.accessibilityIdentifier("viewer.lod.level")
             HStack {
                 Button("Previous level", systemImage: "chevron.left") { lod.level -= 1 }
-                    .labelStyle(.iconOnly).help("Previous LOD level")
+                    .labelStyle(.iconOnly).help("Previous Scene graph level")
                     .disabled(lod.level <= 0)
                 Button("Next level", systemImage: "chevron.right") { lod.level += 1 }
-                    .labelStyle(.iconOnly).help("Next LOD level")
+                    .labelStyle(.iconOnly).help("Next Scene graph level")
                     .disabled(lod.level >= lod.manifest.root.maximumLevel)
                 Toggle("Tile bounds", isOn: $lod.showBounds)
                     .accessibilityIdentifier("viewer.lod.bounds")

@@ -24,6 +24,8 @@ struct ArtifactExportMenu: View {
                     option("FBX", group: "mesh", format: "fbx", stage: .texture, available: hasTexture)
                     option("USDZ", group: "mesh", format: "usdz", stage: .texture, available: hasTexture)
                     option("PLY (triangle mesh)", group: "mesh", format: "ply", stage: .mesh, available: hasMesh)
+                    Button("Model levels of detail…") { workspace.sheet = .modelLodExport }
+                        .disabled(!hasTexture || run.snapshot.settings.processingKind == .lod)
                     Button("3MF print export…") { workspace.sheet = .printExport }
                         .disabled(!hasMesh)
                 }
@@ -41,6 +43,17 @@ struct ArtifactExportMenu: View {
                 }
                 .disabled(!hasCloud)
 
+                if run.snapshot.settings.processingKind == .lod {
+                    Menu("Scene graph · Alpha") {
+                        option(
+                            "OpenSceneGraph (.osg)", group: "scene-graph", format: "osg", stage: .texture,
+                            available: hasTexture)
+                        Button("Guide tiles (GLB)…") {
+                            workspace.exportArtifact(group: "guide-tiles", stage: .texture)
+                        }
+                        .disabled(!hasTexture)
+                    }
+                }
                 Divider()
                 Button("Images from saved run…") { workspace.exportArtifact(group: "images") }
                     .disabled(!run.snapshot.images.contains { $0.enabled })

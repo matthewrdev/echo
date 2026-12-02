@@ -17,6 +17,7 @@ public sealed class ArgumentParser : IArgumentParser
             "json",
             "summary",
             "headless",
+            "alpha-scene-graph",
             "stdio",
             "known-project",
             "known-snapshot",
@@ -70,6 +71,7 @@ public sealed class ArgumentParser : IArgumentParser
             "tile-depth",
             "detail-tile",
             "leaf-texture-size",
+            "triangle-budgets",
             "jpeg-quality",
             "width",
             "height",
@@ -117,7 +119,7 @@ public sealed class ArgumentParser : IArgumentParser
                 throw new EchoException("Unknown option: " + arg, 2);
             }
 
-            var flag = key is "help" or "json" or "copy" or "summary" or "headless" or "apply" or "all" or "unused" or "relative-heights" or "stdio" or "rename-folder";
+            var flag = key is "alpha-scene-graph" or "help" or "json" or "copy" or "summary" or "headless" or "apply" or "all" or "unused" or "relative-heights" or "stdio" or "rename-folder";
             var value = flag ? "true" : ++i < args.Length ? args[i] : throw new EchoException("Missing value for " + arg, 2);
             if (key == "events" && value is not ("human" or "ndjson" or "none"))
             {

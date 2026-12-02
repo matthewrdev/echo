@@ -344,12 +344,12 @@ struct ProcessingSettings: Codable {
                     : "island trimming off"
             let completion = meshCompleteSurface ? "surface completion on" : "surface completion off"
             return
-                "Up to \(faceLimit.formatted()) triangles\(processingKind == .lod ? " across the working mesh · LOD depth \(lodDepth)" : "") · \(completion) · \(islands)"
+                "Up to \(faceLimit.formatted()) triangles\(processingKind == .lod ? " across the working mesh · Scene graph depth \(lodDepth)" : "") · \(completion) · \(islands)"
         case .texture:
             return
                 "\(processingKind == .lod ? "Tile textures up to \(lodTextureSize) px" : "\(textureSize) × \(textureSize) texture") · seam softening \(textureSeamBlendPixels) px · colour finish \(Int((textureColourEnhancement * 100).rounded()))% · JPEG \(textureJpegQuality) · \(textureChartFaces) faces per chart · \(textureChartAngle)° chart angle · \(textureGutter) px gutter · sky guard \(textureSuppressSky ? "\(textureSkyMarginPixels) px" : "off")"
         case .export:
-            return (processingKind == .lod ? "Package textured LOD tiles · " : "")
+            return (processingKind == .lod ? "Package textured Scene graph tiles · " : "")
                 + "GLB + georeference sidecar · structural validation \(exportValidate ? "on" : "off")"
         }
     }

@@ -25,10 +25,11 @@ public sealed class RunExchangeService : IRunExchangeService
     private readonly IPrintMeshWriter print;
     private readonly ITileExporter tiles;
     private readonly ITilePackageWriter tilePackages;
+    private readonly IModelLodExporter modelLods;
 
     public RunExchangeService(IJsonCodec json, IBulkArtifactStore bulk, ICloudBuilder clouds, IGlbWriter glb, IGlbCompressor glbCompressor,
         IMeshExchangeWriter mesh, IFileOperations files, IPointCloudExchangeWriter cloud, ILasWriter las,
-        ISurveyCloudWriter survey, IPrintMeshWriter print, ITileExporter tiles, ITilePackageWriter tilePackages)
+        ISurveyCloudWriter survey, IPrintMeshWriter print, ITileExporter tiles, ITilePackageWriter tilePackages, IModelLodExporter modelLods)
     {
         this.json = json;
         this.bulk = bulk;
@@ -43,6 +44,7 @@ public sealed class RunExchangeService : IRunExchangeService
         this.print = print;
         this.tiles = tiles;
         this.tilePackages = tilePackages;
+        this.modelLods = modelLods;
     }
 
     public RunExchangeResult ExportTiles(IProjectStore store, string runId, string destination, int depth, string? detailTile, int leafTextureSize,
@@ -74,6 +76,39 @@ public sealed class RunExchangeService : IRunExchangeService
             cancellation.ThrowIfCancellationRequested();
             WriteGeoreference(store, run, directory);
         });
+    }
+
+    public RunExchangeResult ExportModelLods(IProjectStore store, string runId, string destination, IReadOnlyList<int> triangleBudgets,
+        CancellationToken cancellation)
+    {
+        ModelLodBudgets.Validate(triangleBudgets);
+        var run = store.GetRun(runId);
+        return WritePackage(store, run, destination, directory =>
+        {
+            using var session = OpenSession();
+            modelLods.Write(directory, ReadTexturedMesh(store, run, session), triangleBudgets,
+                run.Snapshot.Settings.ExportValidate, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            WriteGeoreference(store, run, directory);
+        }, cancellation);
+    }
+
+    public RunExchangeResult ExportSceneGraph(IProjectStore store, string runId, string destination, CancellationToken cancellation)
+    {
+        var run = store.GetRun(runId);
+        var texturePath = run.Artifacts.GetValueOrDefault("texture");
+        if (texturePath == null || !File.Exists(store.PathFor(texturePath + "/tiles.json")))
+        {
+            throw new EchoException("OpenSceneGraph export requires a saved Scene graph run processed through Texture.", 2);
+        }
+
+        return WritePackage(store, run, destination, directory =>
+        {
+            using var session = OpenSession();
+            tilePackages.WriteOpenSceneGraph(store, texturePath, directory, session, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            WriteGeoreference(store, run, directory);
+        }, cancellation);
     }
 
     public RunExchangeResult ExportMesh(IProjectStore store, string runId, string destination, MeshExportFormat format, double? sizeMillimetres = null)
@@ -403,7 +438,8 @@ public sealed class RunExchangeService : IRunExchangeService
         return path;
     }
 
-    private RunExchangeResult WritePackage(IProjectStore store, RunData run, string destination, Action<string> write)
+    private RunExchangeResult WritePackage(IProjectStore store, RunData run, string destination, Action<string> write,
+        CancellationToken cancellation = default)
     {
         destination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
         if (Directory.Exists(destination) || File.Exists(destination))
@@ -427,6 +463,7 @@ public sealed class RunExchangeService : IRunExchangeService
             write(staging);
             var files = Directory.GetFiles(staging, "*", SearchOption.AllDirectories)
                 .Select(path => Path.GetRelativePath(staging, path)).Order(StringComparer.Ordinal).ToArray();
+            cancellation.ThrowIfCancellationRequested();
             Directory.Move(staging, destination);
             return new RunExchangeResult(run.Id, destination, files);
         }

@@ -135,6 +135,13 @@ if (args.Contains("--surface-completion", StringComparer.Ordinal))
     return completionTests.Finish();
 }
 
+if (args.Contains("--exchange", StringComparer.Ordinal))
+{
+    var exchangeTests = new TestSuite();
+    provider.GetRequiredService<RunExchangeTests>().Run(exchangeTests);
+    return exchangeTests.Finish();
+}
+
 if (args.Contains("--reconstruction", StringComparer.Ordinal))
 {
     return provider.GetRequiredService<ReconstructionTests>().Run();

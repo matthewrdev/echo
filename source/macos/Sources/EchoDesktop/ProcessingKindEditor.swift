@@ -2,13 +2,19 @@ import SwiftUI
 
 struct ProcessingKindEditor: View {
     @Binding var settings: ProcessingSettings
+    @AppStorage("echo.alpha.sceneGraph") private var sceneGraphEnabled = false
 
     var body: some View {
-        GroupBox("Level of detail (LOD)") {
+        GroupBox("Scene graph · Alpha") {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Enable LOD", isOn: lodEnabled)
+                Toggle("Build a scene graph", isOn: lodEnabled)
+                    .disabled(!sceneGraphEnabled && settings.processingKind != .lod)
                     .toggleStyle(.checkbox)
                     .accessibilityIdentifier("processing.lod.enabled")
+                if !sceneGraphEnabled {
+                    Text("Enable Scene graph in Echo Settings → Alpha features to start new scene graph runs.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Stepper("Subdivision depth: \(settings.lodDepth)", value: $settings.lodDepth, in: 1...4)
                     HStack {
@@ -39,7 +45,7 @@ struct ProcessingKindEditor: View {
                         ForEach([1024, 2048, 4096], id: \.self) { Text("\($0) px").tag($0) }
                     }
                 }
-                .disabled(settings.processingKind != .lod)
+                .disabled(settings.processingKind != .lod || !sceneGraphEnabled)
                 Text(
                     "Changing the working mesh budget recalculates every level. You can then adjust individual levels."
                 )

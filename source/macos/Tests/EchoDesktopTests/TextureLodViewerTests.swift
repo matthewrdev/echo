@@ -48,9 +48,9 @@ final class TextureLodViewerTests: XCTestCase {
             fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
         let model = ArtifactViewModel(reader: reader)
         await model.configure(root: directory.path, run: run, stage: .texture)
-        XCTAssertTrue(model.modes.contains("LOD"))
+        XCTAssertTrue(model.modes.contains("Scene graph"))
         let presentation = try await reader.load(
-            root: directory, run: run, stage: .texture, unit: nil, mode: "LOD", slice: 0)
+            root: directory, run: run, stage: .texture, unit: nil, mode: "Scene graph", slice: 0)
         let lod = try XCTUnwrap(presentation.lod)
         defer { lod.stop() }
         let scene = try XCTUnwrap(presentation.scene)
@@ -81,7 +81,7 @@ final class TextureLodViewerTests: XCTestCase {
         XCTAssertNotNil(lod.error)
         XCTAssertEqual(lod.activeTiles, ["root"])
         try FileManager.default.removeItem(at: textureFolder.appendingPathComponent("tiles.json"))
-        XCTAssertFalse(model.modes.contains("LOD"))
+        XCTAssertFalse(model.modes.contains("Scene graph"))
     }
 
     func testActivityCanFollowProcessingWithoutChangingTheSelectedViewer() throws {
