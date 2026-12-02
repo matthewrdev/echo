@@ -2,7 +2,7 @@
 set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 if [[ $# -lt 2 ]]; then
-  echo "Usage: scripts/check-reconstruction.sh ASSETS_ROOT NEW_OUTPUT [can-lolo|northern-buttress|je-taime|all] [--memory-mib N] [--max-seconds N] [--max-peak-mib N]" >&2
+  echo "Usage: scripts/check-reconstruction.sh ASSETS_ROOT NEW_OUTPUT [can-lolo|northern-buttress|je-taime|bombo|all] [--memory-mib N] [--max-seconds N] [--max-peak-mib N]" >&2
   exit 2
 fi
 assets_root="$1"
@@ -14,7 +14,7 @@ if [[ $# -gt 0 && "$1" != --* ]]; then
   shift
 fi
 case "$fixture" in
-  can-lolo|northern-buttress|je-taime) cases=("$fixture") ;;
+  can-lolo|northern-buttress|je-taime|bombo) cases=("$fixture") ;;
   all) cases=(can-lolo northern-buttress je-taime) ;;
   *) echo "Unknown reconstruction case: $fixture" >&2; exit 2 ;;
 esac

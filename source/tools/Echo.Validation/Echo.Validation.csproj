@@ -2,6 +2,8 @@
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../engine/Echo.Pipeline/Echo.Pipeline.csproj" />
+    <ProjectReference Include="../../engine/Echo.Measurements/Echo.Measurements.csproj" />
+    <ProjectReference Include="../../engine/Echo.Optimization.Accelerate/Echo.Optimization.Accelerate.csproj" />
     <ProjectReference Include="../../engine/Echo.Depth.Metal/Echo.Depth.Metal.csproj" />
     <ProjectReference Include="../../engine/Echo.Texturing.Metal/Echo.Texturing.Metal.csproj" />
   </ItemGroup>

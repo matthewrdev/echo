@@ -46,6 +46,7 @@ public sealed class ValidationResult
         ? Math.Max(PeakProcessWorkingSetBytes ?? 0, PeakRegisteredWorkingSetBytes ?? 0) : null;
     public string MemoryScope { get; set; } = "Maximum of the available OS-reported host peak and sampled processing peak including registered native workers. Unavailable counters are null; sampling can miss short peaks. A working budget is not a hard process limit.";
     public string QualityScope { get; set; } = "Regression health checks against a reviewed Echo baseline, not absolute geometric accuracy. Depth coverage is a per-image mean over the whole image, including sky. Inferred colour is not an inferred geometry measurement.";
+    public string SurfaceDepthSupportScope { get; set; } = "Estimated from 10000 deterministic equal-area surface samples with uniform barycentric locations (seed 672). Support requires one saved depth map to agree within the greater of 2.5 percent of camera depth or three depth pixels, rejecting mixed-depth interpolation. Photographed means the face has an assigned source image; support may come from any registered view. Missing depth is unsupported, not proof of incorrect geometry; steep depth gradients can also reject valid surfaces. Areas use squared model units. These sample estimates are consistency checks against reconstructed depth, not independent ground truth.";
     public string RunId { get; set; } = "";
     public string? ExportSha256
     {

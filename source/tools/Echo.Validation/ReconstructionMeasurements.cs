@@ -1,5 +1,7 @@
 using Echo.Export;
+using Echo.Geometry;
 using Echo.Infrastructure;
+using Echo.Measurements;
 using Echo.Meshing.Photographs;
 using Echo.Meshing.Topology;
 using Echo.Meshing;
@@ -7,6 +9,8 @@ using Echo.Models;
 using Echo.Projects;
 using Echo.Storage.Artifacts;
 using Echo.Storage;
+using Echo.Texturing;
+using SurfaceTopology = Echo.Meshing.Topology.SurfaceTopology;
 
 namespace Echo.Validation;
 
@@ -45,21 +49,50 @@ public sealed class ReconstructionMeasurements : IReconstructionMeasurements
             [QualityMetric.MedianReprojectionErrorPixels] = scene.Bundle.FinalMedianError,
             [QualityMetric.SparsePoints] = scene.Points.Count
         };
-        ReadDepth(store, run, scene, result, cancellation);
-        var cloud = new DenseCloudReportCodec().Read(Artifact("cloud", "cloud.bin"));
-        result[QualityMetric.DenseSamples] = cloud.RetainedSamples;
         var mesh = session.Read<Surface>(Artifact("mesh", "mesh.json"));
         ReadMesh(mesh, result, cancellation);
-        var topology = SurfaceTopology.Measure(mesh, cancellation);
+        var support = new SurfaceDepthSupport(mesh, cancellation);
+        ReadDepth(store, run, scene, result, support, cancellation);
+        var cloud = new DenseCloudReportCodec().Read(Artifact("cloud", "cloud.bin"));
+        result[QualityMetric.DenseSamples] = cloud.RetainedSamples;
+        var modelTopology = MeshMeasurements.Measure(mesh, cancellation);
+        result[QualityMetric.ModelBoundaryEdges] = modelTopology.BoundaryEdges;
+        result[QualityMetric.ModelNonManifoldEdges] = modelTopology.NonManifoldEdges;
+        result[QualityMetric.ModelWindingConflicts] = modelTopology.WindingConflicts;
+        result[QualityMetric.ModelDegenerateFaces] = modelTopology.DegenerateFaces;
+        var hullPath = Artifact("mesh", "hull.json");
+        var hull = File.Exists(hullPath) ? session.Read<Surface>(hullPath) : mesh;
+        var topology = SurfaceTopology.Measure(hull, cancellation);
         result[QualityMetric.MainHullBoundaryEdges] = topology.BoundaryEdges;
         result[QualityMetric.MainHullInteriorHoles] = topology.InteriorHoles;
         result[QualityMetric.MainHullNonManifoldEdges] = topology.NonManifoldEdges;
         result[QualityMetric.MainHullWindingConflicts] = topology.WindingConflicts;
         result[QualityMetric.MainHullDegenerateFaces] = topology.DegenerateFaces;
+        ReadTexture(store, run, result);
         var export = Artifact("export", "cliff.glb");
         glb.Inspect(export);
         result[QualityMetric.ExportBytes] = new FileInfo(export).Length;
         return result;
+    }
+
+    private void ReadTexture(IProjectStore store, RunData run, Dictionary<QualityMetric, double> result)
+    {
+        if (!run.Artifacts.TryGetValue("texture", out var artifact))
+        {
+            return;
+        }
+
+        var path = ValidationPaths.ContainedPath(store.Root, artifact + "/texture.json");
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        var texture = json.Read<TextureResult>(path);
+        result[QualityMetric.TextureCharts] = texture.ChartCount;
+        result[QualityMetric.TextureCoverageFraction] = texture.CoverageFraction;
+        result[QualityMetric.TextureTexelsPerWorldUnit] = texture.TexelsPerWorldUnit;
+        result[QualityMetric.TextureMeanSeamDifference] = texture.MeanSeamDifferenceAfter;
     }
 
     public SurfaceTopologyReport Topology(IProjectStore store, RunData run, CancellationToken cancellation)
@@ -70,17 +103,21 @@ public sealed class ReconstructionMeasurements : IReconstructionMeasurements
     }
 
     private void ReadDepth(IProjectStore store, RunData run, ReconstructionScene scene,
-        Dictionary<QualityMetric, double> result, CancellationToken cancellation)
+        Dictionary<QualityMetric, double> result, SurfaceDepthSupport support, CancellationToken cancellation)
     {
         var indexPath = ValidationPaths.ContainedPath(store.Root, run.Artifacts["depth"] + "/units.json");
         var units = json.Read<List<string>>(indexPath);
         var expected = scene.Cameras.Select(camera => camera.ImageId).ToHashSet(StringComparer.Ordinal);
+        var cameras = scene.Cameras.ToDictionary(camera => camera.ImageId, StringComparer.Ordinal);
+        var photos = run.Snapshot.Images.ToDictionary(photo => photo.Id, StringComparer.Ordinal);
         var measured = new HashSet<string>(StringComparer.Ordinal);
         var coverage = new List<double>();
         foreach (var unit in units)
         {
             cancellation.ThrowIfCancellationRequested();
-            using var session = bulk.OpenSession(1024 * 1024, 0);
+            // Surface samples access scattered depth pixels after the sequential
+            // coverage scan; keep one normal-resolution map resident, not all views.
+            using var session = bulk.OpenSession(32 * 1024 * 1024, 0);
             var map = session.Read<DepthMap>(ValidationPaths.ContainedPath(store.Root, unit + "/depth.json"));
             if (!expected.Contains(map.ImageId) || !measured.Add(map.ImageId))
             {
@@ -106,6 +143,7 @@ public sealed class ReconstructionMeasurements : IReconstructionMeasurements
             }
 
             coverage.Add((double)accepted / map.SampleCount);
+            support.Include(new DepthView(photos[map.ImageId], cameras[map.ImageId], map), cancellation);
         }
 
         if (coverage.Count == 0 || !measured.SetEquals(expected))
@@ -116,6 +154,10 @@ public sealed class ReconstructionMeasurements : IReconstructionMeasurements
         coverage.Sort();
         result[QualityMetric.MeanDepthCoverage] = coverage.Average();
         result[QualityMetric.LowerDecileDepthCoverage] = coverage[(coverage.Count - 1) / 10];
+        var evidence = support.Report();
+        result[QualityMetric.DepthSupportedSurfaceFraction] = evidence.SupportedSurfaceFraction;
+        result[QualityMetric.DepthSupportedPhotographedFraction] = evidence.SupportedPhotographedFraction;
+        result[QualityMetric.DepthSupportedPhotographedArea] = evidence.SupportedPhotographedArea;
     }
 
     private void ReadMesh(Surface mesh, Dictionary<QualityMetric, double> result, CancellationToken cancellation)

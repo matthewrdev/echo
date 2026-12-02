@@ -85,6 +85,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<ProjectCloneTests>();
         services.AddSingleton<ReconstructionTests>();
         services.AddSingleton<ReconstructionValidationTests>();
+        services.AddSingleton<SurfaceDepthSupportTests>();
         services.AddSingleton<ReferenceDatasetTests>();
         services.AddSingleton<RenderCommandTests>();
         services.AddSingleton<ResetCommandTests>();

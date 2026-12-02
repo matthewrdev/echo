@@ -10,6 +10,7 @@ public static class ValidationServiceCollectionExtensions
         services.AddSingleton<IReconstructionMeasurements, ReconstructionMeasurements>();
         services.AddSingleton<ValidationApplication>();
         services.AddSingleton<IValidationInputs, ValidationInputs>();
+        services.AddSingleton<IPinnedProjectValidationInputs, PinnedProjectValidationInputs>();
         services.AddSingleton<IJsonReadMetadata, ValidationJsonMetadata>();
 
         return services;

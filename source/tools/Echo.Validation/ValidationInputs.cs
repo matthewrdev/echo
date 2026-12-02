@@ -8,17 +8,39 @@ public sealed class ValidationInputs : IValidationInputs
     private readonly IJsonCodec json;
     private readonly IFileOperations files;
     private readonly IProjectStoreFactory stores;
+    private readonly IPinnedProjectValidationInputs pinnedProjects;
 
-    public ValidationInputs(IJsonCodec json, IFileOperations files, IProjectStoreFactory stores)
+    public ValidationInputs(IJsonCodec json, IFileOperations files, IProjectStoreFactory stores, IPinnedProjectValidationInputs pinnedProjects)
     {
         this.json = json;
         this.files = files;
         this.stores = stores;
+        this.pinnedProjects = pinnedProjects;
     }
 
     public IProjectStore Prepare(ReconstructionCase fixture, string assets, string output, CancellationToken cancellation)
     {
         var dataset = ValidationPaths.ContainedPath(assets, fixture.Dataset);
+        var manifestMode = !string.IsNullOrEmpty(fixture.PhotoManifestSha256);
+        var projectMode = !string.IsNullOrEmpty(fixture.ProjectSnapshotSha256);
+        if (manifestMode == projectMode)
+        {
+            throw new InvalidDataException("Pin either a source photo manifest or a project snapshot, but not both.");
+        }
+
+        var selected = fixture.PhotoHashes.ToHashSet(StringComparer.Ordinal);
+        var validHashes = selected.All(hash => hash.Length == 64 && hash.All(Uri.IsHexDigit));
+        var completeSelection = selected.Count >= 3 && selected.Count == fixture.PhotoHashes.Count;
+        if (!completeSelection || !validHashes)
+        {
+            throw new InvalidDataException("A fixture requires at least three distinct SHA-256 original photo hashes.");
+        }
+
+        if (projectMode)
+        {
+            return pinnedProjects.Prepare(fixture, dataset, output, cancellation);
+        }
+
         var manifestPath = Path.Combine(dataset, "source-photos.json");
         if (files.HashFile(manifestPath) != fixture.PhotoManifestSha256)
         {
@@ -26,12 +48,6 @@ public sealed class ValidationInputs : IValidationInputs
         }
 
         var manifest = json.Read<ValidationPhotoManifest>(manifestPath);
-        var selected = fixture.PhotoHashes.ToHashSet(StringComparer.Ordinal);
-        if (selected.Count < 3 || selected.Count != fixture.PhotoHashes.Count)
-        {
-            throw new InvalidDataException("A fixture requires at least three distinct original photo hashes.");
-        }
-
         var photos = manifest.Photos.Where(photo => selected.Contains(photo.Sha256)).ToArray();
         if (photos.Length != selected.Count || photos.Select(photo => photo.Sha256).Distinct().Count() != selected.Count)
         {

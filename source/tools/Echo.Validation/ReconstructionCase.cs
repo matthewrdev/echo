@@ -12,7 +12,11 @@ public sealed class ReconstructionCase
     {
         get; set;
     }
-    public required string PhotoManifestSha256
+    public string? PhotoManifestSha256
+    {
+        get; set;
+    }
+    public string? ProjectSnapshotSha256
     {
         get; set;
     }

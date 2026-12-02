@@ -20,5 +20,16 @@ public enum QualityMetric
     MainHullInteriorHoles,
     MainHullNonManifoldEdges,
     MainHullWindingConflicts,
-    MainHullDegenerateFaces
+    MainHullDegenerateFaces,
+    ModelBoundaryEdges,
+    ModelNonManifoldEdges,
+    ModelWindingConflicts,
+    ModelDegenerateFaces,
+    TextureCharts,
+    TextureCoverageFraction,
+    TextureTexelsPerWorldUnit,
+    TextureMeanSeamDifference,
+    DepthSupportedSurfaceFraction,
+    DepthSupportedPhotographedFraction,
+    DepthSupportedPhotographedArea
 }

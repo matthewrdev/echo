@@ -135,6 +135,13 @@ if (args.Contains("--surface-completion", StringComparer.Ordinal))
     return completionTests.Finish();
 }
 
+if (args.Contains("--surface-depth-support", StringComparer.Ordinal))
+{
+    var supportTests = new TestSuite();
+    provider.GetRequiredService<SurfaceDepthSupportTests>().Run(supportTests);
+    return supportTests.Finish();
+}
+
 if (args.Contains("--exchange", StringComparer.Ordinal))
 {
     var exchangeTests = new TestSuite();
@@ -208,6 +215,7 @@ provider.GetRequiredService<ColourGradingTests>().Run(scaleTests);
 provider.GetRequiredService<ColourGradingPipelineTests>().Run(scaleTests);
 provider.GetRequiredService<LodProcessingTests>().Run(scaleTests);
 provider.GetRequiredService<ReconstructionValidationTests>().Run(scaleTests);
+provider.GetRequiredService<SurfaceDepthSupportTests>().Run(scaleTests);
 if (args.Contains("--validation", StringComparer.Ordinal))
 {
     return scaleTests.Finish();

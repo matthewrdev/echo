@@ -3,6 +3,7 @@ using Echo.Infrastructure;
 using Echo.Meshing.Topology;
 using Echo.Meshing;
 using Echo.Models;
+using Echo.Projects;
 using Echo.Validation;
 
 namespace Echo.Tests;
@@ -10,14 +11,51 @@ namespace Echo.Tests;
 public sealed class ReconstructionValidationTests
 {
     private readonly IJsonCodec json;
+    private readonly IFileOperations files;
+    private readonly IProjectStoreFactory stores;
+    private readonly IValidationInputs inputs;
 
-    public ReconstructionValidationTests(IJsonCodec json)
+    public ReconstructionValidationTests(IJsonCodec json, IFileOperations files, IProjectStoreFactory stores, IValidationInputs inputs)
     {
         this.json = json;
+        this.files = files;
+        this.stores = stores;
+        this.inputs = inputs;
     }
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Pinned project validation preserves input identity and starts without saved checkpoints", PinnedProjectInputs);
+        tests.Run("Bombo acceptance pins its project and independently gates visible surfaces, hull closure and texture quality", () =>
+        {
+            var fixture = json.Read<ReconstructionCase>(Path.Combine(AppContext.BaseDirectory, "Fixtures", "reconstruction", "bombo.json"));
+            Check(fixture.ProjectSnapshotSha256?.Length == 64 && fixture.PhotoManifestSha256 == null, "Bombo uses the pinned project mode");
+            Check(fixture.PhotoHashes.Count == 169 && fixture.PhotoHashes.Distinct().Count() == 169, "Every selected photograph is pinned once");
+            Check(!Path.IsPathRooted(fixture.Dataset), "Case files do not contain machine-specific project paths");
+            fixture.Settings.Validate();
+            QualityGate.Validate(fixture.Limits);
+            Check(fixture.Limits[QualityMetric.PhotographedColourArea].Minimum >= 54000, "Photographic area cannot be traded for closure");
+            Check(fixture.Limits[QualityMetric.DepthSupportedPhotographedArea].Minimum >= 47000,
+                "Most of the baseline depth-supported photographic area must survive cleanup");
+            Check(fixture.Limits[QualityMetric.DepthSupportedPhotographedFraction].Minimum >= .84,
+                "Depth evidence must improve alongside removal of unsupported hull colour");
+            Check(fixture.Limits[QualityMetric.InferredColourAreaFraction].Maximum <= .3, "Visible inferred area has an independent limit");
+            Check(fixture.Limits[QualityMetric.TextureCharts].Maximum < 29216
+                && fixture.Limits[QualityMetric.TextureCoverageFraction].Minimum > .4517, "Atlas goals are fixed before the acceptance run");
+        });
+        tests.Run("Optional texture gates preserve historical cases and fail when requested evidence is missing", () =>
+        {
+            var fixture = json.Read<ReconstructionCase>(Path.Combine(AppContext.BaseDirectory, "Fixtures", "reconstruction", "can-lolo.json"));
+            var measurements = fixture.Limits.ToDictionary(entry => entry.Key, entry => entry.Value.Minimum);
+            Check(QualityGate.Evaluate(measurements, fixture.Limits).All(check => check.Passed), "Historic limits require only their original measurements");
+            fixture.Limits.Add(QualityMetric.TextureCoverageFraction, new MetricBounds(.5, 1));
+            Check(QualityGate.Evaluate(measurements, fixture.Limits).Single(check => check.Metric == QualityMetric.TextureCoverageFraction).Actual == null,
+                "Missing optional evidence fails once a case explicitly requires it");
+            measurements[QualityMetric.TextureCoverageFraction] = .6;
+            Check(QualityGate.Evaluate(measurements, fixture.Limits).All(check => check.Passed), "The requested texture measurement satisfies its own gate");
+            fixture.Limits[QualityMetric.TextureCoverageFraction] = new MetricBounds(double.NaN, 1);
+            Expect<InvalidDataException>(() => QualityGate.Validate(fixture.Limits));
+        });
         tests.Run("New processing defaults retain the reviewed reconstruction quality settings", () =>
         {
             string[] fields = ["depthSuppressSky", "textureSuppressSky", "optimiseVegetation", "recoverCliffDepth",
@@ -140,6 +178,94 @@ public sealed class ReconstructionValidationTests
             Expect<InvalidDataException>(() => ValidationPaths.ContainedPath(root, Path.GetFullPath("outside.jpg")));
             Check(ValidationPaths.ContainedPath(root, "photos/original.jpg").StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal), "Nested originals stay inside their dataset");
         });
+    }
+
+    private void PinnedProjectInputs()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "echo-pinned-validation-" + Guid.NewGuid().ToString("N"));
+        var source = stores.Open(Path.Combine(root, "dataset"));
+        source.Init("Pinned inputs");
+        try
+        {
+            var photos = new List<Photo>();
+            for (var index = 0; index < 4; index++)
+            {
+                var sourcePath = $"sources/input-{index}.jpg";
+                var previewPath = $"previews/input-{index}.jpg";
+                files.AtomicBytes(source.PathFor(sourcePath), [(byte)index, 10, 20, 30]);
+                files.AtomicBytes(source.PathFor(previewPath), [(byte)index, 11, 21]);
+                photos.Add(new Photo
+                {
+                    Id = "kept-id-" + index,
+                    Name = "Capture " + index,
+                    Source = sourcePath,
+                    Preview = previewPath,
+                    Hash = files.Hash(new { original = index }),
+                    SourceHash = files.HashFile(source.PathFor(sourcePath)),
+                    FocalPixels = 1000 + index,
+                    Camera = "Pinned camera",
+                    Gps = new GeoPosition { Latitude = -34, Longitude = 150 + index * .001 },
+                    Metadata = new Dictionary<string, JsonElement> { ["cameraSetting"] = JsonSerializer.SerializeToElement(index) }
+                });
+            }
+
+            source.Edit(project =>
+            {
+                project.Images = photos;
+                project.Catalog.Artifacts[0].Settings = new Settings { DepthWidth = 4096 };
+            });
+            files.AtomicBytes(source.PathFor("artifacts/mesh/stale/sentinel"), [1]);
+            files.AtomicBytes(source.PathFor("runs/stale/sentinel"), [2]);
+            var snapshotHash = files.HashFile(source.PathFor("project.bin"));
+            var fixture = new ReconstructionCase
+            {
+                Name = "pinned-test",
+                Dataset = "dataset",
+                ProjectSnapshotSha256 = snapshotHash,
+                PhotoHashes = photos.Take(3).Select(photo => photo.Hash).Reverse().ToList(),
+                Settings = new Settings { DepthWidth = 1024 },
+                Limits = [],
+                BaselineDescription = "Test fixture"
+            };
+            var destination = Path.Combine(root, "fresh");
+            var prepared = inputs.Prepare(fixture, root, destination, default);
+            var project = prepared.Load();
+            Check(project.Images.Select(photo => photo.Id).SequenceEqual(photos.Take(3).Select(photo => photo.Id)),
+                "Source ordering and stable IDs survive a differently ordered selection list");
+            Check(project.Images.All(photo => photo.Camera == "Pinned camera" && photo.Metadata.ContainsKey("cameraSetting")),
+                "Camera metadata survives without reimporting or decoding photographs");
+            Check(project.Images[1].FocalPixels == 1001 && project.Images[1].Gps!.Latitude == -34, "Camera calibration and GPS remain pinned");
+            Check(project.Settings.DepthWidth == 1024 && project.Catalog.Artifacts[0].Settings!.DepthWidth == 4096,
+                "Fixture processing settings are applied without rewriting the copied catalogue");
+            Check(!Directory.Exists(prepared.PathFor("artifacts")) && !Directory.Exists(prepared.PathFor("runs")),
+                "Saved checkpoints and runs never enter a fresh validation project");
+            Check(!File.Exists(prepared.PathFor(photos[3].Source)) && !File.Exists(prepared.PathFor(photos[3].Preview)), "Unselected photographs are not copied");
+            foreach (var photo in project.Images)
+            {
+                Check(files.HashFile(prepared.PathFor(photo.Source)) == photo.SourceHash, "Prepared photograph bytes match the pinned source hash");
+                Check(files.HashFile(prepared.PathFor(photo.Preview)) == files.HashFile(source.PathFor(photo.Preview)), "The matching preview is retained");
+            }
+
+            Check(files.HashFile(source.PathFor("project.bin")) == snapshotHash,
+                "Preparing validation leaves the source snapshot unchanged");
+            Expect<IOException>(() => inputs.Prepare(fixture, root, destination, default));
+            fixture.ProjectSnapshotSha256 = new string('0', 64);
+            Expect<InvalidDataException>(() => inputs.Prepare(fixture, root, Path.Combine(root, "changed-snapshot"), default));
+            fixture.ProjectSnapshotSha256 = snapshotHash;
+            File.WriteAllBytes(source.PathFor("project.import.bin"), [1]);
+            Expect<InvalidDataException>(() => inputs.Prepare(fixture, root, Path.Combine(root, "journal"), default));
+            File.Delete(source.PathFor("project.import.bin"));
+            File.WriteAllBytes(source.PathFor(photos[0].Source), [99]);
+            var corrupted = Path.Combine(root, "corrupted");
+            Expect<InvalidDataException>(() => inputs.Prepare(fixture, root, corrupted, default));
+            Check(!Directory.Exists(Path.Combine(corrupted, "model.echo")), "A rejected preparation removes its incomplete destination only");
+            Check(files.HashFile(source.PathFor("project.bin")) == snapshotHash, "Rejected input preparation never edits the source snapshot");
+            Expect<OperationCanceledException>(() => inputs.Prepare(fixture, root, Path.Combine(root, "cancelled"), new CancellationToken(true)));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     private Surface Tetrahedron() => new()
