@@ -175,6 +175,7 @@ public sealed class VisualReconstructor : IVisualReconstructor
             registrationPass++;
             reporting.Report(new OperationProgress("Register visual cameras", $"Registration pass {registrationPass} · {registered.Count:N0}/{photos.Count:N0} cameras placed"));
             var registrationPoints = VisualRegistrationLandmarks.Build(scene, photos, pairs, cancellation);
+            var registrationIndex = new CameraRegistrationIndex(pairs, registrationPoints, cancellation);
             var candidates = photos.Values.Where(photo => !registered.Contains(photo.Id)).ToArray();
             var poses = new CameraPose?[candidates.Length];
             var options = new ParallelOptions
@@ -186,7 +187,7 @@ public sealed class VisualReconstructor : IVisualReconstructor
             // so worker scheduling cannot change the next triangulation pass.
             Parallel.For(0, candidates.Length, options, index =>
             {
-                poses[index] = CameraRegistrar.Register(candidates[index], pairs, registrationPoints, new Random(93), cancellation);
+                poses[index] = CameraRegistrar.Register(candidates[index], registrationIndex, new Random(93), cancellation);
             });
 
             var added = false;

@@ -77,7 +77,7 @@ public sealed class AlignmentStage : IPipelineStage
 
         var initial = context.Build("alignment-initial", new Dictionary<string, object?>
         {
-            ["algorithmVersion"] = 13,
+            ["algorithmVersion"] = 14,
             ["bundleSolver"] = bundleAdjuster.SolverImplementation,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Alignment),
@@ -92,7 +92,7 @@ public sealed class AlignmentStage : IPipelineStage
             progress.Begin(AlignmentPhase.SaveInitial, "Saving initial cameras and sparse points…");
             fileOperations.AtomicData(Path.Combine(directory, "scene.json"), scene);
             WriteSparsePoints(directory, scene);
-        }, algorithmVersion: "echo-alignment-initial13-accelerate1", sources: pairUnits);
+        }, algorithmVersion: "echo-alignment-initial14-registration-qr1", sources: pairUnits);
 
         var recoveryUnits = project.Settings.GuidedAlignmentPass ? RecoverPairs(context, pairUnits, loadedPairs, LoadPair, progress) : [];
         var hasSurveyPoints = project.Hints.Any(hint => hint.Enabled && hint.Type is "ground-control" or "survey-check");

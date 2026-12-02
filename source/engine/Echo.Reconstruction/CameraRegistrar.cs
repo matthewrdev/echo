@@ -9,7 +9,7 @@ public static class CameraRegistrar
     public static CameraPose? Register(Photo photo, List<ImagePair> pairs, IEnumerable<CloudPoint> points,
         Random random, CancellationToken cancellation = default)
     {
-        return Register(photo, CollectObservations(photo.Id, pairs, points, cancellation), random, cancellation);
+        return Register(photo, new CameraRegistrationIndex(pairs, points, cancellation), random, cancellation);
     }
 
     public static CameraPose? FitPlanar(Photo photo, IReadOnlyList<CameraControlPoint> controls)
@@ -22,49 +22,9 @@ public static class CameraRegistrar
         return observations.Length >= 4 ? PlanarPoseEstimator.Fit(photo, observations) : null;
     }
 
-    private static List<Observation> CollectObservations(string imageId, List<ImagePair> pairs, IEnumerable<CloudPoint> points, CancellationToken cancellation)
+    internal static CameraPose? Register(Photo photo, CameraRegistrationIndex index, Random random, CancellationToken cancellation)
     {
-        var lookup = new Dictionary<string, double[]>();
-        string Key(string image, double[] pixel) => $"{image}:{Math.Round(pixel[0], 1)}:{Math.Round(pixel[1], 1)}";
-        foreach (var point in points)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            lookup.TryAdd(Key(point.ImageA, point.PixelA), point.Position);
-            lookup.TryAdd(Key(point.ImageB, point.PixelB), point.Position);
-        }
-
-        var result = new Dictionary<string, Observation>();
-        foreach (var pair in pairs)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            if (pair.A != imageId && pair.B != imageId)
-            {
-                continue;
-            }
-
-            foreach (var match in pair.Matches)
-            {
-                var ownA = pair.A == imageId;
-                var own = ownA ? match.A : match.B;
-                var other = ownA ? match.B : match.A;
-                if (lookup.TryGetValue(Key(ownA ? pair.B : pair.A, other), out var point))
-                {
-                    result.TryAdd(Key(imageId, own), new Observation
-                    {
-                        Pixel = own,
-                        Point = point
-                    });
-                }
-            }
-        }
-
-        var observations = new List<Observation>(result.Count);
-        foreach (var observation in result.Values)
-        {
-            observations.Add(observation);
-        }
-
-        return observations;
+        return Register(photo, index.Collect(photo.Id, cancellation), random, cancellation);
     }
 
     private static CameraPose? Register(Photo photo, List<Observation> observations, Random random, CancellationToken cancellation)
@@ -79,6 +39,8 @@ public static class CameraRegistrar
         var inliers = new List<Observation>(observations.Count);
         var sample = new Observation[6];
         var indices = Enumerable.Range(0, observations.Count).ToArray();
+        var generalWorkspace = new CameraNullspaceWorkspace(12);
+        var planarWorkspace = new CameraNullspaceWorkspace(9);
         var maximumIterations = 8192;
         for (var iteration = 0; iteration < maximumIterations; iteration++)
         {
@@ -92,8 +54,10 @@ public static class CameraRegistrar
                 sample[slot] = observations[indices[slot]];
             }
 
-            foreach (var pose in new[] { FitPose(photo, sample), PlanarPoseEstimator.Fit(photo, sample) })
+            for (var candidate = 0; candidate < 2; candidate++)
             {
+                var pose = candidate == 0 ? FitPose(photo, sample, generalWorkspace)
+                    : PlanarPoseEstimator.Fit(photo, sample, planarWorkspace);
                 if (pose == null)
                 {
                     continue;
@@ -130,11 +94,11 @@ public static class CameraRegistrar
         }
 
         return best?.Source == "visual planar registration"
-            ? PlanarPoseEstimator.Fit(photo, bestInliers) ?? best
-            : FitPose(photo, bestInliers) ?? best;
+            ? PlanarPoseEstimator.Fit(photo, bestInliers, planarWorkspace) ?? best
+            : FitPose(photo, bestInliers, generalWorkspace) ?? best;
     }
 
-    private static CameraPose? FitPose(Photo photo, IReadOnlyList<Observation> observations)
+    internal static CameraPose? FitPose(Photo photo, IReadOnlyList<Observation> observations, CameraNullspaceWorkspace workspace)
     {
         var mean = new V3();
         foreach (var observation in observations)
@@ -155,7 +119,8 @@ public static class CameraRegistrar
             return null;
         }
 
-        var design = DenseMatrix.Create(observations.Count * 2, 12, 0);
+        workspace.Reset(observations.Count);
+        Span<double> equation = stackalloc double[12];
         Span<double> x = stackalloc double[4];
         x[3] = 1;
         for (var i = 0; i < observations.Count; i++)
@@ -165,16 +130,25 @@ public static class CameraRegistrar
             x[0] = p.X;
             x[1] = p.Y;
             x[2] = p.Z;
+            equation.Clear();
             for (var j = 0; j < 4; j++)
             {
-                design[2 * i, j] = x[j];
-                design[2 * i, 8 + j] = -ray.X * x[j];
-                design[2 * i + 1, 4 + j] = x[j];
-                design[2 * i + 1, 8 + j] = -ray.Y * x[j];
+                equation[j] = x[j];
+                equation[8 + j] = -ray.X * x[j];
             }
+
+            workspace.AddEquation(equation);
+            equation.Clear();
+            for (var j = 0; j < 4; j++)
+            {
+                equation[4 + j] = x[j];
+                equation[8 + j] = -ray.Y * x[j];
+            }
+
+            workspace.AddEquation(equation);
         }
 
-        var vector = design.Svd(true).VT.Row(11);
+        var vector = workspace.Solve();
         var pmat = DenseMatrix.Create(3, 4, (r, c) => vector[r * 4 + c]);
         var rot = pmat.SubMatrix(0, 3, 0, 3);
         if (rot.Determinant() < 0)

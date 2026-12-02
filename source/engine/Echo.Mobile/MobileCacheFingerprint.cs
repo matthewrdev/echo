@@ -19,7 +19,7 @@ public static class MobileCacheFingerprint
 
     public static string Alignment(MobileProcessingSettings settings)
     {
-        return Hash(FormattableString.Invariant($"alignment-7:{settings.LocalReconstruction}:{settings.BundleIterations}:{settings.PairWindow}:{settings.MatchAllPairs}:{settings.MatchRatioThreshold:R}:{settings.MatchDistanceThreshold:R}"));
+        return Hash(FormattableString.Invariant($"alignment-8:{settings.LocalReconstruction}:{settings.BundleIterations}:{settings.PairWindow}:{settings.MatchAllPairs}:{settings.MatchRatioThreshold:R}:{settings.MatchDistanceThreshold:R}"));
     }
 
     public static string Photo(MobilePhotoInput photo, string featureKey)

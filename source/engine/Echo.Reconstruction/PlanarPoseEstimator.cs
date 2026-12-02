@@ -8,6 +8,11 @@ internal static class PlanarPoseEstimator
 {
     public static CameraPose? Fit(Photo photo, IReadOnlyList<Observation> observations)
     {
+        return Fit(photo, observations, new CameraNullspaceWorkspace(9));
+    }
+
+    public static CameraPose? Fit(Photo photo, IReadOnlyList<Observation> observations, CameraNullspaceWorkspace workspace)
+    {
         // Coplanar 3D points make the general DLT camera system rank deficient.
         // Estimate a calibrated homography in the fitted plane's coordinates,
         // then recover an orthonormal camera rotation and translation.
@@ -19,14 +24,18 @@ internal static class PlanarPoseEstimator
 
         mean /= observations.Count;
         var covariance = DenseMatrix.Create(3, 3, 0);
+        Span<double> coordinates = stackalloc double[3];
         foreach (var observation in observations)
         {
-            var d = (new V3(observation.Point) - mean).Array;
+            var delta = new V3(observation.Point) - mean;
+            coordinates[0] = delta.X;
+            coordinates[1] = delta.Y;
+            coordinates[2] = delta.Z;
             for (var i = 0; i < 3; i++)
             {
                 for (var j = 0; j < 3; j++)
                 {
-                    covariance[i, j] += d[i] * d[j];
+                    covariance[i, j] += coordinates[i] * coordinates[j];
                 }
             }
         }
@@ -41,24 +50,36 @@ internal static class PlanarPoseEstimator
         var second = new V3(plane.U.Column(1).ToArray());
         var normal = first.Cross(second);
         var basis = DenseMatrix.OfColumnArrays(first.Array, second.Array, normal.Array);
-        var design = DenseMatrix.Create(observations.Count * 2, 9, 0);
+        workspace.Reset(observations.Count);
+        Span<double> equation = stackalloc double[9];
         for (var i = 0; i < observations.Count; i++)
         {
             var d = new V3(observations[i].Point) - mean;
             var u = d.Dot(first);
             var v = d.Dot(second);
             var ray = CameraGeometry.Ray(photo, observations[i].Pixel);
-            double[] p = [u, v, 1];
+            coordinates[0] = u;
+            coordinates[1] = v;
+            coordinates[2] = 1;
+            equation.Clear();
             for (var j = 0; j < 3; j++)
             {
-                design[i * 2, j] = p[j];
-                design[i * 2, j + 6] = -ray.X * p[j];
-                design[i * 2 + 1, j + 3] = p[j];
-                design[i * 2 + 1, j + 6] = -ray.Y * p[j];
+                equation[j] = coordinates[j];
+                equation[j + 6] = -ray.X * coordinates[j];
             }
+
+            workspace.AddEquation(equation);
+            equation.Clear();
+            for (var j = 0; j < 3; j++)
+            {
+                equation[j + 3] = coordinates[j];
+                equation[j + 6] = -ray.Y * coordinates[j];
+            }
+
+            workspace.AddEquation(equation);
         }
 
-        var vector = design.Svd(true).VT.Row(8);
+        var vector = workspace.Solve();
         var h = DenseMatrix.Create(3, 3, (r, c) => vector[r * 3 + c]);
         var magnitude = (h.Column(0).L2Norm() + h.Column(1).L2Norm()) * .5;
         if (magnitude < 1e-10)

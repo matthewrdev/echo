@@ -264,6 +264,7 @@ public sealed class Reconstructor : IReconstructor
         for (var pass = 0; pass < 3; pass++)
         {
             reporting.Report(new OperationProgress("Register cameras", $"Registration pass {pass + 1} of 3 · {registered.Count:N0}/{images.Count:N0} cameras placed"));
+            var registrationIndex = new CameraRegistrationIndex(pairs, result.Points, cancellation);
             var added = false;
             foreach (var image in images.Values)
             {
@@ -273,7 +274,7 @@ public sealed class Reconstructor : IReconstructor
                 }
 
                 cancellation.ThrowIfCancellationRequested();
-                var pose = CameraRegistrar.Register(image, pairs, result.Points, new Random(93), cancellation);
+                var pose = CameraRegistrar.Register(image, registrationIndex, new Random(93), cancellation);
                 if (pose == null)
                 {
                     continue;

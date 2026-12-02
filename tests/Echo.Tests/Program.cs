@@ -105,6 +105,16 @@ if (args.Contains("--texture-charts", StringComparer.Ordinal))
     return chartTests.Finish();
 }
 
+if (args.Contains("--alignment-performance", StringComparer.Ordinal))
+{
+    var alignmentTests = new TestSuite();
+    provider.GetRequiredService<CameraRegistrationTests>().Run(alignmentTests);
+    provider.GetRequiredService<EpipolarReductionTests>().Run(alignmentTests);
+    provider.GetRequiredService<BundleLinearSolverTests>().Run(alignmentTests);
+    provider.GetRequiredService<ProgressivePreviewTests>().Run(alignmentTests);
+    return alignmentTests.Finish();
+}
+
 if (args.Contains("--alignment-verification", StringComparer.Ordinal))
 {
     var verificationTests = new TestSuite();
@@ -161,6 +171,7 @@ if (args.Contains("--project-catalog", StringComparer.Ordinal))
     return scaleTests.Finish();
 }
 
+provider.GetRequiredService<CameraRegistrationTests>().Run(scaleTests);
 provider.GetRequiredService<EpipolarReductionTests>().Run(scaleTests);
 provider.GetRequiredService<BundleLinearSolverTests>().Run(scaleTests);
 if (args.Contains("--bundle-solver", StringComparer.Ordinal))

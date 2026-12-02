@@ -596,14 +596,15 @@ public sealed class BundleAdjuster : IBundleAdjuster
                         Camera = b,
                         Pixel = match.B
                     },
-                    Score = match.Manual ? -1 : match.Score
+                    Score = match.Manual ? -1 : match.Score,
+                    Ordinal = links.Count
                 });
             }
         }
 
         var nodes = new List<Observation>();
         var parents = new List<int>();
-        var sets = new List<HashSet<int>>();
+        var sets = new List<HashSet<int>?>();
         var lookup = new Dictionary<ObservationKey, int>();
         int Add(Observation observation)
         {
@@ -616,7 +617,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             index = nodes.Count;
             nodes.Add(observation);
             parents.Add(index);
-            sets.Add([observation.Camera]);
+            sets.Add(null);
             lookup[key] = index;
             return index;
         }
@@ -632,16 +633,27 @@ public sealed class BundleAdjuster : IBundleAdjuster
             return i;
         }
 
-        foreach (var link in links.OrderBy(l => l.Score))
+        // The ordinal preserves the original stable OrderBy tie behavior.
+        links.Sort((left, right) =>
+        {
+            var score = left.Score.CompareTo(right.Score);
+            return score != 0 ? score : left.Ordinal.CompareTo(right.Ordinal);
+        });
+        foreach (var link in links)
         {
             var a = Root(Add(link.A));
             var b = Root(Add(link.B));
-            if (a == b || sets[a].Overlaps(sets[b]))
+            var firstSet = sets[a];
+            var secondSet = sets[b];
+            var overlaps = firstSet == null
+                ? secondSet?.Contains(nodes[a].Camera) ?? nodes[a].Camera == nodes[b].Camera
+                : secondSet == null ? firstSet.Contains(nodes[b].Camera) : firstSet.Overlaps(secondSet);
+            if (a == b || overlaps)
             {
                 continue;
             }
 
-            if (sets[a].Count < sets[b].Count)
+            if ((sets[a]?.Count ?? 1) < (sets[b]?.Count ?? 1))
             {
                 var swap = a;
                 a = b;
@@ -649,10 +661,25 @@ public sealed class BundleAdjuster : IBundleAdjuster
             }
 
             parents[b] = a;
-            sets[a].UnionWith(sets[b]);
+            var combined = sets[a] ??= [nodes[a].Camera];
+            if (sets[b] is { } merged)
+            {
+                combined.UnionWith(merged);
+            }
+            else
+            {
+                combined.Add(nodes[b].Camera);
+            }
+
+            sets[b] = null;
         }
 
         var tracks = new List<Track>();
+        Span<double> h = stackalloc double[9];
+        Span<double> rhs = stackalloc double[3];
+        Span<double> inverse = stackalloc double[9];
+        Span<double> position = stackalloc double[3];
+        Span<double> ray = stackalloc double[3];
         foreach (var group in Enumerable.Range(0, nodes.Count).GroupBy(Root))
         {
             var observations = group.Select(i => nodes[i]).ToList();
@@ -661,12 +688,15 @@ public sealed class BundleAdjuster : IBundleAdjuster
                 continue;
             }
 
-            var h = new double[9];
-            var rhs = new double[3];
+            h.Clear();
+            rhs.Clear();
             foreach (var o in observations)
             {
                 var camera = cameras[o.Camera];
-                var ray = CameraGeometry.Rotate(camera.Rotation, CameraGeometry.Ray(photos[o.Camera], o.Pixel, camera)).Unit.Array;
+                var direction = CameraGeometry.Rotate(camera.Rotation, CameraGeometry.Ray(photos[o.Camera], o.Pixel, camera)).Unit;
+                ray[0] = direction.X;
+                ray[1] = direction.Y;
+                ray[2] = direction.Z;
                 for (var i = 0; i < 3; i++)
                 {
                     for (var j = 0; j < 3; j++)
@@ -681,14 +711,17 @@ public sealed class BundleAdjuster : IBundleAdjuster
             V3 point;
             try
             {
-                point = new V3(Multiply(Inverse3(h), rhs));
+                Inverse3(h, inverse);
+                Multiply(inverse, rhs, position);
+                point = new V3(position[0], position[1], position[2]);
             }
             catch (EchoException)
             {
                 continue;
             }
 
-            if (!point.Array.All(double.IsFinite))
+            var finite = double.IsFinite(point.X) && double.IsFinite(point.Y) && double.IsFinite(point.Z);
+            if (!finite)
             {
                 continue;
             }
@@ -827,15 +860,6 @@ public sealed class BundleAdjuster : IBundleAdjuster
         {
             result[row] = matrix[row * 3] * vector[0] + matrix[row * 3 + 1] * vector[1] + matrix[row * 3 + 2] * vector[2];
         }
-    }
-
-    private double[] Multiply(double[] matrix, double[] vector) => [matrix[0] * vector[0] + matrix[1] * vector[1] + matrix[2] * vector[2], matrix[3] * vector[0] + matrix[4] * vector[1] + matrix[5] * vector[2], matrix[6] * vector[0] + matrix[7] * vector[1] + matrix[8] * vector[2]];
-
-    private double[] Inverse3(double[] matrix)
-    {
-        var inverse = new double[9];
-        Inverse3(matrix, inverse);
-        return inverse;
     }
 
     private void Inverse3(ReadOnlySpan<double> matrix, Span<double> inverse)
