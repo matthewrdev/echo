@@ -8,5 +8,5 @@ public interface IVisualReconstructor
         CancellationToken cancellation, Action<OperationProgress>? progress = null);
 
     ReconstructionScene? TryAlignVerified(ProjectData project, List<ImagePair> pairs,
-        CancellationToken cancellation, Action<ReconstructionScene>? checkpoint = null, Action<OperationProgress>? progress = null);
+        CancellationToken cancellation, Action<ReconstructionScene>? checkpoint = null, Action<OperationProgress>? progress = null, Func<bool>? previewRequested = null);
 }

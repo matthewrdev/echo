@@ -10,7 +10,7 @@ internal static class SparseTriangulator
     public static void Build(ReconstructionScene scene,
         Dictionary<string, Photo> images,
         List<ImagePair> pairs,
-        CancellationToken cancellation, ComputeBackend backend, Action<ReconstructionScene>? checkpoint, IComputeService? compute, IPerformanceTrace? trace, Action<OperationProgress>? progress = null)
+        CancellationToken cancellation, ComputeBackend backend, Action<ReconstructionScene>? checkpoint, IComputeService? compute, IPerformanceTrace? trace, Action<OperationProgress>? progress = null, Func<bool>? previewRequested = null)
     {
         var reporting = new ReconstructionProgress(progress, trace);
         reporting.Report(new OperationProgress("Triangulation", "Constructing sparse points", 0, pairs.Count, "image pairs"));
@@ -51,7 +51,10 @@ internal static class SparseTriangulator
                 }
             }
 
-            checkpoint?.Invoke(scene);
+            if (checkpoint != null && (previewRequested?.Invoke() ?? true))
+            {
+                checkpoint(scene);
+            }
             reporting.Report(new OperationProgress("Triangulation", "Constructing sparse points", completed, pairs.Count, "image pairs"));
         }
 

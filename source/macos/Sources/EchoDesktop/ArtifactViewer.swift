@@ -16,7 +16,8 @@ struct ArtifactViewer: View {
         let stage = workspace.selectedStage.rawValue
         let matching = stage == "features" ? workspace.displayedRun?.artifacts["matching"] ?? "" : ""
         var previewVersion = ""
-        if [.features, .matching, .depth].contains(workspace.selectedStage), let run = workspace.displayedRun,
+        if workspace.livePreviewsEnabled, [.features, .matching, .depth].contains(workspace.selectedStage),
+            let run = workspace.displayedRun,
             run.artifacts[stage] == nil, let path = run.artifacts[stage + "Preview"]
         {
             let file = URL(fileURLWithPath: workspace.root).appendingPathComponent(path).appendingPathComponent(
@@ -24,7 +25,8 @@ struct ArtifactViewer: View {
             let version = ArtifactFileVersion(file: file)
             previewVersion = "\(version.modified?.timeIntervalSince1970 ?? 0)/\(version.size ?? 0)/\(run.status)"
         }
-        if [.alignment, .cloud, .fusion].contains(workspace.selectedStage), let run = workspace.displayedRun,
+        if workspace.livePreviewsEnabled, [.alignment, .cloud, .fusion].contains(workspace.selectedStage),
+            let run = workspace.displayedRun,
             run.artifacts[stage] == nil, let path = run.artifacts[stage + "Preview"]
         {
             let folder = URL(fileURLWithPath: workspace.root).appendingPathComponent(path)
@@ -33,12 +35,15 @@ struct ArtifactViewer: View {
             previewVersion = "\(version.modified?.timeIntervalSince1970 ?? 0)/\(version.size ?? 0)/\(run.status)"
         }
         return matching + workspace.root + (workspace.displayedRun?.id ?? "") + stage
-            + (workspace.displayedRun?.artifacts[stage] ?? workspace.displayedRun?.artifacts[stage + "Preview"]
-                ?? "") + previewVersion
+            + (workspace.displayedRun?.artifacts[stage]
+                ?? (workspace.livePreviewsEnabled
+                    ? workspace.displayedRun?.artifacts[stage + "Preview"] ?? "" : "paused"))
+            + previewVersion
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            LivePreviewControls(workspace: workspace)
             if showsToolbar {
                 HStack {
                     if workspace.selectedStage == .cloud {

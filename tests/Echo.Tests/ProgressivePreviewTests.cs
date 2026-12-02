@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text;
 using Echo.Fusion;
+using Echo.DenseCloud;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Alignment;
@@ -33,6 +34,61 @@ public sealed class ProgressivePreviewTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Cloud demand is checked before creating a preview report and can resume", () =>
+        {
+            var wanted = false;
+            var reports = 0;
+            var published = 0;
+            var progress = new CloudBuildProgress(1, 1, null, _ => published++, cloud =>
+            {
+                reports++;
+                return new DenseCloudReport { RetainedSamples = cloud.Samples.Count };
+            }, () => wanted);
+            var cloud = new DenseCloudData();
+            cloud.Samples.Add(new DenseSample());
+            progress.Advance("image", 0, 1, true, cloud);
+            Check(reports == 0 && published == 0, "Disabled cloud previews must not materialize reports");
+            wanted = true;
+            progress.Advance("image", 0, 0, true, cloud);
+            Check(reports == 1 && published == 1 && cloud.Samples.Count == 1, "Live preview demand can resume without changing cloud data");
+        });
+        tests.Run("Project preview control suppresses snapshots and image journals without changing headless mode", () =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), "echo-preview-control-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = stores.Open(path);
+                store.Init();
+                var marker = store.PathFor("work/live-previews.paused");
+                Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
+                File.WriteAllText(marker, "");
+                var run = new RunData { Id = Guid.NewGuid().ToString("N"), Snapshot = store.Load() };
+                using (var context = contexts.Create(store, run, default, null))
+                {
+                    var publisher = new RunPreviewPublisher(context, files, RunPreviewStage.Alignment);
+                    Check(!publisher.IsDue, "Paused live snapshots must not be requested");
+                    publisher.PublishAlignment(new AlignmentPreview { Scene = new ReconstructionScene() }, alignmentPreviews);
+                    using var images = new ImagePreviewJournal(context, "depth");
+                    images.Publish("image", "artifacts/depth-image/test", false);
+                    Check(run.Artifacts.Count == 0 && !Directory.Exists(store.PathFor($"runs/{run.Id}/previews")),
+                        "Disabled previews must not create artifacts or preview files");
+                    File.Delete(marker);
+                    Check(SpinWait.SpinUntil(() => publisher.IsDue, TimeSpan.FromSeconds(2)), "Running work must observe re-enabled previews");
+                    publisher.PublishAlignment(new AlignmentPreview { Scene = new ReconstructionScene() }, alignmentPreviews);
+                    Check(run.Artifacts.ContainsKey("alignmentPreview"), "Re-enabled preview must publish");
+                }
+
+                using var headless = contexts.Create(store, run, default, null, headless: true);
+                Check(!headless.LivePreviewsEnabled, "Desktop controls cannot enable headless previews");
+            }
+            finally
+            {
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, true);
+                }
+            }
+        });
         tests.Run("Sparse previews sample the whole scene without changing reconstruction", () =>
         {
             var scene = new ReconstructionScene

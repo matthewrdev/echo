@@ -21,7 +21,7 @@ public sealed class DepthFusion : IDepthFusion
         IReadOnlyList<DepthMap> maps,
         DenseCloudData cloud,
         FusionResourcePlan resources,
-        CancellationToken cancellation, Action<string>? progress = null, WorkBuffers? work = null, IFusionChunkStore? chunks = null, Action<OperationProgress>? operationProgress = null, Action<FusionPreview>? preview = null, IFusionGridStore? grids = null)
+        CancellationToken cancellation, Action<string>? progress = null, WorkBuffers? work = null, IFusionChunkStore? chunks = null, Action<OperationProgress>? operationProgress = null, Action<FusionPreview>? preview = null, IFusionGridStore? grids = null, Func<bool>? previewRequested = null)
     {
         var photos = new Dictionary<string, Photo>(project.Images.Count, StringComparer.Ordinal);
         var cameras = new Dictionary<string, CameraPose>(scene.Cameras.Count, StringComparer.Ordinal);
@@ -130,9 +130,10 @@ public sealed class DepthFusion : IDepthFusion
             }
 
             appender.Append(completed);
-            if (preview != null && Environment.TickCount64 - lastPreview >= 3000)
+            var previewDue = preview != null && Environment.TickCount64 - lastPreview >= 3000;
+            if (previewDue && (previewRequested?.Invoke() ?? true))
             {
-                preview(previewSamples!.Snapshot(result));
+                preview!(previewSamples!.Snapshot(result));
                 lastPreview = Environment.TickCount64;
             }
 

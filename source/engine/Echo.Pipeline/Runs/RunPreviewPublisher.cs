@@ -22,7 +22,7 @@ public sealed class RunPreviewPublisher
         this.stage = stage.ToString().ToLowerInvariant();
     }
 
-    public bool IsDue => lastPublished == 0 || Environment.TickCount64 - lastPublished >= publishInterval;
+    public bool IsDue => context.LivePreviewsEnabled && (lastPublished == 0 || Environment.TickCount64 - lastPublished >= publishInterval);
 
     public void PublishFusion(FusionPreview preview)
     {
@@ -50,6 +50,10 @@ public sealed class RunPreviewPublisher
     private void PublishCore(Action<string> write)
     {
         context.Cancellation.ThrowIfCancellationRequested();
+        if (!context.LivePreviewsEnabled)
+        {
+            return;
+        }
         var started = Environment.TickCount64;
         var path = $"runs/{context.Run.Id}/previews/{stage}";
         write(context.Store.PathFor(path));

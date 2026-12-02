@@ -33,6 +33,8 @@ public sealed class RunContext : IDisposable
     private BulkDataSession? data;
     private string? scratchDirectory;
     private long lastResourceReport;
+    private long lastPreviewControlCheck = long.MinValue;
+    private bool livePreviewsEnabled = true;
     private long lastProgressSave = long.MinValue;
     private long lastEventFlush = long.MinValue;
     private bool eventsPending;
@@ -94,6 +96,26 @@ public sealed class RunContext : IDisposable
         if (events != null)
         {
             sequence = eventReader.ReadLast(events)?.Sequence ?? 0;
+        }
+    }
+
+    public bool LivePreviewsEnabled
+    {
+        get
+        {
+            if (Headless)
+            {
+                return false;
+            }
+
+            var now = Environment.TickCount64;
+            if (lastPreviewControlCheck == long.MinValue || now - lastPreviewControlCheck >= 250)
+            {
+                livePreviewsEnabled = !File.Exists(Store.PathFor("work/live-previews.paused"));
+                lastPreviewControlCheck = now;
+            }
+
+            return livePreviewsEnabled;
         }
     }
 

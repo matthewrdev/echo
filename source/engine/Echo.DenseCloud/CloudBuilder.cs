@@ -36,7 +36,7 @@ public sealed class CloudBuilder : ICloudBuilder
         IReadOnlyList<DepthMap> maps,
         CancellationToken cancellation,
         Action<DenseCloudProgress>? progress = null,
-        Action<DenseCloudReport>? preview = null, IList<DenseSample>? samples = null)
+        Action<DenseCloudReport>? preview = null, IList<DenseSample>? samples = null, Func<bool>? previewRequested = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var photos = new Dictionary<string, Photo>(project.Images.Count, StringComparer.Ordinal);
@@ -77,7 +77,7 @@ public sealed class CloudBuilder : ICloudBuilder
         var batches = new CloudRowBatch[plan.Workers];
         var previewSamples = preview == null ? null : new CloudPreviewSampler();
         var status = new CloudBuildProgress(views.Length, totalRows, progress, preview,
-            cloud => previewSamples?.Report(cloud) ?? Report(cloud));
+            cloud => previewSamples?.Report(cloud) ?? Report(cloud), previewRequested);
         var options = new ParallelOptions { MaxDegreeOfParallelism = plan.Workers, CancellationToken = cancellation };
         try
         {

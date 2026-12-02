@@ -11,6 +11,7 @@ internal sealed class ImagePreviewJournal : IDisposable
     private readonly string path;
     private readonly ImagePreviewRecordCodec codec = new();
     private readonly Dictionary<string, string> units;
+    private readonly List<ImagePreviewRecord> pending = [];
     private BinaryJournal<ImagePreviewRecord>? journal;
     private long lastFlush = long.MinValue;
     private bool pendingDurability;
@@ -39,8 +40,24 @@ internal sealed class ImagePreviewJournal : IDisposable
                 return;
             }
 
+            pending.Add(new ImagePreviewRecord(imageId, artifact));
+            units[imageId] = artifact;
+        }
+
+        if (!context.LivePreviewsEnabled)
+        {
+            return;
+        }
+
+        if (pending.Count > 0)
+        {
             journal ??= new BinaryJournal<ImagePreviewRecord>(path, codec);
-            journal.Append(new ImagePreviewRecord(imageId, artifact), durable: false);
+            foreach (var record in pending)
+            {
+                journal.Append(record, durable: false);
+            }
+
+            pending.Clear();
             var now = Environment.TickCount64;
             if (lastFlush == long.MinValue || now - lastFlush >= 1000)
             {
@@ -54,8 +71,6 @@ internal sealed class ImagePreviewJournal : IDisposable
                 journal.Flush(durable: false);
                 pendingDurability = true;
             }
-
-            units[imageId] = artifact;
         }
 
         if (context.Run.Artifacts.GetValueOrDefault(key) != folder)

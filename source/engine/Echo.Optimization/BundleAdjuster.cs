@@ -22,7 +22,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
         IReadOnlyList<ImagePair> pairs,
         CancellationToken cancellation,
         Action<ReconstructionScene>? checkpoint = null, Action<OperationProgress>? progress = null,
-        IReadOnlySet<string>? groundControlIds = null)
+        IReadOnlySet<string>? groundControlIds = null, Func<bool>? previewRequested = null)
     {
         var reporting = new BundleProgress(progress, trace, project.Settings.BundleIterations);
         var cameras = scene.Cameras;
@@ -476,10 +476,11 @@ public sealed class BundleAdjuster : IBundleAdjuster
                 lambda = Math.Max(1e-7, lambda * .4);
                 report.AcceptedIterations++;
                 trace?.Measurement("Bundle accepted updates", 1, "iterations");
-                if (iteration % 5 == 4)
+                var previewDue = iteration % 5 == 4 && checkpoint != null;
+                if (previewDue && (previewRequested?.Invoke() ?? true))
                 {
                     UpdateScene(scene, tracks, photos);
-                    checkpoint?.Invoke(scene);
+                    checkpoint!(scene);
                 }
 
                 if (improvement < .000001 * Math.Max(1, cost))
@@ -527,7 +528,10 @@ public sealed class BundleAdjuster : IBundleAdjuster
         }
 
         UpdateScene(scene, tracks, photos);
-        checkpoint?.Invoke(scene);
+        if (checkpoint != null && (previewRequested?.Invoke() ?? true))
+        {
+            checkpoint(scene);
+        }
     }
 
     private List<BundleControlObservation> BuildControlObservations(ProjectData project, ReconstructionScene scene,

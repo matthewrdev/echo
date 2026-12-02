@@ -44,7 +44,7 @@ public sealed class DenseCloudStage : IPipelineStage
                     $"Dense cloud validation · {names[progress.ImageId]}",
                     $"Image {progress.ImageNumber:N0} of {progress.TotalImages:N0} · {progress.RetainedPoints:N0} points accepted",
                     progress.CompletedRows, progress.TotalRows, "rows")),
-                previews == null ? null : previews.PublishCloud, context.Work?.List(new DenseRecordCodec()));
+                previews == null ? null : previews.PublishCloud, context.Work?.List(new DenseRecordCodec()), () => previews?.IsDue == true);
 
             context.ReportProgress(Name, $"Saving {cloud.Samples.Count:N0} coloured points to the complete point cloud…");
             cloudBuilder.Write(Path.Combine(directory, "cloud.ply"), cloud);

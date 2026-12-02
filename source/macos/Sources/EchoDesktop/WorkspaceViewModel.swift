@@ -8,6 +8,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         return try await client.measureVolume(root: root, run: run.id, surface: surface)
     }
 
+    private let previewControl: LivePreviewControl
     private let client: ProjectClient
     private let clipboard: TextClipboard
     private let recentProjectStore: RecentProjectStore
@@ -41,7 +42,10 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     @Published private(set) var renamingProject = false
     @Published var showsTelemetry = false
     @Published var openingError: String?
-    @Published var root: String
+    @Published private(set) var livePreviewsEnabled = true
+    @Published var root: String {
+        didSet { livePreviewsEnabled = previewControl.isEnabled(root: root) }
+    }
     @Published var inspection: Inspection? {
         didSet {
             if let project = inspection?.project, project.id != oldValue?.project.id {
@@ -111,8 +115,10 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         client: ProjectClient, project: String, logReader: RunLogReader, eventFormatter: RunEventFormatter,
         recentProjectStore: RecentProjectStore, clipboard: TextClipboard, commandLog: CLICommandLog? = nil,
         projectThumbnails: ProjectThumbnailLoader? = nil,
-        fileDialogLocations: FileDialogLocations = FileDialogLocations(defaults: .standard)
+        fileDialogLocations: FileDialogLocations = FileDialogLocations(defaults: .standard),
+        previewControl: LivePreviewControl = LivePreviewControl(files: .default)
     ) {
+        self.previewControl = previewControl
         self.clipboard = clipboard
         self.recentProjectStore = recentProjectStore
         self.fileDialogLocations = fileDialogLocations
@@ -124,6 +130,16 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         self.commandLog = commandLog
         self.projectThumbnails = projectThumbnails
         root = project
+        livePreviewsEnabled = previewControl.isEnabled(root: project)
+    }
+
+    func setLivePreviewsEnabled(_ enabled: Bool) {
+        do {
+            try previewControl.setEnabled(enabled, root: root)
+            livePreviewsEnabled = enabled
+        } catch {
+            errorMessage = "Could not change live updates: \(error.localizedDescription)"
+        }
     }
 
     var projectCatalog: ProjectCatalog {

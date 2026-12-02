@@ -13,7 +13,7 @@ public interface ICloudBuilder
         IReadOnlyList<DepthMap> maps,
         CancellationToken cancellation,
         Action<DenseCloudProgress>? progress = null,
-        Action<DenseCloudReport>? preview = null, IList<DenseSample>? samples = null);
+        Action<DenseCloudReport>? preview = null, IList<DenseSample>? samples = null, Func<bool>? previewRequested = null);
     DenseCloudReport Report(DenseCloudData cloud);
     void Write(string path, DenseCloudData cloud);
     DenseCloudData Read(string path, DenseCloudReport report, BulkDataSession? session = null);

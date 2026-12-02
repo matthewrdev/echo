@@ -8,7 +8,7 @@ public interface IReconstructor
         List<ImagePair> pairs,
         CancellationToken cancellation,
         Action<ReconstructionScene>? checkpoint = null,
-        Action<OperationProgress>? progress = null);
+        Action<OperationProgress>? progress = null, Func<bool>? previewRequested = null);
 
     ReconstructionScene? TryReconcileOverlaps(ProjectData project, ReconstructionScene established,
         IReadOnlyList<ImagePair> pairs, CancellationToken cancellation, Action<OperationProgress>? progress = null);

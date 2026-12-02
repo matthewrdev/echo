@@ -96,7 +96,8 @@ public sealed class FusionIntegrationTests
             var resources = new FusionResourcePlan(25600000, 100000);
             var first = fusion.Fuse(fixture.Project, fixture.Scene, fixture.Maps, fixture.Cloud, resources, default, chunks: chunks, grids: chunks);
             var builds = chunks.Builds;
-            var resumed = fusion.Fuse(fixture.Project, fixture.Scene, fixture.Maps, fixture.Cloud, resources, default, chunks: chunks, grids: chunks);
+            var resumed = fusion.Fuse(fixture.Project, fixture.Scene, fixture.Maps, fixture.Cloud, resources, default, chunks: chunks, grids: chunks,
+                preview: _ => throw new InvalidOperationException("Disabled fusion preview was published"), previewRequested: () => false);
             Check(builds > 0 && chunks.Builds == builds && chunks.GridBuilds == 1, "Saved integration checkpoints were rebuilt");
             Check(resumed.Samples.SequenceEqual(first.Samples), "Resuming changed the integrated volume");
         });

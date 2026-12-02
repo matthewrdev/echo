@@ -95,7 +95,7 @@ public sealed class Reconstructor : IReconstructor
     public ReconstructionScene Align(ProjectData project,
         List<ImagePair> pairs,
         CancellationToken cancellation,
-        Action<ReconstructionScene>? checkpoint = null, Action<OperationProgress>? progress = null)
+        Action<ReconstructionScene>? checkpoint = null, Action<OperationProgress>? progress = null, Func<bool>? previewRequested = null)
     {
         var reporting = new ReconstructionProgress(progress, trace);
         var images = project.Images.Where(image => image.Enabled).ToDictionary(image => image.Id, StringComparer.Ordinal);
@@ -114,18 +114,21 @@ public sealed class Reconstructor : IReconstructor
             var nadir = TryAlignNadir(project, pairs, images, priors, cancellation, progress, reporting);
             if (nadir != null)
             {
-                checkpoint?.Invoke(nadir);
+                if (checkpoint != null && (previewRequested?.Invoke() ?? true))
+                {
+                    checkpoint(nadir);
+                }
                 return nadir;
             }
         }
 
-        var visual = visualReconstructor.TryAlignVerified(project, pairs, cancellation, checkpoint, progress);
+        var visual = visualReconstructor.TryAlignVerified(project, pairs, cancellation, checkpoint, progress, previewRequested);
         if (visual != null)
         {
             return visual;
         }
 
-        return AlignFromPriors(project, pairs, images, priors, cancellation, checkpoint, progress, reporting);
+        return AlignFromPriors(project, pairs, images, priors, cancellation, checkpoint, progress, reporting, previewRequested);
     }
 
     private int WorkerCount()
@@ -170,7 +173,7 @@ public sealed class Reconstructor : IReconstructor
 
     private ReconstructionScene AlignFromPriors(ProjectData project, List<ImagePair> pairs, Dictionary<string, Photo> images,
         Dictionary<string, CameraPrior> priors, CancellationToken cancellation, Action<ReconstructionScene>? checkpoint,
-        Action<OperationProgress>? progress, ReconstructionProgress reporting)
+        Action<OperationProgress>? progress, ReconstructionProgress reporting, Func<bool>? previewRequested = null)
     {
         reporting.Report(new OperationProgress("Initialize cameras", "Building initial poses"));
         var result = new ReconstructionScene();
@@ -247,8 +250,11 @@ public sealed class Reconstructor : IReconstructor
             }
         }
 
-        SparseTriangulator.Build(result, images, pairs, cancellation, project.Settings.ComputeBackend, checkpoint, compute, trace, progress);
-        checkpoint?.Invoke(result);
+        SparseTriangulator.Build(result, images, pairs, cancellation, project.Settings.ComputeBackend, checkpoint, compute, trace, progress, previewRequested);
+        if (checkpoint != null && (previewRequested?.Invoke() ?? true))
+        {
+            checkpoint(result);
+        }
         var registered = new HashSet<string>(StringComparer.Ordinal);
         foreach (var camera in result.Cameras)
         {
@@ -283,13 +289,13 @@ public sealed class Reconstructor : IReconstructor
                 break;
             }
 
-            SparseTriangulator.Build(result, images, pairs, cancellation, project.Settings.ComputeBackend, checkpoint, compute, trace, progress);
+            SparseTriangulator.Build(result, images, pairs, cancellation, project.Settings.ComputeBackend, checkpoint, compute, trace, progress, previewRequested);
         }
 
         if (result.Cameras.Count >= 3)
         {
             reporting.Report(new OperationProgress("Bundle adjustment", "Refining cameras and tracks"));
-            bundleAdjuster.Refine(project, result, pairs, cancellation, checkpoint, progress);
+            bundleAdjuster.Refine(project, result, pairs, cancellation, checkpoint, progress, previewRequested: previewRequested);
         }
         else
         {

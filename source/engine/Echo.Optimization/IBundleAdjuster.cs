@@ -15,5 +15,5 @@ public interface IBundleAdjuster
         CancellationToken cancellation,
         Action<ReconstructionScene>? checkpoint = null,
         Action<OperationProgress>? progress = null,
-        IReadOnlySet<string>? groundControlIds = null);
+        IReadOnlySet<string>? groundControlIds = null, Func<bool>? previewRequested = null);
 }

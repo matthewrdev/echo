@@ -27,7 +27,7 @@ public sealed class VisualReconstructor : IVisualReconstructor
     }
 
     public ReconstructionScene? TryAlignVerified(ProjectData project, List<ImagePair> pairs,
-        CancellationToken cancellation, Action<ReconstructionScene>? checkpoint = null, Action<OperationProgress>? progress = null)
+        CancellationToken cancellation, Action<ReconstructionScene>? checkpoint = null, Action<OperationProgress>? progress = null, Func<bool>? previewRequested = null)
     {
         var reporting = new ReconstructionProgress(progress, trace);
         var priors = CameraPriorBuilder.Build(project);
@@ -83,7 +83,10 @@ public sealed class VisualReconstructor : IVisualReconstructor
             if (improvesCoverage || improvesSupport)
             {
                 scene = candidate;
-                checkpoint?.Invoke(scene);
+                if (checkpoint != null && (previewRequested?.Invoke() ?? true))
+                {
+                    checkpoint(scene);
+                }
             }
 
             stagnantAttempts = improvesCoverage ? 0 : stagnantAttempts + 1;
@@ -129,7 +132,10 @@ public sealed class VisualReconstructor : IVisualReconstructor
             bundleAdjuster.Refine(project, scene, pairs, cancellation, checkpoint, progress);
         }
 
-        checkpoint?.Invoke(scene);
+        if (checkpoint != null && (previewRequested?.Invoke() ?? true))
+        {
+            checkpoint(scene);
+        }
         return scene;
     }
 

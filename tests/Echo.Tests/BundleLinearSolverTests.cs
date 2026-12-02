@@ -137,8 +137,12 @@ public sealed class BundleLinearSolverTests
             pairs.Add(pair);
         }
 
-        new BundleAdjuster(managed).Refine(project, reference, pairs, default);
-        new BundleAdjuster(solver).Refine(project, accelerated, pairs, default);
+        var pointsList = new CountingCloudPointList();
+        accelerated.Points = pointsList;
+        new BundleAdjuster(managed).Refine(project, reference, pairs, default, checkpoint: _ => { });
+        new BundleAdjuster(solver).Refine(project, accelerated, pairs, default,
+            checkpoint: _ => throw new InvalidOperationException("Disabled preview was constructed"), previewRequested: () => false);
+        Check(pointsList.Clears == 1, "Disabled previews must only materialize the final scene");
         Check(accelerated.Bundle!.FinalMedianError < .01, "Reprojection error did not converge");
         Check(Math.Abs(reference.Bundle!.FinalMedianError - accelerated.Bundle.FinalMedianError) < 1e-6, "Reprojection quality changed");
         Check(reference.Points.Count == accelerated.Points.Count, "Reconstructed point count changed");

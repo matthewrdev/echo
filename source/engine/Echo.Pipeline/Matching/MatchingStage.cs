@@ -71,7 +71,8 @@ public sealed class MatchingStage : IPipelineStage
             throw new InvalidDataException("Matching journal contains pairs outside these run inputs.");
         }
 
-        if (journal != null && context.Run.Artifacts.GetValueOrDefault("matchingPreview") != preview)
+        var publishInitialPreview = journal != null && context.LivePreviewsEnabled;
+        if (publishInitialPreview && context.Run.Artifacts.GetValueOrDefault("matchingPreview") != preview)
         {
             context.Publish("matchingPreview", preview);
         }
@@ -84,7 +85,12 @@ public sealed class MatchingStage : IPipelineStage
         {
             var pair = wanted[index];
             pairUnits.Add(unit);
-            journal?.Append(indexes.Describe(context.Store.Root, unit, index));
+            journal?.Append(indexes.Describe(context.Store.Root, unit, index), publish: context.LivePreviewsEnabled);
+            var publishPreview = journal != null && context.LivePreviewsEnabled;
+            if (publishPreview && context.Run.Artifacts.GetValueOrDefault("matchingPreview") != preview)
+            {
+                context.Publish("matchingPreview", preview);
+            }
 
             context.Report("pairCheckpoint", new Dictionary<string, object?>
             {

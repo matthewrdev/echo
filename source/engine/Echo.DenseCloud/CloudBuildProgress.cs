@@ -9,18 +9,20 @@ internal sealed class CloudBuildProgress
     private readonly int totalRows;
     private readonly Action<DenseCloudProgress>? progress;
     private readonly Action<DenseCloudReport>? preview;
+    private readonly Func<bool>? previewRequested;
     private readonly Func<DenseCloudData, DenseCloudReport> createReport;
     private readonly Stopwatch progressClock = Stopwatch.StartNew();
     private readonly Stopwatch previewClock = Stopwatch.StartNew();
     private int completedRows;
 
     public CloudBuildProgress(int totalImages, int totalRows, Action<DenseCloudProgress>? progress,
-        Action<DenseCloudReport>? preview, Func<DenseCloudData, DenseCloudReport> createReport)
+        Action<DenseCloudReport>? preview, Func<DenseCloudData, DenseCloudReport> createReport, Func<bool>? previewRequested = null)
     {
         this.totalImages = totalImages;
         this.totalRows = totalRows;
         this.progress = progress;
         this.preview = preview;
+        this.previewRequested = previewRequested;
         this.createReport = createReport;
     }
 
@@ -43,7 +45,7 @@ internal sealed class CloudBuildProgress
 
         var previewDue = previewClock.ElapsedMilliseconds >= 3000 || completedRows == totalRows;
         var hasPreview = preview != null && cloud.Samples.Count > 0;
-        if (hasPreview && previewDue)
+        if (hasPreview && previewDue && (previewRequested?.Invoke() ?? true))
         {
             preview!(createReport(cloud));
             previewClock.Restart();

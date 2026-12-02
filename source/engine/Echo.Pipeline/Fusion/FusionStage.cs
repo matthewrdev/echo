@@ -97,7 +97,8 @@ public sealed class FusionStage : IPipelineStage
                                 previews.PublishFusion(preview);
                             }
                         },
-                        context.Paged ? new FusionGridCheckpoints(context, cropGridInputs, fileOperations, jsonCodec, sources) : null);
+                        context.Paged ? new FusionGridCheckpoints(context, cropGridInputs, fileOperations, jsonCodec, sources) : null,
+                        previewRequested: () => previews?.IsDue == true);
                     if (project.Settings.FusionIslandMode != IslandTrimMode.Off)
                     {
                         context.ReportOperation(Name, FusionProgressPlan.Create(FusionPhase.Cleanup, true, "Removing disconnected fusion regions before meshing…"));
