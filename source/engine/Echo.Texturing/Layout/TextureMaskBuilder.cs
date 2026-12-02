@@ -10,11 +10,9 @@ internal static class TextureMaskBuilder
         var padding = (int)Math.Ceiling((double)gutter / cellSize);
         var width = (int)Math.Ceiling((rotated ? patch.Bounds.Height : patch.Bounds.Width) * scale / cellSize) + 1;
         var height = (int)Math.Ceiling((rotated ? patch.Bounds.Width : patch.Bounds.Height) * scale / cellSize) + 1;
-        var rows = new List<TextureMaskSpan>[height + padding * 2];
-        for (var y = 0; y < rows.Length; y++)
-        {
-            rows[y] = [];
-        }
+        var paddedWidth = width + padding * 2;
+        var paddedHeight = height + padding * 2;
+        var raster = new TextureMaskRaster(paddedWidth, paddedHeight);
 
         Span<TextureCoordinate> points = stackalloc TextureCoordinate[3];
         foreach (var face in patch.Triangles)
@@ -26,36 +24,19 @@ internal static class TextureMaskBuilder
                 points[corner] = new TextureCoordinate(point.X * scale / cellSize, point.Y * scale / cellSize);
             }
 
-            Rasterize(points, rows, width, height, padding);
+            Rasterize(points, raster, width, height, padding);
         }
 
         // Preserve separate runs on each row: collapsing them to an envelope would
         // lose the very cavities that small islands need to reuse.
-        var spans = new List<TextureMaskSpan>();
-        for (var y = 0; y < rows.Length; y++)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            var row = rows[y];
-            row.Sort((a, b) => a.Start.CompareTo(b.Start));
-            for (var index = 0; index < row.Count; index++)
-            {
-                var start = row[index].Start;
-                var end = row[index].End;
-                while (index + 1 < row.Count && row[index + 1].Start <= end)
-                {
-                    end = Math.Max(end, row[++index].End);
-                }
-
-                spans.Add(new TextureMaskSpan(y, start, end));
-            }
-        }
+        var spans = raster.Spans(cancellation);
 
         // Wide runs usually reject colliding placements earliest on both backends.
-        return new TextureMask(width + padding * 2, rows.Length,
+        return new TextureMask(paddedWidth, paddedHeight,
             spans.OrderByDescending(span => span.End - span.Start).ThenBy(span => span.Y).ThenBy(span => span.Start).ToArray(), quarterTurns);
     }
 
-    private static void Rasterize(ReadOnlySpan<TextureCoordinate> points, List<TextureMaskSpan>[] rows,
+    private static void Rasterize(ReadOnlySpan<TextureCoordinate> points, TextureMaskRaster raster,
         int width, int height, int padding)
     {
         var top = Math.Clamp((int)Math.Floor(Math.Min(points[0].Y, Math.Min(points[1].Y, points[2].Y))), 0, height - 1);
@@ -92,7 +73,7 @@ internal static class TextureMaskBuilder
             var end = Math.Clamp((int)Math.Floor(right), 0, width - 1) + 1 + padding * 2;
             for (var row = y; row <= y + padding * 2; row++)
             {
-                rows[row].Add(new TextureMaskSpan(row, start, end));
+                raster.Add(row, start, end);
             }
         }
     }

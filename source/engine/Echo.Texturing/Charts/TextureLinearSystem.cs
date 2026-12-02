@@ -133,7 +133,11 @@ internal sealed class TextureLinearSystem
             return null;
         }
 
-        var tolerance = Math.Max(1e-28, energy * 1e-20);
+        // Bound the relative preconditioned residual at 1e-7 instead of
+        // chasing 1e-10 for every tentative merge. Residual alone does not
+        // bound UV error on an ill-conditioned chart: every resulting map
+        // must still pass the independent stretch, fold and overlap checks.
+        var tolerance = Math.Max(1e-28, energy * 1e-14);
         var warm = TextureSolveCompute.TryWarmStart(compute, backend, rowOffsets.AsSpan(0, count + 1),
             columnIndices.AsSpan(0, entries), coefficientValues.AsSpan(0, entries), diagonal.AsSpan(0, count),
             fixedRows.AsSpan(0, count), solution, cancellation);

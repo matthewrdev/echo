@@ -26,6 +26,73 @@ public sealed class TexturePackingTests
 
     internal void Run(TestSuite tests, bool requireMetal = false)
     {
+        tests.Run("Bitset masks exactly match the span-list raster across cell and word boundaries", () =>
+        {
+            var checkedMasks = 0;
+            foreach (var patch in MaskFixtures())
+            {
+                foreach (var scale in new[] { 0d, .125, .999999999, 1d, 1.000000001, 1.75 })
+                {
+                    foreach (var cell in new[] { 1, 2, 4 })
+                    {
+                        foreach (var gutter in new[] { 0, 1, 2, 5 })
+                        {
+                            for (var rotation = 0; rotation < 4; rotation++)
+                            {
+                                var reference = ReferenceTextureMaskBuilder.Build(patch, scale, cell, gutter, rotation, default);
+                                var actual = TextureMaskBuilder.Build(patch, scale, cell, gutter, rotation, default);
+                                var dimensionsMatch = reference.Width == actual.Width && reference.Height == actual.Height
+                                    && reference.QuarterTurns == actual.QuarterTurns;
+                                Check(dimensionsMatch && reference.Spans.SequenceEqual(actual.Spans),
+                                    "Every occupied cell, cavity and ordered span matches the previous raster exactly");
+                                checkedMasks++;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Console.WriteLine($"  Exact mask parity: {checkedMasks:N0} masks.");
+        });
+        tests.Run("Dense chart masks avoid allocating duplicate triangle and padding spans", () =>
+        {
+            var patch = new TexturePatch { Bounds = new SKRect(0, 0, 32, 32) };
+            for (var y = 0; y < 32; y++)
+            {
+                for (var x = 0; x < 32; x++)
+                {
+                    AddRectangle(patch, x, y, x + 1, y + 1);
+                }
+            }
+
+            ReferenceTextureMaskBuilder.Build(patch, 1, 1, 4, 0, default);
+            TextureMaskBuilder.Build(patch, 1, 1, 4, 0, default);
+            var started = GC.GetAllocatedBytesForCurrentThread();
+            var reference = ReferenceTextureMaskBuilder.Build(patch, 1, 1, 4, 0, default);
+            var referenceBytes = GC.GetAllocatedBytesForCurrentThread() - started;
+            started = GC.GetAllocatedBytesForCurrentThread();
+            var actual = TextureMaskBuilder.Build(patch, 1, 1, 4, 0, default);
+            var actualBytes = GC.GetAllocatedBytesForCurrentThread() - started;
+            Check(actual.Spans.SequenceEqual(reference.Spans), "Allocation reduction preserves the mask exactly");
+            Check(actualBytes < referenceBytes / 2, "Raster storage does not grow with repeated triangle coverage");
+            Console.WriteLine($"  Dense mask allocation: {referenceBytes:N0} → {actualBytes:N0} bytes.");
+        });
+        tests.Run("Skyline packing fills complete rows without losing the next placement", () =>
+        {
+            var patches = Enumerable.Range(0, 16).Select(_ => Rectangle(11, 11)).ToArray();
+            Check(profiles.TryPack(patches, 64, 2, 1, default), "Sixteen padded squares fill the atlas exactly");
+            for (var index = 0; index < patches.Length; index++)
+            {
+                var left = 2 + index % 4 * 16;
+                var top = 2 + index / 4 * 16;
+                Check(patches[index].AtlasBounds == new SKRect(left, top, left + 11, top + 11),
+                    "Each complete row advances the exact skyline minimum while retaining placement ties");
+            }
+
+            ValidatePixels(patches, 64, 2, 1);
+            var overflow = patches.Append(Rectangle(1, 1)).ToArray();
+            Check(!profiles.TryPack(overflow, 64, 2, 1, default), "A full atlas cannot admit an extra padded island");
+        });
         tests.Run("Small islands fill a large island's cavity without moving or cutting it", () =>
         {
             var patches = CavityFixture();
@@ -130,13 +197,47 @@ public sealed class TexturePackingTests
                     {
                         Check(cpu[i].AtlasBounds == gpu[i].AtlasBounds && cpu[i].QuarterTurns == gpu[i].QuarterTurns, "Budget changed backend placement parity");
                     }
+                }
+            }
+        });
+        tests.Run("Budgeted Metal placement records only executed integer kernels", () =>
+        {
+            var metal = OpenMetal(64, requireMetal);
+            if (metal == null)
+            {
+                return;
+            }
 
-                    if (budget > 1)
-                    {
-                        Check(scope.Executions.Any(execution => execution.Operation == ComputeOperation.TexturePacking
-                            && execution.Backend == ComputeBackend.Metal && execution.Precision == ComputePrecision.IntegerExact),
-                            "Packing must record its own integer Metal execution");
-                    }
+            using var observed = new ObservedTexturePlacementSession(metal, compute, null);
+            var gaps = new TextureGapPacker([], new TextureProfilePacker(new TextureProfileBuilder()));
+            foreach (var limit in new long[] { 1, 8192, 524288 })
+            {
+                var cpu = CavityFixture();
+                var gpu = CavityFixture();
+                var cpuBudget = new TexturePackingBudget(limit);
+                var gpuBudget = new TexturePackingBudget(limit);
+                var cpuAccelerated = false;
+                var gpuAccelerated = true;
+                var expected = gaps.TryPack(cpu, 128, 2, 1, 2, null, ref cpuAccelerated,
+                    default, backend: ComputeBackend.Cpu, budget: cpuBudget);
+                using var scope = compute.BeginScope(1024 * 1024);
+                var actual = gaps.TryPack(gpu, 128, 2, 1, 2, observed, ref gpuAccelerated,
+                    default, backend: ComputeBackend.Metal, budget: gpuBudget);
+                Check(actual == expected && gpuBudget.Remaining == cpuBudget.Remaining,
+                    "Both backends spend the same budget and finish at the same search boundary");
+                for (var index = 0; index < cpu.Length; index++)
+                {
+                    Check(cpu[index].AtlasBounds == gpu[index].AtlasBounds && cpu[index].QuarterTurns == gpu[index].QuarterTurns,
+                        "Budgeted kernel execution preserves exact placement parity");
+                }
+
+                var recorded = scope.Executions.Any(execution => execution.Operation == ComputeOperation.TexturePacking
+                    && execution.Backend == ComputeBackend.Metal && execution.Precision == ComputePrecision.IntegerExact);
+                Check(recorded == (limit > 1), "Only an executed integer Metal kernel records packing telemetry");
+                if (limit == 524288)
+                {
+                    Check(actual, "The sufficient budget must produce a complete accelerated layout");
+                    ValidatePixels(gpu, 128, 2, 1);
                 }
             }
         });
@@ -249,6 +350,39 @@ public sealed class TexturePackingTests
         AddRectangle(large, 0, 10, 10, 90);
         AddRectangle(large, 0, 90, 100, 100);
         return new[] { large }.Concat(Enumerable.Range(0, 36).Select(_ => Rectangle(9, 9))).ToArray();
+    }
+
+    private IEnumerable<TexturePatch> MaskFixtures()
+    {
+        yield return CavityFixture()[0];
+        foreach (var width in new[] { 1, 63, 64, 65, 127, 128, 129 })
+        {
+            yield return Rectangle(width, 17);
+        }
+
+        var separated = new TexturePatch { Bounds = new SKRect(0, 0, 132, 70) };
+        AddRectangle(separated, 0, 0, 64, 70);
+        AddRectangle(separated, 65, 1, 132, 69);
+        yield return separated;
+
+        var translated = new TexturePatch { Bounds = new SKRect(-2.25f, 5.75f, 61.75f, 22.75f) };
+        AddRectangle(translated, -2.25, 5.75, 61.75, 22.75);
+        yield return translated;
+
+        var slanted = new TexturePatch { Bounds = new SKRect(0, 0, 129, 70) };
+        var random = new Random(271828);
+        for (var face = 0; face < 32; face++)
+        {
+            var first = 1000 + face * 3;
+            for (var corner = 0; corner < 3; corner++)
+            {
+                slanted.Coordinates.Add(first + corner, [random.NextDouble() * 129, random.NextDouble() * 70]);
+            }
+
+            slanted.Triangles.Add([first, first + 1, first + 2]);
+        }
+
+        yield return slanted;
     }
 
     private TexturePatch Rectangle(float width, float height)

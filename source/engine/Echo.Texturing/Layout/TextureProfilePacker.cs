@@ -14,6 +14,9 @@ public sealed class TextureProfilePacker : ITextureProfilePacker
     public bool TryPack(IReadOnlyList<TexturePatch> patches, int size, int gutter, double scale, CancellationToken cancellation)
     {
         var skyline = new int[size];
+        var heightCounts = new int[size + 1];
+        heightCounts[0] = size;
+        var minimumSkyline = 0;
         foreach (var patch in patches)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -34,8 +37,28 @@ public sealed class TextureProfilePacker : ITextureProfilePacker
                     continue;
                 }
 
+                // Every occupied column is at least this high. Once a placement
+                // reaches that lower bound, later positions cannot improve it.
+                // Keep the first position and rotation for deterministic ties.
+                var maximumTop = 0;
+                for (var offset = 0; offset < profile.Width; offset++)
+                {
+                    if (profile.Bottom[offset] >= 0)
+                    {
+                        maximumTop = Math.Max(maximumTop, profile.Top[offset]);
+                    }
+                }
+
+                var minimumY = Math.Max(0, minimumSkyline - maximumTop * cellSize);
+                minimumY = (minimumY + cellSize - 1) / cellSize * cellSize;
+                var minimumBottom = minimumY + profile.Height * cellSize;
                 for (var x = 0; x + profile.Width * cellSize <= size; x += stride)
                 {
+                    if (bestBottom <= minimumBottom)
+                    {
+                        break;
+                    }
+
                     var y = 0;
                     for (var offset = 0; offset < profile.Width; offset++)
                     {
@@ -76,9 +99,20 @@ public sealed class TextureProfilePacker : ITextureProfilePacker
                     for (var cell = 0; cell < cellSize; cell++)
                     {
                         var column = bestX + offset * cellSize + cell;
-                        skyline[column] = Math.Max(skyline[column], bestY + best.Bottom[offset] * cellSize);
+                        var previous = skyline[column];
+                        var next = Math.Max(previous, bestY + best.Bottom[offset] * cellSize);
+                        heightCounts[previous]--;
+                        heightCounts[next]++;
+                        skyline[column] = next;
                     }
                 }
+            }
+
+            // Skyline heights only increase. Maintain the exact lower bound
+            // without scanning the entire atlas width for every small island.
+            while (minimumSkyline < size && heightCounts[minimumSkyline] == 0)
+            {
+                minimumSkyline++;
             }
 
             patch.QuarterTurns = best.QuarterTurns;

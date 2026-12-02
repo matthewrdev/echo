@@ -18,6 +18,15 @@ internal sealed class TextureChartDiagnostics
     {
         get; set;
     }
+    public int PromotedInferredFaces
+    {
+        get; set;
+    }
+    public double PromotedInferredArea
+    {
+        get; set;
+    }
+
     public int InitialRegions
     {
         get; set;
@@ -32,6 +41,20 @@ internal sealed class TextureChartDiagnostics
             Attempts = previous.Attempts + 1,
             TriangleVisits = previous.TriangleVisits + triangles
         };
+    }
+
+    public void Merge(TextureChartDiagnostics other)
+    {
+        RecursiveSplits += other.RecursiveSplits;
+        foreach (var entry in other.attempts)
+        {
+            var previous = attempts.GetValueOrDefault(entry.Key);
+            attempts[entry.Key] = previous == null ? entry.Value : previous with
+            {
+                Attempts = previous.Attempts + entry.Value.Attempts,
+                TriangleVisits = previous.TriangleVisits + entry.Value.TriangleVisits
+            };
+        }
     }
 
     public TextureChartReport Finish(TextureChartGeometry geometry, IReadOnlyList<TexturePatch> patches,
@@ -65,6 +88,8 @@ internal sealed class TextureChartDiagnostics
         return new TextureChartReport
         {
             Faces = geometry.Surface.Faces.Count,
+            PromotedInferredFaces = PromotedInferredFaces,
+            PromotedInferredArea = PromotedInferredArea,
             InitialRegions = InitialRegions,
             FinalCharts = patches.Count,
             TinyCharts = patches.Count(patch => patch.Faces.Count <= 4),

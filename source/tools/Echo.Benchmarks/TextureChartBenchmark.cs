@@ -28,9 +28,9 @@ public sealed class TextureChartBenchmark
 
     public int Run(string[] args)
     {
-        if (args.Length != 4 || args[3] is not ("source-boundaries" or "geometry"))
+        if (args.Length != 4 || args[3] is not ("source-boundaries" or "geometry" or "allocation"))
         {
-            throw new EchoException("Usage: texture-charts MESH_JSON OUTPUT_DIRECTORY MAXIMUM_FACES source-boundaries|geometry", 2);
+            throw new EchoException("Usage: texture-charts MESH_JSON OUTPUT_DIRECTORY MAXIMUM_FACES source-boundaries|geometry|allocation", 2);
         }
 
         var maximum = int.Parse(args[2], CultureInfo.InvariantCulture);
@@ -44,7 +44,12 @@ public sealed class TextureChartBenchmark
         var timer = Stopwatch.StartNew();
         var patches = builder.Build(new ProjectData { Settings = settings }, new ReconstructionScene(), mesh,
             cancellation.Token, progress: Console.WriteLine, chartReport: value => report = value,
-            preserveSourceBoundaries: args[3] == "source-boundaries");
+            boundaryPolicy: args[3] switch
+            {
+                "source-boundaries" => TextureChartBoundaryPolicy.Source,
+                "geometry" => TextureChartBoundaryPolicy.Geometry,
+                _ => TextureChartBoundaryPolicy.Allocation
+            });
         var chartSeconds = timer.Elapsed.TotalSeconds;
         var json = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
         File.WriteAllText(Path.Combine(output, "charts.json"), JsonSerializer.Serialize(report, json));

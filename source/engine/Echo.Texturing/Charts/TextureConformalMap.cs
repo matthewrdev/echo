@@ -17,10 +17,15 @@ internal static class TextureConformalMap
         }
 
         var points = chart.Points;
-        var first = chart.Boundary.MaxBy(vertex => (points[vertex] - points[chart.Boundary[0]]).Length);
-        var second = chart.Boundary.MaxBy(vertex => (points[vertex] - points[first]).Length);
-        var length = (points[first] - points[second]).Length;
-        if (!(length > 0))
+        // Choose pins across the opened UV domain. Euclidean distance can jump
+        // across a seam and select a poor pair on folded or closed surfaces.
+        var graph = new TextureChartGraph(chart, cancellation);
+        var paths = TextureChartPathFinder.Find(chart, [chart.Boundary[0]], cancellation, graph);
+        var first = chart.Boundary.MaxBy(vertex => paths.Distances[vertex]);
+        paths = TextureChartPathFinder.Find(chart, [first], cancellation, graph);
+        var second = chart.Boundary.MaxBy(vertex => paths.Distances[vertex]);
+        var length = paths.Distances[second];
+        if (!(length > 0) || !double.IsFinite(length))
         {
             return null;
         }

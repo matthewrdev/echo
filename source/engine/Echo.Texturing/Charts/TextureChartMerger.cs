@@ -27,7 +27,6 @@ internal static class TextureChartMerger
         var merged = 0;
         var attempts = 0;
         var solveTicks = 0L;
-        var validationTicks = 0L;
         var neighbours = new Dictionary<int, double>();
         var scratch = new TextureLinearSystem(0);
         const int maximumPasses = 16;
@@ -78,37 +77,32 @@ internal static class TextureChartMerger
                         continue;
                     }
 
-                    var faces = patch.Faces.Concat(active[other]!.Faces).ToList();
-                    var chart = new TextureChartMesh(geometry, faces);
                     attempts++;
                     var started = Stopwatch.GetTimestamp();
-                    var coordinates = TextureConformalMap.Solve(chart, cancellation, compute, backend, scratch);
-                    var solved = Stopwatch.GetTimestamp();
-                    var accepted = TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas, diagnostics, "merge", "conformal");
-                    if (!accepted)
+                    var union = TextureChartStitcher.Join(geometry, patch, active[other]!, cancellation,
+                        compactAtlas, diagnostics, "merge");
+                    if (union == null)
                     {
-                        coordinates = TexturePlanarMap.Solve(chart, cancellation);
-                        accepted = TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas, diagnostics, "merge", "planar");
+                        var faces = patch.Faces.Concat(active[other]!.Faces).ToList();
+                        var chart = new TextureChartMesh(geometry, faces);
+                        var solution = TextureChartParameterizer.Solve(chart, cancellation, compute, backend, scratch,
+                            compactAtlas, diagnostics, "merge", harmonic: faces.Count <= 64);
+                        if (solution.Accepted)
+                        {
+                            union = TextureChartPatch.Create(solution.Chart, faces, solution.Coordinates!);
+                        }
                     }
 
-                    if (!accepted && faces.Count <= 64)
-                    {
-                        coordinates = TextureHarmonicMap.Solve(chart, cancellation, compute, backend);
-                        accepted = TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas, diagnostics, "merge", "harmonic");
-                    }
-
-                    solveTicks += solved - started;
-                    validationTicks += Stopwatch.GetTimestamp() - solved;
-                    if (!accepted)
+                    solveTicks += Stopwatch.GetTimestamp() - started;
+                    if (union == null)
                     {
                         continue;
                     }
 
-                    var union = TextureChartPatch.Create(geometry, chart, faces, coordinates!);
                     active[index] = union;
                     active[other] = null;
                     versions[index]++;
-                    foreach (var face in faces)
+                    foreach (var face in union.Faces)
                     {
                         owner[face] = index;
                     }
@@ -127,7 +121,6 @@ internal static class TextureChartMerger
 
         trace?.Measurement("Rejected texture chart merges", attempts - merged, "charts");
         trace?.Measurement("Texture chart merge solve time", Stopwatch.GetElapsedTime(0, solveTicks).TotalMilliseconds, "ms");
-        trace?.Measurement("Texture chart merge validation time", Stopwatch.GetElapsedTime(0, validationTicks).TotalMilliseconds, "ms");
         return active.Where(patch => patch != null).Select(patch => patch!).ToList();
     }
 }

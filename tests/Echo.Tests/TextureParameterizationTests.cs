@@ -228,14 +228,12 @@ public sealed class TextureParameterizationTests
         Check(faces.Length == geometry.Surface.Faces.Count && faces.Distinct().Count() == faces.Length, "Exactly one UV assignment per face");
         foreach (var patch in patches)
         {
-            var chart = new TextureChartMesh(geometry, patch.Faces);
-            var coordinates = new double[chart.Points.Length * 2];
-            foreach (var entry in patch.Coordinates)
-            {
-                var local = chart.LocalVertices[geometry.WeldedVertices[entry.Key]];
-                coordinates[local * 2] = entry.Value[0];
-                coordinates[local * 2 + 1] = entry.Value[1];
-            }
+            var keys = patch.Coordinates.Keys.ToArray();
+            var indices = keys.Select((key, index) => new KeyValuePair<int, int>(key, index)).ToDictionary(entry => entry.Key, entry => entry.Value);
+            var points = keys.Select(key => geometry.Points[patch.SourceVertex(key)]).ToArray();
+            var triangles = patch.Triangles.Select(triangle => triangle.Select(vertex => indices[vertex]).ToArray()).ToList();
+            var chart = new TextureChartMesh(points, triangles, keys.Select(patch.SourceVertex).ToArray(), patch.Faces.Sum(face => geometry.Areas[face]));
+            var coordinates = keys.SelectMany(key => patch.Coordinates[key]).ToArray();
 
             Check(TextureChartValidation.Accept(chart, coordinates, default), "Chart has finite, non-overlapping, bounded-stretch UVs");
         }

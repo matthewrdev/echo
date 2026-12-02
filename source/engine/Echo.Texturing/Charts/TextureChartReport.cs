@@ -6,6 +6,15 @@ public sealed record TextureChartReport
     {
         get; init;
     }
+    public int PromotedInferredFaces
+    {
+        get; init;
+    }
+    public double PromotedInferredArea
+    {
+        get; init;
+    }
+
     public int InitialRegions
     {
         get; init;

@@ -60,7 +60,7 @@ public sealed class TextureStage : IPipelineStage
             ["meshPath"] = meshPath,
             ["alignment"] = alignment,
             ["textureSize"] = project.Settings.TextureSize,
-            ["textureVersion"] = 23,
+            ["textureVersion"] = 26,
             ["skySemantics"] = semanticPath,
             ["texturePackingDivisor"] = project.Settings.TexturePackingDivisor,
             ["textureReuseIslands"] = project.Settings.TextureReuseIslands,
@@ -133,7 +133,7 @@ public sealed class TextureStage : IPipelineStage
                         layout = layoutPlanner.Plan(project, scene, surface, cancellation,
                             message => context.ReportProgress(Name, message), vegetation, context.Work, progress.Report);
                         layouts.Write(Path.Combine(directory, "layout.bin"), layout, cancellation);
-                    }, algorithmVersion: "echo-texture-layout-v8-packing-resolution", sources: [meshPath, alignment]);
+                    }, algorithmVersion: "echo-texture-layout-v12-seam-stitching", sources: [meshPath, alignment]);
                     if (layout == null)
                     {
                         progress.Report(new OperationProgress("UV charts", "Loading saved UV charts…") { Steps = [] });

@@ -12,17 +12,19 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
     private readonly ITextureChartOrienter orienter;
     private readonly IComputeService? compute;
     private readonly IPerformanceTrace? trace;
+    private readonly ITextureChartWorkerPlanner? workers;
 
     public TexturePatchBuilder(ITextureChartOrienter orienter, IComputeService? compute = null,
-        IPerformanceTrace? trace = null)
+        IPerformanceTrace? trace = null, ITextureChartWorkerPlanner? workers = null)
     {
         this.orienter = orienter;
         this.compute = compute;
         this.trace = trace;
+        this.workers = workers;
     }
 
     public IReadOnlyList<TexturePatch> Build(ProjectData project, ReconstructionScene scene, Surface mesh,
-        CancellationToken cancellation, IReadOnlyList<bool>? vegetationFaces = null, Action<string>? progress = null, WorkBuffers? work = null, IReadOnlyList<int>? priorityBands = null, Action<OperationProgress>? operationProgress = null, Action<TextureChartReport>? chartReport = null, bool preserveSourceBoundaries = true)
+        CancellationToken cancellation, IReadOnlyList<bool>? vegetationFaces = null, Action<string>? progress = null, WorkBuffers? work = null, IReadOnlyList<int>? priorityBands = null, Action<OperationProgress>? operationProgress = null, Action<TextureChartReport>? chartReport = null, TextureChartBoundaryPolicy boundaryPolicy = TextureChartBoundaryPolicy.Allocation)
     {
         if (vegetationFaces != null && vegetationFaces.Count != mesh.Faces.Count)
         {
@@ -43,19 +45,28 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
         string[] steps = ["Chart geometry", "Partition regions", "Parameterize charts", "Merge charts", "Orient charts"];
         operationProgress?.Invoke(new OperationProgress("UV charts", "Building texture chart geometry…") { Steps = steps, StepIndex = 0 });
         var inferred = TextureCompletionBudget.Classify(mesh);
-        // Geometry-only boundaries are available for controlled comparisons. Production
-        // retains source boundaries so inferred surfaces keep their reduced atlas budget.
-        var sourceGroups = preserveSourceBoundaries ? inferred : null;
-        var unclassified = vegetationFaces == null && priorityBands == null && sourceGroups == null;
-        var groups = unclassified ? null
-            : Enumerable.Range(0, mesh.Faces.Count).Select(face =>
-                (priorityBands?[face] ?? 0) * 4 + (vegetationFaces?[face] == true ? 2 : 0) + (sourceGroups?[face] == true ? 1 : 0)).ToArray();
         TextureChartGeometry geometry;
         using (var building = trace?.Begin("Build texture chart geometry", PerformanceSpanKind.Operation))
         {
             geometry = new TextureChartGeometry(mesh, cancellation, work);
             building?.Measure(mesh.Faces.Count);
         }
+
+        if (!Enum.IsDefined(boundaryPolicy))
+        {
+            throw new ArgumentOutOfRangeException(nameof(boundaryPolicy));
+        }
+
+        var sourceGroups = boundaryPolicy == TextureChartBoundaryPolicy.Geometry ? null : inferred;
+        if (sourceGroups != null && boundaryPolicy == TextureChartBoundaryPolicy.Allocation)
+        {
+            sourceGroups = TextureAllocationGroups.Create(geometry, sourceGroups, diagnostics, cancellation);
+        }
+
+        var unclassified = vegetationFaces == null && priorityBands == null && sourceGroups == null;
+        var groups = unclassified ? null
+            : Enumerable.Range(0, mesh.Faces.Count).Select(face =>
+                (priorityBands?[face] ?? 0) * 4 + (vegetationFaces?[face] == true ? 2 : 0) + (sourceGroups?[face] == true ? 1 : 0)).ToArray();
 
         List<List<int>> regions;
         operationProgress?.Invoke(new OperationProgress("UV charts", "Partitioning connected chart regions…") { Steps = steps, StepIndex = 1 });
@@ -66,24 +77,20 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
             diagnostics.InitialRegions = regions.Count;
         }
 
-        var patches = new List<TexturePatch>();
-        var scratch = new TextureLinearSystem(0);
+        List<TexturePatch> patches;
         var compactAtlas = project.Settings.TextureSize <= 1024;
         progress?.Invoke($"Parameterizing {regions.Count:N0} connected surface regions…");
-        var completed = 0;
         operationProgress?.Invoke(new OperationProgress("UV charts", "Parameterizing connected surface regions…", 0, regions.Count, "regions") { Steps = steps, StepIndex = 2 });
         using (var unwrapping = trace?.Begin("Parameterize texture charts", PerformanceSpanKind.Operation, PerformanceBackend.Mixed))
         {
-            foreach (var region in regions)
+            patches = UnwrapRegions(geometry, regions, project.Settings, compactAtlas, diagnostics, cancellation, completed =>
             {
-                Unwrap(geometry, region, patches, cancellation, project.Settings.ComputeBackend, scratch, compactAtlas, diagnostics);
-                completed++;
-                if (completed % 1000 == 0 || completed == regions.Count)
+                if (completed % 100 == 0 || completed == regions.Count)
                 {
                     progress?.Invoke($"Parameterizing surface regions: {completed:N0}/{regions.Count:N0}…");
                     operationProgress?.Invoke(new OperationProgress("UV charts", "Parameterizing connected surface regions…", completed, regions.Count, "regions") { Steps = steps, StepIndex = 2 });
                 }
-            }
+            });
 
             unwrapping?.Measure(regions.Count);
         }
@@ -93,6 +100,8 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
         {
             patches = TextureChartMerger.Merge(geometry, patches, project.Settings.TextureChartFaces, groups, cancellation,
                 progress, compute, project.Settings.ComputeBackend, trace, compactAtlas, diagnostics);
+            patches = TextureChartGrowth.Grow(geometry, patches, project.Settings.TextureChartFaces, groups,
+                cancellation, diagnostics, compactAtlas, progress);
         }
 
         operationProgress?.Invoke(new OperationProgress("UV charts", "Orienting UV charts…") { Steps = steps, StepIndex = 4 });
@@ -116,29 +125,68 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
         return patches.OrderByDescending(patch => patch.Bounds.Height).ToArray();
     }
 
+    private List<TexturePatch> UnwrapRegions(TextureChartGeometry geometry, List<List<int>> regions,
+        Settings settings, bool compactAtlas, TextureChartDiagnostics diagnostics, CancellationToken cancellation,
+        Action<int> progress)
+    {
+        var workerCount = workers?.Count(settings, regions.Count) ?? 1;
+        trace?.Measurement("Texture chart workers", workerCount, "workers");
+        var patches = new List<TexturePatch>();
+        if (workerCount == 1)
+        {
+            var scratch = new TextureLinearSystem(0);
+            for (var index = 0; index < regions.Count; index++)
+            {
+                Unwrap(geometry, regions[index], patches, cancellation, settings.ComputeBackend, scratch, compactAtlas, diagnostics);
+                progress(index + 1);
+            }
+
+            return patches;
+        }
+
+        var results = new List<TexturePatch>[regions.Count];
+        var completed = 0;
+        var sync = new object();
+        var options = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = workerCount };
+        Parallel.For(0, regions.Count, options, () => new TextureChartWorker(), (index, _, worker) =>
+        {
+            var result = new List<TexturePatch>();
+            Unwrap(geometry, regions[index], result, cancellation, settings.ComputeBackend,
+                worker.Scratch, compactAtlas, worker.Diagnostics);
+            results[index] = result;
+            lock (sync)
+            {
+                progress(++completed);
+            }
+
+            return worker;
+        }, worker =>
+        {
+            lock (sync)
+            {
+                diagnostics.Merge(worker.Diagnostics);
+            }
+        });
+
+        // Scheduling never changes face order, merge candidates or atlas ties.
+        foreach (var result in results)
+        {
+            patches.AddRange(result);
+        }
+
+        return patches;
+    }
+
     private void Unwrap(TextureChartGeometry geometry, List<int> faces, List<TexturePatch> patches,
         CancellationToken cancellation, ComputeBackend backend, TextureLinearSystem scratch, bool compactAtlas, TextureChartDiagnostics diagnostics)
     {
         cancellation.ThrowIfCancellationRequested();
         var chart = new TextureChartMesh(geometry, faces);
-        var conformal = TextureConformalMap.Solve(chart, cancellation, compute, backend, scratch);
-        var coordinates = conformal;
-        var accepted = TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas, diagnostics);
-        if (!accepted)
+        var solution = TextureChartParameterizer.Solve(chart, cancellation, compute, backend, scratch,
+            compactAtlas, diagnostics, "unwrap");
+        if (solution.Accepted)
         {
-            coordinates = TexturePlanarMap.Solve(chart, cancellation);
-            accepted = TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas, diagnostics, method: "planar");
-        }
-
-        if (!accepted)
-        {
-            coordinates = TextureHarmonicMap.Solve(chart, cancellation, compute, backend);
-            accepted = TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas, diagnostics, method: "harmonic");
-        }
-
-        if (accepted)
-        {
-            patches.Add(TextureChartPatch.Create(geometry, chart, faces, coordinates!));
+            patches.Add(TextureChartPatch.Create(solution.Chart, faces, solution.Coordinates!));
             return;
         }
 
@@ -148,8 +196,7 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
         }
 
         diagnostics.RecursiveSplits++;
-        var parts = TextureChartRegions.SplitLocalFold(geometry, chart, faces, conformal, cancellation)
-            ?? TextureChartRegions.Split(geometry, faces, cancellation);
+        var parts = TextureChartSplitter.Split(geometry, solution.Chart, faces, solution.Coordinates, cancellation);
         foreach (var part in parts)
         {
             Unwrap(geometry, part, patches, cancellation, backend, scratch, compactAtlas, diagnostics);

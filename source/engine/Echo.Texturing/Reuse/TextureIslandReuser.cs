@@ -216,6 +216,11 @@ public sealed class TextureIslandReuser : ITextureIslandReuser
         var copy = new TexturePatch { Bounds = source.Bounds };
         copy.Faces.AddRange(source.Faces);
         copy.Triangles.AddRange(source.Triangles);
+        foreach (var vertex in source.SourceVertices)
+        {
+            copy.SourceVertices.Add(vertex.Key, vertex.Value);
+        }
+
         foreach (var coordinate in source.Coordinates)
         {
             copy.Coordinates.Add(coordinate.Key, (double[])coordinate.Value.Clone());

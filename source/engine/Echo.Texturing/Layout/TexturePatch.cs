@@ -7,6 +7,12 @@ public sealed class TexturePatch
 {
     public List<int[]> Triangles { get; } = [];
     public List<int> Faces { get; } = [];
+    // Triangles and coordinates use UV vertex keys, which can be duplicated at
+    // seams. An empty mapping retains the geometric keys used by legacy layouts.
+    public Dictionary<int, int> SourceVertices { get; } = [];
+
+    public int SourceVertex(int vertex) => SourceVertices.Count == 0 ? vertex : SourceVertices[vertex];
+
     public Dictionary<int, double[]> Coordinates { get; } = [];
     public int QuarterTurns
     {

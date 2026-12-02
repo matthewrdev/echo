@@ -1,21 +1,19 @@
 using Echo.Texturing.Layout;
+
 namespace Echo.Texturing.Charts;
 
 internal static class TextureChartPatch
 {
-    public static TexturePatch Create(TextureChartGeometry geometry, TextureChartMesh chart,
+    public static TexturePatch Create(TextureChartMesh chart,
         IReadOnlyList<int> faces, double[] coordinates)
     {
         var patch = new TexturePatch();
-        foreach (var face in faces)
+        patch.Faces.AddRange(faces);
+        patch.Triangles.AddRange(chart.Triangles);
+        for (var vertex = 0; vertex < chart.Points.Length; vertex++)
         {
-            patch.Faces.Add(face);
-            patch.Triangles.Add(geometry.Surface.Faces[face]);
-            foreach (var vertex in geometry.Surface.Faces[face])
-            {
-                var local = chart.LocalVertices[geometry.WeldedVertices[vertex]];
-                patch.Coordinates[vertex] = [coordinates[local * 2], coordinates[local * 2 + 1]];
-            }
+            patch.SourceVertices.Add(vertex, chart.SourceVertices[vertex]);
+            patch.Coordinates.Add(vertex, [coordinates[vertex * 2], coordinates[vertex * 2 + 1]]);
         }
 
         return patch;

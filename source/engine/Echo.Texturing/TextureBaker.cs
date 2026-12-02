@@ -65,15 +65,16 @@ public sealed class TextureBaker : ITextureBaker
             foreach (var vertex in patch.Coordinates)
             {
                 lookup.Add(vertex.Key, surface.Vertices.Count);
-                surface.Vertices.Add(mesh.Vertices[vertex.Key]);
+                surface.Vertices.Add(mesh.Vertices[patch.SourceVertex(vertex.Key)]);
                 var point = patch.Coordinate(vertex.Key, patch.QuarterTurns);
                 result.Uvs.Add([(patch.AtlasBounds.Left + point.X * scale) / size,
                     (patch.AtlasBounds.Top + point.Y * scale) / size]);
             }
 
-            foreach (var index in patch.Faces)
+            for (var chartFace = 0; chartFace < patch.Faces.Count; chartFace++)
             {
-                var face = mesh.Faces[index];
+                var index = patch.Faces[chartFace];
+                var face = patch.Triangles[chartFace];
                 if (cornerOffsets != null && correctionForCorner != null)
                 {
                     var outputCorner = surface.Faces.Count * 3;

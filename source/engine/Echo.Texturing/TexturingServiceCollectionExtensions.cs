@@ -16,6 +16,7 @@ public static class TexturingServiceCollectionExtensions
         services.AddSingleton<ITextureBaker, TextureBaker>();
         services.AddSingleton<ITextureIslandReuser, TextureIslandReuser>();
         services.AddSingleton<ITextureChartOrienter, TextureChartOrienter>();
+        services.AddSingleton<ITextureChartWorkerPlanner, TextureChartWorkerPlanner>();
         services.AddSingleton<ITextureGapPacker, TextureGapPacker>();
         services.AddSingleton<IJsonReadMetadata, TextureJsonReadMetadata>();
         services.AddSingleton<ITextureLayoutPlanner, TextureLayoutPlanner>();

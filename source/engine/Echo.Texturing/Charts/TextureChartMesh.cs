@@ -9,6 +9,7 @@ internal sealed class TextureChartMesh
     public TextureChartMesh(TextureChartGeometry geometry, IReadOnlyList<int> faces)
     {
         var points = new List<V3>();
+        var localVertices = new Dictionary<int, int>();
         var reader = new SurfaceGeometryReader(geometry.Surface);
         foreach (var face in faces)
         {
@@ -18,11 +19,12 @@ internal sealed class TextureChartMesh
             {
                 var vertex = vertices[corner];
                 var welded = geometry.WeldedVertices[vertex];
-                if (!LocalVertices.TryGetValue(welded, out var local))
+                if (!localVertices.TryGetValue(welded, out var local))
                 {
                     local = points.Count;
-                    LocalVertices.Add(welded, local);
+                    localVertices.Add(welded, local);
                     points.Add(geometry.Points[vertex]);
+                    SourceVertices.Add(vertex);
                 }
 
                 triangle[corner] = local;
@@ -37,7 +39,18 @@ internal sealed class TextureChartMesh
         Boundary = BoundaryLoops.SelectMany(loop => loop).ToArray();
     }
 
-    public Dictionary<int, int> LocalVertices { get; } = [];
+    internal TextureChartMesh(V3[] points, List<int[]> triangles, IReadOnlyList<int> sourceVertices, double area)
+    {
+        Points = points;
+        Triangles.AddRange(triangles);
+        SourceVertices.AddRange(sourceVertices);
+        Area = area;
+        BoundaryLoops = FindBoundaryLoops();
+        Boundary = BoundaryLoops.SelectMany(loop => loop).ToArray();
+    }
+
+    public List<int> SourceVertices { get; } = [];
+
     public V3[] Points
     {
         get;

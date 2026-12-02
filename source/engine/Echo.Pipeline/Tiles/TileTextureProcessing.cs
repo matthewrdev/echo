@@ -41,7 +41,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         settings.TextureRestoration?.ValidateAlignment(alignment);
         var inputs = new Dictionary<string, object?>
         {
-            ["tileTextureVersion"] = 2,
+            ["tileTextureVersion"] = 3,
             ["skySemantics"] = semanticPath,
             ["texturePackingDivisor"] = settings.TexturePackingDivisor,
             ["textureReuseIslands"] = settings.TextureReuseIslands,
@@ -138,7 +138,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
                 PhotographicTextureSize = result.Size
             };
             files.AtomicJson(Path.Combine(folder, "tile.texture.json"), baked);
-        }, algorithmVersion: "echo-tile-texture12-packing-resolution", sources: [context.Artifact("mesh"), context.Artifact("alignment")]);
+        }, algorithmVersion: "echo-tile-texture16-seam-stitching", sources: [context.Artifact("mesh"), context.Artifact("alignment")]);
         var path = context.Store.PathFor(artifact);
         var destination = tile.Id == "root" ? directory : Path.Combine(directory, "tiles", tile.Id);
         payloads.Copy(path, destination, context.Cancellation);

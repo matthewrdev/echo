@@ -133,6 +133,11 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
             var copy = new TexturePatch { Bounds = patch.Bounds };
             copy.Faces.AddRange(patch.Faces);
             copy.Triangles.AddRange(patch.Triangles);
+            foreach (var entry in patch.SourceVertices)
+            {
+                copy.SourceVertices.Add(entry.Key, entry.Value);
+            }
+
             foreach (var entry in patch.Coordinates)
             {
                 copy.Coordinates.Add(entry.Key, (double[])entry.Value.Clone());

@@ -1,5 +1,6 @@
 using System.Text;
 using Echo.Infrastructure;
+using Echo.Meshing.Geometry;
 using Echo.Models;
 using Echo.Texturing.Layout;
 using SkiaSharp;
@@ -8,6 +9,7 @@ namespace Echo.Pipeline.Texture;
 
 public sealed class TextureLayoutStore : ITextureLayoutStore
 {
+    private const int LayoutV2 = 0x32594c54;
     private const int LayoutV1 = 0x31594c54;
     private readonly IFileOperations files;
 
@@ -21,7 +23,7 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
         files.AtomicWrite(path, stream =>
         {
             using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
-            writer.Write(LayoutV1);
+            writer.Write(LayoutV2);
             writer.Write(layout.MinimumAtlasSize);
             writer.Write(layout.GutterPixels);
             writer.Write(layout.VegetationChartCount);
@@ -35,15 +37,20 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
                 WriteRect(writer, patch.Bounds);
                 WriteRect(writer, patch.AtlasBounds);
                 writer.Write(patch.Faces.Count);
-                foreach (var face in patch.Faces)
+                for (var index = 0; index < patch.Faces.Count; index++)
                 {
-                    writer.Write(face);
+                    writer.Write(patch.Faces[index]);
+                    foreach (var vertex in patch.Triangles[index])
+                    {
+                        writer.Write(vertex);
+                    }
                 }
 
                 writer.Write(patch.Coordinates.Count);
                 foreach (var coordinate in patch.Coordinates)
                 {
                     writer.Write(coordinate.Key);
+                    writer.Write(patch.SourceVertex(coordinate.Key));
                     writer.Write(coordinate.Value[0]);
                     writer.Write(coordinate.Value[1]);
                 }
@@ -55,7 +62,8 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
     {
         using var stream = File.OpenRead(path);
         using var reader = new BinaryReader(stream);
-        if (reader.ReadInt32() != LayoutV1)
+        var version = reader.ReadInt32();
+        if (version is not (LayoutV1 or LayoutV2))
         {
             throw new InvalidDataException("Unsupported texture layout checkpoint.");
         }
@@ -68,6 +76,8 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
         var count = ReadCount(reader, mesh.Faces.Count);
         var patches = new TexturePatch[count];
         var remainingFaces = mesh.Faces.Count;
+        var seen = new bool[mesh.Faces.Count];
+        var geometry = new SurfaceGeometryReader(mesh);
         for (var index = 0; index < count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -83,16 +93,57 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
             for (var entry = 0; entry < faces; entry++)
             {
                 var face = ReadCount(reader, mesh.Faces.Count - 1);
+                if (seen[face])
+                {
+                    throw new InvalidDataException("Texture layout repeats a surface face.");
+                }
+
+                seen[face] = true;
                 patch.Faces.Add(face);
-                patch.Triangles.Add(mesh.Faces[face]);
+                patch.Triangles.Add(version == LayoutV1 ? mesh.Faces[face]
+                    : [ReadCount(reader, int.MaxValue), ReadCount(reader, int.MaxValue), ReadCount(reader, int.MaxValue)]);
             }
 
             remainingFaces -= faces;
-            var vertices = ReadCount(reader, (int)Math.Min(mesh.Vertices.Count, (long)faces * 3));
+            var vertices = ReadCount(reader, (int)Math.Min(version == LayoutV1 ? mesh.Vertices.Count : int.MaxValue, (long)faces * 3));
             patch.Coordinates.EnsureCapacity(vertices);
             for (var entry = 0; entry < vertices; entry++)
             {
-                patch.Coordinates.Add(ReadCount(reader, mesh.Vertices.Count - 1), [reader.ReadDouble(), reader.ReadDouble()]);
+                var vertex = ReadCount(reader, version == LayoutV1 ? mesh.Vertices.Count - 1 : int.MaxValue);
+                if (version == LayoutV2)
+                {
+                    if (!patch.SourceVertices.TryAdd(vertex, ReadCount(reader, mesh.Vertices.Count - 1)))
+                    {
+                        throw new InvalidDataException("Texture layout repeats a UV vertex.");
+                    }
+                }
+
+                var u = reader.ReadDouble();
+                var v = reader.ReadDouble();
+                if (!double.IsFinite(u) || !double.IsFinite(v) || !patch.Coordinates.TryAdd(vertex, [u, v]))
+                {
+                    throw new InvalidDataException("Invalid texture layout coordinates.");
+                }
+            }
+
+            if (patch.Triangles.Any(triangle => triangle.Any(vertex => !patch.Coordinates.ContainsKey(vertex))))
+            {
+                throw new InvalidDataException("Texture layout triangle references a missing UV vertex.");
+            }
+
+            for (var face = 0; face < patch.Faces.Count; face++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var original = geometry.Face(patch.Faces[face]);
+                for (var corner = 0; corner < 3; corner++)
+                {
+                    var source = patch.SourceVertex(patch.Triangles[face][corner]);
+                    var expected = original[corner];
+                    if (source != expected && geometry.Vertex(source) != geometry.Vertex(expected))
+                    {
+                        throw new InvalidDataException("Texture layout UV topology does not match its surface face.");
+                    }
+                }
             }
 
             patches[index] = patch;

@@ -41,7 +41,7 @@ public sealed class CheckpointStore : ICheckpointStore
             "fusion" => "echo-0.1.0-tsdf6-minimum",
             "fusion-chunk" => "echo-fusion-batch2",
             "mesh" => "echo-0.1.0-surface11-supported-model",
-            "texture" => "echo-0.1.0-charts20-packing-resolution",
+            "texture" => "echo-0.1.0-charts24-seam-stitching",
             "export" => "echo-0.1.0-export4",
             "feature-image" => "echo-0.1.0-area2",
             "depth-image" => "echo-0.1.0-pyramid7",

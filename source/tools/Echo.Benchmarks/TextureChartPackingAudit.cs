@@ -44,8 +44,8 @@ internal static class TextureChartPackingAudit
                 uvArea += Math.Abs(determinant) * .5;
                 if (!string.IsNullOrEmpty(mesh.SourceImages[face]))
                 {
-                    var edge = new V3(mesh.Vertices[triangle[1]]) - new V3(mesh.Vertices[triangle[0]]);
-                    var other = new V3(mesh.Vertices[triangle[2]]) - new V3(mesh.Vertices[triangle[0]]);
+                    var edge = new V3(mesh.Vertices[patch.SourceVertex(triangle[1])]) - new V3(mesh.Vertices[patch.SourceVertex(triangle[0])]);
+                    var other = new V3(mesh.Vertices[patch.SourceVertex(triangle[2])]) - new V3(mesh.Vertices[patch.SourceVertex(triangle[0])]);
                     var area = edge.Cross(other).Length;
                     var length = edge.Length;
                     var x = edge.Dot(other) / length;
