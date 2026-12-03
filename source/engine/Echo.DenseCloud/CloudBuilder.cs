@@ -30,6 +30,7 @@ public sealed class CloudBuilder : ICloudBuilder
         this.compute = compute;
     }
 
+    /// <summary>Unprojects depth samples, checks cross-view support and builds coloured points with source provenance.</summary>
     public DenseCloudData Build(IProjectPaths store,
         ProjectData project,
         ReconstructionScene scene,

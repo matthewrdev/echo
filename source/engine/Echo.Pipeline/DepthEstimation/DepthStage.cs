@@ -8,6 +8,7 @@ using Echo.Pipeline.Semantics;
 
 namespace Echo.Pipeline.DepthEstimation;
 
+/// <summary>Plans per-image depth work, reuses checkpoints and coordinates optional cliff recovery.</summary>
 public sealed class DepthStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;

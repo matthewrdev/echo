@@ -7,6 +7,7 @@ using Echo.Storage.Matching;
 
 namespace Echo.Pipeline.Features;
 
+/// <summary>Extracts and checkpoints per-image features before publishing the feature index.</summary>
 public sealed class FeatureStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;

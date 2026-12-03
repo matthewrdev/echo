@@ -25,6 +25,7 @@ public sealed class DepthEstimator : IDepthEstimator
         this.trace = trace;
     }
 
+    /// <summary>Estimates one camera depth map with coarse-to-fine hypothesis search and support filtering.</summary>
     public DepthMap Estimate(IProjectPaths store,
         ProjectData project,
         ReconstructionScene scene,
@@ -712,6 +713,7 @@ public sealed class DepthEstimator : IDepthEstimator
         return hypotheses.Length;
     }
 
+    /// <summary>Writes a mean-centred 5-by-5 reference patch and returns its squared norm.</summary>
     internal double NormalizePatch(float[] gray, int width, int x, int y, Span<double> patch, int spacing = 1)
     {
         var n = 0;
@@ -737,6 +739,9 @@ public sealed class DepthEstimator : IDepthEstimator
         return norm;
     }
 
+    /// <summary>Scores warped depth patches with one minus zero-mean normalized cross-correlation.</summary>
+    /// <remarks>Combines the two best valid views when available; unsupported hypotheses return positive infinity.</remarks>
+    /// <seealso href="https://scribblethink.org/Work/nvisionInterface/nip.html">Lewis (1995), normalized cross-correlation definition, equation (2)</seealso>
     private double CalculateCost(ReadOnlySpan<StereoView> views, V3 world, double depth, ReadOnlySpan<double> patch, double norm)
     {
         var firstView = double.PositiveInfinity;

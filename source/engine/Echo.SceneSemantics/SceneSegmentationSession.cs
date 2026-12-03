@@ -36,6 +36,7 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
         session = new InferenceSession(modelPath, options);
     }
 
+    /// <summary>Runs segmentation inference for an image and decodes sky, rock and vegetation probabilities.</summary>
     public SemanticMap Segment(string imagePath, string imageId, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();

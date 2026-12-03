@@ -3,6 +3,7 @@ using Echo.Geometry;
 
 namespace Echo.Pipeline.Matching;
 
+/// <summary>Selects candidate photo overlaps before expensive descriptor matching.</summary>
 public sealed class ImagePairSelector : IImagePairSelector
 {
     public ImagePairSelector()

@@ -11,6 +11,7 @@ using Echo.Storage.Matching;
 
 namespace Echo.Pipeline.Alignment;
 
+/// <summary>Coordinates initial camera alignment, guided recovery, survey control and sparse-scene publication.</summary>
 public sealed class AlignmentStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;

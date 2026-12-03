@@ -6,6 +6,8 @@ namespace Echo.Features;
 
 public static class ScaleSpaceFeatures
 {
+    /// <summary>Detects SIFT-style keypoints and descriptors across Gaussian scale-space octaves.</summary>
+    /// <seealso href="https://www.cs.ubc.ca/~lowe/papers/ijcv04.pdf">Lowe (2004), SIFT</seealso>
     public static List<Feature> Detect(ReadOnlySpan<float> pixels, int width, int height, int limit, CancellationToken cancellation, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto)
     {
         var invalid = width < 1 || height < 1 || pixels.Length != checked(width * height) || limit < 1;

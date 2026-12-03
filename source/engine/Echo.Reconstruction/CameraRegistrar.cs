@@ -6,6 +6,9 @@ namespace Echo.Reconstruction;
 
 public static class CameraRegistrar
 {
+    /// <summary>Registers a camera from 2D-to-3D observations using RANSAC over calibrated DLT and planar candidates.</summary>
+    /// <seealso href="https://www.robots.ox.ac.uk/~vgg/hzbook/">Hartley and Zisserman (2004), Multiple View Geometry</seealso>
+    /// <seealso href="https://www.sri.com/wp-content/uploads/2021/12/ransac-publication.pdf">Fischler and Bolles (1981), RANSAC</seealso>
     public static CameraPose? Register(Photo photo, List<ImagePair> pairs, IEnumerable<CloudPoint> points,
         Random random, CancellationToken cancellation = default)
     {

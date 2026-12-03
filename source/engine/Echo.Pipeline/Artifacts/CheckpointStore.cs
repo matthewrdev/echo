@@ -23,6 +23,7 @@ public sealed class CheckpointStore : ICheckpointStore
         this.writes = writes;
     }
 
+    /// <summary>Reuses a valid fingerprinted artifact or builds and publishes a completed replacement.</summary>
     public string Build(IProjectStore store,
         string stage,
         object inputs,

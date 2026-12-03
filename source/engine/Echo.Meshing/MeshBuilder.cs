@@ -23,6 +23,7 @@ public sealed class MeshBuilder : IMeshBuilder
         this.compute = compute;
     }
 
+    /// <summary>Extracts the fused volume zero crossing as a triangle surface.</summary>
     public Surface Extract(FusedVolume volume, CancellationToken cancellation, WorkBuffers? work = null, Action<string>? progress = null, Action<OperationProgress>? operationProgress = null, ComputeBackend backend = ComputeBackend.Auto)
     {
         using var scratch = work?.CreateScope(preferResident: true);

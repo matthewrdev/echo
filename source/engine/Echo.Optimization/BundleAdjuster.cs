@@ -17,6 +17,9 @@ public sealed class BundleAdjuster : IBundleAdjuster
 
     public string SolverImplementation => solver.Implementation;
 
+    /// <summary>Refines scene cameras, shared focal lengths and sparse points by robust bundle adjustment.</summary>
+    /// <remarks>Uses Levenberg-Marquardt-style damping and Schur point elimination before solving the camera system.</remarks>
+    /// <seealso href="https://www.cs.jhu.edu/~misha/ReadingSeminar/Papers/Triggs00.pdf">Triggs et al. (2000), Bundle Adjustment: A Modern Synthesis</seealso>
     public void Refine(ProjectData project,
         ReconstructionScene scene,
         IReadOnlyList<ImagePair> pairs,

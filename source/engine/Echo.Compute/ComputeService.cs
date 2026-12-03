@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Echo.Compute;
 
+/// <summary>Selects compute devices and admits operation sessions under the configured memory budget.</summary>
 public sealed class ComputeService : IComputeService
 {
     private readonly IComputeDevice[] devices;

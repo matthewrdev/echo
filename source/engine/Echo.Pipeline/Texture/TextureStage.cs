@@ -9,6 +9,7 @@ using Echo.Texturing;
 
 namespace Echo.Pipeline.Texture;
 
+/// <summary>Reuses or builds UV layouts and coordinates photographic atlas baking for models or tiles.</summary>
 public sealed class TextureStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;

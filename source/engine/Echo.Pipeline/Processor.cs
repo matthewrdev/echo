@@ -30,6 +30,7 @@ public sealed class Processor : IProcessor
 
     public IReadOnlyList<string> Stages => stages.Select(stage => stage.Name).ToArray();
 
+    /// <summary>Executes ordered stages through the requested target using a new or resumed run snapshot.</summary>
     public RunData Execute(IProjectStore store,
         string target,
         CancellationToken token,

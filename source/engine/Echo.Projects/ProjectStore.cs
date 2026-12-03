@@ -8,6 +8,7 @@ using SkiaSharp;
 
 namespace Echo.Projects;
 
+/// <summary>Owns photo import, manifest updates and run storage within one project directory.</summary>
 public sealed class ProjectStore : IProjectStore
 {
     private const string ImportJournalFile = "project.import.bin";

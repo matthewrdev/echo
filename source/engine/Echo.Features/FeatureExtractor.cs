@@ -22,6 +22,7 @@ public sealed class FeatureExtractor : IFeatureExtractor
         this.compute = compute;
     }
 
+    /// <summary>Extracts selected point, line and junction features in original-photo pixel coordinates.</summary>
     public FeatureSet Extract(IProjectStore store, Photo photo, Settings settings, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -191,6 +192,8 @@ public sealed class FeatureExtractor : IFeatureExtractor
         return output;
     }
 
+    /// <summary>Ranks fixed-scale Harris corner responses from local image-gradient second moments.</summary>
+    /// <seealso href="https://www.bmva-archive.org.uk/bmvc/1988/avc-88-023.html">Harris and Stephens (1988), A Combined Corner and Edge Detector</seealso>
     private List<Corner> DetectCorners(ReadOnlySpan<float> gray, int width, int height, CancellationToken cancellation)
     {
         // Only five gradient-product rows are needed by the Harris window. Compute

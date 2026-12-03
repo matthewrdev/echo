@@ -92,6 +92,7 @@ public sealed class Reconstructor : IReconstructor
         return preservesSupport && improvesOverlaps ? candidate : null;
     }
 
+    /// <summary>Initializes and verifies camera poses, builds sparse points and jointly refines the reconstruction.</summary>
     public ReconstructionScene Align(ProjectData project,
         List<ImagePair> pairs,
         CancellationToken cancellation,

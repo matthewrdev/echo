@@ -6,6 +6,7 @@ namespace Echo.Depth;
 
 internal static class StereoCostBatch
 {
+    /// <summary>Evaluates two depth hypotheses in SIMD lanes while preserving the scalar patch accumulation order.</summary>
     public static StereoCostPair Calculate(ReadOnlySpan<StereoView> views, V3 centre, V3 ray,
         double firstDepth, double secondDepth, ReadOnlySpan<double> patch, double norm)
     {

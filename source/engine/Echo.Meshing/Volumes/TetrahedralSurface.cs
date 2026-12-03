@@ -11,6 +11,8 @@ namespace Echo.Meshing.Volumes;
 
 internal static class TetrahedralSurface
 {
+    /// <summary>Extracts zero crossings by marching six consistently oriented tetrahedra per complete lattice cell.</summary>
+    /// <seealso href="https://globals.ieice.org/en_transactions/information/10.1587/e74-d_1_214/_p">Doi and Koide (1991), tetrahedral isosurface extraction</seealso>
     public static Surface Extract(IReadOnlyDictionary<Grid, float> samples, double voxelSize, CancellationToken cancellation, WorkBuffers? work = null, Action<string>? progress = null, Action<OperationProgress>? operationProgress = null, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto)
     {
         ReadOnlySpan<Grid> offsets = [new(0, 0, 0), new(1, 0, 0), new(1, 1, 0), new(0, 1, 0),

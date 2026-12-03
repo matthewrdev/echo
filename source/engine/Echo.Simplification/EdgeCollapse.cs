@@ -13,6 +13,9 @@ public sealed class EdgeCollapse : IEdgeCollapse
     {
     }
 
+    /// <summary>Collapses edges toward a face budget while enforcing topology and configured detail tolerances.</summary>
+    /// <remarks>Quadric error ranks candidates; constraints can prevent reaching the requested face count.</remarks>
+    /// <seealso href="https://www.cs.cmu.edu/~garland/quadrics/quadrics.html">Garland and Heckbert (1997), quadric error metrics</seealso>
     public Surface Reduce(Surface sourceMesh, int targetFaceCount, CancellationToken cancellation, double detailTolerance = 0, IReadOnlyList<double>? vertexTolerances = null, WorkBuffers? work = null, Action<OperationProgress>? progress = null)
     {
         var regions = Math.Min(16, sourceMesh.Faces.Count / 262144);

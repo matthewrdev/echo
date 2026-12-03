@@ -3,6 +3,7 @@ using System.Text;
 
 namespace Echo.Compute.Metal;
 
+/// <summary>Loads shared Metal kernels and bounds concurrent sessions and device allocations.</summary>
 public sealed class MetalComputeDevice : IComputeDevice, IDisposable
 {
     private const int SessionSlots = 2;

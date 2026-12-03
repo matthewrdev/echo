@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace Echo.Imaging;
 
+/// <summary>Bilinearly samples borrowed grayscale pixels; coordinates outside the interpolation region return NaN.</summary>
 public readonly ref struct GrayscaleSampler
 {
     private readonly ReadOnlySpan<float> pixels;

@@ -6,6 +6,7 @@ namespace Echo.Depth;
 
 public static class DepthRangeEstimator
 {
+    /// <summary>Bounds a camera depth search using available scene evidence and the optional subject-distance limit.</summary>
     public static DepthSearchRange Estimate(ProjectData project, ReconstructionScene scene, Photo photo, CameraPose camera, CancellationToken cancellation, double? maximumSubjectDistance = null, DepthSceneEvidence? evidence = null)
     {
         cancellation.ThrowIfCancellationRequested();

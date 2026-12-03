@@ -17,6 +17,7 @@ using Echo.SurfaceCompletion;
 
 namespace Echo.Pipeline.Meshes;
 
+/// <summary>Coordinates surface extraction, simplification, repair, optional completion and LOD preparation.</summary>
 public sealed class MeshStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;

@@ -8,6 +8,7 @@ using Echo.Pipeline.Runs;
 
 namespace Echo.Pipeline.Fusion;
 
+/// <summary>Coordinates depth-volume integration, optional island cleanup and volume checkpoints.</summary>
 public sealed class FusionStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;

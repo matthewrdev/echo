@@ -98,6 +98,7 @@ public sealed class RasterImageService : IRasterImageService
         return new GrayscaleImage(targetWidth, targetHeight, output);
     }
 
+    /// <summary>Decodes a source image, including HEIF via macOS Image I/O; the caller owns the returned bitmap.</summary>
     public SKBitmap Decode(string path)
     {
         if (Path.GetExtension(path).ToLowerInvariant() is ".heic" or ".heif")

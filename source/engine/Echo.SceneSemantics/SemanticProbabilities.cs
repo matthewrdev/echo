@@ -4,6 +4,7 @@ namespace Echo.SceneSemantics;
 
 public static class SemanticProbabilities
 {
+    /// <summary>Applies stable softmax to class-major ADE20K logits and aggregates semantic probabilities into bytes.</summary>
     public static SemanticMap Decode(string imageId, int width, int height, ReadOnlySpan<float> logits)
     {
         var count = checked(width * height);

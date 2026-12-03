@@ -2,6 +2,8 @@ namespace Echo.Features;
 
 public static class GradientDescriptor
 {
+    /// <summary>Writes dominant gradient orientations in radians and returns the number written.</summary>
+    /// <seealso href="https://www.cs.ubc.ca/~lowe/papers/ijcv04.pdf">Lowe (2004), SIFT</seealso>
     public static int Orientations(ReadOnlySpan<float> pixels, int width, int height, ScaleKeypoint point, Span<double> angles)
     {
         Span<double> histogram = stackalloc double[36];
@@ -59,6 +61,8 @@ public static class GradientDescriptor
         return count;
     }
 
+    /// <summary>Writes a rotated 4-by-4-by-8 gradient descriptor; returns false for negligible gradient energy.</summary>
+    /// <seealso href="https://www.cs.ubc.ca/~lowe/papers/ijcv04.pdf">Lowe (2004), SIFT</seealso>
     public static bool Describe(ReadOnlySpan<float> pixels, int width, int height, ScaleKeypoint point, double angle, Span<float> descriptor)
     {
         descriptor.Clear();

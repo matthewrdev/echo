@@ -18,3 +18,9 @@ Runs shared compute operations on Metal, including matching, fusion, surface ana
 | `08UvSolve.metal` | Computes the iterative warm start for UV coordinates from the chart’s sparse linear system. |
 
 Swift binds buffers in the order declared by each kernel’s `[[buffer(n)]]` arguments. The leading documentation headers are excluded before compiling or fingerprinting the kernels. Changes to the shader body affect artifact reuse.
+
+## Main classes
+
+- [MetalComputeDevice](MetalComputeDevice.cs) — load kernels and admit bounded device sessions.
+- [MetalComputeSession](MetalComputeSession.cs) — transfer buffers and dispatch shared processing kernels.
+- [ComputeBridge.swift](Native/ComputeBridge.swift) — own Metal resources and execute commands across the native boundary.

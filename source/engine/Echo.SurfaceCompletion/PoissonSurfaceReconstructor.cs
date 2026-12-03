@@ -20,6 +20,8 @@ public sealed class PoissonSurfaceReconstructor : ISurfaceReconstructor
         this.maximumDepth = maximumDepth;
     }
 
+    /// <summary>Completes a measured surface from oriented samples using the configured screened Poisson worker.</summary>
+    /// <seealso href="https://hhoppe.com/proj/screenedpoisson/">Kazhdan and Hoppe (2013), screened Poisson reconstruction</seealso>
     public Surface Reconstruct(Surface measured, ReconstructionScene scene, double voxelSize,
         CancellationToken cancellation, Action<string>? progress = null, ProcessingMemoryTracker? memory = null, WorkBuffers? work = null)
     {

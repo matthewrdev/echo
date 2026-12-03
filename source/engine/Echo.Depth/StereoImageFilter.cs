@@ -4,6 +4,7 @@ namespace Echo.Depth;
 
 internal static class StereoImageFilter
 {
+    /// <summary>Smooths grayscale pixels in place with a separable Gaussian and seven rolling scratch rows.</summary>
     public static void Apply(Span<float> pixels, int width, int height, CancellationToken cancellation)
     {
         // A subpixel Gaussian suppresses resampling noise before a wider stereo

@@ -6,6 +6,7 @@ using Echo.Geometry;
 
 namespace Echo.Matching;
 
+/// <summary>Recovers descriptor matches constrained by epipolar geometry from established camera poses.</summary>
 public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
 {
 

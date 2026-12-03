@@ -5,6 +5,7 @@ using MetadataExtractor.Formats.Jpeg;
 
 namespace Echo.Metadata;
 
+/// <summary>Reads capture metadata and original tagged payloads from supported photo containers.</summary>
 public sealed class MetadataReader : IMetadataReader, IMetadataPayloadReader
 {
     public MetadataReader()

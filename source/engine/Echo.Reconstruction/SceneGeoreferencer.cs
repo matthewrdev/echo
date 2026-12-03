@@ -5,6 +5,7 @@ namespace Echo.Reconstruction;
 
 internal static class SceneGeoreferencer
 {
+    /// <summary>Applies a robust geographic similarity to scene cameras and points when the priors constrain it.</summary>
     public static bool TryApply(ReconstructionScene scene, IReadOnlyDictionary<string, CameraPrior> priors,
         Random random, CancellationToken cancellation)
     {

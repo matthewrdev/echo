@@ -16,6 +16,7 @@ public sealed class ManagedBundleLinearSolver : IBundleLinearSolver
 
     public string Implementation => "mathnet-cholesky-v1";
 
+    /// <summary>Solves the reduced symmetric positive-definite camera system with MathNet Cholesky factorization.</summary>
     public bool TrySolve(int dimension, double[] matrix, double[] rightHandSide, double[] solution, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();

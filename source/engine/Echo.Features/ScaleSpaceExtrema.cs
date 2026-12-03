@@ -2,6 +2,8 @@ namespace Echo.Features;
 
 public static class ScaleSpaceExtrema
 {
+    /// <summary>Refines difference-of-Gaussian extrema and rejects weak or edge-like keypoints.</summary>
+    /// <seealso href="https://www.cs.ubc.ca/~lowe/papers/ijcv04.pdf">Lowe (2004), SIFT</seealso>
     public static List<ScaleKeypoint> Find(float[][] differences, int width, int height, CancellationToken cancellation)
     {
         var result = new List<ScaleKeypoint>();

@@ -10,6 +10,7 @@ using Echo.Storage;
 
 namespace Echo.Pipeline.Cloud;
 
+/// <summary>Builds and publishes a dense cloud from depth samples supported across views.</summary>
 public sealed class DenseCloudStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;

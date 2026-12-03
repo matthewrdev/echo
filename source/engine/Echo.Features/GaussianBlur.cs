@@ -5,6 +5,7 @@ namespace Echo.Features;
 
 public static class GaussianBlur
 {
+    /// <summary>Writes a separable Gaussian blur with clamped borders, using the optional compute session when eligible.</summary>
     public static void Apply(ReadOnlySpan<float> source, Span<float> destination, int width, int height, double sigma, CancellationToken cancellation, IComputeSession? acceleration = null)
     {
         if (acceleration != null && source.Length >= 16384)

@@ -6,6 +6,7 @@ using Echo.Telemetry;
 
 namespace Echo.Reconstruction;
 
+/// <summary>Seeds structure from verified image pairs and incrementally extends it with registered cameras.</summary>
 public sealed class VisualReconstructor : IVisualReconstructor
 {
     private const int MaximumGrowthAttempts = 3;

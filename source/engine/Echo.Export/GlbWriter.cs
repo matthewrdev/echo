@@ -20,6 +20,7 @@ public sealed class GlbWriter : IGlbWriter
         Write(output, mesh, uvs, input);
     }
 
+    /// <summary>Writes mesh positions, UVs and the encoded texture stream as an atomic GLB artifact.</summary>
     public void Write(string output, Surface mesh, IList<double[]> uvs, Stream texture)
     {
         if (mesh.Vertices.Count == 0 || mesh.Faces.Count == 0 || uvs.Count != mesh.Vertices.Count)

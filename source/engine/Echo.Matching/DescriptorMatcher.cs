@@ -6,6 +6,9 @@ namespace Echo.Matching;
 
 public static class DescriptorMatcher
 {
+    /// <summary>Finds mutual nearest descriptors that pass ratio and distance gates, using an available compute backend.</summary>
+    /// <remarks>Both gates operate on squared Euclidean distances; the configured ratio is applied directly to squared distances.</remarks>
+    /// <seealso href="https://www.cs.ubc.ca/~lowe/papers/ijcv04.pdf">Lowe (2004), SIFT</seealso>
     public static DescriptorMatches Match<T>(ReadOnlySpan<T> leftFeatures, ReadOnlySpan<T> rightFeatures, Settings settings, CancellationToken cancellation, bool allowReversedDescriptor = false, IComputeService? compute = null) where T : IFeatureDescriptor
     {
         var partitioned = PartitionedDescriptorMatcher.TryMatch(leftFeatures, rightFeatures, settings, allowReversedDescriptor, compute, cancellation);
@@ -123,6 +126,9 @@ public static class DescriptorMatcher
             ArrayPool<int>.Shared.Return(indices);
         }
     }
+
+    /// <summary>Returns squared Euclidean distance, or positive infinity for empty or unequal-length descriptors.</summary>
+    /// <remarks>Float differences and products are accumulated in double precision; optional reversal supports line descriptors.</remarks>
     internal static double Distance(ReadOnlySpan<float> leftDescriptor, ReadOnlySpan<float> rightDescriptor, bool reverseRightDescriptor)
     {
         if (leftDescriptor.Length == 0 || leftDescriptor.Length != rightDescriptor.Length)

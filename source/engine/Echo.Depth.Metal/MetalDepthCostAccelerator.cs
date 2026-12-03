@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 
 namespace Echo.Depth.Metal;
 
+/// <summary>Prepares an optional Metal stereo-cost session; the CPU estimator owns depth selection and acceptance.</summary>
 public sealed class MetalDepthCostAccelerator : IDepthCostAccelerator, IDisposable
 {
     private readonly IPerformanceTrace trace;

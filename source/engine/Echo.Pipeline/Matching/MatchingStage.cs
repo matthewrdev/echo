@@ -11,6 +11,7 @@ using Echo.Storage;
 
 namespace Echo.Pipeline.Matching;
 
+/// <summary>Selects image pairs and checkpoints descriptor matches after geometric verification.</summary>
 public sealed class MatchingStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;

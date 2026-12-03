@@ -14,6 +14,7 @@ public sealed class LineDetector : ILineDetector
         this.images = images;
     }
 
+    /// <summary>Grows gradient-aligned regions, fits line segments and retains candidates meeting length and count limits.</summary>
     public IReadOnlyList<LineFeature> Detect(float[] gray, int width, int height, int limit, double minimumLength, CancellationToken cancellation, LineDetectionOptions? options = null)
     {
         cancellation.ThrowIfCancellationRequested();

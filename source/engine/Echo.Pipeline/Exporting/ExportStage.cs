@@ -7,6 +7,7 @@ using Echo.Texturing;
 
 namespace Echo.Pipeline.Exporting;
 
+/// <summary>Packages the textured model or LOD tiles and publishes export metadata.</summary>
 public sealed class ExportStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;

@@ -5,6 +5,7 @@ using Echo.Telemetry;
 
 namespace Echo.Matching;
 
+/// <summary>Matches point and line descriptors; geometric verification is performed separately.</summary>
 public sealed class FeatureMatcher : IFeatureMatcher
 {
     private readonly IComputeService? compute;
