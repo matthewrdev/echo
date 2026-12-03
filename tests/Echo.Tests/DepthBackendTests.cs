@@ -1,3 +1,4 @@
+using System.Buffers;
 using Echo.Storage.Journals;
 using System.Text.Json;
 using Echo.Depth;
@@ -11,6 +12,7 @@ using Echo.Pipeline.Runs;
 using Echo.Pipeline.Semantics;
 using Echo.Pipeline;
 using Echo.Projects;
+using Echo.Telemetry;
 using SkiaSharp;
 
 namespace Echo.Tests;
@@ -27,10 +29,11 @@ public sealed class DepthBackendTests
     private readonly ISceneSemanticArtifacts semantics;
     private readonly ICliffRecoveryArtifacts recovery;
     private readonly IDepthCostAccelerator[] accelerators;
+    private readonly IPerformanceTrace trace;
 
     public DepthBackendTests(IRasterImageService images, IProjectStoreFactory stores, IDepthEstimator composedEstimator,
         IRunContextFactory contexts, IFileOperations files, IJsonCodec json, IDepthExecutionPlanner planner, ISceneSemanticArtifacts semantics,
-        ICliffRecoveryArtifacts recovery, IEnumerable<IDepthCostAccelerator> accelerators)
+        ICliffRecoveryArtifacts recovery, IEnumerable<IDepthCostAccelerator> accelerators, IPerformanceTrace trace)
     {
         this.images = images;
         this.stores = stores;
@@ -42,10 +45,134 @@ public sealed class DepthBackendTests
         this.semantics = semantics;
         this.recovery = recovery;
         this.accelerators = accelerators.ToArray();
+        this.trace = trace;
     }
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Float cost spans retain double interpolation arithmetic exactly", () =>
+        {
+            var estimator = new DepthEstimator(images, []);
+            double[] hypotheses = [8, 10, 12];
+            float[][] cases =
+            [
+                [.2f, .1f, .3f],
+                [float.BitIncrement(.1f), .1f, float.BitIncrement(float.BitIncrement(.1f))],
+                [1e-9f, 0, 2e-9f],
+                [float.PositiveInfinity, .1f, .2f],
+                [.1f, .1f, .1f],
+                [float.MaxValue, .1f, float.MaxValue]
+            ];
+            foreach (var costs in cases)
+            {
+                var doubles = costs.Select(value => (double)value).ToArray();
+                for (var plane = 0; plane < costs.Length; plane++)
+                {
+                    var expected = estimator.InterpolateDepth(hypotheses, doubles, plane, doubles[plane]);
+                    var actual = estimator.InterpolateDepth(hypotheses, costs, plane, doubles[plane]);
+                    Check(BitConverter.DoubleToInt64Bits(expected) == BitConverter.DoubleToInt64Bits(actual),
+                        "Direct float-span selection rounded intermediate arithmetic");
+                }
+            }
+        });
+        tests.Run("Shared sparse evidence preserves complete depth and confidence maps", () =>
+            WithScene((store, project, scene) =>
+            {
+                for (var index = 0; index < 100; index++)
+                {
+                    scene.Points.Add(new CloudPoint
+                    {
+                        ImageA = "view0",
+                        ImageB = "view-6",
+                        Position = [(index % 10 - 5) * .1, (index / 10 - 5) * .1, 10],
+                        Error = .5
+                    });
+                }
+
+                project.Settings.DepthRangeAutomatic = true;
+                project.Settings.DepthBackend = "cpu";
+                var estimator = new DepthEstimator(images, []);
+                var expected = estimator.Estimate(store, project, scene, scene.Cameras[0], default, 2);
+                var evidence = new DepthSceneEvidence(scene, default);
+                var actual = estimator.Estimate(store, project, scene, scene.Cameras[0], default, 2, sceneEvidence: evidence);
+                Check(expected.Depth.AsSpan().SequenceEqual(actual.Depth) && expected.Confidence.AsSpan().SequenceEqual(actual.Confidence),
+                    "Shared sparse evidence changed reconstructed geometry or confidence");
+            }));
+        tests.Run("Shared level leases prepare once, obey idle eviction and recover after cancelled preparation", () =>
+        {
+            using var cache = new DepthImageLevelCache(0);
+            var key = new DepthImageLevelKey("photo", 16, true);
+            var created = 0;
+            GrayscaleImage Prepare()
+            {
+                Interlocked.Increment(ref created);
+                var pixels = ArrayPool<float>.Shared.Rent(256);
+                Array.Fill(pixels, .25f);
+                return new GrayscaleImage(16, 16, pixels);
+            }
+
+            var levels = new GrayscaleImage[8];
+            Parallel.For(0, levels.Length, index => levels[index] = cache.Rent(key, Prepare));
+            Check(created == 1 && levels.All(level => ReferenceEquals(level.Pixels, levels[0].Pixels)),
+                "Concurrent cache misses must prepare once");
+            for (var index = 0; index < levels.Length; index++)
+            {
+                Check(levels[index].Pixels[0] == .25f, "Returning another lease changed an active level");
+                cache.Return(key);
+            }
+
+            cache.Rent(key, Prepare);
+            Check(created == 2, "A zero idle budget must evict the last returned lease");
+            cache.Return(key);
+            try
+            {
+                cache.Rent(key, () => throw new OperationCanceledException());
+                throw new InvalidOperationException("Cancelled preparation was swallowed");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            cache.Rent(key, Prepare);
+            Check(created == 3, "A failed lazy value poisoned the cache");
+            cache.Dispose();
+            cache.Return(key);
+        });
+        tests.Run("Shared depth levels preserve filtered pixels and reuse active and idle image buffers", () =>
+            WithScene((store, project, scene) =>
+            {
+                using var cache = new DepthDecodedImageCache(4 * 1024 * 1024);
+                using var first = new DepthSourceImages(images, store, 2, cache);
+                using var second = new DepthSourceImages(images, store, 2, cache);
+                using var reference = new DepthSourceImages(images, store, 2);
+                foreach (var filter in new[] { false, true })
+                {
+                    foreach (var width in new[] { 80, 160 })
+                    {
+                        var expected = reference.ReadLevel(project.Images[0], width, filter);
+                        var actual = first.ReadLevel(project.Images[0], width, filter);
+                        var shared = second.ReadLevel(project.Images[0], width, filter);
+                        Check(ReferenceEquals(actual.Pixels, shared.Pixels), "Concurrent jobs must share the exact immutable level");
+                        Check(actual.Pixels.AsSpan(0, actual.Width * actual.Height).SequenceEqual(expected.Pixels.AsSpan(0, expected.Width * expected.Height)),
+                            "Shared preparation changed grayscale pixels");
+                        first.ReleaseLevel();
+                        Check(shared.Pixels.AsSpan(0, shared.Width * shared.Height).SequenceEqual(expected.Pixels.AsSpan(0, expected.Width * expected.Height)),
+                            "Releasing another job corrupted an active lease");
+                        second.ReleaseLevel();
+                        var idle = first.ReadLevel(project.Images[0], width, filter);
+                        Check(ReferenceEquals(idle.Pixels, actual.Pixels), "Reuse idle levels within the budget");
+                        first.ReleaseLevel();
+                        reference.ReleaseLevel();
+                    }
+                }
+
+                var estimator = new DepthEstimator(images, []);
+                project.Settings.DepthBackend = "cpu";
+                var baseline = estimator.Estimate(store, project, scene, scene.Cameras[0], default, 2);
+                var cached = estimator.Estimate(store, project, scene, scene.Cameras[0], default, 2, decodedImages: cache);
+                Check(baseline.Depth.AsSpan().SequenceEqual(cached.Depth) && baseline.Confidence.AsSpan().SequenceEqual(cached.Confidence),
+                    "Shared levels changed depth or confidence");
+            }));
         tests.Run("Final sky search skipping preserves depth and confidence at irregular silhouettes on CPU and accelerated paths", () =>
             WithScene((store, project, scene) =>
             {
@@ -195,6 +322,38 @@ public sealed class DepthBackendTests
 
         if (Environment.GetEnvironmentVariable("ECHO_TEST_METAL") == "1")
         {
+            tests.Run("Summary and detailed Metal tracing preserve identical depth and confidence", () =>
+                WithScene((store, project, scene) =>
+                {
+                    project.Settings.DepthBackend = "metal";
+                    DepthMap? expected = null;
+                    long expectedBatches = 0;
+                    foreach (var mode in new[] { PerformanceTraceMode.Detailed, PerformanceTraceMode.Summary })
+                    {
+                        using var session = trace.BeginRun("parity", "depth", mode);
+                        var executions = new List<ProcessingExecution>();
+                        var actual = composedEstimator.Estimate(store, project, scene, scene.Cameras[0], default, 2, execution: executions.Add);
+                        Check(executions.All(value => value.ActualBackend == "metal" && value.AcceleratedSearches > 0),
+                            "Trace parity must execute real Metal");
+                        session.Finish(PerformanceStatus.Completed);
+                        var saved = session.Snapshot();
+                        var batches = saved.Statistics.Single(value => value.Name == "Stereo depth cost batch");
+                        if (expected == null)
+                        {
+                            expected = actual;
+                            expectedBatches = batches.Count;
+                        }
+                        else
+                        {
+                            Check(expected.Depth.AsSpan().SequenceEqual(actual.Depth) && expected.Confidence.AsSpan().SequenceEqual(actual.Confidence),
+                                "Trace mode changed Metal reconstruction output");
+                            Check(expectedBatches == batches.Count && batches.GpuMilliseconds > 0,
+                                "Summary lost completed Metal batches or GPU timing");
+                            Check(saved.Spans.All(value => value.Name != "Stereo depth cost batch"),
+                                "Summary retained detailed Metal batch spans");
+                        }
+                    }
+                }));
             tests.Run("Native depth costs preserve every bit across batch boundaries and concurrent callers", VerifyNativeBatches);
             tests.Run("Native Metal depth module executes on GPU and produces bit-identical complete pyramid maps", () =>
                 WithScene((store, project, scene) =>
@@ -314,6 +473,11 @@ public sealed class DepthBackendTests
         var expected = new float[samples.Length * hypotheses.Length];
         Check(session.Calculate(default, samples, expected, default) == expected.Length, "Incomplete reference batch");
         Check(expected.Count(float.IsFinite) > expected.Length / 2, "Batch fixture needs valid costs");
+        var independent = samples.Select(sample => sample with { Hypotheses = sample.Hypotheses.ToArray() }).ToArray();
+        var expanded = new float[expected.Length];
+        Check(session.Calculate(default, independent, expanded, default) == expanded.Length, "Incomplete expanded batch");
+        Check(expected.Select(BitConverter.SingleToInt32Bits).SequenceEqual(expanded.Select(BitConverter.SingleToInt32Bits)),
+            "Compact global planes changed a GPU cost bit");
         Parallel.ForEach(new[] { 1, 7, 31, 256, 259 }, size =>
         {
             for (var start = 0; start < samples.Length; start += size)
@@ -331,6 +495,24 @@ public sealed class DepthBackendTests
 
                 Check(costs.Skip(written).All(float.IsNaN), "GPU wrote beyond the logical result length");
             }
+        });
+        hypotheses[0] = 8.75;
+        session.Calculate(default, samples, expected, default);
+        independent = samples.Select(sample => sample with { Hypotheses = sample.Hypotheses.ToArray() }).ToArray();
+        session.Calculate(default, independent, expanded, default);
+        Check(expected.Select(BitConverter.SingleToInt32Bits).SequenceEqual(expanded.Select(BitConverter.SingleToInt32Bits)),
+            "Shared plane reuse ignored updated input values");
+        Parallel.ForEach(new[] { 3, 5, 7 }, count =>
+        {
+            var planes = Enumerable.Range(0, count).Select(index => 8.25 + index * .75).ToArray();
+            var compact = samples.Select(sample => sample with { Hypotheses = planes }).ToArray();
+            var separate = compact.Select(sample => sample with { Hypotheses = planes.ToArray() }).ToArray();
+            var compactCosts = new float[compact.Length * count];
+            var separateCosts = new float[compactCosts.Length];
+            session.Calculate(default, compact, compactCosts, default);
+            session.Calculate(default, separate, separateCosts, default);
+            Check(compactCosts.Select(BitConverter.SingleToInt32Bits).SequenceEqual(separateCosts.Select(BitConverter.SingleToInt32Bits)),
+                "Replacing shared global planes changed an in-flight batch");
         });
     }
 

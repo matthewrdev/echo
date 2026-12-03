@@ -36,12 +36,13 @@ public sealed class DepthEstimator : IDepthEstimator
         Action<ProcessingExecution>? execution = null,
         SubjectDistancePlan? subjectDistance = null,
         DepthDecodedImageCache? decodedImages = null,
-        SemanticMap? skySemantics = null)
+        SemanticMap? skySemantics = null,
+        DepthSceneEvidence? sceneEvidence = null)
     {
         trace?.Operation(new OperationProgress("Depth range and neighbours", "Planning depth search"));
         var photo = FindPhoto(project.Images, camera.ImageId);
         subjectDistance ??= SubjectDistancePlanner.Estimate(project, scene, cancellation);
-        var range = SubjectDistanceFilter.Limit(DepthRangeEstimator.Estimate(project, scene, photo, camera, cancellation, subjectDistance.MaximumDistance), subjectDistance);
+        var range = SubjectDistanceFilter.Limit(DepthRangeEstimator.Estimate(project, scene, photo, camera, cancellation, subjectDistance.MaximumDistance, sceneEvidence), subjectDistance);
         progress?.Invoke($"Depth range {range.Near:F2}–{range.Far:F2} ({range.Source}, {range.SampleCount:N0} scene samples; metres when georeferenced)");
         if (range.RejectedObservations > 0)
         {
@@ -68,6 +69,7 @@ public sealed class DepthEstimator : IDepthEstimator
             };
         }
 
+        var coverage = new DepthCoverageGrid(scene, photo, camera, range, cancellation, sceneEvidence);
         CameraPose[] selected = [];
         var maximumNeighbours = DepthNeighbourSelector.MaximumNeighbours(project.Settings.DepthNeighbours, scene.Cameras.Count);
         using var sources = new DepthSourceImages(rasterImageService, store, maximumNeighbours + 1, decodedImages);
@@ -84,8 +86,9 @@ public sealed class DepthEstimator : IDepthEstimator
         {
             cancellation.ThrowIfCancellationRequested();
             var label = $"level {++level}/{levelCount}, {width}px";
+            trace?.Operation(new OperationProgress($"Depth neighbours {width}px", "Selecting overlapping photographs"));
             selected = DepthNeighbourSelector.Select(project, scene, camera, range, project.Settings.DepthNeighbours,
-                cancellation, prior, selected);
+                cancellation, prior, selected, coverage);
             var neighbours = selected.Select(other => new DepthNeighbour(other, FindPhoto(project.Images, other.ImageId),
                 CameraGeometry.Transpose(other.Rotation))).ToArray();
             progress?.Invoke($"{label}: overlap-selected {selected.Length}/{maximumNeighbours} neighbours: {string.Join(", ", neighbours.Select(item => item.Photo.Name))}");
@@ -418,12 +421,13 @@ public sealed class DepthEstimator : IDepthEstimator
             }
         }
 
-        return AcceptDepth(views, centre, ray, hypotheses, costs, checkAmbiguity, bestPlane, best, out selectedDepth);
+        return AcceptDepth(views, centre, ray, hypotheses, new DepthCostValues(costs), checkAmbiguity, bestPlane, best, out selectedDepth);
     }
 
     private bool SelectDepth(ReadOnlySpan<StereoView> views, V3 centre, V3 ray, ReadOnlySpan<double> hypotheses,
-        ReadOnlySpan<double> costs, bool checkAmbiguity, out double selectedDepth, out double best)
+        ReadOnlySpan<float> values, bool checkAmbiguity, out double selectedDepth, out double best)
     {
+        var costs = new DepthCostValues(values);
         best = double.PositiveInfinity;
         var bestPlane = -1;
         for (var plane = 0; plane < costs.Length; plane++)
@@ -439,7 +443,7 @@ public sealed class DepthEstimator : IDepthEstimator
     }
 
     private bool AcceptDepth(ReadOnlySpan<StereoView> views, V3 centre, V3 ray, ReadOnlySpan<double> hypotheses,
-        ReadOnlySpan<double> costs, bool checkAmbiguity, int bestPlane, double best, out double selectedDepth)
+        DepthCostValues costs, bool checkAmbiguity, int bestPlane, double best, out double selectedDepth)
     {
         selectedDepth = 0;
         if (bestPlane < 0 || best >= .18)
@@ -561,11 +565,7 @@ public sealed class DepthEstimator : IDepthEstimator
             }
             else
             {
-                var costs = scratch.Costs[..sample.Hypotheses.Length];
-                for (var plane = 0; plane < costs.Length; plane++)
-                {
-                    costs[plane] = acceleratedCosts[index * costs.Length + plane];
-                }
+                var costs = acceleratedCosts.AsSpan(index * sample.Hypotheses.Length, sample.Hypotheses.Length);
 
                 found = SelectDepth(views, centre, sample.Ray, sample.Hypotheses.Span, costs,
                     checkAmbiguity, out depth, out cost);
@@ -811,6 +811,12 @@ public sealed class DepthEstimator : IDepthEstimator
     }
 
     internal double InterpolateDepth(ReadOnlySpan<double> hypotheses, ReadOnlySpan<double> costs, int bestPlane, double best)
+        => InterpolateDepth(hypotheses, new DepthCostValues(costs), bestPlane, best);
+
+    internal double InterpolateDepth(ReadOnlySpan<double> hypotheses, ReadOnlySpan<float> costs, int bestPlane, double best)
+        => InterpolateDepth(hypotheses, new DepthCostValues(costs), bestPlane, best);
+
+    private double InterpolateDepth(ReadOnlySpan<double> hypotheses, DepthCostValues costs, int bestPlane, double best)
     {
         var selectedDepth = hypotheses[bestPlane];
         var hasFiniteNeighbours = bestPlane > 0

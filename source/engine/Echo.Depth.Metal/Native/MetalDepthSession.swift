@@ -9,6 +9,8 @@ final class MetalDepthSession {
     let gray: MTLBuffer
     let viewCount: Int
     private let batches = [MetalDepthBatch(), MetalDepthBatch()]
+    private let sharedDepthGate = NSLock()
+    private var sharedDepths: MTLBuffer?
 
     init(
         program: MetalDepthPipeline, views: UnsafePointer<Float>, viewCount: Int, gray: UnsafePointer<Float>,
@@ -35,16 +37,21 @@ final class MetalDepthSession {
     }
 
     func calculate(
-        jobs: UnsafePointer<Float>, sampleCount: Int, depths: UnsafePointer<Float>, planeCount: Int,
+        jobs: UnsafePointer<Float>, sampleCount: Int, depths: UnsafePointer<Float>, planeCount: Int, depthStride: Int,
         output: UnsafeMutablePointer<Float>, slot: Int
     ) throws -> Double {
         let batch = batches[slot]
         let costCount = sampleCount * planeCount
         let jobBuffer = try reusable(&batch.jobs, bytes: sampleCount * 32 * 4)
-        let depthBuffer = try reusable(&batch.depths, bytes: costCount * 4)
+        let depthBuffer: MTLBuffer
+        if depthStride == 0 {
+            depthBuffer = try sharedPlanes(depths, count: planeCount)
+        } else {
+            depthBuffer = try reusable(&batch.depths, bytes: costCount * 4)
+            memcpy(depthBuffer.contents(), depths, costCount * 4)
+        }
         let costBuffer = try reusable(&batch.costs, bytes: costCount * 4)
         memcpy(jobBuffer.contents(), jobs, sampleCount * 32 * 4)
-        memcpy(depthBuffer.contents(), depths, costCount * 4)
         guard let command = queue.makeCommandBuffer(), let encoder = command.makeComputeCommandEncoder()
         else {
             throw Self.failure("Could not allocate Metal batch buffers or command")
@@ -53,7 +60,7 @@ final class MetalDepthSession {
         for (index, buffer) in [views, gray, jobBuffer, depthBuffer, costBuffer].enumerated() {
             encoder.setBuffer(buffer, offset: 0, index: index)
         }
-        let counts = [UInt32(sampleCount), UInt32(planeCount), UInt32(viewCount)]
+        let counts = [UInt32(sampleCount), UInt32(planeCount), UInt32(viewCount), UInt32(depthStride)]
         counts.withUnsafeBytes { raw in
             encoder.setBytes(raw.baseAddress!, length: raw.count, index: 5)
         }
@@ -72,6 +79,22 @@ final class MetalDepthSession {
             return (command.gpuEndTime - command.gpuStartTime) * 1000
         }
         return 0
+    }
+
+    private func sharedPlanes(_ depths: UnsafePointer<Float>, count: Int) throws -> MTLBuffer {
+        sharedDepthGate.lock()
+        defer { sharedDepthGate.unlock() }
+        let bytes = count * MemoryLayout<Float>.stride
+        if let sharedDepths, sharedDepths.length == bytes, memcmp(sharedDepths.contents(), depths, bytes) == 0 {
+            return sharedDepths
+        }
+        guard let buffer = device.makeBuffer(bytes: depths, length: bytes, options: .storageModeShared) else {
+            throw Self.failure("Could not allocate shared depth planes")
+        }
+        // Never overwrite a buffer that another command may still be reading.
+        // The command encoder retains its buffer if the next level replaces it.
+        sharedDepths = buffer
+        return buffer
     }
 
     private func reusable(_ buffer: inout MTLBuffer?, bytes: Int) throws -> MTLBuffer {

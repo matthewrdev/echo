@@ -17,6 +17,8 @@ public sealed class ArgumentParser : IArgumentParser
             "json",
             "summary",
             "headless",
+            "outputs",
+            "trace",
             "alpha-scene-graph",
             "stdio",
             "known-project",

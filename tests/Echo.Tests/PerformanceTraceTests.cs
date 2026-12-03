@@ -32,6 +32,57 @@ public sealed class PerformanceTraceTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Summary batch tracing preserves concurrent totals, units and partial flushes", () =>
+        {
+            using var session = trace.BeginRun("summary", "depth", PerformanceTraceMode.Summary);
+            using (trace.Begin("depth", PerformanceSpanKind.Stage, stage: "depth"))
+            {
+                using var batches = trace.CreateBatchRecorder("stereo", PerformanceBackend.Metal)!;
+                Parallel.For(0, 8, worker =>
+                {
+                    for (var index = 0; index < 513; index++)
+                    {
+                        batches.Measurement("transfer", 2, "ms");
+                        batches.Measurement("transfer", 32, "bytes");
+                        batches.Measurement("invalid", double.NaN);
+                        var status = index == 0 ? PerformanceStatus.Failed
+                            : index == 1 ? PerformanceStatus.Cancelled : PerformanceStatus.Completed;
+                        batches.Record(2, 10, 1, status);
+                    }
+                });
+            }
+
+            session.Finish(PerformanceStatus.Completed);
+            var saved = session.Snapshot();
+            var aggregate = saved.Statistics.Single(value => value.Name == "stereo");
+            Check(aggregate.Stage == "depth" && aggregate.Count == 4104 && aggregate.FailedCount == 16,
+                "Summary lost the stage, concurrent batches or failures");
+            Check(aggregate.Items == 41040 && aggregate.TotalMilliseconds == 8208 && aggregate.GpuMilliseconds == 4104,
+                "Summary lost final partial batches or counted them twice");
+            Check(aggregate.MaximumMilliseconds == 2 && aggregate.P95UpperMilliseconds == 2,
+                "Summary histogram lost samples");
+            Check(aggregate.BusyMilliseconds == null && aggregate.MaximumConcurrency == null,
+                "Summary must not invent overlap measurements");
+            Check(saved.Spans.All(value => value.Name != "stereo") && saved.Summary.DroppedSpans == 0,
+                "Summary created individual dispatch scopes");
+            var timings = saved.Measurements.Single(value => value.Name == "transfer" && value.Unit == "ms");
+            var bytes = saved.Measurements.Single(value => value.Name == "transfer" && value.Unit == "bytes");
+            Check(timings.Count == 4104 && timings.Total == 8208 && timings.Minimum == 2 && timings.Maximum == 2,
+                "Batched timing measurements changed");
+            Check(bytes.Count == 4104 && bytes.Total == 131328 && saved.Measurements.Count == 2,
+                "Units collided or non-finite measurements leaked");
+            aggregate.Count = -1;
+            timings.Count = -1;
+            Check(session.Snapshot().Statistics.Single(value => value.Name == "stereo").Count == 4104
+                && session.Snapshot().Measurements.All(value => value.Count == 4104), "Snapshots alias summary counters");
+        });
+        tests.Run("Detailed tracing and untraced execution do not create summary recorders", () =>
+        {
+            var isolated = new PerformanceTraceService(captureProcessMetrics: false);
+            Check(isolated.CreateBatchRecorder("stereo", PerformanceBackend.Metal) == null, "Untraced execution allocated a recorder");
+            using var session = isolated.BeginRun("detailed", "depth", PerformanceTraceMode.Detailed);
+            Check(isolated.CreateBatchRecorder("stereo", PerformanceBackend.Metal) == null, "Detailed tracing lost dispatch scopes");
+        });
         tests.Run("GPU timing survives without unsupported mobile process counters", () =>
         {
             var mobileTrace = new PerformanceTraceService(captureProcessMetrics: false);

@@ -83,6 +83,19 @@ public sealed class ImageStageConcurrencyTests
             Check(headless.Artifacts.All(pair => interactive.Artifacts[pair.Key] == pair.Value), "Headless mode changed artifact fingerprints");
             Check(json.Encode(expected) == json.Encode(ArtifactHashes(store)), "Headless mode changed saved bytes");
         }));
+        tests.Run("Output modes preserve image-stage bytes and omit incremental preview files", () => WithProject(false, store =>
+        {
+            var full = RunStages(store, 1, 0, null);
+            var expected = ArtifactHashes(store);
+            foreach (var mode in new[] { RunOutputMode.Stages, RunOutputMode.Final })
+            {
+                Directory.Delete(store.PathFor("artifacts"), true);
+                var run = RunStages(store, 1, 0, null, outputMode: mode);
+                Check(!Directory.Exists(store.PathFor($"runs/{run.Id}/previews")), "Disabled previews created incremental files");
+                Check(run.Artifacts.All(pair => full.Artifacts[pair.Key] == pair.Value), "Output mode changed checkpoint identity");
+                Check(json.Encode(expected) == json.Encode(ArtifactHashes(store)), "Output mode changed artifact bytes");
+            }
+        }));
         tests.Run("Cancelled concurrent image stages resume their committed checkpoints", () => WithProject(true, store =>
         {
             var expected = RunStages(store, 1, 0, null);
@@ -176,7 +189,7 @@ public sealed class ImageStageConcurrencyTests
     }
 
     private RunData RunStages(IProjectStore store, int workers, long cacheBytes, IJsonCodec? cacheJson,
-        ISceneSemanticArtifacts? semanticArtifacts = null, bool headless = false)
+        ISceneSemanticArtifacts? semanticArtifacts = null, bool headless = false, RunOutputMode? outputMode = null)
     {
         var run = NewRun(store);
         using var context = contexts.Create(store, run, default, record =>
@@ -188,7 +201,7 @@ public sealed class ImageStageConcurrencyTests
             {
                 Check(store.GetRun(run.Id).Progress?.Stage == "matching", "Publishing pair previews must preserve matching progress");
             }
-        }, headless);
+        }, headless, outputMode);
         context.Start();
         var plan = new FixedImageWorkPlanner(workers, cacheBytes);
         new FeatureStage(files, extractor, featureArtifacts, plan, executor).Execute(context);

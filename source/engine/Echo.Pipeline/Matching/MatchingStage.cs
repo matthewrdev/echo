@@ -71,7 +71,7 @@ public sealed class MatchingStage : IPipelineStage
             throw new InvalidDataException("Matching journal contains pairs outside these run inputs.");
         }
 
-        var publishInitialPreview = journal != null && context.LivePreviewsEnabled;
+        var publishInitialPreview = journal?.Count > 0 && context.LivePreviewsEnabled;
         if (publishInitialPreview && context.Run.Artifacts.GetValueOrDefault("matchingPreview") != preview)
         {
             context.Publish("matchingPreview", preview);
@@ -104,12 +104,12 @@ public sealed class MatchingStage : IPipelineStage
 
         object matchingInputs = maskVegetation ? new Dictionary<string, object?>
         {
-            ["selectionVersion"] = 2,
+            ["selectionVersion"] = 3,
             ["pairUnits"] = pairUnits,
             ["featureUnits"] = featureUnits
         } : new Dictionary<string, object?>
         {
-            ["selectionVersion"] = 2,
+            ["selectionVersion"] = 3,
             ["pairUnits"] = pairUnits
         };
         context.Publish("matching", context.Build("matching", matchingInputs, directory =>
@@ -132,7 +132,7 @@ public sealed class MatchingStage : IPipelineStage
 
             fileOperations.AtomicJson(Path.Combine(directory, "selection.json"), new
             {
-                selectionVersion = 2,
+                selectionVersion = 3,
                 project.Settings.FrustumPairNeighbours,
                 project.Settings.PairSearchDistance,
                 pairs = wanted
@@ -147,6 +147,8 @@ public sealed class MatchingStage : IPipelineStage
         {
             journal.Append(indexes.Describe(root, units[index], index), publish: false);
         }
+
+        journal.CopyTo(path);
     }
 
     private Dictionary<string, string> BuildFilteredFeatures(RunContext context, IReadOnlyDictionary<string, string> originalUnits)

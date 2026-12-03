@@ -18,5 +18,6 @@ public interface IDepthEstimator
         Action<ProcessingExecution>? execution = null,
         SubjectDistancePlan? subjectDistance = null,
         DepthDecodedImageCache? decodedImages = null,
-        SemanticMap? skySemantics = null);
+        SemanticMap? skySemantics = null,
+        DepthSceneEvidence? sceneEvidence = null);
 }

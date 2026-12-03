@@ -9,6 +9,7 @@ internal sealed class PerformanceStatisticAccumulator
     private double busySince;
     private double busyMilliseconds;
     private int active;
+    private bool batched;
 
     public PerformanceStatisticAccumulator(PerformanceStatisticKey key)
     {
@@ -65,9 +66,27 @@ internal sealed class PerformanceStatisticAccumulator
         Statistic.Gen2Collections = Add(Statistic.Gen2Collections, span.Gen2Collections);
     }
 
+    public void Merge(PerformanceBatchAccumulator batch)
+    {
+        batched = true;
+        var source = batch.Statistic;
+        Statistic.Count += source.Count;
+        Statistic.FailedCount += source.FailedCount;
+        Statistic.ReusedCount += source.ReusedCount;
+        Statistic.TotalMilliseconds += source.TotalMilliseconds;
+        Statistic.MaximumMilliseconds = Math.Max(Statistic.MaximumMilliseconds, source.MaximumMilliseconds);
+        Statistic.Items += source.Items;
+        Statistic.GpuMilliseconds = Add(Statistic.GpuMilliseconds, source.GpuMilliseconds);
+        for (var index = 0; index < histogram.Length; index++)
+        {
+            histogram[index] += batch.Histogram[index];
+        }
+    }
+
     public PerformanceStatistic Snapshot(double now) => Statistic with
     {
-        BusyMilliseconds = busyMilliseconds + (active > 0 ? now - busySince : 0),
+        BusyMilliseconds = batched ? null : busyMilliseconds + (active > 0 ? now - busySince : 0),
+        MaximumConcurrency = batched ? null : Statistic.MaximumConcurrency,
         MedianUpperMilliseconds = Percentile(.5),
         P95UpperMilliseconds = Percentile(.95)
     };

@@ -17,6 +17,12 @@ final class LivePreviewControlTests: XCTestCase {
         try control.setEnabled(true, root: root.path)
         XCTAssertTrue(control.isEnabled(root: root.path))
         try control.setEnabled(true, root: root.path)
+        for mode in ProcessingOutputMode.allCases {
+            try control.setMode(mode, root: root.path)
+            XCTAssertEqual(control.mode(root: root.path), mode)
+            XCTAssertEqual(control.isEnabled(root: root.path), mode == .full)
+            XCTAssertEqual(LivePreviewControl(files: .default).mode(root: root.path), mode)
+        }
         XCTAssertTrue(!FileManager.default.fileExists(atPath: root.appendingPathComponent("artifacts").path))
     }
 }

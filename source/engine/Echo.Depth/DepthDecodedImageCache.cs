@@ -13,7 +13,13 @@ public sealed class DepthDecodedImageCache : IDisposable
 
     public DepthDecodedImageCache(long idleBudget)
     {
-        this.idleBudget = Math.Max(0, idleBudget);
+        this.idleBudget = Math.Max(0, idleBudget) / 2;
+        Levels = new DepthImageLevelCache(Math.Max(0, idleBudget) - this.idleBudget);
+    }
+
+    internal DepthImageLevelCache Levels
+    {
+        get;
     }
 
     internal SKBitmap Rent(string path, Func<SKBitmap> decode)
@@ -91,6 +97,7 @@ public sealed class DepthDecodedImageCache : IDisposable
 
     public void Dispose()
     {
+        Levels.Dispose();
         lock (gate)
         {
             disposed = true;

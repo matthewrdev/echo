@@ -34,7 +34,9 @@ public sealed class RunContext : IDisposable
     private string? scratchDirectory;
     private long lastResourceReport;
     private long lastPreviewControlCheck = long.MinValue;
-    private bool livePreviewsEnabled = true;
+    private RunOutputMode projectOutputMode = RunOutputMode.Full;
+    private readonly RunOutputMode? outputMode;
+    private readonly PerformanceTraceMode traceMode;
     private long lastProgressSave = long.MinValue;
     private long lastEventFlush = long.MinValue;
     private bool eventsPending;
@@ -61,10 +63,12 @@ public sealed class RunContext : IDisposable
         ICheckpointStore checkpoints,
         IJsonCodec jsonCodec,
         IFileOperations fileOperations, IBulkArtifactStore bulk, IProcessingResourcePlanner resourcePlanner, ProcessingResourcePlan resources, ProcessingMemoryTracker memory,
-        ProcessingTelemetryTracker telemetry, IPerformanceTrace trace, IPerformanceTraceStore traces, IComputeService? compute = null, bool headless = false)
+        ProcessingTelemetryTracker telemetry, IPerformanceTrace trace, IPerformanceTraceStore traces, IComputeService? compute = null, bool headless = false, RunOutputMode? outputMode = null, PerformanceTraceMode traceMode = PerformanceTraceMode.Summary)
     {
         this.compute = compute;
         Headless = headless;
+        this.outputMode = outputMode;
+        this.traceMode = traceMode;
         Trace = trace;
         this.traces = traces;
         Store = store;
@@ -99,23 +103,33 @@ public sealed class RunContext : IDisposable
         }
     }
 
-    public bool LivePreviewsEnabled
+    public bool LivePreviewsEnabled => OutputMode == RunOutputMode.Full;
+
+    public RunOutputMode OutputMode
     {
         get
         {
-            if (Headless)
+            if (outputMode.HasValue)
             {
-                return false;
+                return Headless && outputMode == RunOutputMode.Full ? RunOutputMode.Stages : outputMode.Value;
             }
 
             var now = Environment.TickCount64;
             if (lastPreviewControlCheck == long.MinValue || now - lastPreviewControlCheck >= 250)
             {
-                livePreviewsEnabled = !File.Exists(Store.PathFor("work/live-previews.paused"));
+                var path = Store.PathFor("work/output-mode");
+                var mode = File.Exists(path) ? File.ReadAllText(path).Trim() : "";
+                projectOutputMode = mode switch
+                {
+                    "final" => RunOutputMode.Final,
+                    "stages" => RunOutputMode.Stages,
+                    "full" => RunOutputMode.Full,
+                    _ => File.Exists(Store.PathFor("work/live-previews.paused")) ? RunOutputMode.Stages : RunOutputMode.Full
+                };
                 lastPreviewControlCheck = now;
             }
 
-            return livePreviewsEnabled;
+            return Headless && projectOutputMode == RunOutputMode.Full ? RunOutputMode.Stages : projectOutputMode;
         }
     }
 
@@ -435,6 +449,14 @@ public sealed class RunContext : IDisposable
         lock (reportGate)
         {
             Run.Artifacts[stage] = artifact;
+            if (OutputMode == RunOutputMode.Final && Run.Status == "running")
+            {
+                // Keep dependencies available to subsequent stages. Complete,
+                // Cancel and Fail persist them together; checkpoint data is
+                // durable independently, including after an interrupted process.
+                return;
+            }
+
             SaveRun();
             Report("checkpoint", new Dictionary<string, object?>
             {
@@ -524,7 +546,7 @@ public sealed class RunContext : IDisposable
 
     public void Start()
     {
-        traceSession = Trace.BeginRun(Run.Id, Run.Target);
+        traceSession = Trace.BeginRun(Run.Id, Run.Target, traceMode);
         SaveTrace();
         Run.Status = "running";
         Run.Error = null;
@@ -532,6 +554,8 @@ public sealed class RunContext : IDisposable
         Report("runStarted", new Dictionary<string, object?>
         {
             ["target"] = Run.Target,
+            ["outputMode"] = OutputMode.ToString().ToLowerInvariant(),
+            ["traceMode"] = traceMode.ToString().ToLowerInvariant(),
             ["revision"] = Run.Snapshot.Revision
         });
     }

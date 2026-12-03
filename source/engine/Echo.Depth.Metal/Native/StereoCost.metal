@@ -38,7 +38,7 @@ kernel void stereo_cost(
         return;
     }
     device const float* job = jobs + pixel * 32;
-    float depth = depths[index];
+    float depth = depths[counts[3] == 0 ? index % counts[1] : index];
     float worldX = job[0] + job[3] * depth;
     float worldY = job[1] + job[4] * depth;
     float worldZ = job[2] + job[5] * depth;

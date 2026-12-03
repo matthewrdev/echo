@@ -59,7 +59,7 @@ public sealed class ReconstructionValidationTests
         tests.Run("New processing defaults retain the reviewed reconstruction quality settings", () =>
         {
             string[] fields = ["depthSuppressSky", "textureSuppressSky", "optimiseVegetation", "recoverCliffDepth",
-                "bundleIterations", "gpsPairNeighbours", "frustumPairNeighbours", "pairSearchDistance",
+                "bundleIterations", "gpsPairNeighbours", "frustumPairNeighbours",
                 "depthPlanes", "depthRefinementSamples", "depthNeighbours", "depthRangeAutomatic",
                 "subjectDistanceMode", "cloudNeighbours", "cloudMinimumSupport", "cloudDepthTolerance",
                 "cloudReprojectionTolerancePixels", "cloudMinimumParallaxDegrees", "fusionIslandMode",

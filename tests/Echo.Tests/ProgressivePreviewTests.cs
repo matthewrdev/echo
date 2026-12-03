@@ -34,6 +34,59 @@ public sealed class ProgressivePreviewTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Final output mode retains checkpoints and dependencies but defers stage publication", () =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), "echo-output-mode-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = stores.Open(path);
+                store.Init();
+                var run = new RunData { Id = Guid.NewGuid().ToString("N"), Snapshot = store.Load(), Target = "features" };
+                using (var context = contexts.Create(store, run, default, null, outputMode: RunOutputMode.Final))
+                {
+                    context.Start();
+                    Check(!context.LivePreviewsEnabled, "Final mode must disable live previews");
+                    var artifact = context.Build("features", new Dictionary<string, object?>
+                    {
+                        ["fixture"] = "outputs"
+                    }, directory =>
+                        files.AtomicJson(Path.Combine(directory, "units.json"), new Dictionary<string, string>()));
+                    context.Publish("features", artifact);
+                    Check(context.Artifact("features") == artifact, "Downstream stages must see completed inputs");
+                    Check(!store.GetRun(run.Id).Artifacts.ContainsKey("features"), "Final mode published an intermediate stage");
+                    Check(File.Exists(store.PathFor(artifact + "/manifest.json")), "Final mode must keep durable checkpoints");
+                    context.Cancel();
+                    Check(store.GetRun(run.Id).Artifacts["features"] == artifact, "Cancellation must retain completed work");
+                }
+
+                using (var resumed = contexts.Create(store, store.GetRun(run.Id), default, null, outputMode: RunOutputMode.Final))
+                {
+                    resumed.Start();
+                    var reused = resumed.Build("features", new Dictionary<string, object?>
+                    {
+                        ["fixture"] = "outputs"
+                    }, _ => throw new InvalidOperationException("Resume rebuilt a checkpoint"));
+                    resumed.Publish("features", reused);
+                    resumed.Complete();
+                    Check(store.GetRun(run.Id).Artifacts["features"] == reused, "Completion must publish saved results");
+                }
+
+                var stageRun = new RunData { Id = Guid.NewGuid().ToString("N"), Snapshot = store.Load(), Target = "features" };
+                using var stages = contexts.Create(store, stageRun, default, null, outputMode: RunOutputMode.Stages);
+                stages.Start();
+                stages.Publish("features", run.Artifacts["features"]);
+                Check(!stages.LivePreviewsEnabled && store.GetRun(stageRun.Id).Artifacts.ContainsKey("features"),
+                    "Stages mode must publish completed stages without live previews");
+                stages.Complete();
+            }
+            finally
+            {
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, true);
+                }
+            }
+        });
         tests.Run("Cloud demand is checked before creating a preview report and can resume", () =>
         {
             var wanted = false;

@@ -42,9 +42,10 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     @Published private(set) var renamingProject = false
     @Published var showsTelemetry = false
     @Published var openingError: String?
-    @Published private(set) var livePreviewsEnabled = true
+    @Published private(set) var outputMode: ProcessingOutputMode = .full
+    var livePreviewsEnabled: Bool { outputMode == .full }
     @Published var root: String {
-        didSet { livePreviewsEnabled = previewControl.isEnabled(root: root) }
+        didSet { outputMode = previewControl.mode(root: root) }
     }
     @Published var inspection: Inspection? {
         didSet {
@@ -130,13 +131,17 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         self.commandLog = commandLog
         self.projectThumbnails = projectThumbnails
         root = project
-        livePreviewsEnabled = previewControl.isEnabled(root: project)
+        outputMode = previewControl.mode(root: project)
     }
 
     func setLivePreviewsEnabled(_ enabled: Bool) {
+        setOutputMode(enabled ? .full : .stages)
+    }
+
+    func setOutputMode(_ mode: ProcessingOutputMode) {
         do {
-            try previewControl.setEnabled(enabled, root: root)
-            livePreviewsEnabled = enabled
+            try previewControl.setMode(mode, root: root)
+            outputMode = mode
         } catch {
             errorMessage = "Could not change live updates: \(error.localizedDescription)"
         }

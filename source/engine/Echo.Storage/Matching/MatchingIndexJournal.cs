@@ -6,14 +6,17 @@ namespace Echo.Storage.Matching;
 
 public sealed class MatchingIndexJournal : IDisposable
 {
-    private readonly BinaryJournal<MatchingIndexEntry> journal;
+    private BinaryJournal<MatchingIndexEntry>? journal;
+    private readonly string path;
+    private int written;
     private readonly List<MatchingIndexEntry> entries;
     private long lastFlush;
 
     internal MatchingIndexJournal(string path, List<MatchingIndexEntry> entries)
     {
         this.entries = entries;
-        journal = new BinaryJournal<MatchingIndexEntry>(path, new MatchingIndexRecordCodec());
+        this.path = path;
+        written = entries.Count;
     }
 
     public int Count => entries.Count;
@@ -35,26 +38,57 @@ public sealed class MatchingIndexJournal : IDisposable
             throw new InvalidDataException("Matching journal entries must be published in order.");
         }
 
-        journal.Append(entry, durable: false);
         entries.Add(entry);
         if (!publish)
         {
             return;
         }
 
+        WritePending();
         var now = Stopwatch.GetTimestamp();
         var durable = now - lastFlush >= Stopwatch.Frequency;
-        journal.Flush(durable);
+        journal!.Flush(durable);
         if (durable)
         {
             lastFlush = now;
         }
     }
 
-    public void CopyTo(string path) => journal.CopyTo(path);
+    private void WritePending()
+    {
+        journal ??= new BinaryJournal<MatchingIndexEntry>(path, new MatchingIndexRecordCodec());
+        while (written < entries.Count)
+        {
+            journal.Append(entries[written++], durable: false);
+        }
+    }
+
+    public void CopyTo(string destination)
+    {
+        if (journal != null)
+        {
+            WritePending();
+            journal.CopyTo(destination);
+            return;
+        }
+
+        // A run with previews disabled needs only the completed-stage index.
+        using var output = new BinaryJournal<MatchingIndexEntry>(destination, new MatchingIndexRecordCodec(), createNew: true);
+        foreach (var entry in entries)
+        {
+            output.Append(entry, durable: false);
+        }
+
+        output.Flush();
+    }
 
     public void Dispose()
     {
+        if (journal == null)
+        {
+            return;
+        }
+
         try
         {
             journal.Flush();

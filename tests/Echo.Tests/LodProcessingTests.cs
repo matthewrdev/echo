@@ -52,6 +52,7 @@ public sealed class LodProcessingTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Mesh refinement can skip replaced payload copies without modifying the prepared checkpoint", SelectivePayloadCopy);
         tests.Run("LOD settings preserve legacy snapshots and round-trip enabled and disabled configurations", Snapshot);
         tests.Run("LOD levels share scene-wide budgets across subdivisions and mixed viewer cuts", Budgets);
         tests.Run("LOD reduction joins photograph seams while retaining real boundaries", PhotographSeams);
@@ -73,6 +74,48 @@ public sealed class LodProcessingTests
         Measure("extract", () => TileGeometry.Extract(large, indices));
         MeasureTiles("partition", large, [131072, 131072, 131072, 131072]);
         MeasureTiles("simplify", Grid(96), [2048, 8192, 18432]);
+    }
+
+    private void SelectivePayloadCopy()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "echo-selective-copy-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = stores.Open(Path.Combine(directory, "scan.echo"));
+            store.Init();
+            var run = new RunData { Id = Guid.NewGuid().ToString("N"), Snapshot = store.Load(), Target = "mesh" };
+            using var context = contexts.Create(store, run, default, null);
+            var prepared = context.Build("mesh-prepared", "copy-fixture", folder =>
+            {
+                files.AtomicData(Path.Combine(folder, "mesh.json"), Grid(4));
+                files.AtomicJson(Path.Combine(folder, "mesh.report.json"), new Dictionary<string, string>());
+                files.AtomicBytes(Path.Combine(folder, "mesh.ply"), [1, 2, 3]);
+            });
+            var source = store.PathFor(prepared);
+            var original = Directory.GetFiles(source).ToDictionary(path => Path.GetFileName(path)!, files.HashFile);
+            var excluded = new HashSet<string>(StringComparer.Ordinal) { "mesh.json", "mesh.ply" };
+            foreach (var buffer in Directory.EnumerateFiles(source, "mesh-*.bin"))
+            {
+                excluded.Add(Path.GetFileName(buffer));
+            }
+
+            var destination = Path.Combine(directory, "refined");
+            payloads.Copy(source, destination, default, excluded);
+            Check(File.Exists(Path.Combine(destination, "mesh.report.json")), "Keep reports required by refinement");
+            Check(excluded.All(file => !File.Exists(Path.Combine(destination, file))), "Copied a payload that refinement replaces");
+            Check(original.All(file => files.HashFile(Path.Combine(source, file.Key!)) == file.Value), "Modified the prepared checkpoint");
+            var geometry = context.ReadData<Surface>(Path.Combine(source, "mesh.json"));
+            files.AtomicData(Path.Combine(destination, "mesh.json"), geometry);
+            Check(context.ReadData<Surface>(Path.Combine(destination, "mesh.json")).Faces.Count == geometry.Faces.Count,
+                "Immutable source geometry must remain readable while replacement data is saved");
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
+        }
     }
 
     private void TextureProgress()

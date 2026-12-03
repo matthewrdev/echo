@@ -19,5 +19,7 @@ public interface IProcessor
         SubjectDistanceRunOptions? subjectDistanceOptions = null,
         bool headless = false,
         Settings? settings = null,
-        string? artifactId = null);
+        string? artifactId = null,
+        RunOutputMode? outputMode = null,
+        PerformanceTraceMode traceMode = PerformanceTraceMode.Summary);
 }

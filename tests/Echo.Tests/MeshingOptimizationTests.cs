@@ -31,6 +31,59 @@ public sealed class MeshingOptimizationTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Resident extraction indexes preserve ordered geometry when they spill", () => InDirectory(directory =>
+        {
+            var volume = new FusedVolume { VoxelSize = 1 };
+            for (var z = -8; z <= 8; z++)
+            {
+                for (var y = -8; y <= 8; y++)
+                {
+                    for (var x = -8; x <= 8; x++)
+                    {
+                        if (x == 0 && y == 0)
+                        {
+                            continue;
+                        }
+
+                        volume.Samples.Add(new VolumeSample
+                        {
+                            X = x,
+                            Y = y,
+                            Z = z,
+                            Distance = (float)(Math.Sqrt(x * x + y * y + z * z) - 6)
+                        });
+                    }
+                }
+            }
+
+            var expectedSamples = VolumeGapRepair.Complete(volume, default);
+            var expected = new MeshBuilder().Extract(volume, default, backend: ComputeBackend.Cpu);
+            foreach (var budget in new[] { 65536, 4 * 1024 * 1024 })
+            {
+                using var data = new BulkDataSession(budget, 0);
+                using var work = new WorkBuffers(data, Path.Combine(directory, budget.ToString()));
+                using (var scratch = work.CreateScope(preferResident: true))
+                {
+                    var samples = VolumeGapRepair.Complete(volume, default, scratch);
+                    Check(samples.SequenceEqual(expectedSamples), "Resident gap repair changed ordered sample values");
+                }
+
+                var actual = new MeshBuilder().Extract(volume, default, work, backend: ComputeBackend.Cpu);
+                Check(actual.Vertices.Count == expected.Vertices.Count && actual.Faces.Count == expected.Faces.Count,
+                    "Resident extraction changed geometry counts");
+                for (var index = 0; index < actual.Vertices.Count; index++)
+                {
+                    Check(actual.Vertices[index].SequenceEqual(expected.Vertices[index]), "Resident extraction changed a vertex or its order");
+                }
+
+                for (var index = 0; index < actual.Faces.Count; index++)
+                {
+                    Check(actual.Faces[index].SequenceEqual(expected.Faces[index]), "Resident extraction changed a triangle or its order");
+                }
+
+                Check(data.Statistics.PeakResidentBytes <= budget, "Extraction indexes exceeded the shared memory budget");
+            }
+        }));
         tests.Run("Resident mesh depths preserve excluded samples and fall back within the shared budget", () => InDirectory(directory =>
         {
             foreach (var budget in new[] { 65536, 4 * 1024 * 1024 })

@@ -3,6 +3,23 @@ import XCTest
 @testable import EchoDesktop
 
 final class ProcessingSettingsTests: XCTestCase {
+    func testViewSearchDistanceAutoAndCustomRoundTripAndInvalidateMatching() throws {
+        let decoder = JSONDecoder()
+        let defaults = try decoder.decode(ProcessingSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(defaults.pairSearchDistance, 0)
+        XCTAssertEqual(ProcessingSettings().pairSearchDistance, 0)
+        for distance in [0.0, 200.0, 500.0] {
+            let saved = try decoder.decode(
+                ProcessingSettings.self, from: Data("{\"pairSearchDistance\":\(distance)}".utf8))
+            let restored = try decoder.decode(ProcessingSettings.self, from: JSONEncoder().encode(saved))
+            XCTAssertEqual(restored.pairSearchDistance, distance)
+        }
+        var custom = defaults
+        custom.pairSearchDistance = 200
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: defaults, to: custom), .matching)
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: custom, to: defaults), .matching)
+    }
+
     func testPackingResolutionRoundTripAndTextureInvalidation() throws {
         let original = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
         XCTAssertEqual(original.texturePackingDivisor, 2)
@@ -153,7 +170,7 @@ final class ProcessingSettingsTests: XCTestCase {
             JSONSerialization.jsonObject(with: JSONEncoder().encode(decoded)) as? [String: Any])
         let fields = [
             "depthSuppressSky", "textureSuppressSky", "optimiseVegetation", "recoverCliffDepth",
-            "bundleIterations", "gpsPairNeighbours", "frustumPairNeighbours", "pairSearchDistance",
+            "bundleIterations", "gpsPairNeighbours", "frustumPairNeighbours",
             "depthPlanes", "depthRefinementSamples", "depthNeighbours", "depthRangeAutomatic",
             "subjectDistanceMode", "cloudNeighbours", "cloudMinimumSupport", "cloudDepthTolerance",
             "cloudReprojectionTolerancePixels", "cloudMinimumParallaxDegrees", "fusionIslandMode",

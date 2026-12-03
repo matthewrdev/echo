@@ -39,7 +39,9 @@ public sealed class Processor : IProcessor
         SubjectDistanceRunOptions? subjectDistanceOptions = null,
         bool headless = false,
         Settings? settings = null,
-        string? artifactId = null)
+        string? artifactId = null,
+        RunOutputMode? outputMode = null,
+        PerformanceTraceMode traceMode = PerformanceTraceMode.Summary)
     {
         if (resumeId != null && textureOptions != null)
         {
@@ -106,7 +108,7 @@ public sealed class Processor : IProcessor
                 cancellation.Cancel();
             }
         }, null, 0, 200);
-        using var context = contextFactory.Create(store, run, cancellation.Token, output, headless);
+        using var context = contextFactory.Create(store, run, cancellation.Token, output, headless, outputMode, traceMode);
         context.Start();
         using var resourceMonitor = new RunResourceMonitor(context, cancellation);
         try

@@ -24,9 +24,10 @@ public sealed class PerformanceTraceSession : IDisposable
     private long nextId;
     private bool disposed;
 
-    public PerformanceTraceSession(string runId, string target, Action restore, int capacity = 2000, bool captureProcessMetrics = true)
+    public PerformanceTraceSession(string runId, string target, Action restore, int capacity = 2000, bool captureProcessMetrics = true, PerformanceTraceMode mode = PerformanceTraceMode.Detailed)
     {
         this.restore = restore;
+        Mode = mode;
         this.capacity = Math.Max(1, capacity);
         process = captureProcessMetrics ? Process.GetCurrentProcess() : null;
         initialCpu = process?.TotalProcessorTime.TotalMilliseconds ?? 0;
@@ -41,6 +42,55 @@ public sealed class PerformanceTraceSession : IDisposable
                 RuntimeInformation.OSDescription, RuntimeInformation.ProcessArchitecture.ToString(),
                 Environment.ProcessorCount, GCSettings.IsServerGC)
         };
+    }
+
+    internal PerformanceTraceMode Mode
+    {
+        get;
+    }
+
+    internal void Merge(PerformanceStatisticKey key, PerformanceBatchAccumulator batch)
+    {
+        lock (gate)
+        {
+            if (!statistics.TryGetValue(key, out var accumulator))
+            {
+                accumulator = new PerformanceStatisticAccumulator(key);
+                statistics.Add(key, accumulator);
+            }
+
+            accumulator.Merge(batch);
+            foreach (var source in batch.Measurements.Values)
+            {
+                if (source.Count == 0)
+                {
+                    continue;
+                }
+
+                var measurementKey = new PerformanceMeasurementKey(key.Stage, source.Name, source.Unit);
+                if (!measurements.TryGetValue(measurementKey, out var target))
+                {
+                    if (measurements.Count >= 256)
+                    {
+                        summary.DroppedMeasurements += source.Count;
+                        continue;
+                    }
+
+                    target = source with
+                    {
+                        Stage = key.Stage
+                    };
+                    measurements.Add(measurementKey, target);
+                }
+                else
+                {
+                    target.Count += source.Count;
+                    target.Total += source.Total;
+                    target.Minimum = Math.Min(target.Minimum, source.Minimum);
+                    target.Maximum = Math.Max(target.Maximum, source.Maximum);
+                }
+            }
+        }
     }
 
     internal object Gate => gate;

@@ -161,6 +161,17 @@ public sealed class ImagePairSelector : IImagePairSelector
             var attitude = prior.Attitude;
             origin ??= position;
             var centre = position == null ? default : CameraGeometry.ToLocal(position, origin!);
+            priors[index] = new CapturePrior(position, attitude, centre, null);
+        }
+
+        var searchDistance = PairSearchDistanceEstimator.Resolve(project.Settings.PairSearchDistance, images, priors);
+        for (var index = 0; index < images.Count; index++)
+        {
+            var photo = images[index];
+            var prior = priors[index];
+            var position = prior.Position;
+            var attitude = prior.Attitude;
+            var centre = prior.Centre;
             CaptureFrustum? frustum = null;
             var located = position?.Altitude != null && attitude != null;
             var validIntrinsics = photo.Width > 0 && photo.Height > 0 && photo.FocalPixels > 0;
@@ -168,7 +179,7 @@ public sealed class ImagePairSelector : IImagePairSelector
             {
                 frustum = new CaptureFrustum(centre, CameraGeometry.AttitudeRotation(attitude!),
                     photo.Width / (2 * photo.FocalPixels), photo.Height / (2 * photo.FocalPixels),
-                    project.Settings.PairSearchDistance, position!.UncertaintyMetres);
+                    searchDistance, position!.UncertaintyMetres);
             }
 
             priors[index] = new CapturePrior(position, attitude, centre, frustum);

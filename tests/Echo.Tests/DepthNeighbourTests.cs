@@ -12,6 +12,67 @@ public sealed class DepthNeighbourTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Prepared sparse coverage preserves cell medians and refreshes priors without rereading the scene", () =>
+        {
+            var scene = Scene();
+            var project = Project(scene);
+            var camera = scene.Cameras[0];
+            var photo = project.Images[0];
+            var range = Range();
+            for (var index = 0; index < 11; index++)
+            {
+                scene.Points.Add(new CloudPoint
+                {
+                    Position = [0, 0, 8 + index * .2],
+                    ImageA = camera.ImageId,
+                    ImageB = scene.Cameras[1].ImageId
+                });
+            }
+
+            var coverage = new DepthCoverageGrid(scene, photo, camera, range, default);
+            var initial = coverage.CreateSamples(photo, camera, range, null, default);
+            Check(initial.Single(sample => sample.Weight == 1).Position.Z == 8.8,
+                "Keep the median of the first nine equally close observations");
+            CameraPose[] previous = [];
+            foreach (var width in new[] { 160, 320 })
+            {
+                var prior = new DepthMap { Width = width, Height = width * 3 / 4, Depth = new float[width * width * 3 / 4] };
+                foreach (var measured in new[] { 0f, 10f, 0f })
+                {
+                    Array.Fill(prior.Depth, measured);
+                    var fresh = new DepthCoverageGrid(scene, photo, camera, range, default);
+                    var expected = fresh.CreateSamples(photo, camera, range, prior, default);
+                    var expectedSelection = DepthNeighbourSelector.Select(project, scene, camera, range, 3, default, prior, previous);
+                    var points = scene.Points;
+                    scene.Points = [];
+                    try
+                    {
+                        Check(coverage.CreateSamples(photo, camera, range, prior, default).SequenceEqual(expected),
+                            "A new prior must refresh depth and support requirements without decoding sparse points");
+                        var actual = DepthNeighbourSelector.Select(project, scene, camera, range, 3, default, prior, previous, coverage);
+                        Check(actual.SequenceEqual(expectedSelection), "Cached coverage changed neighbour ordering");
+                        previous = actual;
+                    }
+                    finally
+                    {
+                        scene.Points = points;
+                    }
+                }
+            }
+
+            Check(coverage.CreateSamples(photo, camera, range, null, default).SequenceEqual(initial),
+                "Refinement must not mutate sparse evidence");
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+            try
+            {
+                coverage.CreateSamples(photo, camera, range, null, cancellation.Token);
+                throw new InvalidOperationException("Prepared coverage ignored cancellation");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        });
         tests.Run("Stereo overlap includes a camera twenty metres lower with opposing pitch", () =>
         {
             var reference = new CameraPose { ImageId = "reference", Centre = [0, -10, 0], Rotation = Tilt(-30) };

@@ -78,6 +78,25 @@ public sealed class MatchingStorageTests
             Throws(() => matches.Header(path));
             Throws(() => matches.Read(path));
         }));
+        tests.Run("Paused matching previews avoid files and catch up when enabled", () => Temporary(root =>
+        {
+            var path = Path.Combine(root, "preview", "pairs.bin");
+            var final = Path.Combine(root, "final", "pairs.bin");
+            using var journal = indexes.Open(path);
+            var first = new MatchingIndexEntry(0, "artifacts/match-pair/a", "a", "b", 5, 0);
+            journal.Append(first, publish: false);
+            Check(!File.Exists(path), "Paused previews must not write an incremental journal");
+            journal.CopyTo(final);
+            Throws(() => journal.CopyTo(final));
+            Check(!File.Exists(path) && indexes.Read(final).SequenceEqual(new[] { first }),
+                "Saving final indexes must neither create previews nor duplicate entries");
+            var second = new MatchingIndexEntry(1, "artifacts/match-pair/b", "b", "c", 7, 1);
+            journal.Append(second);
+            Check(indexes.Read(path).SequenceEqual(new[] { first, second }), "Enabling previews must publish pending entries in order");
+            var completed = Path.Combine(root, "completed.bin");
+            journal.CopyTo(completed);
+            Check(indexes.Read(completed).SequenceEqual(new[] { first, second }), "Final and preview entries must agree");
+        }));
         tests.Run("Matching journals recover incomplete tails and reject changed run membership", () => Temporary(root =>
         {
             var path = Path.Combine(root, "pairs.bin");

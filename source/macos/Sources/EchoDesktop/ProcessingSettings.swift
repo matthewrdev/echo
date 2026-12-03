@@ -57,7 +57,8 @@ struct ProcessingSettings: Codable {
     var excludeVegetationFromMatching: Bool = false
     var gpsPairNeighbours: Int = 12
     var frustumPairNeighbours: Int = 32
-    var pairSearchDistance: Double = 500
+    // Zero selects an automatic distance; positive values retain a custom distance.
+    var pairSearchDistance: Double = 0
     var matchRatioThreshold: Double = 0.72
     var matchDistanceThreshold: Double = 0.65
     var depthConcurrency: Int = 0
@@ -144,7 +145,7 @@ struct ProcessingSettings: Codable {
             try values.decodeIfPresent(Bool.self, forKey: .excludeVegetationFromMatching) ?? false
         gpsPairNeighbours = try values.decodeIfPresent(Int.self, forKey: .gpsPairNeighbours) ?? 12
         frustumPairNeighbours = try values.decodeIfPresent(Int.self, forKey: .frustumPairNeighbours) ?? 32
-        pairSearchDistance = try values.decodeIfPresent(Double.self, forKey: .pairSearchDistance) ?? 500
+        pairSearchDistance = try values.decodeIfPresent(Double.self, forKey: .pairSearchDistance) ?? 0
         matchRatioThreshold = try values.decodeIfPresent(Double.self, forKey: .matchRatioThreshold) ?? 0.72
         matchDistanceThreshold = try values.decodeIfPresent(Double.self, forKey: .matchDistanceThreshold) ?? 0.65
         depthConcurrency = try values.decodeIfPresent(Int.self, forKey: .depthConcurrency) ?? 0

@@ -5,23 +5,29 @@ struct LivePreviewControls: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Toggle(
-                "Live updates",
-                isOn: Binding(
-                    get: { workspace.livePreviewsEnabled },
-                    set: { workspace.setLivePreviewsEnabled($0) })
-            )
-            .toggleStyle(.checkbox)
-            .accessibilityIdentifier("processing.liveUpdates")
-            Text("Live updating may slow this step.")
-                .foregroundStyle(.secondary)
-            if !workspace.livePreviewsEnabled {
-                Text("Paused · final results will still appear.")
-                    .foregroundStyle(.secondary)
+            Picker(
+                "Results",
+                selection: Binding(
+                    get: { workspace.outputMode },
+                    set: { workspace.setOutputMode($0) })
+            ) {
+                ForEach(ProcessingOutputMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
             }
+            .fixedSize()
+            .accessibilityIdentifier("processing.outputMode")
+            Text(
+                workspace.outputMode == .full
+                    ? "Live previews may slow processing."
+                    : "Resume is available. Progress continues updating."
+            )
+            .foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
         .font(.caption)
-        .help("Controls live previews for all processing steps in this project. Processing and saved results continue.")
+        .help(
+            "Choose live previews, completed-stage results, or results when the run finishes. All modes keep resumable checkpoints and the same reconstruction quality."
+        )
     }
 }

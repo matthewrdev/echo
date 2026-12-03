@@ -13,7 +13,7 @@ public sealed class PerformanceTraceService : IPerformanceTrace
         this.captureProcessMetrics = captureProcessMetrics;
     }
 
-    public PerformanceTraceSession BeginRun(string runId, string target)
+    public PerformanceTraceSession BeginRun(string runId, string target, PerformanceTraceMode mode = PerformanceTraceMode.Detailed)
     {
         var previous = session.Value;
         var previousScope = scope.Value;
@@ -21,7 +21,7 @@ public sealed class PerformanceTraceService : IPerformanceTrace
         {
             session.Value = previous;
             scope.Value = previousScope;
-        }, captureProcessMetrics: captureProcessMetrics);
+        }, captureProcessMetrics: captureProcessMetrics, mode: mode);
         session.Value = current;
         scope.Value = null;
         return current;
@@ -41,6 +41,18 @@ public sealed class PerformanceTraceService : IPerformanceTrace
             () => scope.Value = previous);
         scope.Value = result;
         return result;
+    }
+
+    public PerformanceBatchRecorder? CreateBatchRecorder(string name, PerformanceBackend backend)
+    {
+        var current = session.Value;
+        if (current == null || current.Mode != PerformanceTraceMode.Summary)
+        {
+            return null;
+        }
+
+        var stage = scope.Value?.Span.Stage ?? "preparation";
+        return new PerformanceBatchRecorder(current, new PerformanceStatisticKey(stage, name, PerformanceSpanKind.Compute, backend));
     }
 
     public void Operation(OperationProgress progress, PerformanceBackend? backend = null) => scope.Value?.Operation(progress, backend);

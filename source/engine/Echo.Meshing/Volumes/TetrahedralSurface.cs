@@ -20,9 +20,8 @@ internal static class TetrahedralSurface
         ReadOnlySpan<int> tetrahedra = [0, 5, 1, 6, 0, 1, 2, 6, 0, 2, 3, 6,
             0, 3, 7, 6, 0, 7, 4, 6, 0, 4, 5, 6];
         var mesh = work?.Surface() ?? new Surface();
-        var reader = new SurfaceGeometryReader(mesh);
-        var writer = new SurfaceGeometryWriter(mesh);
-        using var scratch = work?.CreateScope();
+        var writer = new BufferedSurfaceGeometryWriter(mesh);
+        using var scratch = work?.CreateScope(preferResident: true);
         var vertices = new BinaryHashIndex<VolumeEdge, int>(Math.Min(samples.Count, 262144), new VolumeEdgeRecordCodec(), new IntRecordCodec(), scratch, cancellation);
         Span<Grid> corners = stackalloc Grid[8];
         Span<float> values = stackalloc float[8];
@@ -77,10 +76,11 @@ internal static class TetrahedralSurface
 
                 for (var index = 0; index < tetrahedra.Length; index += 4)
                 {
-                    Append(mesh, reader, writer, vertices, corners, values, tetrahedra.Slice(index, 4), voxelSize);
+                    Append(writer, vertices, corners, values, tetrahedra.Slice(index, 4), voxelSize);
                 }
             }
 
+            writer.Flush();
             var message = $"Extracting surface: {completed:N0}/{samples.Count:N0} lattice cells; {mesh.Faces.Count:N0} triangles…";
             if (operationProgress != null)
             {
@@ -96,7 +96,7 @@ internal static class TetrahedralSurface
         return mesh;
     }
 
-    private static void Append(Surface mesh, SurfaceGeometryReader reader, SurfaceGeometryWriter writer, BinaryHashIndex<VolumeEdge, int> vertices,
+    private static void Append(BufferedSurfaceGeometryWriter writer, BinaryHashIndex<VolumeEdge, int> vertices,
         ReadOnlySpan<Grid> corners, ReadOnlySpan<float> values, ReadOnlySpan<int> tetrahedron, double voxelSize)
     {
         Span<int> negative = stackalloc int[4];
@@ -130,11 +130,11 @@ internal static class TetrahedralSurface
             var opposite = below == 1 ? positive : negative;
             for (var index = 0; index < 3; index++)
             {
-                polygon[index] = Vertex(mesh, writer, vertices, corners[single], corners[opposite[index]],
+                polygon[index] = Vertex(writer, vertices, corners[single], corners[opposite[index]],
                     values[single], values[opposite[index]], voxelSize);
             }
 
-            AddTriangle(reader, writer, polygon[0], polygon[1], polygon[2], direction, voxelSize);
+            AddTriangle(writer, polygon[0], polygon[1], polygon[2], direction, voxelSize);
             return;
         }
 
@@ -142,14 +142,14 @@ internal static class TetrahedralSurface
         {
             var a = negative[index < 2 ? 0 : 1];
             var b = positive[index is 0 or 3 ? 0 : 1];
-            polygon[index] = Vertex(mesh, writer, vertices, corners[a], corners[b], values[a], values[b], voxelSize);
+            polygon[index] = Vertex(writer, vertices, corners[a], corners[b], values[a], values[b], voxelSize);
         }
 
-        AddTriangle(reader, writer, polygon[0], polygon[1], polygon[2], direction, voxelSize);
-        AddTriangle(reader, writer, polygon[0], polygon[2], polygon[3], direction, voxelSize);
+        AddTriangle(writer, polygon[0], polygon[1], polygon[2], direction, voxelSize);
+        AddTriangle(writer, polygon[0], polygon[2], polygon[3], direction, voxelSize);
     }
 
-    private static int Vertex(Surface mesh, SurfaceGeometryWriter writer, BinaryHashIndex<VolumeEdge, int> vertices,
+    private static int Vertex(BufferedSurfaceGeometryWriter writer, BinaryHashIndex<VolumeEdge, int> vertices,
         Grid a, Grid b, float valueA, float valueB, double voxelSize)
     {
         // Zero crossings at grid vertices must weld across all incident edges.
@@ -160,8 +160,7 @@ internal static class TetrahedralSurface
         }
 
         var fraction = (double)valueA / (valueA - valueB);
-        var index = mesh.Vertices.Count;
-        writer.AddVertex(new V3((a.X + (b.X - a.X) * fraction) * voxelSize,
+        var index = writer.AddVertex(new V3((a.X + (b.X - a.X) * fraction) * voxelSize,
             (a.Y + (b.Y - a.Y) * fraction) * voxelSize, (a.Z + (b.Z - a.Z) * fraction) * voxelSize));
         vertices.Add(edge, index);
         return index;
@@ -183,10 +182,10 @@ internal static class TetrahedralSurface
         return order <= 0 ? new VolumeEdge(a, b) : new VolumeEdge(b, a);
     }
 
-    private static void AddTriangle(SurfaceGeometryReader reader, SurfaceGeometryWriter writer, int a, int b, int c, V3 direction, double voxelSize)
+    private static void AddTriangle(BufferedSurfaceGeometryWriter writer, int a, int b, int c, V3 direction, double voxelSize)
     {
-        var origin = reader.Vertex(a);
-        var normal = (reader.Vertex(b) - origin).Cross(reader.Vertex(c) - origin);
+        var origin = writer.Vertex(a);
+        var normal = (writer.Vertex(b) - origin).Cross(writer.Vertex(c) - origin);
         if (normal.Length <= voxelSize * voxelSize * 1e-12)
         {
             return;

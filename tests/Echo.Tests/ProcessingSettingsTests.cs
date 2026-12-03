@@ -3,6 +3,7 @@ using Echo.Matching;
 using Echo.Models;
 using Echo.Pipeline.Matching;
 using Echo.Pipeline;
+using Echo.Projects;
 
 namespace Echo.Tests;
 
@@ -19,6 +20,58 @@ public sealed class ProcessingSettingsTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Automatic view search distance adapts to capture scale and preserves custom settings", () =>
+        {
+            Check(new Settings().PairSearchDistance == 0, "New projects select Auto");
+            new Settings { PairSearchDistance = 0 }.Validate();
+            var images = new[] { Capture("a", 0, 10), Capture("b", 20, 10) };
+            var priors = new[]
+            {
+                new CapturePrior(images[0].Gps, images[0].Attitude, new V3(0, 0, 0), null),
+                new CapturePrior(images[1].Gps, images[1].Attitude, new V3(20, 0, 0), null)
+            };
+            var nearby = PairSearchDistanceEstimator.Resolve(0, images, priors);
+            priors[1] = new CapturePrior(images[1].Gps, images[1].Attitude, new V3(200, 0, 0), null);
+            var distant = PairSearchDistanceEstimator.Resolve(0, images, priors);
+            Check(distant > nearby, "Auto expands with capture spread");
+            Check(PairSearchDistanceEstimator.Resolve(200, images, priors) == 200, "Custom distance is unchanged");
+            images[0].FocalPixels *= 2;
+            Check(PairSearchDistanceEstimator.Resolve(0, images, priors) > distant, "Narrower fields of view extend the search");
+            Check(PairSearchDistanceEstimator.Resolve(0, [], []) == 500, "Missing metadata uses fallback");
+            Check(PairSearchDistanceEstimator.Resolve(0, [images[0]], [priors[0]]) == 500, "Single capture uses fallback");
+            priors[1] = new CapturePrior(images[1].Gps, images[1].Attitude, new V3(20000, 0, 0), null);
+            Check(PairSearchDistanceEstimator.Resolve(0, images, priors) == 5000, "Auto respects the distance bound");
+            foreach (var distance in new[] { 0.0, 200.0, 500.0 })
+            {
+                using var stream = new MemoryStream();
+                var codec = new ProjectSnapshotCodec();
+                codec.Write(stream, new ProjectData { Settings = new Settings { PairSearchDistance = distance } });
+                var path = Path.GetTempFileName();
+                try
+                {
+                    File.WriteAllBytes(path, stream.ToArray());
+                    Check(codec.Read(path).Settings.PairSearchDistance == distance, "Auto and legacy custom distances survive binary snapshots");
+                }
+                finally
+                {
+                    File.Delete(path);
+                }
+            }
+        });
+        tests.Run("Auto viewing overlap adds distant pairs while short custom ranges exclude them", () =>
+        {
+            var project = new ProjectData
+            {
+                Settings = new Settings { PairWindow = 1, GpsPairNeighbours = 0, FrustumPairNeighbours = 4 },
+                Images = [Capture("a", 0, 10), Capture("b", 100, 10), Capture("c", 200, 10)]
+            };
+            var units = project.Images.ToDictionary(photo => photo.Id, photo => photo.Id);
+            Check(selector.Select(project, project.Images, units).Any(pair => pair.A == "a" && pair.B == "c"),
+                "Auto covers nonsequential overlapping views");
+            project.Settings.PairSearchDistance = 1;
+            Check(!selector.Select(project, project.Images, units).Any(pair => pair.A == "a" && pair.B == "c"),
+                "Custom range controls overlap");
+        });
         tests.Run("Matching thresholds control acceptance and preserve rejection counts", () =>
         {
             var a = new FeatureSet { ImageId = "a", Features = [Feature(0), Feature(2)] };
@@ -98,7 +151,10 @@ public sealed class ProcessingSettingsTests
                 new Settings { DepthRefinementSamples = 2 },
                 new Settings { DepthNeighbours = 33 },
                 new Settings { FrustumPairNeighbours = -1 },
-                new Settings { PairSearchDistance = double.NaN }
+                new Settings { PairSearchDistance = double.NaN },
+                new Settings { PairSearchDistance = -1 },
+                new Settings { PairSearchDistance = .5 },
+                new Settings { PairSearchDistance = 5001 }
             })
             {
                 var rejected = false;

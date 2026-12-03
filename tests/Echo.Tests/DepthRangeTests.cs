@@ -2,6 +2,8 @@ using Echo.Models;
 using Echo.Depth;
 using Echo.Imaging;
 using Echo.Projects;
+using Echo.Storage.Artifacts;
+using Echo.Storage.Resources;
 using SkiaSharp;
 
 namespace Echo.Tests;
@@ -21,6 +23,72 @@ public sealed class DepthRangeTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Shared sparse evidence preserves ranges and coverage through spill, filtering and ties", () =>
+        {
+            var photo = new Photo { Id = "reference", Width = 800, Height = 600, FocalPixels = 600 };
+            var camera = new CameraPose { ImageId = photo.Id };
+            var scene = new ReconstructionScene
+            {
+                Cameras = [camera, new CameraPose { ImageId = "other", Centre = [5, 0, 0] },
+                    new CameraPose { ImageId = "remote", Centre = [-5, 0, 0] },
+                    new CameraPose { ImageId = "stationary", Centre = [.000001, 0, 0] }]
+            };
+            var project = new ProjectData { Images = [photo] };
+            for (var index = 0; index < 12000; index++)
+            {
+                var point = Point(index % 7 == 0 ? "other" : photo.Id, (index % 31 - 15) * 2, 0, 80 + index % 17, "remote");
+                scene.Points.Add(point);
+            }
+
+            scene.Points.Add(Point(photo.Id, 0, 0, .01, "stationary"));
+            scene.Points.Add(Point(photo.Id, 0, 0, .01, "missing"));
+            scene.Points.Add(Point(photo.Id, 0, 0, -100));
+            scene.Points.Add(new CloudPoint { ImageA = photo.Id, ImageB = "other", Position = [0, 0, 100], Error = double.NaN });
+            scene.Points.Add(new CloudPoint { ImageA = photo.Id, ImageB = "other", Position = [0, 0, 100], Error = 5 });
+            var directory = Path.Combine(Path.GetTempPath(), "echo-evidence-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (var budget in new[] { 65536, 4 * 1024 * 1024 })
+                {
+                    using var data = new BulkDataSession(budget, 0);
+                    using var work = new WorkBuffers(data, directory, preferResident: true);
+                    var evidence = new DepthSceneEvidence(scene, default, work);
+                    foreach (var cap in new double?[] { null, 90, 1 })
+                    {
+                        var expected = DepthRangeEstimator.Estimate(project, scene, photo, camera, default, cap);
+                        Parallel.For(0, 4, index =>
+                        {
+                            var actual = DepthRangeEstimator.Estimate(project, scene, photo, camera, default, cap, evidence);
+                            Check(actual == expected, "Shared evidence changed bounds, counts, rejection rules or fallback");
+                        });
+                        var original = new DepthCoverageGrid(scene, photo, camera, expected, default);
+                        var shared = new DepthCoverageGrid(scene, photo, camera, expected, default, evidence);
+                        Check(original.CreateSamples(photo, camera, expected, null, default)
+                            .SequenceEqual(shared.CreateSamples(photo, camera, expected, null, default)),
+                            "Shared evidence changed coverage sample order or equal-distance tie breaking");
+                    }
+                }
+
+                project.Settings.DepthRangeAutomatic = false;
+                var resident = new DepthSceneEvidence(scene, default);
+                Check(DepthRangeEstimator.Estimate(project, scene, photo, camera, default)
+                    == DepthRangeEstimator.Estimate(project, scene, photo, camera, default, evidence: resident), "Manual ranges changed");
+                using var cancellation = new CancellationTokenSource();
+                cancellation.Cancel();
+                try
+                {
+                    _ = new DepthSceneEvidence(new ReconstructionScene(), cancellation.Token);
+                    throw new InvalidOperationException("Cancelled sparse preparation continued");
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
+            }
+        });
         tests.Run("Nearly stationary camera pairs cannot collapse the automatic depth interval", () =>
         {
             var photo = new Photo { Id = "reference", Width = 800, Height = 600, FocalPixels = 600 };

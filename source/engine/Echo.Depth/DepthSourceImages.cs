@@ -13,6 +13,7 @@ internal sealed class DepthSourceImages : IDisposable
     private readonly Dictionary<string, SKBitmap> sources = new(StringComparer.Ordinal);
     private readonly List<float[]> levelBuffers;
     private readonly DepthDecodedImageCache? decodedImages;
+    private readonly List<DepthImageLevelKey> sharedLevels = [];
 
     public DepthSourceImages(IRasterImageService images, IProjectPaths store, int imageCount, DepthDecodedImageCache? decodedImages = null)
     {
@@ -24,6 +25,22 @@ internal sealed class DepthSourceImages : IDisposable
 
     public GrayscaleImage ReadLevel(Photo photo, int width, bool filter = false, CancellationToken cancellation = default)
     {
+        cancellation.ThrowIfCancellationRequested();
+        var key = new DepthImageLevelKey(store.PathFor(photo.Source), width, filter);
+        if (decodedImages != null)
+        {
+            var shared = decodedImages.Levels.Rent(key, () => PrepareLevel(ReadSource(photo), width, filter, cancellation));
+            sharedLevels.Add(key);
+            return shared;
+        }
+
+        var gray = PrepareLevel(ReadSource(photo), width, filter, cancellation);
+        levelBuffers.Add(gray.Pixels);
+        return gray;
+    }
+
+    private SKBitmap ReadSource(Photo photo)
+    {
         if (!sources.TryGetValue(photo.Source, out var source))
         {
             var path = store.PathFor(photo.Source);
@@ -31,18 +48,29 @@ internal sealed class DepthSourceImages : IDisposable
             sources.Add(photo.Source, source);
         }
 
-        // Resize through a borrowed native pixel span. Retain the bitmap until all
-        // pyramid levels finish instead of allocating a full-resolution colour copy.
+        return source;
+    }
+
+    private GrayscaleImage PrepareLevel(SKBitmap source, int width, bool filter, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
         var size = images.ResizeDimensions(source.Width, source.Height, width);
         var pixels = ArrayPool<float>.Shared.Rent(checked(size.Width * size.Height));
-        levelBuffers.Add(pixels);
-        var gray = images.ResizeGray(source, width, pixels);
-        if (filter)
+        try
         {
-            StereoImageFilter.Apply(pixels.AsSpan(0, gray.Width * gray.Height), gray.Width, gray.Height, cancellation);
-        }
+            var gray = images.ResizeGray(source, width, pixels);
+            if (filter)
+            {
+                StereoImageFilter.Apply(pixels.AsSpan(0, gray.Width * gray.Height), gray.Width, gray.Height, cancellation);
+            }
 
-        return gray;
+            return gray;
+        }
+        catch
+        {
+            ArrayPool<float>.Shared.Return(pixels);
+            throw;
+        }
     }
 
     public void ReleaseLevel()
@@ -53,6 +81,12 @@ internal sealed class DepthSourceImages : IDisposable
         }
 
         levelBuffers.Clear();
+        foreach (var key in sharedLevels)
+        {
+            decodedImages!.Levels.Return(key);
+        }
+
+        sharedLevels.Clear();
     }
 
     public void Dispose()

@@ -54,6 +54,7 @@ public sealed class RunPreviewPublisher
         {
             return;
         }
+        using var performance = context.Trace.Begin("Publish " + stage + " preview", PerformanceSpanKind.Transfer, PerformanceBackend.Cpu, stage);
         var started = Environment.TickCount64;
         var path = $"runs/{context.Run.Id}/previews/{stage}";
         write(context.Store.PathFor(path));

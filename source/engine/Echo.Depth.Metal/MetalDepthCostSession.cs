@@ -12,6 +12,7 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
     private readonly MetalDepthHandle handle;
     private readonly V3 origin;
     private readonly IPerformanceTrace trace;
+    private readonly PerformanceBatchRecorder? batchTrace;
     private readonly SemaphoreSlim buffers = new(2, 2);
     private readonly object bufferGate = new();
     private readonly Stack<int> available = new([1, 0]);
@@ -22,6 +23,7 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
         this.handle = handle;
         this.origin = origin;
         this.trace = trace;
+        batchTrace = trace.CreateBatchRecorder("Stereo depth cost batch", PerformanceBackend.Metal);
         Device = device;
         Implementation = "echo-metal-stereo-cost-2; relative origin; safe math; precise functions; fp-contract=off; shader-sha256=" + shaderHash;
     }
@@ -43,8 +45,10 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
             return 0;
         }
 
-        using var span = trace.Begin("Stereo depth cost batch", PerformanceSpanKind.Compute, PerformanceBackend.Metal);
-        var packingStarted = span == null ? 0 : Stopwatch.GetTimestamp();
+        using var span = batchTrace == null ? trace.Begin("Stereo depth cost batch", PerformanceSpanKind.Compute, PerformanceBackend.Metal) : null;
+        var recording = span != null || batchTrace != null;
+        var status = PerformanceStatus.Completed;
+        var packingStarted = recording ? Stopwatch.GetTimestamp() : 0;
         var packedAt = 0L;
         var acquiredAt = 0L;
         var finishedAt = 0L;
@@ -56,8 +60,14 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
             throw new ArgumentException("The result buffer is too small for the depth batch.", nameof(costs));
         }
 
+        var sharedPlanes = samples.Count > 1;
+        for (var index = 1; index < samples.Count && sharedPlanes; index++)
+        {
+            sharedPlanes = samples[index].Hypotheses.Equals(samples[0].Hypotheses);
+        }
+
         var jobs = ArrayPool<float>.Shared.Rent(checked(samples.Count * 32));
-        var depths = ArrayPool<float>.Shared.Rent(costCount);
+        var depths = ArrayPool<float>.Shared.Rent(sharedPlanes ? planeCount : costCount);
         try
         {
             for (var index = 0; index < samples.Count; index++)
@@ -83,13 +93,16 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
                     job[7 + element] = (float)patch[element];
                 }
 
-                for (var plane = 0; plane < planeCount; plane++)
+                if (!sharedPlanes || index == 0)
                 {
-                    depths[index * planeCount + plane] = (float)hypotheses[plane];
+                    for (var plane = 0; plane < planeCount; plane++)
+                    {
+                        depths[(sharedPlanes ? 0 : index * planeCount) + plane] = (float)hypotheses[plane];
+                    }
                 }
             }
 
-            packedAt = span == null ? 0 : Stopwatch.GetTimestamp();
+            packedAt = recording ? Stopwatch.GetTimestamp() : 0;
             buffers.Wait(cancellation);
             int slot;
             lock (bufferGate)
@@ -99,16 +112,16 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
 
             try
             {
-                acquiredAt = span == null ? 0 : Stopwatch.GetTimestamp();
+                acquiredAt = recording ? Stopwatch.GetTimestamp() : 0;
                 cancellation.ThrowIfCancellationRequested();
                 var error = errors[slot];
                 error.Clear();
-                if (MetalDepthNative.Calculate(handle, jobs, samples.Count, depths, planeCount, costs, slot, out gpu, error, error.Capacity) != 0)
+                if (MetalDepthNative.Calculate(handle, jobs, samples.Count, depths, planeCount, sharedPlanes ? 0 : 1, costs, slot, out gpu, error, error.Capacity) != 0)
                 {
                     throw new DepthAccelerationException(error.ToString());
                 }
 
-                finishedAt = span == null ? 0 : Stopwatch.GetTimestamp();
+                finishedAt = recording ? Stopwatch.GetTimestamp() : 0;
             }
             finally
             {
@@ -125,34 +138,50 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
         }
         catch (OperationCanceledException)
         {
-            span?.Complete(PerformanceStatus.Cancelled);
+            status = PerformanceStatus.Cancelled;
+            span?.Complete(status);
             throw;
         }
         catch
         {
-            span?.Complete(PerformanceStatus.Failed);
+            status = PerformanceStatus.Failed;
+            span?.Complete(status);
             throw;
         }
         finally
         {
             span?.Measure(costCount, gpuMilliseconds: gpu);
-            if (span != null && finishedAt > 0)
+            if (recording && finishedAt > 0)
             {
                 // Aggregate only: retaining three extra spans for every batch would
                 // add substantial allocation and journal overhead to the depth loop.
-                trace.Measurement("Depth batch input packing", Stopwatch.GetElapsedTime(packingStarted, packedAt).TotalMilliseconds, "ms");
-                trace.Measurement("Depth buffer queue wait", Stopwatch.GetElapsedTime(packedAt, acquiredAt).TotalMilliseconds, "ms");
-                trace.Measurement("Depth native execution and readback", Stopwatch.GetElapsedTime(acquiredAt, finishedAt).TotalMilliseconds, "ms");
-                trace.Measurement("Depth samples per batch", samples.Count, "samples");
+                Measurement("Depth batch input packing", Stopwatch.GetElapsedTime(packingStarted, packedAt).TotalMilliseconds, "ms");
+                Measurement("Depth buffer queue wait", Stopwatch.GetElapsedTime(packedAt, acquiredAt).TotalMilliseconds, "ms");
+                Measurement("Depth native execution and readback", Stopwatch.GetElapsedTime(acquiredAt, finishedAt).TotalMilliseconds, "ms");
+                Measurement("Depth samples per batch", samples.Count, "samples");
             }
 
+            batchTrace?.Record(Stopwatch.GetElapsedTime(packingStarted).TotalMilliseconds, costCount, gpu, status);
             ArrayPool<float>.Shared.Return(jobs);
             ArrayPool<float>.Shared.Return(depths);
         }
     }
 
+    private void Measurement(string name, double value, string unit)
+    {
+        if (batchTrace != null)
+        {
+            batchTrace.Measurement(name, value, unit);
+        }
+        else
+        {
+            trace.Measurement(name, value, unit);
+        }
+    }
+
     public void Dispose()
     {
+        batchTrace?.Dispose();
         handle.Dispose();
         buffers.Dispose();
     }

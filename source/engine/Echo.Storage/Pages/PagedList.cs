@@ -256,12 +256,24 @@ public sealed class PagedList<T> : IRecordList<T>, IDisposable
         }
     }
 
-    public void AddRange(ReadOnlySpan<T> source)
+    public void AddRange(ReadOnlySpan<T> source) => AddRange(source, codec);
+
+    public void AddRange<TRecord>(ReadOnlySpan<TRecord> source, RecordCodec<TRecord> recordCodec)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        if (recordCodec.Size != codec.Size)
+        {
+            throw new ArgumentException("The record layout must have the same size.", nameof(recordCodec));
+        }
+
         if (source.Length > int.MaxValue - Count)
         {
             throw new InvalidDataException("Record count exceeds the supported index range.");
+        }
+
+        if (source.IsEmpty)
+        {
+            return;
         }
 
         var bytes = ArrayPool<byte>.Shared.Rent(Math.Max(codec.Size, 65536));
@@ -270,7 +282,7 @@ public sealed class PagedList<T> : IRecordList<T>, IDisposable
             while (!source.IsEmpty)
             {
                 var count = Math.Min(source.Length, bytes.Length / codec.Size);
-                codec.EncodeBlock(source[..count], bytes.AsSpan(0, count * codec.Size));
+                recordCodec.EncodeBlock(source[..count], bytes.AsSpan(0, count * codec.Size));
                 file.WriteBytes(offset + (long)Count * codec.Size, bytes.AsSpan(0, count * codec.Size));
                 Count += count;
                 source = source[count..];

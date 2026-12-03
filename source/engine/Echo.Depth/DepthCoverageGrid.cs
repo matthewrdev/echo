@@ -3,50 +3,94 @@ using Echo.Geometry;
 
 namespace Echo.Depth;
 
-internal static class DepthCoverageGrid
+internal sealed class DepthCoverageGrid
 {
-    public static DepthCoverageSample[] Create(ReconstructionScene scene, Photo photo, CameraPose camera,
-        DepthSearchRange range, DepthMap? prior, CancellationToken cancellation)
+    private const int columns = 16;
+    private const int rows = 12;
+    private const int observationsPerCell = 9;
+    private readonly double[] sparseDepths;
+
+    // Sparse evidence and its range stay fixed throughout one image's pyramid.
+    // Retain only each cell's median, not decoded scene points or level priors.
+    public DepthCoverageGrid(ReconstructionScene scene, Photo photo, CameraPose camera,
+        DepthSearchRange range, CancellationToken cancellation, DepthSceneEvidence? evidence = null)
     {
-        const int columns = 16;
-        const int rows = 12;
-        const int observationsPerCell = 9;
+        cancellation.ThrowIfCancellationRequested();
         var depths = new double[columns * rows * observationsPerCell];
         var distances = new double[depths.Length];
         var counts = new int[columns * rows];
-        var cameras = scene.Cameras.ToDictionary(item => item.ImageId);
         var projector = new CameraProjector(photo, camera);
-        foreach (var point in scene.Points)
+        if (evidence != null)
         {
-            cancellation.ThrowIfCancellationRequested();
-            var observed = point.ImageA == photo.Id || point.ImageB == photo.Id;
-            var reliable = observed && double.IsFinite(point.Error) && point.Error <= 4;
-            if (!reliable || !DepthRangeEstimator.HasReliableTriangulation(point, cameras))
+            var imageId = evidence.CameraId(photo.Id);
+            foreach (var point in evidence.Points)
             {
-                continue;
+                cancellation.ThrowIfCancellationRequested();
+                if (point.ImageA == imageId || point.ImageB == imageId)
+                {
+                    Accumulate(point.Position, projector, photo, range, depths, distances, counts);
+                }
             }
-
-            var pixel = projector.Project(new V3(point.Position));
-            if (!pixel.HasValue)
+        }
+        else
+        {
+            var cameras = scene.Cameras.ToDictionary(item => item.ImageId);
+            foreach (var point in scene.Points)
             {
-                continue;
-            }
+                cancellation.ThrowIfCancellationRequested();
+                var observed = point.ImageA == photo.Id || point.ImageB == photo.Id;
+                var reliable = observed && double.IsFinite(point.Error) && point.Error <= 4;
+                if (!reliable || !DepthRangeEstimator.HasReliableTriangulation(point, cameras))
+                {
+                    continue;
+                }
 
-            var p = pixel.Value;
-            var inside = p.X >= 0 && p.X < photo.Width && p.Y >= 0 && p.Y < photo.Height;
-            var inRange = double.IsFinite(p.Z) && p.Z >= range.Near && p.Z <= range.Far;
-            if (!inside || !inRange)
-            {
-                continue;
+                Accumulate(new V3(point.Position), projector, photo, range, depths, distances, counts);
             }
-
-            var x = p.X * columns / photo.Width;
-            var y = p.Y * rows / photo.Height;
-            var cell = (int)y * columns + (int)x;
-            var distance = Math.Pow(x - (int)x - .5, 2) + Math.Pow(y - (int)y - .5, 2);
-            Insert(depths, distances, counts, cell, p.Z, distance);
         }
 
+        var sparseDepths = new double[columns * rows];
+        for (var cell = 0; cell < sparseDepths.Length; cell++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (counts[cell] > 0)
+            {
+                var values = depths.AsSpan(cell * observationsPerCell, counts[cell]);
+                values.Sort();
+                sparseDepths[cell] = values[values.Length / 2];
+            }
+        }
+
+        this.sparseDepths = sparseDepths;
+    }
+
+    private void Accumulate(V3 position, CameraProjector projector, Photo photo, DepthSearchRange range,
+        double[] depths, double[] distances, int[] counts)
+    {
+        var pixel = projector.Project(position);
+        if (!pixel.HasValue)
+        {
+            return;
+        }
+
+        var p = pixel.Value;
+        var inside = p.X >= 0 && p.X < photo.Width && p.Y >= 0 && p.Y < photo.Height;
+        var inRange = double.IsFinite(p.Z) && p.Z >= range.Near && p.Z <= range.Far;
+        if (!inside || !inRange)
+        {
+            return;
+        }
+
+        var x = p.X * columns / photo.Width;
+        var y = p.Y * rows / photo.Height;
+        var cell = (int)y * columns + (int)x;
+        var distance = Math.Pow(x - (int)x - .5, 2) + Math.Pow(y - (int)y - .5, 2);
+        Insert(depths, distances, counts, cell, p.Z, distance);
+    }
+
+    public DepthCoverageSample[] CreateSamples(Photo photo, CameraPose camera, DepthSearchRange range,
+        DepthMap? prior, CancellationToken cancellation)
+    {
         var samples = new List<DepthCoverageSample>(columns * rows * 3);
         var centre = new V3(camera.Centre);
         var focal = CameraGeometry.Focal(photo, camera);
@@ -66,11 +110,9 @@ internal static class DepthCoverageGrid
                 // on refinement, still requiring only the unchanged two good matches.
                 var requiredViews = prior == null || depth > 0 ? 2 : prior.Width < 320 ? 3 : 4;
                 var cell = y * columns + x;
-                if (depth <= 0 && counts[cell] > 0)
+                if (depth <= 0)
                 {
-                    var values = depths.AsSpan(cell * observationsPerCell, counts[cell]);
-                    values.Sort();
-                    depth = values[values.Length / 2];
+                    depth = sparseDepths[cell];
                 }
 
                 if (depth > 0)
@@ -94,7 +136,7 @@ internal static class DepthCoverageGrid
         return samples.ToArray();
     }
 
-    private static void Insert(double[] depths, double[] distances, int[] counts, int cell, double depth, double distance)
+    private void Insert(double[] depths, double[] distances, int[] counts, int cell, double depth, double distance)
     {
         var observationsPerCell = depths.Length / counts.Length;
         var offset = cell * observationsPerCell;
@@ -122,7 +164,7 @@ internal static class DepthCoverageGrid
         counts[cell] = newCount;
     }
 
-    private static double PriorDepth(DepthMap? prior, double u, double v, Span<double> values)
+    private double PriorDepth(DepthMap? prior, double u, double v, Span<double> values)
     {
         if (prior == null)
         {

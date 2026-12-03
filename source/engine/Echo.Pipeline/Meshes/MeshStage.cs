@@ -118,9 +118,18 @@ public sealed class MeshStage : IPipelineStage
                 GpsCropFingerprint.Apply(tiled ? preparedInputs : originalInputs, project.Settings.GpsPolygons),
                 folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface11-supported-model",
                 sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
-            payloads.Copy(store.PathFor(prepared), dir, cancellation);
+            var preparedDirectory = store.PathFor(prepared);
+            // Sharpness refinement reads the immutable prepared geometry and writes
+            // replacement buffers. Do not copy large files only to overwrite them.
+            var replaced = new HashSet<string>(StringComparer.Ordinal) { "mesh.json", "mesh.ply" };
+            foreach (var buffer in Directory.EnumerateFiles(preparedDirectory, "mesh-*.bin"))
+            {
+                replaced.Add(Path.GetFileName(buffer));
+            }
+
+            payloads.Copy(preparedDirectory, dir, cancellation, replaced);
             progress.Begin(MeshPhase.SelectPhotographs);
-            var focus = photographs.Refine(context, dir, progress.Report);
+            var focus = photographs.Refine(context, dir, progress.Report, preparedDirectory);
             if (tiled)
             {
                 var mesh = context.ReadData<Surface>(Path.Combine(dir, "mesh.json"));

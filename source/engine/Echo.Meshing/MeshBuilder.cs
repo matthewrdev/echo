@@ -25,7 +25,7 @@ public sealed class MeshBuilder : IMeshBuilder
 
     public Surface Extract(FusedVolume volume, CancellationToken cancellation, WorkBuffers? work = null, Action<string>? progress = null, Action<OperationProgress>? operationProgress = null, ComputeBackend backend = ComputeBackend.Auto)
     {
-        using var scratch = work?.CreateScope();
+        using var scratch = work?.CreateScope(preferResident: true);
         var samples = VolumeGapRepair.Complete(volume, cancellation, scratch, progress);
         var result = TetrahedralSurface.Extract(samples, volume.VoxelSize, cancellation, work, progress, operationProgress, compute, backend);
         if (result.Faces.Count == 0)
@@ -51,7 +51,7 @@ public sealed class MeshBuilder : IMeshBuilder
         var result = work?.Surface() ?? new Surface();
         var vertices = new BinaryHashIndex<ChartVertex, int>(geometry.Vertices.Count, new ChartVertexCodec(), new IntRecordCodec(), scratch, cancellation);
         var reader = new SurfaceGeometryReader(geometry);
-        var writer = new SurfaceGeometryWriter(result);
+        var writer = new BufferedSurfaceGeometryWriter(result);
         Span<int> output = stackalloc int[3];
         var reporter = new PhotographSelectionProgress(progress, operationProgress);
         var selection = FaceViewSelection.Select(geometry, views, photos, cancellation, selectionProgress: reporter, work: work,
@@ -77,9 +77,8 @@ public sealed class MeshBuilder : IMeshBuilder
                 var key = new ChartVertex(face[i], forCompletion ? string.Empty : image);
                 if (!vertices.TryGetValue(key, out var index))
                 {
-                    index = result.Vertices.Count;
+                    index = writer.AddVertex(reader.Vertex(face[i]));
                     vertices[key] = index;
-                    writer.AddVertex(reader.Vertex(face[i]));
                 }
 
                 output[i] = index;
@@ -90,6 +89,7 @@ public sealed class MeshBuilder : IMeshBuilder
             reporter.Increment();
         }
 
+        writer.Flush();
         reporter.Complete();
 
         if (!selection.Any(view => view >= 0))

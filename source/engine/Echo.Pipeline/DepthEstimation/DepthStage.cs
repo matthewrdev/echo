@@ -74,7 +74,16 @@ public sealed class DepthStage : IPipelineStage
         var algorithmVersion = project.Settings.DepthBackend is "auto" or "metal" ? "echo-depth-pyramid12-metal-overlap1-sky1-subject2" : "echo-depth-pyramid12-cpu-overlap1-sky1-subject2";
         var budgetMode = context.Resources.DepthMemoryBudgetMb == 0 ? "automatic" : "manual";
         context.ReportProgress(Name, $"Depth: {plan.ConcurrentImages} images concurrently, {plan.WorkersPerImage} CPU workers per image; estimated {plan.EstimatedBytesPerImage / 1024 / 1024:N0} MB per job; {budgetMode} memory budget {plan.MemoryBudgetBytes / 1024 / 1024:N0} MB.", 0, scene.Cameras.Count);
-        using var decodedImages = new DepthDecodedImageCache(plan.DecodedImageCacheBytes);
+        using var evidenceWork = context.Work?.CreateScope(preferResident: true);
+        var prepareEvidence = evidenceWork != null || (long)scene.Points.Count * 32 <= plan.DecodedImageCacheBytes / 2;
+        DepthSceneEvidence? evidence;
+        using (context.Trace.Begin("Prepare sparse depth evidence", PerformanceSpanKind.Operation, PerformanceBackend.Cpu, Name))
+        {
+            evidence = prepareEvidence ? new DepthSceneEvidence(scene, cancellation, evidenceWork) : null;
+        }
+
+        var evidenceBytes = evidenceWork == null ? evidence?.StorageBytes ?? 0 : 0;
+        using var decodedImages = new DepthDecodedImageCache(plan.DecodedImageCacheBytes - evidenceBytes);
         var options = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = plan.ConcurrentImages };
         var progressData = context.Data;
         Parallel.For(0, scene.Cameras.Count, options, index =>
@@ -119,7 +128,7 @@ public sealed class DepthStage : IPipelineStage
                         context.ReportProgress(Name, $"Image {index + 1}/{scene.Cameras.Count} · {photo.Name} · {message}", completed, scene.Cameras.Count);
                     }
                 }, execution: processing.Executions.Add, subjectDistance: subjectDistance, decodedImages: decodedImages,
-                    skySemantics: project.Settings.DepthSuppressSky ? semantics[camera.ImageId] : null);
+                    skySemantics: project.Settings.DepthSuppressSky ? semantics[camera.ImageId] : null, sceneEvidence: evidence);
                 if (project.Settings.DepthSuppressSky)
                 {
                     var removed = DepthSkyFilter.Apply(map, semantics[camera.ImageId], cancellation);
@@ -136,6 +145,7 @@ public sealed class DepthStage : IPipelineStage
                     context.ReportProgress(Name, $"Image {index + 1}/{scene.Cameras.Count} · {photo.Name} · saving depth and confidence maps", completed, scene.Cameras.Count);
                 }
 
+                using var saving = context.Trace.Begin("Save depth maps", PerformanceSpanKind.Transfer, PerformanceBackend.Cpu, Name);
                 fileOperations.AtomicData(Path.Combine(directory, "depth.json"), map, cancellation);
             }, () => processing, algorithmVersion);
             depthUnits[index] = depth;

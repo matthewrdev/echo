@@ -14,13 +14,13 @@ public sealed class CheckpointPayloadCopier : ICheckpointPayloadCopier
         this.json = json;
     }
 
-    public void Copy(string source, string destination, CancellationToken cancellation)
+    public void Copy(string source, string destination, CancellationToken cancellation, IReadOnlySet<string>? excludedFiles = null)
     {
         var artifact = json.Read<Artifact>(Path.Combine(source, "manifest.json"));
         foreach (var file in artifact.Files)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (file.Key == "processing.json")
+            if (file.Key == "processing.json" || excludedFiles?.Contains(file.Key) == true)
             {
                 continue;
             }

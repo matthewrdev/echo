@@ -96,11 +96,8 @@ struct StageSettingsEditor: View {
                 )
                 .settingsSearchTarget(.frustumPairNeighbours)
                 .disabled(settings.matchAllPairs)
-                DecimalSettingSlider(
-                    title: "View search distance (m)", value: $settings.pairSearchDistance,
-                    range: 1...5000, step: 1
-                )
-                .settingsSearchTarget(.pairSearchDistance).disabled(settings.matchAllPairs)
+                ViewSearchDistanceSetting(distance: $settings.pairSearchDistance)
+                    .settingsSearchTarget(.pairSearchDistance).disabled(settings.matchAllPairs)
                 Text(
                     "Uses GPS, elevation, direction and field of view, reserving half the shortlist for different elevations or tilts. Missing metadata falls back to GPS and sequence neighbours."
                 )

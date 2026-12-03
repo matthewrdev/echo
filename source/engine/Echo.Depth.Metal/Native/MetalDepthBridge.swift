@@ -52,21 +52,22 @@ public func echoMetalCreate(
     }
 }
 
-@_cdecl("echo_metal_calculate_buffered")
-public func echoMetalCalculateBuffered(
+@_cdecl("echo_metal_calculate_compact")
+public func echoMetalCalculateCompact(
     _ handle: UnsafeMutableRawPointer, _ jobs: UnsafePointer<Float>, _ sampleCount: Int32,
-    _ depths: UnsafePointer<Float>, _ planeCount: Int32, _ output: UnsafeMutablePointer<Float>,
+    _ depths: UnsafePointer<Float>, _ planeCount: Int32, _ depthStride: Int32, _ output: UnsafeMutablePointer<Float>,
     _ slot: Int32, _ gpuMilliseconds: UnsafeMutablePointer<Double>,
     _ details: UnsafeMutablePointer<CChar>?, _ capacity: Int32
 ) -> Int32 {
     autoreleasepool {
         do {
-            guard sampleCount > 0, planeCount > 0, (0..<2).contains(slot) else {
+            guard sampleCount > 0, planeCount > 0, (0...1).contains(depthStride), (0..<2).contains(slot) else {
                 throw MetalDepthSession.failure("Empty Metal search batch")
             }
             let session = Unmanaged<MetalDepthSession>.fromOpaque(handle).takeUnretainedValue()
             gpuMilliseconds.pointee = try session.calculate(
-                jobs: jobs, sampleCount: Int(sampleCount), depths: depths, planeCount: Int(planeCount), output: output,
+                jobs: jobs, sampleCount: Int(sampleCount), depths: depths, planeCount: Int(planeCount),
+                depthStride: Int(depthStride), output: output,
                 slot: Int(slot))
             return 0
         } catch {

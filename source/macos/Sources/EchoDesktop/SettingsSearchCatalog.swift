@@ -72,7 +72,7 @@ struct SettingsSearchCatalog {
                 concepts: "overlap frustum neighbours neighbors shortlist matching viewpoint different elevation tilt"),
             SettingsSearchItem(
                 key: .pairSearchDistance, stage: .matching, title: "View search distance (m)",
-                concepts: "matching overlap radius distance metres meters gps search nearby far"),
+                concepts: "matching overlap radius distance metres meters gps search nearby far auto automatic custom"),
             SettingsSearchItem(
                 key: .pairWindow, stage: .matching, title: "Following images to compare",
                 concepts: "matching sequence sequential adjacent photos neighbours neighbors window"),

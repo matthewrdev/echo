@@ -42,4 +42,32 @@ internal sealed class SurfaceGeometryWriter
             surface.Faces.Add([face.A, face.B, face.C]);
         }
     }
+    public void AddVertices(ReadOnlySpan<V3> points)
+    {
+        if (surface.Vertices is PagedList<double[]> paged)
+        {
+            paged.AddRange(points, vertices);
+            return;
+        }
+
+        foreach (var point in points)
+        {
+            surface.Vertices.Add(point.Array);
+        }
+    }
+
+    public void AddFaces(ReadOnlySpan<SurfaceTriangleVertices> triangles)
+    {
+        if (surface.Faces is PagedList<int[]> paged)
+        {
+            paged.AddRange(triangles, faces);
+            return;
+        }
+
+        foreach (var face in triangles)
+        {
+            surface.Faces.Add([face.A, face.B, face.C]);
+        }
+    }
+
 }

@@ -14,6 +14,13 @@ public static class DepthNeighbourSelector
         DepthSearchRange range, int minimumNeighbours, CancellationToken cancellation,
         DepthMap? prior = null, IReadOnlyList<CameraPose>? previous = null)
     {
+        return Select(project, scene, reference, range, minimumNeighbours, cancellation, prior, previous, null);
+    }
+
+    internal static CameraPose[] Select(ProjectData project, ReconstructionScene scene, CameraPose reference,
+        DepthSearchRange range, int minimumNeighbours, CancellationToken cancellation,
+        DepthMap? prior, IReadOnlyList<CameraPose>? previous, DepthCoverageGrid? coverage)
+    {
         cancellation.ThrowIfCancellationRequested();
         var capacity = MaximumNeighbours(minimumNeighbours, scene.Cameras.Count);
         if (capacity == 0)
@@ -22,7 +29,8 @@ public static class DepthNeighbourSelector
         }
 
         var photos = project.Images.ToDictionary(photo => photo.Id);
-        var samples = DepthCoverageGrid.Create(scene, photos[reference.ImageId], reference, range, prior, cancellation);
+        coverage ??= new DepthCoverageGrid(scene, photos[reference.ImageId], reference, range, cancellation);
+        var samples = coverage.CreateSamples(photos[reference.ImageId], reference, range, prior, cancellation);
         var candidates = Candidates(project, scene, reference, photos, samples, cancellation);
         var selected = new List<DepthNeighbourCandidate>(capacity);
         var support = new int[samples.Length];

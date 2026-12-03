@@ -34,7 +34,7 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
         this.workExecutor = workExecutor;
     }
 
-    public IReadOnlyDictionary<string, PhotographSharpnessMap> Refine(RunContext context, string directory, Action<OperationProgress> progress)
+    public IReadOnlyDictionary<string, PhotographSharpnessMap> Refine(RunContext context, string directory, Action<OperationProgress> progress, string? geometryDirectory = null)
     {
         var project = context.Run.Snapshot;
         var cancellation = context.Cancellation;
@@ -46,7 +46,7 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
         var maps = context.DepthMaps();
         using var work = context.Work?.CreateScope();
         using var depth = new MeshDepthContext(project, scene, maps, work, cancellation) { Sharpness = focus };
-        var geometry = context.ReadData<Surface>(Path.Combine(directory, "mesh.json"));
+        var geometry = context.ReadData<Surface>(Path.Combine(geometryDirectory ?? directory, "mesh.json"));
         var refined = meshes.AssignCameras(project, scene, maps, geometry, cancellation,
             retainUnobserved: true, operationProgress: progress, work: work, depthContext: depth);
         var changed = Enumerable.Range(0, geometry.Faces.Count).Count(face => geometry.SourceImages[face] != refined.SourceImages[face]);

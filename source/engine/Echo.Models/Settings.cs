@@ -110,7 +110,11 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     }
     public int GpsPairNeighbours { get; set; } = 12;
     public int FrustumPairNeighbours { get; set; } = 32;
-    public double PairSearchDistance { get; set; } = 500;
+    // Zero selects an automatic distance; positive values retain a custom distance.
+    public double PairSearchDistance
+    {
+        get; set;
+    }
     public double MatchRatioThreshold { get; set; } = .72;
     public double MatchDistanceThreshold { get; set; } = .65;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -225,7 +229,7 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
             || MatchDistanceThreshold <= 0 || MatchDistanceThreshold > 4;
         var invalidPairSelection = FrustumPairNeighbours is < 0 or > 100
             || !double.IsFinite(PairSearchDistance)
-            || PairSearchDistance is < 1 or > 5000;
+            || PairSearchDistance != 0 && PairSearchDistance is < 1 or > 5000;
         var invalidCloudExecution = CloudWorkerThreads is < 0 or > 256 || CloudBatchRows is < 1 or > 128;
         var invalidCloudSettings = CloudNeighbours is < 1 or > 64
             || CloudMinimumSupport < 1 || CloudMinimumSupport > CloudNeighbours

@@ -6,7 +6,7 @@ namespace Echo.Depth;
 
 public static class DepthRangeEstimator
 {
-    public static DepthSearchRange Estimate(ProjectData project, ReconstructionScene scene, Photo photo, CameraPose camera, CancellationToken cancellation, double? maximumSubjectDistance = null)
+    public static DepthSearchRange Estimate(ProjectData project, ReconstructionScene scene, Photo photo, CameraPose camera, CancellationToken cancellation, double? maximumSubjectDistance = null, DepthSceneEvidence? evidence = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var settings = project.Settings;
@@ -33,7 +33,7 @@ public static class DepthRangeEstimator
             try
             {
                 return FromScene(scene, photo, camera, depths.AsSpan(0, capacity),
-                    depths.AsSpan(capacity, capacity), tiles.AsSpan(0, capacity), cancellation, maximumSubjectDistance);
+                    depths.AsSpan(capacity, capacity), tiles.AsSpan(0, capacity), cancellation, maximumSubjectDistance, evidence);
             }
             finally
             {
@@ -47,7 +47,7 @@ public static class DepthRangeEstimator
     }
 
     private static DepthSearchRange FromScene(ReconstructionScene scene, Photo photo, CameraPose camera,
-        Span<double> depths, Span<double> grouped, Span<byte> tiles, CancellationToken cancellation, double? maximumSubjectDistance)
+        Span<double> depths, Span<double> grouped, Span<byte> tiles, CancellationToken cancellation, double? maximumSubjectDistance, DepthSceneEvidence? evidence)
     {
         Span<int> observedCounts = stackalloc int[48];
         Span<int> visibleCounts = stackalloc int[48];
@@ -57,57 +57,39 @@ public static class DepthRangeEstimator
         var observedCount = 0;
         var rejectedObservations = 0;
         var outsideSubject = 0;
-        var cameras = new Dictionary<string, CameraPose>(scene.Cameras.Count, StringComparer.Ordinal);
-        foreach (var pose in scene.Cameras)
-        {
-            cameras.Add(pose.ImageId, pose);
-        }
-
         var projector = new CameraProjector(photo, camera);
-        foreach (var point in scene.Points)
+        if (evidence != null)
         {
-            cancellation.ThrowIfCancellationRequested();
-            if (!double.IsFinite(point.Error) || point.Error > 4)
+            rejectedObservations = evidence.RejectedObservations;
+            var imageId = evidence.CameraId(photo.Id);
+            foreach (var point in evidence.Points)
             {
-                continue;
+                cancellation.ThrowIfCancellationRequested();
+                var observed = point.ImageA == imageId || point.ImageB == imageId;
+                Accumulate(point.Position, observed, projector, photo, maximumSubjectDistance,
+                    depths, tiles, observedCounts, visibleCounts, ref count, ref observedCount, ref outsideSubject);
             }
-
-            if (!HasReliableTriangulation(point, cameras))
+        }
+        else
+        {
+            var cameras = scene.Cameras.ToDictionary(pose => pose.ImageId, StringComparer.Ordinal);
+            foreach (var point in scene.Points)
             {
-                rejectedObservations++;
-                continue;
-            }
+                cancellation.ThrowIfCancellationRequested();
+                if (!double.IsFinite(point.Error) || point.Error > 4)
+                {
+                    continue;
+                }
 
-            var pixel = projector.Project(new V3(point.Position));
-            if (!pixel.HasValue)
-            {
-                continue;
-            }
+                if (!HasReliableTriangulation(point, cameras))
+                {
+                    rejectedObservations++;
+                    continue;
+                }
 
-            var projected = pixel.Value;
-            var insideImage = projected.X >= 0 && projected.X < photo.Width
-                && projected.Y >= 0 && projected.Y < photo.Height;
-            if (!insideImage || !double.IsFinite(projected.Z))
-            {
-                continue;
-            }
-
-            if (maximumSubjectDistance.HasValue && projected.Z > maximumSubjectDistance.Value)
-            {
-                outsideSubject++;
-                continue;
-            }
-
-            var tile = (int)(projected.Y * 6 / photo.Height) * 8 + (int)(projected.X * 8 / photo.Width);
-            var observed = point.ImageA == photo.Id || point.ImageB == photo.Id;
-            depths[count] = projected.Z;
-            tiles[count] = (byte)(tile | (observed ? 64 : 0));
-            count++;
-            visibleCounts[tile]++;
-            if (observed)
-            {
-                observedCounts[tile]++;
-                observedCount++;
+                var observed = point.ImageA == photo.Id || point.ImageB == photo.Id;
+                Accumulate(new V3(point.Position), observed, projector, photo, maximumSubjectDistance,
+                    depths, tiles, observedCounts, visibleCounts, ref count, ref observedCount, ref outsideSubject);
             }
         }
 
@@ -153,6 +135,42 @@ public static class DepthRangeEstimator
             RejectedObservations = rejectedObservations,
             SubjectDistanceRejectedObservations = outsideSubject
         };
+    }
+
+    private static void Accumulate(V3 position, bool observed, CameraProjector projector, Photo photo,
+        double? maximumSubjectDistance, Span<double> depths, Span<byte> tiles, Span<int> observedCounts,
+        Span<int> visibleCounts, ref int count, ref int observedCount, ref int outsideSubject)
+    {
+        var pixel = projector.Project(position);
+        if (!pixel.HasValue)
+        {
+            return;
+        }
+
+        var projected = pixel.Value;
+        var insideImage = projected.X >= 0 && projected.X < photo.Width
+            && projected.Y >= 0 && projected.Y < photo.Height;
+        if (!insideImage || !double.IsFinite(projected.Z))
+        {
+            return;
+        }
+
+        if (maximumSubjectDistance.HasValue && projected.Z > maximumSubjectDistance.Value)
+        {
+            outsideSubject++;
+            return;
+        }
+
+        var tile = (int)(projected.Y * 6 / photo.Height) * 8 + (int)(projected.X * 8 / photo.Width);
+        depths[count] = projected.Z;
+        tiles[count] = (byte)(tile | (observed ? 64 : 0));
+        count++;
+        visibleCounts[tile]++;
+        if (observed)
+        {
+            observedCounts[tile]++;
+            observedCount++;
+        }
     }
 
     internal static bool HasReliableTriangulation(CloudPoint point, Dictionary<string, CameraPose> cameras)
