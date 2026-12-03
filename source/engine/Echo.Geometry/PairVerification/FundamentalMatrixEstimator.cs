@@ -9,6 +9,10 @@ namespace Echo.Geometry;
 /// </summary>
 public static class FundamentalMatrixEstimator
 {
+    /// <summary>Fits a fundamental matrix with normalized eight-point RANSAC and refits the accepted inliers.</summary>
+    /// <remarks>Uses streaming Givens QR before the small SVD solve to avoid forming normal equations.</remarks>
+    /// <seealso href="https://www.cse.unr.edu/~bebis/CS485/Handouts/hartley.pdf">Hartley (1997), normalized eight-point algorithm</seealso>
+    /// <seealso href="https://www.sri.com/wp-content/uploads/2021/12/ransac-publication.pdf">Fischler and Bolles (1981), RANSAC</seealso>
     public static FundamentalMatrixEstimate? Estimate(IReadOnlyList<Match> matches, double thresholdPixels, CancellationToken cancellation, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto)
     {
         if (matches.Count < 12)

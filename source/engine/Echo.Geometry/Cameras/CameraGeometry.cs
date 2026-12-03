@@ -93,6 +93,8 @@ public static class CameraGeometry
         return p.Z > 1e-8 ? new V3(Focal(photo, pose) * p.X / p.Z + photo.Width * .5, Focal(photo, pose) * p.Y / p.Z + photo.Height * .5, p.Z) : null;
     }
 
+    /// <summary>Triangulates the midpoint of closest camera-ray points, rejecting weak parallax and reprojection failures.</summary>
+    /// <seealso href="https://www.robots.ox.ac.uk/~vgg/hzbook/">Hartley and Zisserman (2004), Multiple View Geometry</seealso>
     public static Triangulated? Triangulate(Photo leftPhoto, Photo rightPhoto, CameraPose leftCamera, CameraPose rightCamera, Match match, double maximumReprojectionErrorPixels = 12)
     {
         var da = Rotate(leftCamera.Rotation, Ray(leftPhoto, match.A, leftCamera)).Unit;
@@ -132,6 +134,8 @@ public static class CameraGeometry
 
     public static double Square(double x) => x * x;
 
+    /// <summary>Recovers relative pose from an essential matrix and selects the decomposition with valid triangulated points.</summary>
+    /// <seealso href="https://www.robots.ox.ac.uk/~vgg/hzbook/">Hartley and Zisserman (2004), Multiple View Geometry</seealso>
     public static RelativePose? EstimateRelative(Photo leftPhoto, Photo rightPhoto, List<Match> matches, CancellationToken cancellation = default)
     {
         var verified = FundamentalMatrixEstimator.Estimate(matches, Math.Max(leftPhoto.Width, rightPhoto.Width) / 1000.0, cancellation);

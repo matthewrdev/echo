@@ -4,6 +4,7 @@ using System.Runtime.ExceptionServices;
 
 namespace Echo.Geometry;
 
+/// <summary>Filters image correspondences against robustly estimated epipolar geometry.</summary>
 public static class ImagePairVerifier
 {
     public static List<ImagePair> VerifyAll(IReadOnlyDictionary<string, Photo> photos, IReadOnlyList<ImagePair> pairs,

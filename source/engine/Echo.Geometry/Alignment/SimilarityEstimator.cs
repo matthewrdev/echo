@@ -4,6 +4,9 @@ namespace Echo.Geometry;
 
 public static class SimilarityEstimator
 {
+    /// <summary>Estimates source-to-target scale, rotation and translation with RANSAC and inlier refitting.</summary>
+    /// <remarks>Returns null when the correspondences cannot constrain a nondegenerate similarity transform.</remarks>
+    /// <seealso href="https://www.sri.com/wp-content/uploads/2021/12/ransac-publication.pdf">Fischler and Bolles (1981), RANSAC</seealso>
     public static SimilarityTransform? Estimate(IReadOnlyList<PositionCorrespondence> positions, Random random,
         CancellationToken cancellation)
     {
@@ -69,6 +72,8 @@ public static class SimilarityEstimator
         return result;
     }
 
+    /// <summary>Fits an orientation-preserving least-squares similarity using centred covariance and SVD.</summary>
+    /// <seealso href="https://web.stanford.edu/class/cs273/refs/umeyama.pdf">Umeyama (1991), least-squares similarity estimation</seealso>
     private static SimilarityTransform? Fit(IReadOnlyList<PositionCorrespondence> positions)
     {
         if (positions.Count < 3)
@@ -94,15 +99,16 @@ public static class SimilarityEstimator
             var source = position.Source - sourceMean;
             var target = position.Target - targetMean;
             sourceVariance += source.Dot(source);
-            var a = source.Array;
-            var b = target.Array;
-            for (var row = 0; row < 3; row++)
-            {
-                for (var column = 0; column < 3; column++)
-                {
-                    covariance[row, column] += b[row] * a[column];
-                }
-            }
+
+            covariance[0, 0] += target.X * source.X;
+            covariance[0, 1] += target.X * source.Y;
+            covariance[0, 2] += target.X * source.Z;
+            covariance[1, 0] += target.Y * source.X;
+            covariance[1, 1] += target.Y * source.Y;
+            covariance[1, 2] += target.Y * source.Z;
+            covariance[2, 0] += target.Z * source.X;
+            covariance[2, 1] += target.Z * source.Y;
+            covariance[2, 2] += target.Z * source.Z;
         }
 
         if (!(sourceVariance > 1e-12))
