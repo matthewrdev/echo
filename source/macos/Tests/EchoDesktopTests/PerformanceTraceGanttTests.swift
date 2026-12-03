@@ -102,7 +102,7 @@ final class PerformanceTraceGanttTests: XCTestCase {
     private func evaluate(_ body: String) throws -> [String: Any] {
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let path = repository.appendingPathComponent("source/engine/Echo.Telemetry/PerformanceTraceViewer.html")
+        let path = repository.appendingPathComponent("source/engine/Echo.Telemetry/Export/PerformanceTraceViewer.html")
         let html = try String(contentsOf: path, encoding: .utf8)
         let start = try XCTUnwrap(html.range(of: "<script id=\"overview-model\">"))
         let end = try XCTUnwrap(html.range(of: "</script>", range: start.upperBound..<html.endIndex))

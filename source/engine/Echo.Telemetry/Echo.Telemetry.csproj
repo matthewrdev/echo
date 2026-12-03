@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <EmbeddedResource Include="PerformanceTraceViewer.html" />
+    <EmbeddedResource Include="Export/PerformanceTraceViewer.html" LogicalName="Echo.Telemetry.PerformanceTraceViewer.html" />
     <InternalsVisibleTo Include="Echo.Tests" />
   </ItemGroup>
   <ItemGroup><ProjectReference Include="../Echo.Models/Echo.Models.csproj" /><ProjectReference Include="../Echo.Infrastructure/Echo.Infrastructure.csproj" /></ItemGroup>
