@@ -21,6 +21,7 @@ public sealed class TexturePatchPacker : ITexturePatchPacker
             ?? throw new EchoException("Texture atlas is too small for its patches. Increase atlas size or the maximum triangles per chart.", 5);
     }
 
+    /// <summary>Places charts using skyline/profile packing and masked gap filling; returns null if packing fails.</summary>
     public double? TryPack(IReadOnlyList<TexturePatch> patches, int size, int gutter, CancellationToken cancellation = default,
         Action<string>? progress = null, ComputeBackend backend = ComputeBackend.Auto, Action<OperationProgress>? operationProgress = null)
     {

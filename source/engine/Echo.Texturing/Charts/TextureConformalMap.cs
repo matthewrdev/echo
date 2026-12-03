@@ -5,10 +5,9 @@ namespace Echo.Texturing.Charts;
 
 internal static class TextureConformalMap
 {
-    // Levy et al., Least Squares Conformal Maps (SIGGRAPH 2002).
-    // Minimise the area-weighted Cauchy-Riemann residual, fixing two boundary
-    // vertices to remove translation/rotation/scale. Validate the resulting map
-    // separately: a least-squares solve alone is not an overlap guarantee.
+    /// <summary>Solves area-weighted Cauchy-Riemann residuals with two pinned boundary vertices for chart UVs.</summary>
+    /// <remarks>Least-squares conformality does not guarantee an overlap-free map; callers validate the result.</remarks>
+    /// <seealso href="https://brunolevy.github.io/papers/LSCM_SIGGRAPH_2002.pdf">Levy et al. (2002), least-squares conformal maps</seealso>
     public static double[]? Solve(TextureChartMesh chart, CancellationToken cancellation, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto, TextureLinearSystem? scratch = null)
     {
         if (chart.Boundary.Length < 3)

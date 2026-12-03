@@ -45,27 +45,8 @@ internal static class TextureChartMerger
                     continue;
                 }
 
-                neighbours.Clear();
-                foreach (var face in patch.Faces)
-                {
-                    for (var edge = 0; edge < 3; edge++)
-                    {
-                        var adjacent = geometry.Neighbours[face * 3 + edge];
-                        if (adjacent < 0 || owner[adjacent] == index)
-                        {
-                            continue;
-                        }
-
-                        var other = owner[adjacent];
-                        var differentMaterial = materials != null && materials[face] != materials[adjacent];
-                        if (!differentMaterial && patch.Faces.Count + active[other]!.Faces.Count <= maximumFaces)
-                        {
-                            var vertices = geometry.Surface.Faces[face];
-                            var length = (geometry.Points[vertices[edge]] - geometry.Points[vertices[(edge + 1) % 3]]).Length;
-                            neighbours[other] = neighbours.GetValueOrDefault(other) + length;
-                        }
-                    }
-                }
+                CollectMergeNeighbours(geometry, patch, index, active, owner, materials,
+                    maximumFaces, neighbours);
 
                 var neighbourLimit = patch.Faces.Count <= 16 ? neighbours.Count : 4;
                 foreach (var other in neighbours.OrderByDescending(entry => entry.Value).ThenBy(entry => entry.Key).Take(neighbourLimit).Select(entry => entry.Key))
@@ -80,19 +61,8 @@ internal static class TextureChartMerger
 
                     attempts++;
                     var started = Stopwatch.GetTimestamp();
-                    var union = TextureChartStitcher.Join(geometry, patch, active[other]!, cancellation,
-                        compactAtlas, diagnostics, "merge", workspace);
-                    if (union == null)
-                    {
-                        var faces = workspace.Faces;
-                        var chart = new TextureChartMesh(geometry, faces);
-                        var solution = TextureChartParameterizer.Solve(chart, cancellation, compute, backend, scratch,
-                            compactAtlas, diagnostics, "merge", harmonic: faces.Count <= 64);
-                        if (solution.Accepted)
-                        {
-                            union = TextureChartPatch.Create(solution.Chart, faces, solution.Coordinates!);
-                        }
-                    }
+                    var union = TryMergeCharts(geometry, patch, active[other]!, cancellation,
+                        compactAtlas, diagnostics, workspace, compute, backend, scratch);
 
                     solveTicks += Stopwatch.GetTimestamp() - started;
                     if (union == null)
@@ -124,5 +94,53 @@ internal static class TextureChartMerger
         trace?.Measurement("Rejected texture chart merges", attempts - merged, "charts");
         trace?.Measurement("Texture chart merge solve time", Stopwatch.GetElapsedTime(0, solveTicks).TotalMilliseconds, "ms");
         return active.Where(patch => patch != null).Select(patch => patch!).ToList();
+    }
+
+    private static void CollectMergeNeighbours(TextureChartGeometry geometry, TexturePatch patch, int index,
+        TexturePatch?[] active, int[] owner, IReadOnlyList<int>? materials, int maximumFaces,
+        Dictionary<int, double> neighbours)
+    {
+        neighbours.Clear();
+        foreach (var face in patch.Faces)
+        {
+            for (var edge = 0; edge < 3; edge++)
+            {
+                var adjacent = geometry.Neighbours[face * 3 + edge];
+                if (adjacent < 0 || owner[adjacent] == index)
+                {
+                    continue;
+                }
+
+                var other = owner[adjacent];
+                var differentMaterial = materials != null && materials[face] != materials[adjacent];
+                if (!differentMaterial && patch.Faces.Count + active[other]!.Faces.Count <= maximumFaces)
+                {
+                    var vertices = geometry.Surface.Faces[face];
+                    var length = (geometry.Points[vertices[edge]] - geometry.Points[vertices[(edge + 1) % 3]]).Length;
+                    neighbours[other] = neighbours.GetValueOrDefault(other) + length;
+                }
+            }
+        }
+    }
+
+    private static TexturePatch? TryMergeCharts(TextureChartGeometry geometry, TexturePatch first,
+        TexturePatch second, CancellationToken cancellation, bool compactAtlas, TextureChartDiagnostics? diagnostics,
+        TextureChartMergeWorkspace workspace, IComputeService? compute, ComputeBackend backend, TextureLinearSystem scratch)
+    {
+        var union = TextureChartStitcher.Join(geometry, first, second, cancellation,
+            compactAtlas, diagnostics, "merge", workspace);
+        if (union == null)
+        {
+            var faces = workspace.Faces;
+            var chart = new TextureChartMesh(geometry, faces);
+            var solution = TextureChartParameterizer.Solve(chart, cancellation, compute, backend, scratch,
+                compactAtlas, diagnostics, "merge", harmonic: faces.Count <= 64);
+            if (solution.Accepted)
+            {
+                union = TextureChartPatch.Create(solution.Chart, faces, solution.Coordinates!);
+            }
+        }
+
+        return union;
     }
 }

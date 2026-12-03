@@ -21,8 +21,10 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         this.compute = compute;
     }
 
+    /// <summary>Estimates shared exposure and local colour corrections from samples along photographic seams.</summary>
     public TextureSeamCorrections Compute(IProjectPaths store, ProjectData project, ReconstructionScene scene,
-        Surface mesh, CancellationToken cancellation, Action<OperationProgress>? progress = null, WorkBuffers? work = null, IReadOnlyDictionary<string, SemanticMap>? semantics = null)
+        Surface mesh, CancellationToken cancellation, Action<OperationProgress>? progress = null,
+        WorkBuffers? work = null, IReadOnlyDictionary<string, SemanticMap>? semantics = null)
     {
         cancellation.ThrowIfCancellationRequested();
         progress?.Invoke(new OperationProgress("Seam indexing", "Building photographic seam topology…"));
@@ -37,6 +39,33 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         var corners = new int[mesh.Faces.Count * 3];
         var lookup = new Dictionary<TextureSeamKey, int>();
         var nodes = new List<TextureSeamNode>();
+        IndexSeamCorners(mesh, topology, imageIndices, corners, lookup, nodes, cancellation, progress);
+
+        var samples = imageIds.Select(_ => new List<TextureSeamSample>()).ToArray();
+        var seamEdges = CollectSeamSamples(mesh, topology, imageIndices, corners, lookup, nodes, samples, cancellation);
+        if (seamEdges == 0)
+        {
+            return new TextureSeamCorrections();
+        }
+
+        progress?.Invoke(new OperationProgress("Seam indexing", "Photographic seams indexed.", mesh.Faces.Count, mesh.Faces.Count, "triangles"));
+        SampleSeamColours(store, project, scene, imageIds, samples, nodes, cancellation, progress, semantics);
+        progress?.Invoke(new OperationProgress("Seam sampling", "Photographic seam colours sampled.", imageIds.Length, imageIds.Length, "photographs"));
+        var boundaries = Enumerable.Range(0, nodes.Count).Where(index => nodes[index].Weight > 0).GroupBy(index => nodes[index].Vertex).ToArray();
+        var links = LinkBoundaryNodes(boundaries);
+
+        var global = SolveExposureOffsets(nodes, links, imageIds.Length, cancellation, progress);
+        progress?.Invoke(new OperationProgress("Exposure correction", "Photograph exposure offsets solved.", 160, 160, "iterations"));
+        progress?.Invoke(new OperationProgress("Local seam correction", "Diffusing local seam corrections…", 0, 32, "iterations"));
+        var local = DiffuseLocalOffsets(nodes, boundaries, global, cancellation, progress, project.Settings.ComputeBackend);
+        progress?.Invoke(new OperationProgress("Local seam correction", "Local seam corrections solved.", 32, 32, "iterations"));
+        return CreateCorrections(nodes, links, corners, global, local, seamEdges);
+    }
+
+    private void IndexSeamCorners(Surface mesh, SurfaceTopology topology, IReadOnlyDictionary<string, int> imageIndices,
+        int[] corners, Dictionary<TextureSeamKey, int> lookup, List<TextureSeamNode> nodes,
+        CancellationToken cancellation, Action<OperationProgress>? progress)
+    {
         for (var face = 0; face < mesh.Faces.Count; face++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -71,8 +100,12 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
                 }
             }
         }
+    }
 
-        var samples = imageIds.Select(_ => new List<TextureSeamSample>()).ToArray();
+    private int CollectSeamSamples(Surface mesh, SurfaceTopology topology, IReadOnlyDictionary<string, int> imageIndices,
+        int[] corners, IReadOnlyDictionary<TextureSeamKey, int> lookup, List<TextureSeamNode> nodes,
+        List<TextureSeamSample>[] samples, CancellationToken cancellation)
+    {
         var seamEdges = 0;
         for (var face = 0; face < mesh.Faces.Count; face++)
         {
@@ -109,15 +142,11 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
             }
         }
 
-        if (seamEdges == 0)
-        {
-            return new TextureSeamCorrections();
-        }
+        return seamEdges;
+    }
 
-        progress?.Invoke(new OperationProgress("Seam indexing", "Photographic seams indexed.", mesh.Faces.Count, mesh.Faces.Count, "triangles"));
-        ReadColours(store, project, scene, imageIds, samples, nodes, cancellation, progress, semantics);
-        progress?.Invoke(new OperationProgress("Seam sampling", "Photographic seam colours sampled.", imageIds.Length, imageIds.Length, "photographs"));
-        var boundaries = Enumerable.Range(0, nodes.Count).Where(index => nodes[index].Weight > 0).GroupBy(index => nodes[index].Vertex).ToArray();
+    private List<TextureSeamLink> LinkBoundaryNodes(IEnumerable<IGrouping<int, int>> boundaries)
+    {
         var links = new List<TextureSeamLink>();
         foreach (var group in boundaries)
         {
@@ -131,11 +160,12 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
             }
         }
 
-        var global = GlobalOffsets(nodes, links, imageIds.Length, cancellation, progress);
-        progress?.Invoke(new OperationProgress("Exposure correction", "Photograph exposure offsets solved.", 160, 160, "iterations"));
-        progress?.Invoke(new OperationProgress("Local seam correction", "Diffusing local seam corrections…", 0, 32, "iterations"));
-        var local = LocalOffsets(nodes, boundaries, global, cancellation, progress, project.Settings.ComputeBackend);
-        progress?.Invoke(new OperationProgress("Local seam correction", "Local seam corrections solved.", 32, 32, "iterations"));
+        return links;
+    }
+
+    private TextureSeamCorrections CreateCorrections(List<TextureSeamNode> nodes, List<TextureSeamLink> links,
+        int[] corners, V3[] global, V3[] local, int seamEdges)
+    {
         var offsets = new V3[corners.Length];
         for (var corner = 0; corner < corners.Length; corner++)
         {
@@ -162,7 +192,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         };
     }
 
-    private void ReadColours(IProjectPaths store, ProjectData project, ReconstructionScene scene, string[] imageIds,
+    private void SampleSeamColours(IProjectPaths store, ProjectData project, ReconstructionScene scene, string[] imageIds,
         List<TextureSeamSample>[] samples, List<TextureSeamNode> nodes, CancellationToken cancellation, Action<OperationProgress>? progress,
         IReadOnlyDictionary<string, SemanticMap>? semantics)
     {
@@ -210,7 +240,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         }
     }
 
-    private V3[] GlobalOffsets(List<TextureSeamNode> nodes, List<TextureSeamLink> links, int images, CancellationToken cancellation, Action<OperationProgress>? progress)
+    private V3[] SolveExposureOffsets(List<TextureSeamNode> nodes, List<TextureSeamLink> links, int images, CancellationToken cancellation, Action<OperationProgress>? progress)
     {
         var offsets = new V3[images];
         var sums = new V3[images];
@@ -226,6 +256,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
             var current = constraints.GetValueOrDefault(key);
             constraints[key] = new ExposureConstraint(current.Difference + b.Colour - a.Colour, current.Count + 1);
         }
+
         // Fit image exposure offsets to many samples along seams. Damping and
         // a small zero anchor fix the gauge and avoid bipartite oscillation.
         for (var pass = 0; pass < 160; pass++)
@@ -253,7 +284,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         return offsets;
     }
 
-    private V3[] LocalOffsets(List<TextureSeamNode> nodes, IReadOnlyList<IGrouping<int, int>> boundaries, V3[] global, CancellationToken cancellation, Action<OperationProgress>? progress, ComputeBackend backend)
+    private V3[] DiffuseLocalOffsets(List<TextureSeamNode> nodes, IReadOnlyList<IGrouping<int, int>> boundaries, V3[] global, CancellationToken cancellation, Action<OperationProgress>? progress, ComputeBackend backend)
     {
         var local = new V3[nodes.Count];
         foreach (var group in boundaries)

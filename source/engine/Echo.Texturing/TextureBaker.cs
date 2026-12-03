@@ -31,17 +31,54 @@ public sealed class TextureBaker : ITextureBaker
         this.islandReuser = islandReuser;
     }
 
+    /// <summary>Builds or reuses UV layout, applies photographic corrections and writes atlas output with a textured mesh.</summary>
     public TextureResult Bake(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
-        string output, CancellationToken cancellation, Action<string>? progress = null, IReadOnlyList<bool>? vegetationFaces = null, Action<OperationProgress>? operationProgress = null, WorkBuffers? work = null, TextureLayout? preparedLayout = null,
-        Func<int, V3>? correctionForCorner = null, bool writeAtlasVariants = true, IReadOnlyDictionary<string, SemanticMap>? semantics = null)
+        string output, CancellationToken cancellation, Action<string>? progress = null,
+        IReadOnlyList<bool>? vegetationFaces = null, Action<OperationProgress>? operationProgress = null,
+        WorkBuffers? work = null, TextureLayout? preparedLayout = null, Func<int, V3>? correctionForCorner = null,
+        bool writeAtlasVariants = true, IReadOnlyDictionary<string, SemanticMap>? semantics = null)
     {
         var layout = preparedLayout ?? layoutPlanner.Plan(project, scene, mesh, cancellation, progress, vegetationFaces, work, operationProgress);
+        var surface = work?.Surface() ?? new Surface();
+        var result = CreateTextureResult(project.Settings, layout, surface, work);
+        var patches = layout.Patches;
+        var cornerOffsets = BuildTexturedMesh(mesh, surface, layout, result, correctionForCorner, cancellation, operationProgress);
+
+        progress?.Invoke("Levelling exposure and colour differences along photographic seams…");
+        result.Corrections = cornerOffsets == null
+            ? seamLeveler.Compute(store, project, scene, surface, cancellation, operationProgress, work, semantics)
+            : new TextureSeamCorrections { CornerOffsets = cornerOffsets };
+        result.SeamEdges = result.Corrections.SeamEdges;
+        result.MeanSeamDifferenceBefore = result.Corrections.MeanDifferenceBefore;
+        result.MeanSeamDifferenceAfter = result.Corrections.MeanDifferenceAfter;
+
+        progress?.Invoke("Baking source photographs into the packed mesh UVs…");
+        using var atlas = new SKBitmap(result.Size, result.Size);
+        result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work, semantics);
+        if (project.Settings.TextureReuseIslands)
+        {
+            operationProgress?.Invoke(new OperationProgress("Island reuse", "Comparing texture island colours and patterns…"));
+            if (islandReuser.Apply(project.Settings, layout, result, atlas, cancellation, progress))
+            {
+                result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work, semantics);
+            }
+        }
+
+        FinishAtlasColours(atlas, project.Settings, result, cancellation, progress, operationProgress);
+        SaveAtlas(atlas, result, output, project.Settings.TextureJpegQuality, writeAtlasVariants,
+            cancellation, progress, operationProgress);
+
+        return result;
+    }
+
+    private TextureResult CreateTextureResult(Settings settings, TextureLayout layout, Surface surface, WorkBuffers? work)
+    {
         var patches = layout.Patches;
         var vegetationCharts = layout.VegetationChartCount;
-        var size = project.Settings.TextureSize;
+        var size = settings.TextureSize;
         var scale = layout.TexelsPerWorldUnit;
-        var surface = work?.Surface() ?? new Surface();
-        var result = new TextureResult
+
+        return new TextureResult
         {
             Uvs = work?.List(new UvRecordCodec()) ?? [],
             Size = size,
@@ -51,13 +88,23 @@ public sealed class TextureBaker : ITextureBaker
             MeshFile = "mesh.json",
             ChartCount = patches.Count,
             VegetationChartCount = vegetationCharts,
-            VegetationTextureScale = vegetationCharts == 0 ? 1 : project.Settings.VegetationTextureScale,
+            VegetationTextureScale = vegetationCharts == 0 ? 1 : settings.VegetationTextureScale,
             TexelsPerWorldUnit = scale,
             BaselineTexelsPerWorldUnit = layout.BaselineTexelsPerWorldUnit
         };
+    }
+
+    private V3[]? BuildTexturedMesh(Surface mesh, Surface surface, TextureLayout layout, TextureResult result,
+        Func<int, V3>? correctionForCorner, CancellationToken cancellation, Action<OperationProgress>? operationProgress)
+    {
+        var patches = layout.Patches;
+        var size = result.Size;
+        var scale = layout.TexelsPerWorldUnit;
+
         operationProgress?.Invoke(new OperationProgress("UV mesh", "Building the textured mesh and UV coordinates…", 0, patches.Count, "charts"));
         var completedCharts = 0;
         var cornerOffsets = correctionForCorner == null ? null : new V3[mesh.Faces.Count * 3];
+
         foreach (var patch in patches)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -95,50 +142,39 @@ public sealed class TextureBaker : ITextureBaker
             }
         }
 
-        progress?.Invoke("Levelling exposure and colour differences along photographic seams…");
-        result.Corrections = cornerOffsets == null
-            ? seamLeveler.Compute(store, project, scene, surface, cancellation, operationProgress, work, semantics)
-            : new TextureSeamCorrections { CornerOffsets = cornerOffsets };
-        result.SeamEdges = result.Corrections.SeamEdges;
-        result.MeanSeamDifferenceBefore = result.Corrections.MeanDifferenceBefore;
-        result.MeanSeamDifferenceAfter = result.Corrections.MeanDifferenceAfter;
-        progress?.Invoke("Baking source photographs into the packed mesh UVs…");
-        using var atlas = new SKBitmap(size, size);
-        result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work, semantics);
-        if (project.Settings.TextureReuseIslands)
-        {
-            operationProgress?.Invoke(new OperationProgress("Island reuse", "Comparing texture island colours and patterns…"));
-            if (islandReuser.Apply(project.Settings, layout, result, atlas, cancellation, progress))
-            {
-                result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work, semantics);
-            }
-        }
+        return cornerOffsets;
+    }
 
-        if (project.Settings.TextureColourEnhancement > 0)
+    private void FinishAtlasColours(SKBitmap atlas, Settings settings, TextureResult result,
+        CancellationToken cancellation, Action<string>? progress, Action<OperationProgress>? operationProgress)
+    {
+        if (settings.TextureColourEnhancement > 0)
         {
             operationProgress?.Invoke(new OperationProgress("Colour enhancement", "Finishing texture contrast and colour…"));
             progress?.Invoke("Finishing texture contrast and colour…");
-            TextureColourEnhancer.Apply(atlas, project.Settings.TextureColourEnhancement, cancellation);
+            TextureColourEnhancer.Apply(atlas, settings.TextureColourEnhancement, cancellation);
         }
 
-        if (project.Settings.ColourGrade is { IsIdentity: false } grade)
+        if (settings.ColourGrade is { IsIdentity: false } grade)
         {
             operationProgress?.Invoke(new OperationProgress("Colour grading", "Applying saved colour grade…"));
             progress?.Invoke("Applying saved colour grade…");
             new ColourGradeTransform(grade).Apply(atlas, cancellation);
             result.ColourGrade = grade;
         }
+    }
 
+    private void SaveAtlas(SKBitmap atlas, TextureResult result, string output, int quality, bool writeAtlasVariants,
+        CancellationToken cancellation, Action<string>? progress, Action<OperationProgress>? operationProgress)
+    {
         operationProgress?.Invoke(new OperationProgress("Atlas encoding", "Encoding the photographic texture atlas…", 0, 1, "atlases"));
         progress?.Invoke("Encoding the photographic texture atlas…");
-        images.Save(atlas, output, SKEncodedImageFormat.Jpeg, project.Settings.TextureJpegQuality);
+        images.Save(atlas, output, SKEncodedImageFormat.Jpeg, quality);
         operationProgress?.Invoke(new OperationProgress("Atlas encoding", "Photographic atlas encoded.", 1, 1, "atlases"));
         if (writeAtlasVariants)
         {
-            SaveVariants(atlas, result, output, project.Settings.TextureJpegQuality, cancellation, progress, operationProgress);
+            SaveVariants(atlas, result, output, quality, cancellation, progress, operationProgress);
         }
-
-        return result;
     }
 
     private void SaveVariants(SKBitmap atlas, TextureResult result, string output, int quality,
@@ -157,6 +193,7 @@ public sealed class TextureBaker : ITextureBaker
                 var reduced = TextureAtlasDownsampler.Half(previous ?? atlas, cancellation);
                 previous?.Dispose();
                 previous = reduced;
+
                 var filename = Path.GetFileNameWithoutExtension(output) + $"-{size}.jpg";
                 operationProgress?.Invoke(new OperationProgress("Atlas variants", $"Encoding {size:N0} × {size:N0} atlas…") { Steps = steps, StepIndex = 1 });
                 images.Save(reduced, Path.Combine(Path.GetDirectoryName(output) ?? ".", filename), SKEncodedImageFormat.Jpeg, quality);
@@ -173,5 +210,4 @@ public sealed class TextureBaker : ITextureBaker
             previous?.Dispose();
         }
     }
-
 }

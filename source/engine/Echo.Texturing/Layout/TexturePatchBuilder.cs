@@ -24,7 +24,9 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
     }
 
     public IReadOnlyList<TexturePatch> Build(ProjectData project, ReconstructionScene scene, Surface mesh,
-        CancellationToken cancellation, IReadOnlyList<bool>? vegetationFaces = null, Action<string>? progress = null, WorkBuffers? work = null, IReadOnlyList<int>? priorityBands = null, Action<OperationProgress>? operationProgress = null, Action<TextureChartReport>? chartReport = null, TextureChartBoundaryPolicy boundaryPolicy = TextureChartBoundaryPolicy.Allocation)
+        CancellationToken cancellation, IReadOnlyList<bool>? vegetationFaces = null, Action<string>? progress = null,
+        WorkBuffers? work = null, IReadOnlyList<int>? priorityBands = null, Action<OperationProgress>? operationProgress = null,
+        Action<TextureChartReport>? chartReport = null, TextureChartBoundaryPolicy boundaryPolicy = TextureChartBoundaryPolicy.Allocation)
     {
         if (vegetationFaces != null && vegetationFaces.Count != mesh.Faces.Count)
         {
@@ -52,21 +54,8 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
             building?.Measure(mesh.Faces.Count);
         }
 
-        if (!Enum.IsDefined(boundaryPolicy))
-        {
-            throw new ArgumentOutOfRangeException(nameof(boundaryPolicy));
-        }
-
-        var sourceGroups = boundaryPolicy == TextureChartBoundaryPolicy.Geometry ? null : inferred;
-        if (sourceGroups != null && boundaryPolicy == TextureChartBoundaryPolicy.Allocation)
-        {
-            sourceGroups = TextureAllocationGroups.Create(geometry, sourceGroups, diagnostics, cancellation);
-        }
-
-        var unclassified = vegetationFaces == null && priorityBands == null && sourceGroups == null;
-        var groups = unclassified ? null
-            : Enumerable.Range(0, mesh.Faces.Count).Select(face =>
-                (priorityBands?[face] ?? 0) * 4 + (vegetationFaces?[face] == true ? 2 : 0) + (sourceGroups?[face] == true ? 1 : 0)).ToArray();
+        var groups = ClassifyChartGroups(geometry, vegetationFaces, priorityBands, inferred,
+            boundaryPolicy, diagnostics, cancellation);
 
         List<List<int>> regions;
         operationProgress?.Invoke(new OperationProgress("UV charts", "Partitioning connected chart regions…") { Steps = steps, StepIndex = 1 });
@@ -118,6 +107,35 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
             }
         }
 
+        ReportChartDiagnostics(geometry, patches, inferred, groups, diagnostics, cancellation, progress, chartReport);
+        return patches.OrderByDescending(patch => patch.Bounds.Height).ToArray();
+    }
+
+    private int[]? ClassifyChartGroups(TextureChartGeometry geometry, IReadOnlyList<bool>? vegetationFaces,
+        IReadOnlyList<int>? priorityBands, bool[]? inferred, TextureChartBoundaryPolicy boundaryPolicy,
+        TextureChartDiagnostics diagnostics, CancellationToken cancellation)
+    {
+        if (!Enum.IsDefined(boundaryPolicy))
+        {
+            throw new ArgumentOutOfRangeException(nameof(boundaryPolicy));
+        }
+
+        var sourceGroups = boundaryPolicy == TextureChartBoundaryPolicy.Geometry ? null : inferred;
+        if (sourceGroups != null && boundaryPolicy == TextureChartBoundaryPolicy.Allocation)
+        {
+            sourceGroups = TextureAllocationGroups.Create(geometry, sourceGroups, diagnostics, cancellation);
+        }
+
+        var unclassified = vegetationFaces == null && priorityBands == null && sourceGroups == null;
+        return unclassified ? null
+            : Enumerable.Range(0, geometry.Surface.Faces.Count).Select(face =>
+                (priorityBands?[face] ?? 0) * 4 + (vegetationFaces?[face] == true ? 2 : 0) + (sourceGroups?[face] == true ? 1 : 0)).ToArray();
+    }
+
+    private void ReportChartDiagnostics(TextureChartGeometry geometry, List<TexturePatch> patches,
+        bool[]? inferred, int[]? groups, TextureChartDiagnostics diagnostics, CancellationToken cancellation,
+        Action<string>? progress, Action<TextureChartReport>? chartReport)
+    {
         var report = diagnostics.Finish(geometry, patches, inferred, groups, cancellation);
         chartReport?.Invoke(report);
         progress?.Invoke($"UV diagnostics: {report.InitialRegions:N0} regions, {report.RecursiveSplits:N0} recursive splits, {report.FinalCharts:N0} final charts; {report.TopologyRejectedCandidates:N0} topology-blocked growth attempts and {report.FaceLimitedRegions:N0} face-limited regions.");
@@ -127,7 +145,6 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
         }
 
         trace?.Measurement("Texture charts per layout", patches.Count, "charts");
-        return patches.OrderByDescending(patch => patch.Bounds.Height).ToArray();
     }
 
     private List<TexturePatch> UnwrapRegions(TextureChartGeometry geometry, List<List<int>> regions,

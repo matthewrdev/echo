@@ -10,6 +10,30 @@ internal static class TextureColourCompletion
         var colours = new V3[sums.Length];
         var neighbours = new List<int>?[sums.Length];
         var known = new bool[sums.Length];
+
+        var mean = SeedObservedColours(colours, known, sums, weights);
+        BuildUnobservedNeighbours(mesh, welded, neighbours, cancellation);
+
+        // Seed missing vertices from the closest observed boundary along the
+        // surface, then solve a discrete harmonic colour field. Shared welded
+        // vertices receive identical colours even across separate UV charts.
+        var reached = PropagateBoundaryColours(colours, known, neighbours, cancellation);
+
+        var unknown = Enumerable.Range(0, neighbours.Length).Where(vertex => neighbours[vertex] != null && !known[vertex]).ToArray();
+        foreach (var vertex in unknown)
+        {
+            if (!reached[vertex])
+            {
+                colours[vertex] = mean;
+            }
+        }
+
+        RelaxUnobservedColours(colours, neighbours, unknown, cancellation);
+        return colours;
+    }
+
+    private static V3 SeedObservedColours(V3[] colours, bool[] known, V3[] sums, int[] weights)
+    {
         var mean = new V3();
         var count = 0;
         for (var vertex = 0; vertex < colours.Length; vertex++)
@@ -23,7 +47,12 @@ internal static class TextureColourCompletion
             }
         }
 
-        mean = count > 0 ? mean / count : new V3(128, 128, 128);
+        return count > 0 ? mean / count : new V3(128, 128, 128);
+    }
+
+    private static void BuildUnobservedNeighbours(Surface mesh, IList<int> welded,
+        List<int>?[] neighbours, CancellationToken cancellation)
+    {
         for (var index = 0; index < mesh.Faces.Count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -46,10 +75,11 @@ internal static class TextureColourCompletion
                 }
             }
         }
+    }
 
-        // Seed missing vertices from the closest observed boundary along the
-        // surface, then solve a discrete harmonic colour field. Shared welded
-        // vertices receive identical colours even across separate UV charts.
+    private static bool[] PropagateBoundaryColours(V3[] colours, bool[] known,
+        List<int>?[] neighbours, CancellationToken cancellation)
+    {
         var reached = (bool[])known.Clone();
         var pending = new Queue<int>();
         for (var vertex = 0; vertex < neighbours.Length; vertex++)
@@ -74,15 +104,12 @@ internal static class TextureColourCompletion
             }
         }
 
-        var unknown = Enumerable.Range(0, neighbours.Length).Where(vertex => neighbours[vertex] != null && !known[vertex]).ToArray();
-        foreach (var vertex in unknown)
-        {
-            if (!reached[vertex])
-            {
-                colours[vertex] = mean;
-            }
-        }
+        return reached;
+    }
 
+    private static void RelaxUnobservedColours(V3[] colours, List<int>?[] neighbours,
+        int[] unknown, CancellationToken cancellation)
+    {
         var next = new V3[unknown.Length];
         for (var pass = 0; pass < 200; pass++)
         {
@@ -112,7 +139,5 @@ internal static class TextureColourCompletion
                 break;
             }
         }
-
-        return colours;
     }
 }

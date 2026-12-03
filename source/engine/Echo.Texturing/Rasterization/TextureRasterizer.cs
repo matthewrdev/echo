@@ -28,31 +28,32 @@ public sealed class TextureRasterizer : ITextureRasterizer
         this.compute = compute;
     }
 
+    /// <summary>Projects source photographs into atlas triangles, applies corrections and fills texture padding.</summary>
     public double Paint(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
-        TextureResult texture, IReadOnlyList<TexturePatch> patches, SKBitmap atlas, CancellationToken cancellation, Action<OperationProgress>? progress = null, WorkBuffers? work = null, IReadOnlyDictionary<string, SemanticMap>? semantics = null)
+        TextureResult texture, IReadOnlyList<TexturePatch> patches, SKBitmap atlas, CancellationToken cancellation,
+        Action<OperationProgress>? progress = null, WorkBuffers? work = null,
+        IReadOnlyDictionary<string, SemanticMap>? semantics = null)
     {
         try
         {
-            return PaintCore(store, project, scene, mesh, texture, patches, atlas, cancellation, progress, work, true, semantics);
+            return PaintAtlas(store, project, scene, mesh, texture, atlas, cancellation, progress, work, true, semantics);
         }
         catch (ComputeException) when (project.Settings.ComputeBackend == ComputeBackend.Auto)
         {
-            return PaintCore(store, project, scene, mesh, texture, patches, atlas, cancellation, progress, work, false, semantics);
+            return PaintAtlas(store, project, scene, mesh, texture, atlas, cancellation, progress, work, false, semantics);
         }
     }
 
-    private double PaintCore(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
-        TextureResult texture, IReadOnlyList<TexturePatch> patches, SKBitmap atlas, CancellationToken cancellation,
+    private double PaintAtlas(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
+        TextureResult texture, SKBitmap atlas, CancellationToken cancellation,
         Action<OperationProgress>? progress, WorkBuffers? work, bool useCompute, IReadOnlyDictionary<string, SemanticMap>? semantics)
     {
         var size = texture.Size;
         var geometry = new SurfaceGeometryReader(mesh);
         var photographedFaces = mesh.SourceImages.Count(source => !string.IsNullOrEmpty(source));
         progress?.Invoke(new OperationProgress("Texture projection", "Preparing photographic projection…", 0, photographedFaces, "triangles"));
-        var byteColour = atlas.ColorType is SKColorType.Bgra8888 or SKColorType.Rgba8888;
-        var directLayout = BitConverter.IsLittleEndian
-            && byteColour
-            && atlas.RowBytes == size * sizeof(uint);
+
+        var directLayout = CanPaintDirectly(atlas, size);
         var swapTargetRedBlue = directLayout && atlas.ColorType == SKColorType.Rgba8888;
         if (atlas.Width != size || atlas.Height != size)
         {
@@ -63,24 +64,58 @@ public sealed class TextureRasterizer : ITextureRasterizer
         Span<SKColor> target = managedTarget != null
             ? managedTarget : MemoryMarshal.Cast<byte, SKColor>(atlas.GetPixelSpan());
         target.Clear();
+
         // Sky-guard remapping retains the CPU sampler until its discrete lookup
         // is represented in the device input contract.
-        var eligible = useCompute && !project.Settings.TextureSuppressSky && size <= 8192;
-        using var painting = eligible ? compute?.Open(project.Settings.ComputeBackend, cancellation) : null;
+        var canAccelerateProjection = useCompute && !project.Settings.TextureSuppressSky && size <= 8192;
+        using var painting = canAccelerateProjection ? compute?.Open(project.Settings.ComputeBackend, cancellation) : null;
         var projectionCompute = painting == null ? null : new TextureProjectionCompute(painting, size, target);
-        var photos = project.Images.ToDictionary(p => p.Id);
-        var cameras = scene.Cameras.ToDictionary(c => c.ImageId);
-        var needsCompletion = mesh.SourceImages.Any(string.IsNullOrEmpty);
-        var welded = needsCompletion ? SurfaceTopologyBuilder.Build(mesh, cancellation, work).WeldedVertices : [];
-        var vertexCount = welded.Count > 0 ? welded.Max() + 1 : 0;
-        var colourSums = new V3[vertexCount];
-        var colourWeights = new int[vertexCount];
+        var completion = mesh.SourceImages.Any(string.IsNullOrEmpty)
+            ? new TextureCompletionSamples(SurfaceTopologyBuilder.Build(mesh, cancellation, work).WeldedVertices)
+            : null;
+        var projection = ProjectPhotographs(store, project, scene, mesh, geometry, texture, target, projectionCompute,
+            completion, photographedFaces, cancellation, progress, semantics);
+        painting?.Dispose();
+        progress?.Invoke(new OperationProgress("Texture projection", "Photographic projection complete.", projection.CompletedFaces, photographedFaces, "triangles"));
+
+        var painted = projection.PaintedTexels;
+        if (completion != null)
+        {
+            painted += PaintUnobservedFaces(mesh, geometry, texture, target, completion, cancellation, progress);
+        }
+
+        painted += TextureSharedSwatches.Paint(target, size, texture.SharedSwatches);
+        MakeCoveredTexelsOpaque(target);
+        ApplyPhotographicCorrections(store, project, scene, mesh, texture, target, cancellation, progress, work);
+        FillAtlasPadding(project.Settings, texture, target, useCompute, cancellation, progress);
+        PublishAtlasPixels(atlas, target, managedTarget, swapTargetRedBlue, progress);
+
+        return (double)painted / (size * size);
+    }
+
+    private bool CanPaintDirectly(SKBitmap atlas, int size)
+    {
+        var byteColour = atlas.ColorType is SKColorType.Bgra8888 or SKColorType.Rgba8888;
+        var contiguousNativePixels = BitConverter.IsLittleEndian && byteColour && atlas.RowBytes == size * sizeof(uint);
+        return contiguousNativePixels;
+    }
+
+    private TextureProjectionResult ProjectPhotographs(IProjectPaths store, ProjectData project, ReconstructionScene scene,
+        Surface mesh, SurfaceGeometryReader geometry, TextureResult texture, Span<SKColor> target, TextureProjectionCompute? projectionCompute,
+        TextureCompletionSamples? completion, int photographedFaces, CancellationToken cancellation,
+        Action<OperationProgress>? progress, IReadOnlyDictionary<string, SemanticMap>? semantics)
+    {
+        var settings = project.Settings;
+        var size = texture.Size;
+        var photos = project.Images.ToDictionary(photo => photo.Id);
+        var cameras = scene.Cameras.ToDictionary(camera => camera.ImageId);
         long painted = 0;
         var completedFaces = 0;
         Span<V3> projected = stackalloc V3[3];
         Span<V3> corrections = stackalloc V3[3];
         Span<TextureCoordinate> uv = stackalloc TextureCoordinate[3];
-        foreach (var group in Enumerable.Range(0, mesh.Faces.Count).GroupBy(i => mesh.SourceImages[i]))
+
+        foreach (var group in Enumerable.Range(0, mesh.Faces.Count).GroupBy(index => mesh.SourceImages[index]))
         {
             if (string.IsNullOrEmpty(group.Key))
             {
@@ -93,10 +128,11 @@ public sealed class TextureRasterizer : ITextureRasterizer
             var projection = new CameraProjector(photo, camera);
             using var source = SKBitmap.Decode(store.PathFor(photo.Source));
             var pixels = images.BorrowPixels(source, out var swapRedBlue);
-            var skyGuard = project.Settings.TextureSuppressSky
-                ? TextureSkyGuardBuilder.Build(pixels, source.Width, source.Height, swapRedBlue, project.Settings.TextureSkyMarginPixels, cancellation, semantics?.GetValueOrDefault(photo.Id))
+            var skyGuard = settings.TextureSuppressSky
+                ? TextureSkyGuardBuilder.Build(pixels, source.Width, source.Height, swapRedBlue, settings.TextureSkyMarginPixels, cancellation, semantics?.GetValueOrDefault(photo.Id))
                 : null;
             projectionCompute?.Source(pixels, source.Width, source.Height, swapRedBlue);
+
             foreach (var index in group)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -114,14 +150,15 @@ public sealed class TextureRasterizer : ITextureRasterizer
                     corrections[corner] = offsets is { Length: > 0 } ? offsets[index * 3 + corner] : default;
                     var coordinate = texture.Uvs[face[corner]];
                     uv[corner] = new TextureCoordinate(coordinate[0], coordinate[1]);
-                    if (needsCompletion)
+
+                    if (completion != null)
                     {
                         var pixel = TextureSampling.Bilinear(pixels, source.Width, source.Height, projected[corner].X, projected[corner].Y, skyGuard);
                         var colour = new V3(swapRedBlue ? pixel.Blue : pixel.Red, pixel.Green, swapRedBlue ? pixel.Red : pixel.Blue) + corrections[corner];
                         colour = new V3(Math.Clamp(colour.X, 0, 255), Math.Clamp(colour.Y, 0, 255), Math.Clamp(colour.Z, 0, 255));
-                        var vertex = welded[face[corner]];
-                        colourSums[vertex] += colour;
-                        colourWeights[vertex]++;
+                        var vertex = completion.WeldedVertices[face[corner]];
+                        completion.ColourSums[vertex] += colour;
+                        completion.ColourWeights[vertex]++;
                     }
                 }
 
@@ -152,36 +189,43 @@ public sealed class TextureRasterizer : ITextureRasterizer
             }
         }
 
-        painting?.Dispose();
-        progress?.Invoke(new OperationProgress("Texture projection", "Photographic projection complete.", completedFaces, photographedFaces, "triangles"));
+        return new TextureProjectionResult(painted, completedFaces);
+    }
 
-        if (needsCompletion)
+    private long PaintUnobservedFaces(Surface mesh, SurfaceGeometryReader geometry, TextureResult texture, Span<SKColor> target,
+        TextureCompletionSamples completion, CancellationToken cancellation, Action<OperationProgress>? progress)
+    {
+        var size = texture.Size;
+        progress?.Invoke(new OperationProgress("Inferred texture completion", "Extending visible boundary colours onto unobserved surfaces…"));
+        var colours = TextureColourCompletion.Extend(mesh, completion.WeldedVertices, completion.ColourSums, completion.ColourWeights, cancellation);
+        long painted = 0;
+        Span<TextureCoordinate> uv = stackalloc TextureCoordinate[3];
+        Span<V3> fill = stackalloc V3[3];
+
+        for (var index = 0; index < mesh.Faces.Count; index++)
         {
-            progress?.Invoke(new OperationProgress("Inferred texture completion", "Extending visible boundary colours onto unobserved surfaces…"));
-            var colours = TextureColourCompletion.Extend(mesh, welded, colourSums, colourWeights, cancellation);
-            Span<V3> fill = stackalloc V3[3];
-            for (var index = 0; index < mesh.Faces.Count; index++)
+            cancellation.ThrowIfCancellationRequested();
+            if (!string.IsNullOrEmpty(mesh.SourceImages[index]) || texture.IsSharedFace(index))
             {
-                cancellation.ThrowIfCancellationRequested();
-                if (!string.IsNullOrEmpty(mesh.SourceImages[index]) || texture.IsSharedFace(index))
-                {
-                    continue;
-                }
-
-                var face = geometry.Face(index);
-                for (var corner = 0; corner < 3; corner++)
-                {
-                    var coordinate = texture.Uvs[face[corner]];
-                    uv[corner] = new TextureCoordinate(coordinate[0], coordinate[1]);
-                    fill[corner] = colours[welded[face[corner]]];
-                }
-
-                painted += PaintTriangle(target, size, [], 0, 0, uv, [], [], false, fill);
+                continue;
             }
+
+            var face = geometry.Face(index);
+            for (var corner = 0; corner < 3; corner++)
+            {
+                var coordinate = texture.Uvs[face[corner]];
+                uv[corner] = new TextureCoordinate(coordinate[0], coordinate[1]);
+                fill[corner] = colours[completion.WeldedVertices[face[corner]]];
+            }
+
+            painted += PaintTriangle(target, size, [], 0, 0, uv, [], [], false, fill);
         }
 
-        painted += TextureSharedSwatches.Paint(target, size, texture.SharedSwatches);
+        return painted;
+    }
 
+    private void MakeCoveredTexelsOpaque(Span<SKColor> target)
+    {
         // Alpha temporarily records subpixel coverage, never opacity. Make every
         // covered texel opaque before extending colours outside UV island edges.
         for (var index = 0; index < target.Length; index++)
@@ -191,7 +235,13 @@ public sealed class TextureRasterizer : ITextureRasterizer
                 target[index] = target[index].WithAlpha(255);
             }
         }
+    }
 
+    private void ApplyPhotographicCorrections(IProjectPaths store, ProjectData project, ReconstructionScene scene,
+        Surface mesh, TextureResult texture, Span<SKColor> target, CancellationToken cancellation,
+        Action<OperationProgress>? progress, WorkBuffers? work)
+    {
+        var size = texture.Size;
         if (project.Settings.TextureSeamBlendPixels > 0)
         {
             progress?.Invoke(new OperationProgress("Seam softening", "Softening residual photographic seams…"));
@@ -199,23 +249,32 @@ public sealed class TextureRasterizer : ITextureRasterizer
         }
 
         photoRestorer.Apply(store, project, scene, mesh, texture, target, cancellation, progress);
+    }
 
-        var gutter = texture.GutterPixels > 0 ? texture.GutterPixels : project.Settings.TextureGutter;
+    private void FillAtlasPadding(Settings settings, TextureResult texture, Span<SKColor> target,
+        bool useCompute, CancellationToken cancellation, Action<OperationProgress>? progress)
+    {
+        var size = texture.Size;
+        var gutter = texture.GutterPixels > 0 ? texture.GutterPixels : settings.TextureGutter;
         progress?.Invoke(new OperationProgress("Atlas gutters", "Extending colour into atlas gutters…"));
-        if (!useCompute || !TexturePaddingCompute.TryExtend(compute, project.Settings.ComputeBackend, target, size, gutter, cancellation))
+        if (!useCompute || !TexturePaddingCompute.TryExtend(compute, settings.ComputeBackend, target, size, gutter, cancellation))
         {
             TexturePadding.Extend(target, size, gutter, cancellation, progress);
         }
 
         TextureBackground.Fill(target, size, cancellation, progress);
+    }
 
+    private void PublishAtlasPixels(SKBitmap atlas, Span<SKColor> target, SKColor[]? managedTarget,
+        bool swapTargetRedBlue, Action<OperationProgress>? progress)
+    {
         progress?.Invoke(new OperationProgress("Atlas pixels", "Finalising atlas pixels…", 0, target.Length, "pixels"));
-        for (var i = 0; i < target.Length; i++)
+        for (var index = 0; index < target.Length; index++)
         {
-            var colour = target[i].Alpha == 0 ? new SKColor(48, 52, 58) : target[i];
+            var colour = target[index].Alpha == 0 ? new SKColor(48, 52, 58) : target[index];
             // Painting/padding use logical SKColor values; publish native channel order only
             // once every pixel is opaque. Skia never reads the temporary padding alpha marks.
-            target[i] = swapTargetRedBlue ? new SKColor(colour.Blue, colour.Green, colour.Red) : colour;
+            target[index] = swapTargetRedBlue ? new SKColor(colour.Blue, colour.Green, colour.Red) : colour;
         }
 
         if (managedTarget != null)
@@ -225,7 +284,6 @@ public sealed class TextureRasterizer : ITextureRasterizer
 
         GC.KeepAlive(atlas);
         progress?.Invoke(new OperationProgress("Atlas pixels", "Atlas pixels finalised.", target.Length, target.Length, "pixels"));
-        return (double)painted / (size * size);
     }
 
     private long PaintTriangle(Span<SKColor> target, int size, ReadOnlySpan<SKColor> source, int width, int height,
@@ -316,5 +374,4 @@ public sealed class TextureRasterizer : ITextureRasterizer
 
         return painted;
     }
-
 }

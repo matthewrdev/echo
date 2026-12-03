@@ -19,8 +19,10 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
         this.trace = trace;
     }
 
+    /// <summary>Builds and packs texture charts, choosing atlas resolution and per-chart sampling density.</summary>
     public TextureLayout Plan(ProjectData project, ReconstructionScene scene, Surface mesh,
-        CancellationToken cancellation, Action<string>? progress = null, IReadOnlyList<bool>? vegetationFaces = null, WorkBuffers? work = null, Action<OperationProgress>? operationProgress = null)
+        CancellationToken cancellation, Action<string>? progress = null, IReadOnlyList<bool>? vegetationFaces = null,
+        WorkBuffers? work = null, Action<OperationProgress>? operationProgress = null)
     {
         if (vegetationFaces != null && vegetationFaces.Count != mesh.Faces.Count)
         {
@@ -57,8 +59,23 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
         var optimise = vegetationFaces != null && vegetationFaces.Any(value => value) && project.Settings.VegetationTextureScale < 1;
         if (!optimise)
         {
-            return Scale(best, resolution);
+            return ScaleToAtlasResolution(best, resolution);
         }
+
+        best = CompareVegetationLayouts(project, scene, mesh, vegetationFaces!, priorities, inferred,
+            best, resolution, cancellation, progress, work, operationProgress);
+        return ScaleToAtlasResolution(best, resolution);
+    }
+
+    private TextureLayout CompareVegetationLayouts(ProjectData project, ReconstructionScene scene, Surface mesh,
+        IReadOnlyList<bool> vegetationFaces, IReadOnlyList<int>? priorities, IReadOnlyList<bool>? inferred,
+        TextureLayout baselineLayout, TextureResolutionPlan resolution, CancellationToken cancellation,
+        Action<string>? progress, WorkBuffers? work, Action<OperationProgress>? operationProgress)
+    {
+        var patches = baselineLayout.Patches;
+        var baseline = baselineLayout.TexelsPerWorldUnit;
+        var best = baselineLayout;
+
         // Cutting many tiny vegetation islands can spend more on gutters than
         // it saves in texels. Measure both layouts against the unchanged layout;
         // never trade away rock density merely to reduce vegetation charts.
@@ -68,7 +85,7 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
             Action<OperationProgress> candidateProgress = update => operationProgress?.Invoke(update with { Operation = "Vegetation budget" });
             progress?.Invoke(split == 0 ? "Comparing vegetation texture budgets on existing charts…"
                 : "Comparing separate vegetation charts, including their padding cost…");
-            var candidate = split == 0 ? Copy(patches)
+            var candidate = split == 0 ? CopyPatchGeometry(patches)
                 : builder.Build(project, scene, mesh, cancellation, vegetationFaces, progress, work, priorities, candidateProgress);
             if (split != 0)
             {
@@ -102,10 +119,10 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
         }
 
         progress?.Invoke($"Vegetation budget: {best.VegetationChartCount:N0} reduced charts; rock texel density {100 * (best.TexelsPerWorldUnit / baseline - 1):F2}% above the unchanged layout.");
-        return Scale(best, resolution);
+        return best;
     }
 
-    private TextureLayout Scale(TextureLayout layout, TextureResolutionPlan resolution)
+    private TextureLayout ScaleToAtlasResolution(TextureLayout layout, TextureResolutionPlan resolution)
     {
         foreach (var patch in layout.Patches)
         {
@@ -126,7 +143,7 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
         };
     }
 
-    private IReadOnlyList<TexturePatch> Copy(IReadOnlyList<TexturePatch> patches)
+    private IReadOnlyList<TexturePatch> CopyPatchGeometry(IReadOnlyList<TexturePatch> patches)
     {
         return patches.Select(patch =>
         {
@@ -146,5 +163,4 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
             return copy;
         }).ToArray();
     }
-
 }

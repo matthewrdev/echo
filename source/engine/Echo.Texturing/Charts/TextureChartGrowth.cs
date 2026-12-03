@@ -41,38 +41,22 @@ internal static class TextureChartGrowth
             {
                 cancellation.ThrowIfCancellationRequested();
                 var patch = active[index];
+                if (patch == null)
+                {
+                    continue;
+                }
+
                 // At least one side of an oversized pair contains half the
                 // solver budget. Small fragments need no separate growth scan.
-                var eligible = patch != null && patch.Faces.Count >= (solverFaces + 1L) / 2
+                var eligible = patch.Faces.Count >= (solverFaces + 1L) / 2
                     && patch.Faces.Count < limit;
                 if (!eligible)
                 {
                     continue;
                 }
 
-                neighbours.Clear();
-                foreach (var face in patch!.Faces)
-                {
-                    for (var edge = 0; edge < 3; edge++)
-                    {
-                        var adjacent = geometry.Neighbours[face * 3 + edge];
-                        if (adjacent < 0 || owner[adjacent] == index)
-                        {
-                            continue;
-                        }
-
-                        var other = owner[adjacent];
-                        var count = patch.Faces.Count + active[other]!.Faces.Count;
-                        var differentMaterial = materials != null && materials[face] != materials[adjacent];
-                        var candidate = !differentMaterial && count > solverFaces && count <= limit;
-                        if (candidate)
-                        {
-                            var vertices = geometry.Surface.Faces[face];
-                            var length = (geometry.Points[vertices[edge]] - geometry.Points[vertices[(edge + 1) % 3]]).Length;
-                            neighbours[other] = neighbours.GetValueOrDefault(other) + length;
-                        }
-                    }
-                }
+                CollectGrowthNeighbours(geometry, patch, index, active, owner, materials,
+                    solverFaces, limit, neighbours);
 
                 foreach (var other in neighbours.OrderByDescending(entry => entry.Value).ThenBy(entry => entry.Key)
                     .Take(4).Select(entry => entry.Key))
@@ -85,22 +69,8 @@ internal static class TextureChartGrowth
                         continue;
                     }
 
-                    var union = TextureChartStitcher.Join(geometry, patch, active[other]!, cancellation,
-                        compactAtlas, diagnostics, "grow", workspace);
-                    if (union == null)
-                    {
-                        var faces = workspace.Faces;
-                        var chart = new TextureChartMesh(geometry, faces);
-                        var coordinates = TexturePlanarMap.Solve(chart, cancellation);
-                        // Curvature is accepted through measured stretch, not a
-                        // relaxed angle threshold. Oversized failures retain
-                        // the existing islands instead of a large sparse solve.
-                        if (TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas,
-                            diagnostics, "grow", "planar"))
-                        {
-                            union = TextureChartPatch.Create(chart, faces, coordinates!);
-                        }
-                    }
+                    var union = TryGrowCharts(geometry, patch, active[other]!, cancellation,
+                        compactAtlas, diagnostics, workspace);
 
                     if (union == null)
                     {
@@ -130,5 +100,58 @@ internal static class TextureChartGrowth
         }
 
         return active.Where(patch => patch != null).Select(patch => patch!).ToList();
+    }
+
+    private static void CollectGrowthNeighbours(TextureChartGeometry geometry, TexturePatch patch, int index,
+        TexturePatch?[] active, int[] owner, IReadOnlyList<int>? materials, int solverFaces, int limit,
+        Dictionary<int, double> neighbours)
+    {
+        neighbours.Clear();
+        foreach (var face in patch.Faces)
+        {
+            for (var edge = 0; edge < 3; edge++)
+            {
+                var adjacent = geometry.Neighbours[face * 3 + edge];
+                if (adjacent < 0 || owner[adjacent] == index)
+                {
+                    continue;
+                }
+
+                var other = owner[adjacent];
+                var count = patch.Faces.Count + active[other]!.Faces.Count;
+                var differentMaterial = materials != null && materials[face] != materials[adjacent];
+                var candidate = !differentMaterial && count > solverFaces && count <= limit;
+                if (candidate)
+                {
+                    var vertices = geometry.Surface.Faces[face];
+                    var length = (geometry.Points[vertices[edge]] - geometry.Points[vertices[(edge + 1) % 3]]).Length;
+                    neighbours[other] = neighbours.GetValueOrDefault(other) + length;
+                }
+            }
+        }
+    }
+
+    private static TexturePatch? TryGrowCharts(TextureChartGeometry geometry, TexturePatch first,
+        TexturePatch second, CancellationToken cancellation, bool compactAtlas,
+        TextureChartDiagnostics diagnostics, TextureChartMergeWorkspace workspace)
+    {
+        var union = TextureChartStitcher.Join(geometry, first, second, cancellation,
+            compactAtlas, diagnostics, "grow", workspace);
+        if (union == null)
+        {
+            var faces = workspace.Faces;
+            var chart = new TextureChartMesh(geometry, faces);
+            var coordinates = TexturePlanarMap.Solve(chart, cancellation);
+            // Curvature is accepted through measured stretch, not a
+            // relaxed angle threshold. Oversized failures retain
+            // the existing islands instead of a large sparse solve.
+            if (TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas,
+                diagnostics, "grow", "planar"))
+            {
+                union = TextureChartPatch.Create(chart, faces, coordinates!);
+            }
+        }
+
+        return union;
     }
 }

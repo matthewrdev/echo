@@ -5,6 +5,7 @@ using Echo.Texturing.Layout;
 
 namespace Echo.Texturing.Metal;
 
+/// <summary>Provides optional Metal placement scoring while the CPU packer owns chart ordering and atlas updates.</summary>
 public sealed class MetalTexturePlacementAccelerator : ITexturePlacementAccelerator
 {
     private readonly string source;

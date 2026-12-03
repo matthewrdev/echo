@@ -60,11 +60,13 @@ internal sealed class TextureLinearSystem
         coefficient += value;
     }
 
-    public double[]? Solve(IReadOnlyDictionary<int, double> constraints, CancellationToken cancellation, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto)
+    public double[]? Solve(IReadOnlyDictionary<int, double> constraints, CancellationToken cancellation,
+        IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto)
     {
         var diagonal = diagonalValues;
         var fixedRows = fixedRowFlags;
         fixedRows.AsSpan(0, count).Clear();
+
         var solution = new double[count];
         foreach (var entry in constraints)
         {
@@ -72,62 +74,15 @@ internal sealed class TextureLinearSystem
             solution[entry.Key] = entry.Value;
         }
 
-        var entries = 0;
-        freeRowCount = 0;
-        for (var row = 0; row < count; row++)
+        if (!TryBuildCompressedRows(out var entries))
         {
-            var required = entries + rows[row].Count;
-            if (required > columnIndices.Length)
-            {
-                var capacity = Math.Max(required, columnIndices.Length * 2);
-                Array.Resize(ref columnIndices, capacity);
-                Array.Resize(ref coefficientValues, capacity);
-            }
-
-            foreach (var entry in rows[row])
-            {
-                // Conformal assembly includes exact zeros (including cancelled
-                // coefficients). Keep nonzero order, but do not multiply zeros
-                // on every conjugate-gradient iteration.
-                if (entry.Value == 0)
-                {
-                    continue;
-                }
-
-                columnIndices[entries] = entry.Key;
-                coefficientValues[entries++] = entry.Value;
-            }
-
-            diagonal[row] = rows[row].GetValueOrDefault(row);
-            if (!fixedRows[row] && (!(diagonal[row] > 0) || !double.IsFinite(diagonal[row])))
-            {
-                return null;
-            }
-
-            if (!fixedRows[row])
-            {
-                freeRowIndices[freeRowCount++] = row;
-            }
-
-            rowOffsets[row + 1] = entries;
+            return null;
         }
 
         var residual = residualValues;
         var direction = directionValues;
         var product = productValues;
-        residual.AsSpan(0, count).Clear();
-        direction.AsSpan(0, count).Clear();
-        product.AsSpan(0, count).Clear();
-        Multiply(solution, product);
-        var energy = 0.0;
-        for (var index = 0; index < freeRowCount; index++)
-        {
-            var row = freeRowIndices[index];
-            residual[row] = -product[row];
-            direction[row] = residual[row] / diagonal[row];
-            energy += residual[row] * direction[row];
-        }
-
+        var energy = InitializeResidual(solution);
         if (!double.IsFinite(energy))
         {
             return null;
@@ -163,6 +118,89 @@ internal sealed class TextureLinearSystem
                 }
             }
         }
+
+        return SolveConjugateGradient(solution, energy, tolerance, cancellation);
+    }
+
+    private bool TryBuildCompressedRows(out int entries)
+    {
+        var diagonal = diagonalValues;
+        var fixedRows = fixedRowFlags;
+        entries = 0;
+        freeRowCount = 0;
+
+        for (var row = 0; row < count; row++)
+        {
+            var required = entries + rows[row].Count;
+            if (required > columnIndices.Length)
+            {
+                var capacity = Math.Max(required, columnIndices.Length * 2);
+                Array.Resize(ref columnIndices, capacity);
+                Array.Resize(ref coefficientValues, capacity);
+            }
+
+            foreach (var entry in rows[row])
+            {
+                // Conformal assembly includes exact zeros (including cancelled
+                // coefficients). Keep nonzero order, but do not multiply zeros
+                // on every conjugate-gradient iteration.
+                if (entry.Value == 0)
+                {
+                    continue;
+                }
+
+                columnIndices[entries] = entry.Key;
+                coefficientValues[entries++] = entry.Value;
+            }
+
+            diagonal[row] = rows[row].GetValueOrDefault(row);
+            if (!fixedRows[row] && (!(diagonal[row] > 0) || !double.IsFinite(diagonal[row])))
+            {
+                return false;
+            }
+
+            if (!fixedRows[row])
+            {
+                freeRowIndices[freeRowCount++] = row;
+            }
+
+            rowOffsets[row + 1] = entries;
+        }
+
+        return true;
+    }
+
+    private double InitializeResidual(double[] solution)
+    {
+        var diagonal = diagonalValues;
+        var residual = residualValues;
+        var direction = directionValues;
+        var product = productValues;
+
+        residual.AsSpan(0, count).Clear();
+        direction.AsSpan(0, count).Clear();
+        product.AsSpan(0, count).Clear();
+        Multiply(solution, product);
+
+        var energy = 0.0;
+        for (var index = 0; index < freeRowCount; index++)
+        {
+            var row = freeRowIndices[index];
+            residual[row] = -product[row];
+            direction[row] = residual[row] / diagonal[row];
+            energy += residual[row] * direction[row];
+        }
+
+        return energy;
+    }
+
+    private double[]? SolveConjugateGradient(double[] solution, double energy, double tolerance,
+        CancellationToken cancellation)
+    {
+        var diagonal = diagonalValues;
+        var residual = residualValues;
+        var direction = directionValues;
+        var product = productValues;
 
         for (var iteration = 0; iteration < Math.Min(4000, count * 4 + 32); iteration++)
         {
