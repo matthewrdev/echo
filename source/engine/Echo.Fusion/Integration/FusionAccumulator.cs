@@ -17,6 +17,7 @@ internal struct FusionAccumulator
         get; private set;
     }
 
+    /// <summary>Accumulates a valid depth residual with truncation, uncertainty weighting and conservative free-space support.</summary>
     public void Add(DepthObservation observation, double focal, double tolerance, double voxel)
     {
         if (!observation.IsValid)

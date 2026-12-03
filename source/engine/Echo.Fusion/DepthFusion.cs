@@ -16,6 +16,9 @@ public sealed class DepthFusion : IDepthFusion
         this.compute = compute;
     }
 
+    /// <summary>Integrates aligned depth observations into a sparse signed-distance volume in bounded batches.</summary>
+    /// <remarks>Uses truncated distances with Echo-specific uncertainty and free-space weights.</remarks>
+    /// <seealso href="https://graphics.stanford.edu/papers/volrange/">Curless and Levoy (1996), weighted signed-distance fusion</seealso>
     public FusedVolume Fuse(ProjectData project,
         ReconstructionScene scene,
         IReadOnlyList<DepthMap> maps,
