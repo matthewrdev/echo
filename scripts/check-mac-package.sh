@@ -25,6 +25,9 @@ assert any(item['name'] == 'Microsoft.NETCore.App' for item in options.get('incl
 for name in ('libhostfxr.dylib', 'libhostpolicy.dylib', 'libcoreclr.dylib', 'System.Private.CoreLib.dll'):
     library = (cli.parent / name).resolve(strict=True)
     assert contents in library.parents and library.is_file(), f'Runtime dependency is outside the app: {name}'
+runtime_directory = (cli.parent / 'libcoreclr.dylib').resolve(strict=True).parent
+assert (runtime_directory / 'System.Private.CoreLib.dll').resolve(strict=True) == \
+    (cli.parent / 'System.Private.CoreLib.dll').resolve(strict=True), 'CoreLib is missing beside the resolved CoreCLR.'
 PY
 run_cli() {
     env -i PATH=/nonexistent HOME="$scratch" TMPDIR="$scratch/" "$cli" "$@"
