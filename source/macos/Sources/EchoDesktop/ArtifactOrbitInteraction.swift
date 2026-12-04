@@ -27,7 +27,10 @@ final class ArtifactOrbitInteraction {
             if let point = CloudPointPicker().pick(at: location, in: view, node: artifact, preferFrontmost: true) {
                 controller.target = point
             }
-        } else if let hit = view.hitTest(location, options: [.rootNode: artifact, .backFaceCulling: false]).first {
+        } else if let hit = view.hitTest(
+            location,
+            options: [.rootNode: artifact, .backFaceCulling: !((view as? ArtifactSceneView)?.showBackFaces ?? true)]
+        ).first {
             controller.target = hit.worldCoordinates
         }
         let target = controller.target

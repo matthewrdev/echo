@@ -5,6 +5,7 @@ struct SceneViewport: NSViewRepresentable {
     let presentation: ArtifactPresentation
     @ObservedObject var controller: SceneViewportController
     var showGround = false
+    var showBackFaces = true
     var selected: SparseSelection?
     var selection: ((SparseSelection?) -> Void)?
     var exclusionRegions: [ExclusionRegion] = []
@@ -81,6 +82,10 @@ struct SceneViewport: NSViewRepresentable {
             view.needsLayout = true
         }
         view.scene?.rootNode.childNode(withName: "ground-grid", recursively: false)?.isHidden = !showGround
+        view.artifactTitle = presentation.title
+        view.artifactDetail = presentation.detail
+        view.showBackFaces = showBackFaces
+        presentation.lod?.showBackFaces = showBackFaces
         view.inspection = presentation.sparseInspection
         view.cameraInspection = presentation.cameraInspection
         view.selection = selection

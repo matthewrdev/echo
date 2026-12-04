@@ -114,7 +114,8 @@ final class TextureBrushInteraction {
                 at: location, in: view, node: artifact, pixelRadius: 6, preferFrontmost: true)
         } else {
             point =
-                view.hitTest(location, options: [.rootNode: artifact, .backFaceCulling: false]).first?.worldCoordinates
+                view.hitTest(location, options: [.rootNode: artifact, .backFaceCulling: !view.showBackFaces]).first?
+                .worldCoordinates
         }
         guard let point else { return nil }
         if let restoration = view.restorationModel {

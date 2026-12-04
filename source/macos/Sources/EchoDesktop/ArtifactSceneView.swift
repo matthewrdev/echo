@@ -11,6 +11,11 @@ final class ArtifactSceneView: SCNView {
     var selectSurfacePoint: ((SCNVector3) -> Void)?
     var placeExclusion: ((SCNVector3) -> Void)?
     var artifactIdentity = ""
+    var artifactTitle = ""
+    var artifactDetail = ""
+    var showBackFaces = true {
+        didSet { MeshFaceVisibility().apply(to: scene, showBackFaces: showBackFaces) }
+    }
     var artifactMetricScale = false
     var needsInitialFit = true
     var inspection: SparseInspectionData?
@@ -255,7 +260,8 @@ final class ArtifactSceneView: SCNView {
         if artifact.geometry?.elements.first?.primitiveType == .point {
             return CloudPointPicker().pick(at: location, in: self, node: artifact)
         }
-        return hitTest(location, options: [.rootNode: artifact, .backFaceCulling: false]).first?.worldCoordinates
+        return hitTest(location, options: [.rootNode: artifact, .backFaceCulling: !showBackFaces]).first?
+            .worldCoordinates
     }
 
     func updateRestorationCameras(at location: NSPoint) {

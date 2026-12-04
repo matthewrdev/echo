@@ -21,6 +21,7 @@ struct Artifact3DViewer: View {
     var restoreFromPhoto: ((String) -> Void)?
     var restorationModel: TextureRestorationEditorModel?
     var colourGrade: ColourGrade?
+    @AppStorage("viewerShowBackFaces") private var showBackFaces = true
     @State private var selected: SparseSelection?
     @State private var observationIndex = 0.0
 
@@ -29,6 +30,7 @@ struct Artifact3DViewer: View {
             HStack(alignment: .top, spacing: 12) {
                 SceneViewport(
                     presentation: presentation, controller: controller, showGround: showGround,
+                    showBackFaces: showBackFaces,
                     selected: selected,
                     selection: {
                         selected = $0
@@ -75,7 +77,8 @@ struct Artifact3DViewer: View {
                 .overlay(alignment: .bottomTrailing) {
                     VStack(alignment: .trailing, spacing: 10) {
                         SceneViewControls(
-                            controller: controller, showGround: $showGround, metricScale: presentation.metricScale
+                            controller: controller, showGround: $showGround, showBackFaces: $showBackFaces,
+                            metricScale: presentation.metricScale
                         )
                         .padding(presentation.fusion == nil ? 0 : 6)
                         .background {

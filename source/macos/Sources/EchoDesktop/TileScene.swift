@@ -13,6 +13,9 @@ final class TileScene: ObservableObject {
     private var failed: Set<String> = []
     private var generation = UUID()
     private var stopped = false
+    var showBackFaces = true {
+        didSet { MeshFaceVisibility().apply(to: artifact, showBackFaces: showBackFaces) }
+    }
     @Published var level = -1
     @Published var showBounds = false
     @Published var showAllBounds = false
@@ -110,6 +113,7 @@ final class TileScene: ObservableObject {
                     operation: { try await worker.value }, onCancel: { worker.cancel() })
                 guard let self, !Task.isCancelled, generation == request else { return }
                 let node = SCNNode(geometry: geometry)
+                MeshFaceVisibility().apply(to: node, showBackFaces: showBackFaces)
                 node.name = tile.id
                 node.isHidden = true
                 nodes[tile.id] = node

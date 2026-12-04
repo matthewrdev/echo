@@ -1,0 +1,14 @@
+{
+  "pins" : [
+    {
+      "identity" : "ansight-sdk",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ansight-ai/ansight-sdk.git",
+      "state" : {
+        "revision" : "f438f6c781dcdf16ca370adefe9137a671961552",
+        "version" : "1.11.0"
+      }
+    }
+  ],
+  "version" : 2
+}
