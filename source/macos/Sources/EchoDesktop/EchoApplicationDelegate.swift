@@ -4,6 +4,10 @@ import AppKit
 final class EchoApplicationDelegate: NSObject, NSApplicationDelegate {
     var termination: ApplicationTerminationCoordinator?
     var isImportingDrone: (() -> Bool)?
+    var openModel: ((URL) -> Void)?
+    var openProject: ((URL) -> Void)?
+    var showProjects: (() -> Void)?
+    var launchModel: URL?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Direct executable launches must also receive normal keyboard focus.
@@ -12,6 +16,19 @@ final class EchoApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.activate()
+        if let launchModel { openModel?(launchModel) }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard url.isFileURL else { continue }
+            if url.pathExtension.lowercased() == "echo" {
+                openProject?(url)
+                showProjects?()
+            } else if url.pathExtension.lowercased() == "glb" {
+                openModel?(url)
+            }
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

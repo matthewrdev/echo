@@ -12,10 +12,12 @@ let package = Package(
         .executable(name: "EchoDesktop", targets: ["EchoDesktop"]),
         .executable(name: "EchoRender", targets: ["EchoRender"]),
     ],
-    dependencies: [.package(path: "../shared")],
+    dependencies: [.package(path: "../shared"), .package(path: "../engine/Echo.Export/Native")],
     targets: [
         .target(name: "EchoDrone"),
-        .target(name: "EchoRendering", exclude: ["README.md"]),
+        .target(
+            name: "EchoRendering", dependencies: [.product(name: "EchoDracoCodec", package: "Native")],
+            exclude: ["README.md"]),
         .executableTarget(
             name: "EchoDesktop",
             dependencies: [

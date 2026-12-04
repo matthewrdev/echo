@@ -6,8 +6,10 @@ import EchoQuickTransfer
 import EchoRendering
 import SwiftUI
 
+
 @main
 struct EchoApplication: App {
+    @Environment(\.openWindow) private var openWindow
     @NSApplicationDelegateAdaptor(EchoApplicationDelegate.self) private var appDelegate
     @StateObject private var workspace: WorkspaceViewModel
     @StateObject private var artifacts: ArtifactViewModel
@@ -20,9 +22,13 @@ struct EchoApplication: App {
     @StateObject private var terrainSources: TerrainSourceLibrary
     @State private var showsRuntimeInfo = false
     @State private var showsAttribution = false
+    private let modelWindows: StandaloneModelWindows
 
     init() {
         let options = LaunchOptions(arguments: CommandLine.arguments, bundle: .main)
+        let modelWindows = StandaloneModelWindows(
+            reader: StandaloneModelReader(glb: GlbAssetReader(), scenes: NativeSceneFactory()))
+        self.modelWindows = modelWindows
         _mobileReceiver = StateObject(wrappedValue: MobileReceiverModel(executable: options.cli))
         let commandLog = CLICommandLog()
         let cli = ProcessCLIClient(executable: options.cli, commandLog: commandLog)
@@ -70,6 +76,9 @@ struct EchoApplication: App {
             previewControl: LivePreviewControl(files: .default))
         _workspace = StateObject(wrappedValue: workspace)
         _artifacts = StateObject(wrappedValue: ArtifactViewModel(reader: reader))
+        appDelegate.openModel = { [weak modelWindows] in modelWindows?.open($0) }
+        appDelegate.openProject = { [weak workspace] in workspace?.openProject(at: $0) }
+        appDelegate.launchModel = options.model
         appDelegate.isImportingDrone = { [weak droneImport, weak wirelessDroneImport] in
             droneImport?.busy == true || wirelessDroneImport?.busy == true
         }
@@ -87,6 +96,7 @@ struct EchoApplication: App {
                 showMobileReceiver: { showsMobileReceiver = true }
             )
             .disclosureGroupStyle(ClickableDisclosureStyle())
+            .onAppear { appDelegate.showProjects = { openWindow(id: "echo") } }
             .sheet(isPresented: $showsRuntimeInfo) { RuntimeInfoView(model: runtimeInfo) }
             .sheet(isPresented: $showsWirelessDroneImport, onDismiss: wirelessDroneImport.reset) {
                 WirelessDroneImportView(model: wirelessDroneImport, imports: droneImport, workspace: workspace)
@@ -105,6 +115,7 @@ struct EchoApplication: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Project…") { workspace.createProject() }.keyboardShortcut("n")
                 Button("Open Project…") { workspace.openProject() }.keyboardShortcut("o")
+                Button("Open GLB…") { modelWindows.chooseFile() }.keyboardShortcut("o", modifiers: [.command, .shift])
             }
         }
         Settings {

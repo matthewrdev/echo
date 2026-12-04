@@ -9,8 +9,17 @@ native_bin="$(swift build --package-path "$repo_dir/source/macos" -c release --s
 app_dir="$repo_dir/source/macos/.build/Echo.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 cp "$native_bin/EchoDesktop" "$app_dir/Contents/MacOS/EchoDesktop"
+# SwiftPM resource bundles must travel with the executable (including local Ansight builds).
+for resource_bundle in "$native_bin"/*.bundle; do
+    if [[ -d "$resource_bundle" ]]; then
+        # SwiftPM can supply read-only resources; replace them on subsequent launches.
+        cp -Rf "$resource_bundle" "$app_dir/Contents/Resources/"
+    fi
+done
 cp "$repo_dir/scripts/Info.plist" "$app_dir/Contents/Info.plist"
 cp "$repo_dir/assets/Echo.icns" "$app_dir/Contents/Resources/Echo.icns"
+printf '#!/bin/bash\nexec %q "$@"\n' "$repo_dir/scripts/echo" > "$app_dir/Contents/MacOS/echo"
+chmod +x "$app_dir/Contents/MacOS/echo"
 codesign --force --sign - "$app_dir" >&2
 export ECHO_RENDERER="$native_bin/EchoRender"
 exec "$app_dir/Contents/MacOS/EchoDesktop" --cli "$repo_dir/source/engine/Echo.Cli/bin/Release/net11.0/echo" "$@"

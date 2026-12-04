@@ -127,10 +127,21 @@ stage_processor() {
                 ;;
         esac
     done
+
+    # CoreCLR resolves its own physical directory before loading CoreLib. Keep
+    # the managed assembly beside that resolved runtime path after relocation.
+    ln -s "../Resources/cli/System.Private.CoreLib.dll" \
+        "$staged_app/Contents/Frameworks/System.Private.CoreLib.dll"
 }
 
 stage_processor
 cp "$native_bin/EchoDesktop" "$staged_app/Contents/MacOS/EchoDesktop"
+# SwiftPM resource bundles must travel with the executable (including local Ansight builds).
+for resource_bundle in "$native_bin"/*.bundle; do
+    if [[ -d "$resource_bundle" ]]; then
+        cp -R "$resource_bundle" "$staged_app/Contents/Resources/"
+    fi
+done
 cp "$native_bin/EchoRender" "$staged_app/Contents/MacOS/EchoRender"
 ln -s "../../MacOS/EchoRender" "$processor_dir/EchoRender"
 cp -R licenses "$staged_app/Contents/Resources/licenses"

@@ -613,9 +613,23 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         let panel = NSOpenPanel()
         panel.title = "Open Echo project"
         panel.canChooseDirectories = true
-        panel.canChooseFiles = false
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [
+            .directory, .init(exportedAs: "dev.matthewr.echo.project", conformingTo: .package),
+        ]
         guard let url = fileDialogLocations.choose(panel, for: .openProject) else { return }
         open(path: url.path)
+    }
+
+    func openProject(at url: URL) {
+        guard url.isFileURL, url.pathExtension.lowercased() == "echo" else { return }
+        let path = url.standardizedFileURL.path
+        if URL(fileURLWithPath: root).standardizedFileURL.path == path { return }
+        guard canEdit, !openingProject else {
+            errorMessage = "Wait for the current operation to finish before opening another project."
+            return
+        }
+        open(path: path)
     }
 
     func openRecent(_ project: RecentProject) {

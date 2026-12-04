@@ -56,9 +56,41 @@ package final class GlbAssetReader {
             }
         }
 
-        let vertices = try accessor(positionIndex, components: 3, componentType: 5126)
-        let uvs = try accessor(uvIndex, components: 2, componentType: 5126)
-        let indices = try accessor(indexIndex, components: 1, componentType: 5125).map { Int($0[0]) }
+        let mesh: GlbMeshData
+        let extensions = primitive["extensions"] as? [String: Any]
+        if let compressed = extensions?["KHR_draco_mesh_compression"] {
+            guard let draco = compressed as? [String: Any],
+                let viewIndex = draco["bufferView"] as? Int, views.indices.contains(viewIndex),
+                let mapping = draco["attributes"] as? [String: Int],
+                accessors.indices.contains(positionIndex), accessors.indices.contains(uvIndex),
+                accessors.indices.contains(indexIndex),
+                let vertexCount = accessors[positionIndex]["count"] as? Int,
+                accessors[uvIndex]["count"] as? Int == vertexCount,
+                let indexCount = accessors[indexIndex]["count"] as? Int,
+                accessors[positionIndex]["type"] as? String == "VEC3",
+                accessors[uvIndex]["type"] as? String == "VEC2",
+                accessors[indexIndex]["type"] as? String == "SCALAR",
+                (primitive["mode"] as? Int ?? 4) == 4,
+                (views[viewIndex]["buffer"] as? Int ?? 0) == 0,
+                let length = views[viewIndex]["byteLength"] as? Int
+            else { throw ModelRenderError(message: "Unsupported Draco GLB mesh profile.") }
+            let offset = views[viewIndex]["byteOffset"] as? Int ?? 0
+            let binaryLength = try integer(20 + jsonLength)
+            guard offset >= 0, length > 0, binaryLength <= data.count - binary,
+                offset <= binaryLength, length <= binaryLength - offset
+            else { throw ModelRenderError(message: "Draco buffer view exceeds the GLB binary chunk.") }
+            mesh = try DracoMeshDecoder().decode(
+                data.subdata(in: (binary + offset)..<(binary + offset + length)),
+                attributes: mapping, vertices: vertexCount, indices: indexCount)
+        } else {
+            mesh = try GlbMeshData(
+                vertices: accessor(positionIndex, components: 3, componentType: 5126),
+                uvs: accessor(uvIndex, components: 2, componentType: 5126),
+                indices: accessor(indexIndex, components: 1, componentType: 5125).map { Int($0[0]) })
+        }
+        let vertices = mesh.vertices
+        let uvs = mesh.uvs
+        let indices = mesh.indices
         guard indices.count.isMultiple(of: 3), indices.allSatisfy({ vertices.indices.contains($0) }),
             uvs.count == vertices.count,
             let materials = root["materials"] as? [[String: Any]],
