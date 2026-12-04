@@ -13,11 +13,18 @@ internal static class SurfaceHoleRepair
 {
     public static int Fill(Surface mesh, double voxelSize, CancellationToken cancellation,
         Func<V3, bool>? supportsSurface = null, Func<SurfaceTriangle, bool>? acceptsTriangle = null, WorkBuffers? work = null, Action<OperationProgress>? progress = null,
-        bool allowCurvedInference = false)
+        bool allowCurvedInference = false, Func<IReadOnlyList<int>, bool>? acceptsBoundary = null, bool allowIrregularInference = false)
     {
         if (allowCurvedInference && acceptsTriangle == null)
         {
             throw new ArgumentException("Inferred patches require a visibility check.", nameof(acceptsTriangle));
+        }
+
+        var unverifiedIrregularInference = allowIrregularInference
+            && (!allowCurvedInference || acceptsBoundary == null || acceptsTriangle == null);
+        if (unverifiedIrregularInference)
+        {
+            throw new ArgumentException("Irregular inferred patches require boundary and interior evidence.", nameof(allowIrregularInference));
         }
 
         using var scratch = work?.CreateScope(preferResident: true);
@@ -48,6 +55,11 @@ internal static class SurfaceHoleRepair
                     continue;
                 }
 
+                if (acceptsBoundary != null && !acceptsBoundary(loop))
+                {
+                    continue;
+                }
+
                 loop.Reverse();
                 var points = positions.AsSpan(0, loop.Count);
                 for (var vertex = 0; vertex < loop.Count; vertex++)
@@ -55,7 +67,7 @@ internal static class SurfaceHoleRepair
                     points[vertex] = new V3(mesh.Vertices[loop[vertex]]);
                 }
 
-                if (!SupportedLoop(points, boundary.AdjacentNormal, voxelSize, supportsSurface != null, allowCurvedInference,
+                if (!SupportedLoop(points, boundary.AdjacentNormal, voxelSize, supportsSurface != null, allowCurvedInference, allowIrregularInference,
                     out var patchNormal, out var requiresObservation))
                 {
                     continue;
@@ -159,7 +171,7 @@ internal static class SurfaceHoleRepair
     }
 
     private static bool SupportedLoop(ReadOnlySpan<V3> points, V3 adjacentNormal, double voxelSize,
-        bool allowObservedCompletion, bool allowCurvedInference, out V3 normal, out bool requiresObservation)
+        bool allowObservedCompletion, bool allowCurvedInference, bool allowIrregularInference, out V3 normal, out bool requiresObservation)
     {
         requiresObservation = false;
         var origin = points[0];
@@ -175,7 +187,8 @@ internal static class SurfaceHoleRepair
 
         normal = area.Unit;
         centre /= points.Length;
-        if (area.Length < voxelSize * voxelSize * 1e-6 || normal.Dot(adjacentNormal) < .5)
+        var minimumAlignment = allowIrregularInference ? .2 : .5;
+        if (area.Length < voxelSize * voxelSize * 1e-6 || normal.Dot(adjacentNormal) < minimumAlignment)
         {
             return false;
         }
@@ -195,7 +208,8 @@ internal static class SurfaceHoleRepair
         {
             var deviation = Math.Abs((point - centre).Dot(normal));
             requiresObservation |= deviation > voxelSize * .75;
-            var maximumDeviation = allowCurvedInference ? Math.Min(voxelSize * 6, radius * .4)
+            var maximumDeviation = allowIrregularInference ? radius
+                : allowCurvedInference ? Math.Min(voxelSize * 6, radius * .4)
                 : allowObservedCompletion ? Math.Max(voxelSize * 4, radius * .4) : voxelSize * .75;
             if (deviation > maximumDeviation)
             {

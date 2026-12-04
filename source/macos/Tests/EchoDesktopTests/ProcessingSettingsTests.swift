@@ -34,11 +34,11 @@ final class ProcessingSettingsTests: XCTestCase {
         }
     }
 
-    func testVegetationLayoutSearchIsOptInAndSavedSettingsArePreserved() throws {
+    func testNewProjectsBudgetVegetationTextureAndPreserveSavedSettings() throws {
         let decoder = JSONDecoder()
         let defaults = try decoder.decode(ProcessingSettings.self, from: Data("{}".utf8))
         XCTAssertEqual(defaults.vegetationTextureScale, 1)
-        XCTAssertEqual(ProcessingSettings().vegetationTextureScale, 1)
+        XCTAssertEqual(ProcessingSettings().vegetationTextureScale, 0.25)
         XCTAssertTrue(defaults.optimiseVegetation)
         let saved = try decoder.decode(
             ProcessingSettings.self,

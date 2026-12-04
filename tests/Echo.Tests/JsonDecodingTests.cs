@@ -25,7 +25,9 @@ public sealed class JsonDecodingTests
             var settings = Read<Settings>("{}");
             settings.Validate();
             Check(settings.VegetationTextureScale == 1 && settings.OptimiseVegetation,
-                "New defaults skip vegetation layout searches while retaining geometry optimization");
+                "Legacy settings preserve their original vegetation texture scale");
+            Check(new Settings().VegetationTextureScale == .25,
+                "New projects reserve more texture space for cliffs");
             Check(settings.TexturePackingDivisor == 2 && settings.TextureChartFaces == 512,
                 "Default packing is 1:2 with bounded chart sizes");
             var saved = Read<Settings>("""{"vegetationTextureScale":0.65,"texturePackingDivisor":0,"fusionVoxelSize":0.1,"fusionIslandMode":"off","meshIslandMode":"off"}""");

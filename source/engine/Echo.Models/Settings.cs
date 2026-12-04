@@ -90,7 +90,7 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     public int ProcessingDiskBudgetMb { get; set; } = 0;
     public bool OptimiseVegetation { get; set; } = true;
     public double VegetationMeshToleranceMultiplier { get; set; } = 2.5;
-    public double VegetationTextureScale { get; set; } = 1;
+    public double VegetationTextureScale { get; set; } = .25;
     public bool RecoverCliffDepth { get; set; } = false;
     public bool DepthSuppressSky { get; set; } = true;
     public bool ScaleInvariantFeatures { get; set; } = true;
@@ -172,9 +172,10 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
 
     void System.Text.Json.Serialization.IJsonOnDeserializing.OnDeserializing()
     {
-        // Missing JSON fields belong to settings saved before joint solving existed.
-        // A newly constructed settings object still enables the feature by default.
+        // Preserve settings saved before joint solving and vegetation texture budgeting existed.
+        // Newly constructed projects use the current defaults.
         TextureJointSolve = false;
+        VegetationTextureScale = 1;
     }
 
     public void Validate()

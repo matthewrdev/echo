@@ -343,7 +343,7 @@ struct StageSettingsEditor: View {
                 Toggle("Optimise vegetation", isOn: $settings.optimiseVegetation)
                     .settingsSearchTarget(.optimiseVegetation)
                 Text(
-                    "Uses the optional Hugging Face model to identify vegetation before simplifying it. Requires the 228 MB download described below."
+                    "Identifies vegetation before simplifying it. With surface completion enabled, also fills bounded vegetation gaps confirmed by multiple photos. Requires the optional 228 MB model download described below."
                 )
                 .font(.caption).foregroundStyle(.secondary)
                 ModelDependencyNotice()

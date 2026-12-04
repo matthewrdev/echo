@@ -39,7 +39,7 @@ struct ProcessingSettings: Codable {
     var processingDiskBudgetMb: Int = 0
     var optimiseVegetation: Bool = true
     var vegetationMeshToleranceMultiplier: Double = 2.5
-    var vegetationTextureScale: Double = 1
+    var vegetationTextureScale: Double = 0.25
     var recoverCliffDepth: Bool = false
     var depthSuppressSky: Bool = true
     var scaleInvariantFeatures: Bool = true

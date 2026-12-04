@@ -19,6 +19,13 @@ public static class SurfaceVisibilityFilter
     public static Surface Filter(Surface surface, IReadOnlyList<DepthView> views,
         double relativeTolerance, CancellationToken cancellation, WorkBuffers? work = null, Action<OperationProgress>? progress = null, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto)
     {
+        return Filter(surface, views, relativeTolerance, cancellation, null, work, progress, compute, backend);
+    }
+
+    internal static Surface Filter(Surface surface, IReadOnlyList<DepthView> views,
+        double relativeTolerance, CancellationToken cancellation, Func<SurfaceTriangle, bool>? retainContradicted,
+        WorkBuffers? work = null, Action<OperationProgress>? progress = null, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto)
+    {
         cancellation.ThrowIfCancellationRequested();
         if (!(relativeTolerance > 0) || !double.IsFinite(relativeTolerance))
         {
@@ -76,7 +83,7 @@ public static class SurfaceVisibilityFilter
 
             for (var index = 0; index < count; index++)
             {
-                if (rejected[index])
+                if (rejected[index] && (retainContradicted == null || !retainContradicted(triangles[index])))
                 {
                     continue;
                 }

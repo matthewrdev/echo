@@ -203,7 +203,9 @@ struct SettingsSearchCatalog {
                     "mesh fill holes close hull watertight shell volume measurement back bottom slow processing time"),
             SettingsSearchItem(
                 key: .optimiseVegetation, stage: .mesh, title: "Optimise vegetation",
-                concepts: "mesh vegetation trees grass leaves foliage plants optimize segmentation simplify"),
+                concepts:
+                    "mesh vegetation trees grass leaves foliage plants optimize segmentation simplify fill holes gaps canopy"
+            ),
             SettingsSearchItem(
                 key: .vegetationMeshToleranceMultiplier, stage: .mesh, title: "Vegetation mesh tolerance multiplier",
                 concepts: "mesh vegetation trees grass leaves foliage plants simplification tolerance detail"),

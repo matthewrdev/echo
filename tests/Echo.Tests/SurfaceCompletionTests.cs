@@ -27,6 +27,114 @@ public sealed class SurfaceCompletionTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Completed canopy survives background depth while rock and sky retain strict visibility", () =>
+        {
+            foreach (var kind in new[] { "vegetation", "rock", "sky", "disabled" })
+            {
+                var fixture = new VegetationHoleRepairFixture();
+                fixture.Project.Settings.ComputeBackend = ComputeBackend.Cpu;
+                foreach (var map in fixture.Maps)
+                {
+                    Array.Fill(map.Depth, 20f);
+                }
+
+                if (kind == "rock")
+                {
+                    Array.Fill(fixture.Semantics["left"].Rock, (byte)255);
+                }
+                else if (kind == "sky")
+                {
+                    Array.Fill(fixture.Semantics["left"].Sky, (byte)255);
+                }
+                else if (kind == "disabled")
+                {
+                    fixture.Project.Settings.OptimiseVegetation = false;
+                }
+
+                var strict = SurfaceVisibilityFilter.Filter(fixture.Surface, fixture.Project, fixture.Scene, fixture.Maps, default);
+                Check(strict.Faces.Count == 0, "The fixture reproduces canopy removal by background depth");
+                var result = SurfaceVegetationVisibilityFilter.Filter(fixture.Surface, fixture.Project, fixture.Scene,
+                    fixture.Maps, fixture.Semantics, .15, default);
+                Check(result.Faces.Count == (kind == "vegetation" ? fixture.Surface.Faces.Count : 0),
+                    $"Completed surface visibility must handle {kind} without relaxing cliff or sky checks");
+            }
+        });
+        tests.Run("Vegetation completion fills a confirmed canopy gap without moving the measured rim", () =>
+        {
+            var fixture = new VegetationHoleRepairFixture();
+            var vertices = fixture.Surface.Vertices.Select(point => point.ToArray()).ToArray();
+            var result = fixture.Repair();
+            Check(result.RepairedHoles == 1 && result.AddedFaces == 2, "Only the enclosed canopy hole is capped");
+            Check(fixture.Surface.Vertices.Select((point, index) => point.SequenceEqual(vertices[index])).All(value => value),
+                "All existing vertices remain fixed");
+            Check(fixture.Surface.SourceImages.Skip(8).All(string.IsNullOrEmpty), "New faces permit inferred colour");
+        });
+        tests.Run("Vegetation completion preserves rock, sky, unknown rims and foreground occlusion", () =>
+        {
+            foreach (var reason in new[] { "rock", "sky", "unknown-rim", "occluded", "one-view", "disabled" })
+            {
+                var fixture = new VegetationHoleRepairFixture();
+                switch (reason)
+                {
+                    case "rock":
+                        fixture.Semantics["left"].Rock = Enumerable.Repeat((byte)255, 16).ToArray();
+                        break;
+                    case "sky":
+                        fixture.Semantics["left"].Sky = Enumerable.Repeat((byte)255, 16).ToArray();
+                        break;
+                    case "unknown-rim":
+                        Array.Fill(fixture.Labels, false);
+                        foreach (var map in fixture.Semantics.Values)
+                        {
+                            Array.Fill(map.Vegetation, (byte)0);
+                        }
+                        break;
+                    case "occluded":
+                        foreach (var map in fixture.Maps)
+                        {
+                            Array.Fill(map.Depth, 5f);
+                        }
+                        break;
+                    case "one-view":
+                        fixture.Semantics.Remove("left");
+                        fixture.Semantics.Remove("right");
+                        break;
+                    case "disabled":
+                        fixture.Project.Settings.MeshCompleteSurface = false;
+                        break;
+                }
+
+                Check(fixture.Repair().AddedFaces == 0 && fixture.Surface.Faces.Count == 8,
+                    $"Vegetation inference must reject {reason}");
+            }
+        });
+        tests.Run("Vegetation completion can confirm an unlabeled rim from photographs", () =>
+        {
+            var fixture = new VegetationHoleRepairFixture();
+            Array.Fill(fixture.Labels, false);
+            Check(fixture.Repair().AddedFaces == 2, "Independent vegetation photographs can establish the rim");
+        });
+        tests.Run("Vegetation photographs can close a bounded canopy gap over background depth", () =>
+        {
+            var fixture = new VegetationHoleRepairFixture();
+            Array.Fill(fixture.Labels, false);
+            foreach (var map in fixture.Maps)
+            {
+                Array.Fill(map.Depth, 20f);
+            }
+
+            Check(fixture.Repair().AddedFaces == 2, "Background seen through leaves must not prevent coarse canopy completion");
+        });
+        tests.Run("Confirmed vegetation can close an irregular canopy rim without flattening it", () =>
+        {
+            var fixture = new VegetationHoleRepairFixture();
+            fixture.Surface.Vertices[4][2] = 9;
+            fixture.Surface.Vertices[5][2] = 11;
+            fixture.Surface.Vertices[6][2] = 9;
+            fixture.Surface.Vertices[7][2] = 11;
+            Check(fixture.Repair().AddedFaces == 2, "An irregular but bounded canopy rim is not rejected as a non-planar cliff patch");
+            Check(fixture.Surface.Vertices[4][2] == 9 && fixture.Surface.Vertices[5][2] == 11, "Completion preserves the measured rim");
+        });
         tests.Run("Completion constrains large measured face interiors at the reconstruction scale", () =>
         {
             foreach (var scale in new[] { .001, 1.0, 1000.0 })

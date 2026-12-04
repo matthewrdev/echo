@@ -84,7 +84,7 @@ public sealed class MeshStage : IPipelineStage
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Mesh),
             ["photographSelectionVersion"] = 4,
-            ["vegetationVersion"] = 2,
+            ["vegetationVersion"] = 4,
             ["semanticsPath"] = semanticsPath,
             ["optimiseVegetation"] = project.Settings.OptimiseVegetation,
             ["vegetationMeshToleranceMultiplier"] = project.Settings.VegetationMeshToleranceMultiplier,
@@ -230,7 +230,8 @@ public sealed class MeshStage : IPipelineStage
             reduced = geometryBuffers.Replace(work => SurfaceSupportFilter.Filter(reconstructed, observed, volume.VoxelSize * 24, cancellation, work, progress.Report));
             context.ReportProgress(Name, "Checking completed surfaces against observed empty space…");
             facesBeforeVisibility = reduced.Faces.Count;
-            reduced = geometryBuffers.Replace(work => SurfaceVisibilityFilter.Filter(reduced, project, scene, maps, cancellation, work, progress.Report, compute, depthContext));
+            reduced = geometryBuffers.Replace(work => SurfaceVegetationVisibilityFilter.Filter(reduced, project, scene, maps,
+                semantics, volume.VoxelSize, cancellation, work, progress.Report, compute, depthContext));
             rejectedAfterCompletion = facesBeforeVisibility - reduced.Faces.Count;
             context.ReportProgress(Name, $"Rejected {rejectedAfterCompletion:N0} completed triangles contradicted by observed empty space.");
         }
@@ -255,12 +256,17 @@ public sealed class MeshStage : IPipelineStage
         }
 
         var vegetationRemovedFaces = 0;
+        var vegetationHoleRepair = new SurfaceHoleRepairResult(0, 0);
         if (project.Settings.OptimiseVegetation)
         {
             context.ReportProgress(Name, "Allocating fewer triangles to vegetation confirmed by multiple visible photographs…");
             progress.Begin(MeshPhase.OptimiseVegetation);
             using var vegetationWork = preparedWork?.CreateScope();
             var labels = SurfaceVegetationClassifier.Classify(reduced, project, scene, maps, semantics, cancellation, vegetationWork, progress.Report, compute, depthContext);
+            context.ReportProgress(Name, "Filling bounded vegetation gaps confirmed by visible photographs…");
+            vegetationHoleRepair = SurfaceVegetationHoleRepair.Fill(reduced, labels, project, scene, maps, semantics,
+                volume.VoxelSize, cancellation, vegetationWork, progress.Report, depthContext);
+            context.ReportProgress(Name, $"Closed {vegetationHoleRepair.RepairedHoles:N0} vegetation holes with {vegetationHoleRepair.AddedFaces:N0} inferred triangles.");
             var tolerances = SurfaceVegetationClassifier.Tolerances(reduced, labels,
                 detailTolerance * project.Settings.VegetationMeshToleranceMultiplier, vegetationWork, cancellation);
             var before = reduced.Faces.Count;
@@ -326,6 +332,7 @@ public sealed class MeshStage : IPipelineStage
         fileOperations.AtomicJson(Path.Combine(dir, "mesh.report.json"), new
         {
             vegetationRemovedFaces,
+            vegetationHoleRepair,
             excludedFaces,
             extractedFaces,
             reducedFaces = reduced.Faces.Count,
