@@ -9,6 +9,9 @@ struct PhotoFolderDropTarget: ViewModifier {
     func body(content: Content) -> some View {
         content
             .dropDestination(for: URL.self) { directories, _ in
+                if workspace.inspection == nil {
+                    return workspace.startProjectFromDrop(directories)
+                }
                 guard workspace.canEdit, let project = workspace.inspection?.project else { return false }
                 do {
                     request = try PhotoFolderImportRequest(
@@ -22,12 +25,16 @@ struct PhotoFolderDropTarget: ViewModifier {
                 targeted = $0
             }
             .overlay {
-                if targeted && workspace.canEdit && workspace.inspection != nil {
+                if targeted && workspace.canEdit && !workspace.openingProject {
                     RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: 3)
                         .background(Color.accentColor.opacity(0.06))
                         .overlay {
-                            Label("Drop photo folders to review import", systemImage: "folder.badge.plus")
-                                .padding(16).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                            Label(
+                                workspace.inspection == nil
+                                    ? "Drop a photo folder to start a project" : "Drop photo folders to review import",
+                                systemImage: "folder.badge.plus"
+                            )
+                            .padding(16).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                         }
                         .allowsHitTesting(false)
                 }

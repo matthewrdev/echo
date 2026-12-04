@@ -2,7 +2,8 @@ import Foundation
 
 enum WorkspaceSheet: String, Identifiable {
     case measurement
-    case photo, settings, georeference, hints, history, storage, performance, surveyExport, printExport, modelLodExport,
+    case photo, settings, georeference, hints, history, storage, performance, surveyExport, printExport,
+        modelLodExport,
         terrain
     var id: String { rawValue }
     var title: String {

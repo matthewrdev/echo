@@ -37,6 +37,8 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     let colourGrading = ColourGradingModel()
     let performance: PerformanceTraceViewModel
 
+    @Published var newProjectRequest: NewProjectRequest?
+    @Published private(set) var quickStartDirectory: URL?
     @Published var recentProjects: [RecentProject]
     @Published var openingProject = false
     @Published private(set) var renamingProject = false
@@ -127,6 +129,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         self.clipboard = clipboard
         self.recentProjectStore = recentProjectStore
         self.fileDialogLocations = fileDialogLocations
+        quickStartDirectory = fileDialogLocations.quickStartDirectory
         recentProjects = recentProjectStore.load()
         self.logReader = logReader
         self.eventFormatter = eventFormatter
@@ -802,15 +805,69 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     func createProject() {
-        guard canEdit else { return }
-        let panel = NSSavePanel()
-        panel.title = "Create Echo project"
-        panel.nameFieldStringValue = "Cliff.echo"
-        guard let url = fileDialogLocations.choose(panel, for: .newProject) else { return }
+        guard canEdit, !openingProject else { return }
+        newProjectRequest = NewProjectRequest()
+    }
+
+    func startProjectFromDrop(_ directories: [URL]) -> Bool {
+        guard canEdit, !openingProject, inspection == nil, newProjectRequest == nil else { return false }
+        do {
+            let request = try NewProjectRequest(directories: directories)
+            if request.photoFolders.count == 1, let directory = request.photoFolders.first,
+                FileManager.default.fileExists(atPath: directory.appendingPathComponent("project.bin").path)
+            {
+                open(path: directory.path)
+            } else {
+                newProjectRequest = request
+            }
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func chooseQuickStartDirectory() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose a quick-start project location"
+        panel.prompt = "Choose"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = quickStartDirectory ?? fileDialogLocations.startingDirectory(for: .newProject)
+        guard panel.runModal() == .OK, let directory = panel.url else { return }
+        setQuickStartDirectory(directory)
+    }
+
+    func setQuickStartDirectory(_ directory: URL?) {
+        fileDialogLocations.setQuickStartDirectory(directory)
+        quickStartDirectory = directory
+    }
+
+    func createProject(_ request: NewProjectRequest, name: String, at directory: URL) throws {
+        guard canEdit, !openingProject else {
+            throw CLIError(message: "Wait for the current operation to finish before creating a project.")
+        }
+        let url = try request.destination(name: name, directory: directory)
+        let projectName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        fileDialogLocations.remember(url, for: .newProject)
+        newProjectRequest = nil
         perform("Creating project…") {
-            try await self.client.command(root: nil, arguments: ["project", "init", url.path], progress: { _ in })
+            try await self.client.command(
+                root: nil, arguments: ["project", "init", url.path, "--name", projectName], progress: { _ in })
+            self.clearProject()
+            self.selectedArtifactID = "default"
+            self.query = ""
+            self.selectedSet = "All sets"
+            self.locationFilter = "All images"
             self.root = url.path
             self.selectedRun = "latest"
+            self.importingPhotos = !request.photoFolders.isEmpty
+            defer { self.importingPhotos = false }
+            for folder in request.photoFolders {
+                self.status = "Importing photos from \(folder.lastPathComponent)…"
+                try await self.executeCommand(["images", "import", folder.path, "--set", folder.lastPathComponent])
+            }
         }
     }
 

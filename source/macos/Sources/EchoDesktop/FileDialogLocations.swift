@@ -7,6 +7,14 @@ struct FileDialogLocations {
         self.defaults = defaults
     }
 
+    var quickStartDirectory: URL? {
+        defaults.string(forKey: "project.quickStartDirectory").map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    func setQuickStartDirectory(_ directory: URL?) {
+        defaults.set(directory?.path, forKey: "project.quickStartDirectory")
+    }
+
     @MainActor
     func choose(_ panel: NSSavePanel, for feature: FileDialogFeature, fallback: URL? = nil) -> URL? {
         panel.directoryURL = startingDirectory(for: feature, fallback: fallback)

@@ -29,6 +29,9 @@ struct WorkspaceView: View {
         .frame(minWidth: 1100, minHeight: 760)
         .task { await workspace.poll() }
         .modifier(ProjectEditConfirmation(workspace: workspace, active: workspace.sheet == nil))
+        .sheet(item: $workspace.newProjectRequest) { request in
+            NewProjectView(workspace: workspace, request: request)
+        }
         .sheet(item: standardSheet) {
             WorkspaceModal(sheet: $0, workspace: workspace, artifacts: artifacts, terrainSources: terrainSources)
                 .disclosureGroupStyle(ClickableDisclosureStyle())

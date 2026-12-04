@@ -17,38 +17,60 @@ struct GettingStartedView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 50) {
-            VStack(alignment: .leading, spacing: 18) {
-                Image(nsImage: NSApplication.shared.applicationIconImage)
-                    .resizable().frame(width: 100, height: 100)
-                Text("Echo").font(.system(size: 42, weight: .bold))
-                Text("Build a 3D scene from your photographs.")
-                    .font(.title3).foregroundStyle(.secondary)
-                Text(
-                    "Create a project, import a photo folder, then process and inspect each stage. Completed work is saved so you can return later."
-                )
-                .font(.callout).foregroundStyle(.secondary)
-                Button {
-                    workspace.createProject()
-                } label: {
-                    Label("New Project…", systemImage: "folder.badge.plus").frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut("n")
-                Button {
-                    workspace.openProject()
-                } label: {
-                    Label("Open Project…", systemImage: "folder").frame(maxWidth: .infinity)
-                }.controlSize(.large).keyboardShortcut("o")
-                Text("Open the project folder containing project.bin.")
-                    .font(.caption).foregroundStyle(.secondary)
-                DroneImportEntryPoint(model: droneImport, workspace: workspace)
-                Button("Import from DJI over Wi-Fi…", systemImage: "wifi", action: showWirelessDroneImport)
-                    .controlSize(.large)
-                if workspace.openingProject {
-                    ProgressView("Opening project…").controlSize(.small)
-                }
-                if let error = workspace.openingError {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.red).textSelection(.enabled)
-                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Image(nsImage: NSApplication.shared.applicationIconImage)
+                        .resizable().frame(width: 100, height: 100)
+                    Text("Echo").font(.system(size: 42, weight: .bold))
+                    Text("Build a 3D scene from your photographs.")
+                        .font(.title3).foregroundStyle(.secondary)
+                    Text(
+                        "Create a project, import a photo folder, then process and inspect each stage. Completed work is saved so you can return later."
+                    )
+                    .font(.callout).foregroundStyle(.secondary)
+                    Button {
+                        workspace.createProject()
+                    } label: {
+                        Label("New Project…", systemImage: "folder.badge.plus").frame(maxWidth: .infinity)
+                    }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut("n")
+                    Button {
+                        workspace.openProject()
+                    } label: {
+                        Label("Open Project…", systemImage: "folder").frame(maxWidth: .infinity)
+                    }.controlSize(.large).keyboardShortcut("o")
+                    Text("Open the project folder containing project.bin.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Or drop a photo folder anywhere here to start a project.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Quick-start location").font(.headline)
+                        if let directory = workspace.quickStartDirectory {
+                            Text(directory.path).font(.caption).foregroundStyle(.secondary)
+                                .lineLimit(2).truncationMode(.middle).help(directory.path)
+                            HStack {
+                                Button("Change…") { workspace.chooseQuickStartDirectory() }
+                                Button("Clear") { workspace.setQuickStartDirectory(nil) }
+                            }
+                        } else {
+                            Button("Choose Folder…") { workspace.chooseQuickStartDirectory() }
+                            Text("Save new projects here by entering a name.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    DroneImportEntryPoint(model: droneImport, workspace: workspace)
+                    Button("Import from DJI over Wi-Fi…", systemImage: "wifi", action: showWirelessDroneImport)
+                        .controlSize(.large)
+                    if workspace.busy {
+                        ProgressView(workspace.status).controlSize(.small)
+                    }
+                    if workspace.openingProject {
+                        ProgressView("Opening project…").controlSize(.small)
+                    }
+                    if let error = workspace.openingError {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(width: 310).disabled(workspace.openingProject || workspace.busy)
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
