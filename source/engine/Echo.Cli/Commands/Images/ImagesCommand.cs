@@ -42,8 +42,8 @@ public sealed class ImagesCommand : ICliCommand
             "--project PATH images derive-iphone-poses",
             "Derive camera pose hints from supported iPhone photos."),
         new("images deduplicate",
-            "--project PATH images deduplicate [--apply]",
-            "Find duplicate photos. Pass --apply to mark duplicates."),
+            "--project PATH images deduplicate [--settings FILE] [--apply --revision N]",
+            "Preview photo trimming. Optional JSON settings enable proportional GPS, altitude and frustum overlap criteria. Pass --apply to discard the previewed selection."),
         new("images list",
             "--project PATH images list [--set NAME] [--query TEXT]",
             "List photos with optional set and text filters."),
@@ -64,6 +64,30 @@ public sealed class ImagesCommand : ICliCommand
             "Read the original binary value of a metadata tag."),
     ];
 
+    private void Deduplicate(IProjectStore store, Arguments args)
+    {
+        var settingsFile = args.Get("settings", null);
+        var options = settingsFile == null ? new PhotoTrimmingOptions() : jsonCodec.Read<PhotoTrimmingOptions>(settingsFile);
+        var plan = deduplicator.Plan(store, options);
+        var expectedRevision = args.Get("revision", null);
+        if (expectedRevision != null && expectedRevision != plan.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture))
+        {
+            throw new EchoException("The photo selection changed. Preview trimming again before applying it.", 6);
+        }
+
+        var apply = args.Options.ContainsKey("apply");
+        if (apply)
+        {
+            deduplicator.Apply(store, plan);
+        }
+
+        output.Write(new
+        {
+            applied = apply,
+            plan
+        });
+    }
+
     public int Execute(Arguments args)
     {
         var action = args.Word(1, "");
@@ -76,17 +100,7 @@ public sealed class ImagesCommand : ICliCommand
                 Import(store, args, ndjson);
                 return 0;
             case "deduplicate":
-                var plan = deduplicator.Plan(store);
-                var apply = args.Options.ContainsKey("apply");
-                if (apply)
-                {
-                    deduplicator.Apply(store, plan);
-                }
-                output.Write(new
-                {
-                    applied = apply,
-                    plan
-                });
+                Deduplicate(store, args);
                 return 0;
             case "derive-iphone-poses":
                 DeriveIPhonePoses(store);

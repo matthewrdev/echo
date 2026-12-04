@@ -12,9 +12,12 @@ public sealed class PhotoDeduplicator : IPhotoDeduplicator
         this.images = images;
     }
 
-    public PhotoDeduplicationPlan Plan(IProjectStore store)
+    public PhotoDeduplicationPlan Plan(IProjectStore store, PhotoTrimmingOptions? options = null)
     {
+        options ??= new PhotoTrimmingOptions();
+        options.Validate();
         var project = store.Load();
+        var scale = PhotoCaptureCoverage.EstimateScale(project.Images);
         var protectedIds = project.Hints.Where(hint => hint.Enabled)
             .SelectMany(hint => new[] { hint.ImageId, hint.OtherImageId }).ToHashSet();
         var samples = new List<PhotoSimilaritySample>();
@@ -45,7 +48,7 @@ public sealed class PhotoDeduplicator : IPhotoDeduplicator
             {
                 var unavailable = candidate.Protected || candidate.Photo.Id == keeper.Photo.Id
                     || excluded.Contains(candidate.Photo.Id);
-                if (unavailable || !PhotoSimilarity.Matches(keeper, candidate))
+                if (unavailable || !Matches(keeper, candidate, scale, options))
                 {
                     continue;
                 }
@@ -60,7 +63,20 @@ public sealed class PhotoDeduplicator : IPhotoDeduplicator
             }
         }
 
-        return new PhotoDeduplicationPlan(project.Revision, samples.Count, groups);
+        return new PhotoDeduplicationPlan(project.Revision, samples.Count, groups) { Scale = scale, ProjectId = project.Id };
+    }
+
+    private bool Matches(PhotoSimilaritySample keeper, PhotoSimilaritySample candidate, PhotoTrimmingScale scale, PhotoTrimmingOptions options)
+    {
+        if (PhotoSimilarity.Matches(keeper, candidate))
+        {
+            return true;
+        }
+
+        var sameCamera = keeper.Photo.Camera == candidate.Photo.Camera && keeper.Photo.Width == candidate.Photo.Width
+            && keeper.Photo.Height == candidate.Photo.Height;
+        var overlappingCapture = options.ReduceOverlap && sameCamera && PhotoCaptureCoverage.Matches(keeper.Photo, candidate.Photo, scale, options);
+        return overlappingCapture && PhotoOverlapSimilarity.Matches(keeper.Overview, candidate.Overview, options);
     }
 
     public void Restore(IProjectStore store, string imageId)

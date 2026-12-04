@@ -34,6 +34,7 @@ namespace Echo.Infrastructure;
 [JsonSerializable(typeof(Settings))]
 [JsonSerializable(typeof(List<GpsPolygon>))]
 [JsonSerializable(typeof(Photo))]
+[JsonSerializable(typeof(PhotoTrimmingOptions))]
 [JsonSerializable(typeof(PhotoImportEntry[]))]
 [JsonSerializable(typeof(List<Hint>))]
 [JsonSerializable(typeof(FeatureSet))]

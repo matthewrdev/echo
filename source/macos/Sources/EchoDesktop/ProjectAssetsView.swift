@@ -12,6 +12,7 @@ struct ProjectAssetsView: View {
             ArtifactTreeNode(
                 title: "Images", symbol: "photo.on.rectangle.angled",
                 selected: workspace.destination == .images,
+                settingsAction: { workspace.showImageSettings() },
                 select: { workspace.destination = .images }
             ) {
                 VStack(alignment: .leading, spacing: 3) {

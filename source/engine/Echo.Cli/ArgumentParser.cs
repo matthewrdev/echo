@@ -26,6 +26,7 @@ public sealed class ArgumentParser : IArgumentParser
             "all",
             "copy",
             "apply",
+            "revision",
             "name",
             "rename-folder",
             "project",

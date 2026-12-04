@@ -97,7 +97,11 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     @Published var imagesViewMode = ImagesViewMode.tiles
     private var lastArtifactStage = PipelineStage.alignment
     @Published var sheet: WorkspaceSheet?
-    @Published var settingsStage: PipelineStage?
+    @Published var settingsSection = ProjectSettingsSection.general
+    @Published var photoTrimmingOptions = PhotoTrimmingOptions() {
+        didSet { photoTrimmingPreview = nil }
+    }
+    @Published private(set) var photoTrimmingPreview: PhotoTrimmingPlan?
     @Published private(set) var logs: [RunLogEntry] = []
     @Published var commands: [CLICommandInvocation] = []
     @Published var commandLogError: String?
@@ -645,7 +649,12 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     func showProcessingSettings(for stage: PipelineStage? = nil) {
-        settingsStage = stage
+        settingsSection = stage.map(ProjectSettingsSection.stage) ?? .general
+        sheet = .settings
+    }
+
+    func showImageSettings() {
+        settingsSection = .images
         sheet = .settings
     }
 
@@ -950,8 +959,26 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         }
     }
 
+    var canApplyPhotoTrimming: Bool {
+        guard canEdit, let preview = photoTrimmingPreview, let project = inspection?.project else { return false }
+        return preview.duplicateCount > 0 && preview.revision == project.revision && preview.projectId == project.id
+    }
+
+    func previewPhotoTrimming() {
+        let options = photoTrimmingOptions
+        perform("Previewing similar photos…") {
+            let result = try await self.client.photoTrimming(root: self.root, options: options, applyRevision: nil)
+            self.photoTrimmingPreview = result.plan
+        }
+    }
+
     func trimSimilarPhotos() {
-        execute("Trimming similar photos…", ["images", "deduplicate", "--apply"])
+        guard canApplyPhotoTrimming, let preview = photoTrimmingPreview else { return }
+        let options = photoTrimmingOptions
+        perform("Trimming similar photos…") {
+            _ = try await self.client.photoTrimming(root: self.root, options: options, applyRevision: preview.revision)
+            self.photoTrimmingPreview = nil
+        }
     }
 
     func setEnabled(_ photo: Photo, enabled: Bool) {
@@ -1145,6 +1172,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     private func perform(_ title: String, operation: @escaping @MainActor () async throws -> Void) {
         guard canEdit else { return }
+        let enabledBefore = inspection?.project.images.filter(\.enabled).count ?? 0
         busy = true
         photoImportProgress = nil
         errorMessage = nil
@@ -1164,8 +1192,12 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             if title == "Saving processing settings…", errorMessage == nil { status = "Processing settings saved." }
             if title == "Trimming similar photos…", errorMessage == nil {
                 let enabled = inspection?.project.images.filter(\.enabled).count ?? 0
+                let trimmed = max(0, enabledBefore - enabled)
+                let result =
+                    trimmed == 0
+                    ? "Similar photos: no additional duplicates found." : "Similar photos: \(trimmed) discarded."
                 status =
-                    "Similar photos trimmed. \(enabled) photos enabled. Press Process to use this selection; Resume keeps the saved run’s selection."
+                    "\(result) \(enabled) photos enabled. Press Process to use this selection; Resume keeps the saved run’s selection."
             }
         }
     }

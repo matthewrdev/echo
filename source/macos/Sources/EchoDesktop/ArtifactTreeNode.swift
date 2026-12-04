@@ -13,6 +13,7 @@ struct ArtifactTreeNode<Summary: View>: View {
     var isProcessing = false
     var activity: RunProgress? = nil
     var activityHelp = ""
+    var settingsAction: (() -> Void)? = nil
     let select: () -> Void
     @ViewBuilder var summary: () -> Summary
     @State private var expanded = true
@@ -51,6 +52,11 @@ struct ArtifactTreeNode<Summary: View>: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityValue(
                     [statusHelp, statusDetail, statusDetailHelp].compactMap { $0 }.joined(separator: ". "))
+                if let settingsAction {
+                    Button("Image settings", systemImage: "gearshape", action: settingsAction)
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .help("Image settings").padding(.trailing, 8)
+                }
             }
             .buttonStyle(.plain)
             .background(selected ? Color.accentColor.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 6))

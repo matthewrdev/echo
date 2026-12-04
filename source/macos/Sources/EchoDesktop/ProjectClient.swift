@@ -1,6 +1,8 @@
 import Foundation
 
 protocol ProjectClient {
+    func photoTrimming(root: String, options: PhotoTrimmingOptions, applyRevision: Int?) async throws
+        -> PhotoTrimmingResponse
     func measureVolume(root: String, run: String, surface: MeshMeasurementSurface) async throws -> MeshMeasurementResult
     func pollFiles(root: String, selectedRun: String?, activeRun: String?) async -> WorkspacePollFiles?
     func project(root: String) async throws -> ProjectData
@@ -22,6 +24,12 @@ protocol ProjectClient {
 }
 
 extension ProjectClient {
+    func photoTrimming(root: String, options: PhotoTrimmingOptions, applyRevision: Int?) async throws
+        -> PhotoTrimmingResponse
+    {
+        throw CocoaError(.featureUnsupported)
+    }
+
     func measureVolume(root: String, run: String, surface: MeshMeasurementSurface = .model) async throws
         -> MeshMeasurementResult
     {

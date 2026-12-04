@@ -15,12 +15,17 @@ final class ProjectManagementTests: XCTestCase {
         model.selectedStage = .texture
 
         model.showProcessingSettings(for: .depth)
-        XCTAssertEqual(model.settingsStage, .depth)
+        XCTAssertEqual(model.settingsSection, .stage(.depth))
+        XCTAssertEqual(model.sheet, .settings)
+        XCTAssertEqual(model.selectedStage, .texture)
+
+        model.showImageSettings()
+        XCTAssertEqual(model.settingsSection, .images)
         XCTAssertEqual(model.sheet, .settings)
         XCTAssertEqual(model.selectedStage, .texture)
 
         model.showProcessingSettings()
-        XCTAssertNil(model.settingsStage)
+        XCTAssertEqual(model.settingsSection, .general)
     }
 
     @MainActor

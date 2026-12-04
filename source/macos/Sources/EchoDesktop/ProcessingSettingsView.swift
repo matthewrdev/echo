@@ -3,7 +3,7 @@ import SwiftUI
 struct ProcessingSettingsView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @State private var draft = ProcessingSettings()
-    @State private var stage: PipelineStage?
+    @State private var section: ProjectSettingsSection
     @State private var query = ""
     @State private var results: [SettingsSearchResult] = []
     @State private var selectedResult: SettingsSearchItem?
@@ -16,13 +16,13 @@ struct ProcessingSettingsView: View {
 
     private var searchContext: SettingsSearchContext {
         SettingsSearchContext(
-            matchedKeys: Set(results.filter { $0.item.stage == stage }.map { $0.item.key.rawValue }),
-            focusedKey: selectedResult?.key.rawValue)
+            matchedKeys: Set(results.filter { $0.item.section == section }.map { $0.item.targetID }),
+            focusedKey: selectedResult?.targetID)
     }
 
     init(workspace: WorkspaceViewModel) {
         self.workspace = workspace
-        _stage = State(initialValue: workspace.settingsStage)
+        _section = State(initialValue: workspace.settingsSection)
     }
 
     var body: some View {
@@ -32,12 +32,14 @@ struct ProcessingSettingsView: View {
             HStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 5) {
-                        sectionButton("General processing", stage: nil)
-                        searchResults(in: nil)
+                        sectionButton(.general)
+                        searchResults(in: .general)
+                        sectionButton(.images)
+                        searchResults(in: .images)
                         Divider().padding(.vertical, 6)
                         ForEach(PipelineStage.allCases) { item in
-                            sectionButton(item.title, stage: item)
-                            searchResults(in: item)
+                            sectionButton(.stage(item))
+                            searchResults(in: .stage(item))
                         }
                     }.padding(12)
                 }.frame(width: searching ? 280 : 220)
@@ -62,12 +64,12 @@ struct ProcessingSettingsView: View {
                     }
                     ScrollViewReader { proxy in
                         settingsContent
-                            .id(stage?.rawValue ?? "general")
+                            .id(section.id)
                             .environment(\.settingsSearch, searchContext)
                             .task(id: navigationID) {
                                 guard let selectedResult else { return }
                                 await Task.yield()
-                                withAnimation { proxy.scrollTo(selectedResult.key.rawValue, anchor: .center) }
+                                withAnimation { proxy.scrollTo(selectedResult.targetID, anchor: .center) }
                             }
                     }
                     if let current = workspace.processingSettings,
@@ -77,14 +79,16 @@ struct ProcessingSettingsView: View {
                             .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
                     Divider()
-                    HStack {
-                        Text("Applies to new runs. Resuming uses saved settings.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Button(workspace.busy ? "Saving…" : "Save") { workspace.save(settings: draft) }
-                            .buttonStyle(.borderedProminent).disabled(!workspace.canEdit)
+                    if section != .images {
+                        HStack {
+                            Text("Applies to new runs. Resuming uses saved settings.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button(workspace.busy ? "Saving…" : "Save") { workspace.save(settings: draft) }
+                                .buttonStyle(.borderedProminent).disabled(!workspace.canEdit)
+                        }
                     }
-                    if workspace.status == "Processing settings saved." {
+                    if section != .images && workspace.status == "Processing settings saved." {
                         Label("Saved", systemImage: "checkmark.circle").font(.caption).foregroundStyle(.green)
                     }
                 }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -137,11 +141,14 @@ struct ProcessingSettingsView: View {
 
     private var settingsContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(stage?.title ?? "General processing").font(.title2.bold())
-            if let stage {
+            Text(section.title).font(.title2.bold())
+            switch section {
+            case .images:
+                ImageSettingsView(workspace: workspace)
+            case .stage(let stage):
                 StageSettingsEditor(
                     stage: stage, settings: $draft, imageCount: workspace.inspection?.project.images.count ?? 0)
-            } else {
+            case .general:
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         ProcessingKindEditor(settings: $draft)
@@ -160,20 +167,20 @@ struct ProcessingSettingsView: View {
     }
 
     private func select(_ item: SettingsSearchItem) {
-        stage = item.stage
+        section = item.section
         selectedResult = item
         navigationID = UUID()
     }
 
-    private func sectionButton(_ title: String, stage item: PipelineStage?) -> some View {
-        let matches = results.filter { $0.item.stage == item }
+    private func sectionButton(_ item: ProjectSettingsSection) -> some View {
+        let matches = results.filter { $0.item.section == item }
         return Button {
-            stage = item
+            section = item
             selectedResult = nil
             if let first = matches.first { select(first.item) }
         } label: {
             HStack {
-                Text(title).font(.callout)
+                Text(item.title).font(.callout)
                 Spacer(minLength: 4)
                 if searching && !matches.isEmpty {
                     Text(matches.count.formatted()).font(.caption.bold())
@@ -183,7 +190,7 @@ struct ProcessingSettingsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(10)
             .background(
-                stage == item
+                section == item
                     ? Color.accentColor.opacity(0.15)
                     : matches.isEmpty ? Color.clear : Color.yellow.opacity(0.12),
                 in: RoundedRectangle(cornerRadius: 6)
@@ -191,14 +198,14 @@ struct ProcessingSettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(stage == item ? .isSelected : [])
+        .accessibilityAddTraits(section == item ? .isSelected : [])
         .accessibilityValue(searching ? matchCount(matches.count) : "")
     }
 
     @ViewBuilder
-    private func searchResults(in section: PipelineStage?) -> some View {
+    private func searchResults(in section: ProjectSettingsSection) -> some View {
         if searching {
-            ForEach(results.filter { $0.item.stage == section }) { result in
+            ForEach(results.filter { $0.item.section == section }) { result in
                 Button {
                     select(result.item)
                 } label: {

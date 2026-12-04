@@ -18,7 +18,7 @@ struct SettingsSearchIndex {
         guard !terms.isEmpty else { return [] }
         return items.compactMap { item in
             let title = tokens(item.title)
-            let concepts = tokens(item.concepts + " " + item.key.rawValue)
+            let concepts = tokens(item.concepts + " " + item.targetID)
             let section = tokens(item.sectionTitle + " " + (item.stage?.shortTitle ?? ""))
             var total = 0
             for term in terms {

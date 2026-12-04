@@ -2,6 +2,22 @@ struct SettingsSearchCatalog {
     var items: [SettingsSearchItem] {
         [
             SettingsSearchItem(
+                actionID: "captureLikeness", section: .images, title: "Capture likeness",
+                concepts: "flight extent scale similarity heuristic oversampling redundant"),
+            SettingsSearchItem(
+                actionID: "trimmingGPS", section: .images, title: "GPS difference",
+                concepts: "position horizontal distance metres meters tolerance"),
+            SettingsSearchItem(
+                actionID: "trimmingAltitude", section: .images, title: "Altitude difference",
+                concepts: "height vertical elevation distance tolerance"),
+            SettingsSearchItem(
+                actionID: "trimmingFrustum", section: .images, title: "Frustum likeness",
+                concepts: "camera field view footprint coverage likeness"),
+            SettingsSearchItem(
+                actionID: "trimSimilarPhotos", section: .images, title: "Trim similar photos",
+                concepts:
+                    "image photo deduplicate deduplication duplicates similar trim discard sharpest restore selection"),
+            SettingsSearchItem(
                 key: .processingKind, stage: nil, title: "Build a scene graph",
                 concepts:
                     "scene graph model lod level of detail hierarchy tiles tiled alpha experimental export multiple resolutions"

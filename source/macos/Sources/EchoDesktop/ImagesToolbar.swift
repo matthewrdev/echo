@@ -17,14 +17,8 @@ struct ImagesToolbar: ToolbarContent {
                 Button("Model + geographic export", systemImage: "globe") { workspace.sheet = .georeference }
                     .help("Model + geographic export")
             }
-            Menu {
-                Button("Trim similar photos", systemImage: "square.on.square") { workspace.trimSimilarPhotos() }
-                    .disabled(!workspace.canEdit)
-                    .help("Keep the sharpest of similar photos and discard extras. Originals can be restored.")
-            } label: {
-                Label("Image actions", systemImage: "ellipsis")
-            }
-            .menuIndicator(.hidden).accessibilityLabel("Image actions").help("Image actions")
+            Button("Image settings", systemImage: "gearshape") { workspace.showImageSettings() }
+                .help("Image settings")
             Menu {
                 Button("Import photos from folder…", systemImage: "folder") { workspace.importPhotos() }
                 Button("Receive from iPhone…", systemImage: "iphone", action: showMobileReceiver)

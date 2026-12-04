@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="../Echo.Geometry/Echo.Geometry.csproj" />
     <ProjectReference Include="../Echo.Models/Echo.Models.csproj" />
     <ProjectReference Include="../Echo.Imaging/Echo.Imaging.csproj" />
     <ProjectReference Include="../Echo.Metadata/Echo.Metadata.csproj" />

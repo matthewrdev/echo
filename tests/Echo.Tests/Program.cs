@@ -82,6 +82,13 @@ if (args.Length == 2 && args[0] == "--mobile-review-fixture")
 }
 
 var referenceAssetsIndex = Array.IndexOf(args, "--reference-assets");
+if (args.Contains("--photo-trimming", StringComparer.Ordinal))
+{
+    var trimmingTests = new TestSuite();
+    provider.GetRequiredService<PhotoDeduplicationTests>().Run(trimmingTests);
+    return trimmingTests.Finish();
+}
+
 if (referenceAssetsIndex >= 0)
 {
     var assetsRoot = referenceAssetsIndex + 1 < args.Length ? args[referenceAssetsIndex + 1] : Environment.GetEnvironmentVariable("ECHO_REFERENCE_ASSETS_ROOT");

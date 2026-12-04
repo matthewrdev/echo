@@ -3,6 +3,16 @@ import XCTest
 @testable import EchoDesktop
 
 final class SettingsSearchTests: XCTestCase {
+    func testPhotoDeduplicationSearchTargetsImagesRatherThanProcessingStages() throws {
+        let index = SettingsSearchIndex()
+        for query in ["deduplicate photos", "similar photos", "trim", "discard duplicates"] {
+            let result = try XCTUnwrap(index.search(query).first, query)
+            XCTAssertEqual(result.item.section, .images, query)
+            XCTAssertEqual(result.item.targetID, "trimSimilarPhotos", query)
+            XCTAssertNil(result.item.key)
+        }
+    }
+
     func testExactControlNamesRankFirst() {
         let index = SettingsSearchIndex()
         for item in index.items {

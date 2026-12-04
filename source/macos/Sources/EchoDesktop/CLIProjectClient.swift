@@ -20,6 +20,18 @@ final class CLIProjectClient: ProjectClient {
         return try JSONDecoder().decode(ProjectData.self, from: bytes)
     }
 
+    func photoTrimming(root: String, options: PhotoTrimmingOptions, applyRevision: Int?) async throws
+        -> PhotoTrimmingResponse
+    {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("echo-photo-trimming-\(UUID()).json")
+        try JSONEncoder().encode(options).write(to: file, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var arguments = ["--project", root, "images", "deduplicate", "--settings", file.path]
+        if let applyRevision { arguments += ["--apply", "--revision", String(applyRevision)] }
+        let bytes = try await cli.execute(arguments, progress: { _ in })
+        return try JSONDecoder().decode(PhotoTrimmingResponse.self, from: bytes)
+    }
+
     func measureVolume(root: String, run: String, surface: MeshMeasurementSurface = .model) async throws
         -> MeshMeasurementResult
     {

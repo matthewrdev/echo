@@ -1,11 +1,11 @@
 import SwiftUI
 
 struct SettingsSearchTarget: ViewModifier {
-    let key: ProcessingSettingsKey
+    let targetID: String
     @Environment(\.settingsSearch) private var search
 
-    private var matched: Bool { search.matches(key) }
-    private var focused: Bool { matched && search.focusedKey == key.rawValue }
+    private var matched: Bool { search.matchedKeys.contains(targetID) }
+    private var focused: Bool { matched && search.focusedKey == targetID }
 
     func body(content: Content) -> some View {
         content
@@ -26,6 +26,6 @@ struct SettingsSearchTarget: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
-            .id(key.rawValue)
+            .id(targetID)
     }
 }

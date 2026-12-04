@@ -1,13 +1,32 @@
 struct SettingsSearchItem: Identifiable {
-    let key: ProcessingSettingsKey
-    let stage: PipelineStage?
+    let key: ProcessingSettingsKey?
+    let targetID: String
+    let section: ProjectSettingsSection
     let title: String
     let concepts: String
 
-    var id: String { (stage?.rawValue ?? "general") + "." + key.rawValue }
-    var sectionTitle: String { stage?.title ?? "General processing" }
+    var stage: PipelineStage? { section.stage }
+    var id: String { section.id + "." + targetID }
+    var sectionTitle: String { section.title }
+
+    init(key: ProcessingSettingsKey, stage: PipelineStage?, title: String, concepts: String) {
+        self.key = key
+        targetID = key.rawValue
+        section = stage.map(ProjectSettingsSection.stage) ?? .general
+        self.title = title
+        self.concepts = concepts
+    }
+
+    init(actionID: String, section: ProjectSettingsSection, title: String, concepts: String) {
+        key = nil
+        targetID = actionID
+        self.section = section
+        self.title = title
+        self.concepts = concepts
+    }
 
     func unavailableReason(settings: ProcessingSettings, sceneGraphEnabled: Bool) -> String? {
+        guard let key else { return nil }
         let sceneGraphBudget = [ProcessingSettingsKey.lodDepth, .faceLimit, .lodTriangleBudgets, .lodTextureSize]
             .contains(key)
         let sceneGraphControl = stage == nil && sceneGraphBudget

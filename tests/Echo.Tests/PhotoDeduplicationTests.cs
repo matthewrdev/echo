@@ -23,6 +23,79 @@ public sealed class PhotoDeduplicationTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Capture likeness scales with the flight and obeys independent GPS, altitude and frustum overrides", () =>
+        {
+            var options = new PhotoTrimmingOptions { ReduceOverlap = true };
+            foreach (var factor in new[] { 1.0, 10.0, 100.0 })
+            {
+                var first = Capture("a", 0, 0, factor);
+                var nearby = Capture("b", 2, .2, factor);
+                var edge = Capture("c", 100, 0, factor);
+                var scale = PhotoCaptureCoverage.EstimateScale([first, nearby, edge]);
+                Check(PhotoCaptureCoverage.Matches(first, nearby, scale, options), "Equivalent flights should make equivalent decisions at every scale");
+                options.HorizontalPercent = .1;
+                Check(!PhotoCaptureCoverage.Matches(first, nearby, scale, options), "GPS override must restrict the pair");
+                options.HorizontalPercent = 5;
+                options.AltitudePercent = .1;
+                Check(!PhotoCaptureCoverage.Matches(first, nearby, scale, options), "Altitude override must restrict the pair");
+                options.AltitudePercent = 2;
+                nearby.Attitude!.Yaw = 180;
+                Check(!PhotoCaptureCoverage.Matches(first, nearby, scale, options), "Opposing views must not be discarded");
+                nearby.Gps!.Altitude = null;
+                Check(!PhotoCaptureCoverage.Matches(first, nearby, scale, options), "Missing altitude cannot support overlap trimming");
+            }
+
+            options.MinimumOverlapPercent = double.NaN;
+            ExpectFailure(options.Validate);
+        });
+        tests.Run("Overlap similarity tolerates translation while rejecting changed and textureless content", () =>
+        {
+            var random = new Random(91);
+            var pixels = Enumerable.Range(0, 80 * 60).Select(_ => (float)random.NextDouble()).ToArray();
+            var shifted = new float[pixels.Length];
+            for (var y = 0; y < 60; y++)
+            {
+                for (var x = 3; x < 80; x++)
+                {
+                    shifted[y * 80 + x] = pixels[y * 80 + x - 3];
+                }
+            }
+
+            var left = new GrayscaleImage(80, 60, pixels);
+            var right = new GrayscaleImage(80, 60, shifted);
+            var options = new PhotoTrimmingOptions { ReduceOverlap = true };
+            Check(PhotoOverlapSimilarity.Matches(left, right, options), "A small translated view should match");
+            var changed = new GrayscaleImage(80, 60, pixels.Select(_ => (float)random.NextDouble()).ToArray());
+            Check(!PhotoOverlapSimilarity.Matches(left, changed, options), "Nearby but unrelated content must remain");
+            var blank = new GrayscaleImage(80, 60, new float[pixels.Length]);
+            Check(!PhotoOverlapSimilarity.Matches(blank, blank, options), "Blank photos must not establish coverage");
+            var softened = new GrayscaleImage(80, 60, pixels.Select(value => .65f * value + .35f * (float)random.NextDouble()).ToArray());
+            Check(!PhotoOverlapSimilarity.Matches(left, softened, options), "Default likeness keeps less similar content");
+            options.MinimumCaptureLikenessPercent = 65;
+            Check(PhotoOverlapSimilarity.Matches(left, softened, options), "Lower likeness also relaxes visual agreement");
+        });
+        tests.Run("Overlap trimming previews a proportional selection without editing and retains protected photographs", () => WithProject(store =>
+        {
+            var first = SavePhoto(store, "a");
+            var nearby = SavePhoto(store, "b");
+            var edge = SavePhoto(store, "c");
+            foreach (var photo in new[] { first, nearby, edge })
+            {
+                photo.FocalPixels = 100;
+                photo.Gps!.Altitude = 100;
+            }
+
+            nearby.Gps!.Latitude += 2.0 / 111195;
+            edge.Gps!.Latitude += 100.0 / 111195;
+            store.Edit(project => project.Images.AddRange([first, nearby, edge]));
+            Check(deduplicator.Plan(store).DuplicateCount == 0, "Legacy mode keeps the displaced views");
+            var options = new PhotoTrimmingOptions { ReduceOverlap = true };
+            var plan = deduplicator.Plan(store, options);
+            Check(plan.DuplicateCount == 1, "Overlap mode should identify the nearby redundant capture");
+            Check(store.Load().Images.All(photo => photo.Enabled), "Preview must preserve the active selection");
+            store.Edit(project => project.Images.Single(photo => photo.Id == "b").KeepWhenTrimming = true);
+            Check(deduplicator.Plan(store, options).DuplicateCount == 0, "Explicitly restored photographs remain protected");
+        }));
         tests.Run("Photo trim CLI previews, discards and restores without losing the original selection", () => WithProject(store =>
         {
             var first = SavePhoto(store, "a");
@@ -30,6 +103,10 @@ public sealed class PhotoDeduplicationTests
             store.Edit(project => project.Images.AddRange([first, second]));
             RunCli(store, "images", "deduplicate");
             Check(store.Load().Images.All(photo => photo.Enabled), "CLI preview is read-only");
+            var optionsPath = store.PathFor("trimming-options.json");
+            File.WriteAllText(optionsPath, "{\"reduceOverlap\":true,\"horizontalPercent\":10,\"altitudePercent\":3}");
+            RunCli(store, "images", "deduplicate", "--settings", optionsPath);
+            Check(store.Load().Images.All(photo => photo.Enabled), "Configured CLI previews must also be read-only");
             RunCli(store, "images", "deduplicate", "--apply");
             Check(store.Load().Images.Single(photo => photo.Id == "b").Discarded, "CLI apply flags the duplicate");
             RunCli(store, "images", "restore", "b");
@@ -151,6 +228,19 @@ public sealed class PhotoDeduplicationTests
         {
             Console.SetOut(previous);
         }
+    }
+
+    private Photo Capture(string id, double east, double up, double scale)
+    {
+        return new Photo
+        {
+            Id = id,
+            Width = 4032,
+            Height = 3024,
+            FocalPixels = 2688,
+            Gps = new GeoPosition { Latitude = 0, Longitude = east * scale / 111319.49, Altitude = up * scale },
+            Attitude = new Attitude()
+        };
     }
 
     private Photo SavePhoto(IProjectStore store, string id, bool softened = false)
