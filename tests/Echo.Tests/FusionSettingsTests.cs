@@ -21,25 +21,46 @@ public sealed class FusionSettingsTests
 
     internal void Run(TestSuite tests)
     {
-        tests.Run("Automatic fusion bounds large jobs without reducing integration memory or explicit detail", () =>
+        tests.Run("Automatic fusion scales candidate capacity with its working-memory budget", () =>
         {
+            var previousCapacity = 0;
             foreach (var megabytes in new[] { 32768, 65536, 131072 })
             {
                 var settings = new Settings { FusionMemoryBudgetMb = megabytes };
                 var automatic = resourcePlanner.Plan(settings);
-                Check(automatic.MaximumGridSamples == 64_000_000 && automatic.WorkloadLimited,
-                    "More RAM must not create a larger automatic meshing workload");
+                Check(automatic.MaximumGridSamples * 256L == automatic.MemoryBudgetBytes && !automatic.WorkloadLimited,
+                    "Automatic resolution must use the memory-based limit instead of a fixed workload ceiling");
+                Check(automatic.MaximumGridSamples > previousCapacity,
+                    "Larger working-memory budgets must allow more geometric detail");
+                previousCapacity = automatic.MaximumGridSamples;
                 Check(automatic.MemoryBudgetBytes == megabytes * 1024L * 1024,
                     "Integration retains its requested memory budget");
                 settings.FusionVoxelSize = .1;
                 var explicitPlan = resourcePlanner.Plan(settings);
                 Check(explicitPlan.MaximumGridSamples * 256L == explicitPlan.MemoryBudgetBytes && !explicitPlan.WorkloadLimited,
                     "An explicit resolution must retain the memory-based limit");
+                Check(explicitPlan == automatic, "Automatic and explicit spacing must share the same resource allowance");
             }
 
             var small = resourcePlanner.Plan(new Settings { FusionMemoryBudgetMb = 256 });
             Check(small.MaximumGridSamples == 256 * 1024 * 1024 / 256 && !small.WorkloadLimited,
                 "Automatic processing never exceeds a smaller memory allowance");
+        });
+        tests.Run("Automatic fusion tries an intermediate resolution before doubling voxel spacing", () =>
+        {
+            var fixture = new FusionFixture();
+            var generous = new FusionResourcePlan(25600000, 100000);
+            var requested = FusionGridBuilder.Build(fixture.Views, fixture.Cloud, fixture.Project.Settings, generous, default);
+            fixture.Project.Settings.FusionVoxelSize = requested.VoxelSize * Math.Sqrt(2);
+            var intermediate = FusionGridBuilder.Build(fixture.Views, fixture.Cloud, fixture.Project.Settings, generous, default);
+            Check(intermediate.Keys.Count < requested.Keys.Count, "The fixture must require less capacity at the intermediate spacing");
+
+            fixture.Project.Settings.FusionVoxelSize = 0;
+            var limited = new FusionResourcePlan(intermediate.Keys.Count * 256L, checked((int)intermediate.Keys.Count));
+            var automatic = FusionGridBuilder.Build(fixture.Views, fixture.Cloud, fixture.Project.Settings, limited, default);
+            Check(automatic.VoxelSize == intermediate.VoxelSize && automatic.VoxelSize < requested.VoxelSize * 2,
+                "Automatic planning skipped a finer resolution that fits its budget");
+            Check(automatic.Keys.Count <= limited.MaximumGridSamples, "Finer automatic spacing exceeded the working-memory allowance");
         });
         tests.Run("Fusion shares the run budget without overriding smaller explicit limits", () =>
         {

@@ -40,13 +40,19 @@ public sealed class FusionStage : IPipelineStage
         var depthUnits = context.DepthUnits();
         var cloudPath = context.Artifact("cloud");
         var resources = resourcePlanner.Plan(project.Settings, context.WorkingMemoryBytes);
+        var fusionVersion = project.Settings.ExclusionRegions.Any(region => region.Shape == ExclusionShape.ProjectedHull) ? 16 : 15;
+        if (project.Settings.FusionVoxelSize == 0)
+        {
+            fusionVersion += 2;
+        }
+
         var inputs = new Dictionary<string, object?>
         {
             ["cloudPath"] = cloudPath,
             ["depthUnits"] = depthUnits,
             ["alignment"] = alignment,
             ["maximumGridSamples"] = context.Paged && project.Settings.FusionVoxelSize > 0 ? 0 : resources.MaximumGridSamples,
-            ["fusionVersion"] = project.Settings.ExclusionRegions.Any(region => region.Shape == ExclusionShape.ProjectedHull) ? 16 : 15,
+            ["fusionVersion"] = fusionVersion,
             ["exclusionRegions"] = project.Settings.ExclusionRegions,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Fusion),
@@ -143,7 +149,7 @@ public sealed class FusionStage : IPipelineStage
                     });
                     context.ReportOperation(Name, FusionProgressPlan.Create(FusionPhase.Save,
                         project.Settings.FusionIslandMode != IslandTrimMode.Off, "Integrated volume saved.", 1, 1, "volumes"));
-                }, algorithmVersion: project.Settings.FusionVoxelSize == 0 ? "echo-0.1.0-tsdf7-workload" : null, sources: sources);
+                }, algorithmVersion: project.Settings.FusionVoxelSize == 0 ? "echo-0.1.0-tsdf8-memory-resolution" : null, sources: sources);
         context.Publish("fusion", fusionPath);
     }
 }

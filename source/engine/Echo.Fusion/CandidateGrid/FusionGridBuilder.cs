@@ -42,14 +42,14 @@ internal static class FusionGridBuilder
         var requested = settings.FusionVoxelSize > 0 ? settings.FusionVoxelSize
             : Math.Max(Settings.MinimumFusionVoxelSize, footprint * .8 / Math.Sqrt(detail));
         var voxel = requested;
-        // Automatic resolution plans a bounded workload. Explicit spacing in
+        // Automatic resolution fits the job's memory budget. Explicit spacing in
         // paged mode may use disk, but must still fit downstream record indices.
         var automatic = settings.FusionVoxelSize == 0;
         var maximumSamples = work == null || automatic ? resources.MaximumGridSamples : int.MaxValue;
         var allowCoarser = automatic || settings.FusionAllowCoarserResolution;
         if (automatic)
         {
-            progress?.Invoke($"Automatic fusion will fit {maximumSamples:N0} candidate grid samples within the processing and memory budgets. Choose an explicit voxel size to control geometric detail.");
+            progress?.Invoke($"Automatic fusion will fit {maximumSamples:N0} candidate grid samples within its {resources.MemoryBudgetBytes / 1073741824.0:G4} GiB working-memory budget. Choose an explicit voxel size to control geometric detail.");
         }
 
         var status = new FusionPlanningProgress(operationProgress, settings.FusionIslandMode != IslandTrimMode.Off);
@@ -83,9 +83,11 @@ internal static class FusionGridBuilder
             }
             // Count actual grid samples, including the extraction halo, instead
             // of predicting triangles. Never truncate coverage to fit memory.
-            voxel *= 2;
+            // Half-octave steps retain more detail than doubling each axis,
+            // which can leave most of an otherwise sufficient budget unused.
+            voxel *= automatic ? Math.Sqrt(2) : 2;
             progress?.Invoke(automatic
-                ? $"Automatic fusion resolution adjusted to {voxel * 100:G4} cm to fit the processing budget of {maximumSamples:N0} grid samples. Set a target voxel size to choose an exact resolution."
+                ? $"Automatic fusion resolution adjusted to {voxel * 100:G4} cm to fit the working-memory budget of {maximumSamples:N0} grid samples. Set a target voxel size to choose an exact resolution."
                 : $"Requested fusion resolution does not fit. Coarser resolution is enabled: retrying at {voxel:G6} m voxels.");
         }
 
