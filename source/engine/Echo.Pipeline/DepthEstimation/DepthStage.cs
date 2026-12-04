@@ -70,9 +70,9 @@ public sealed class DepthStage : IPipelineStage
         using var previews = context.Headless ? null : new ImagePreviewJournal(context, Name);
         var completed = 0;
         var progressGate = new object();
-        // Version adaptive overlap selection, fine-image prefiltering and sky filtering. Direct Metal
+        // Version adaptive overlap selection, stronger fine-image prefiltering and sky filtering. Direct Metal
         // stays separate; CPU and fully validated Metal share a numerical contract.
-        var algorithmVersion = project.Settings.DepthBackend is "auto" or "metal" ? "echo-depth-pyramid12-metal-overlap1-sky1-subject2" : "echo-depth-pyramid12-cpu-overlap1-sky1-subject2";
+        var algorithmVersion = project.Settings.DepthBackend is "auto" or "metal" ? "echo-depth-pyramid13-metal-overlap1-sky1-subject2" : "echo-depth-pyramid13-cpu-overlap1-sky1-subject2";
         var budgetMode = context.Resources.DepthMemoryBudgetMb == 0 ? "automatic" : "manual";
         context.ReportProgress(Name, $"Depth: {plan.ConcurrentImages} images concurrently, {plan.WorkersPerImage} CPU workers per image; estimated {plan.EstimatedBytesPerImage / 1024 / 1024:N0} MB per job; {budgetMode} memory budget {plan.MemoryBudgetBytes / 1024 / 1024:N0} MB.", 0, scene.Cameras.Count);
         using var evidenceWork = context.Work?.CreateScope(preferResident: true);

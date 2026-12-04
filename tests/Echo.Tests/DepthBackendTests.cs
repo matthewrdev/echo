@@ -2,6 +2,7 @@ using System.Buffers;
 using Echo.Storage.Journals;
 using System.Text.Json;
 using Echo.Depth;
+using Echo.Features;
 using Echo.Geometry;
 using Echo.Imaging;
 using Echo.Infrastructure;
@@ -138,6 +139,47 @@ public sealed class DepthBackendTests
             cache.Dispose();
             cache.Return(key);
         });
+        tests.Run("Fine stereo levels filter the actual image resolution consistently with shared and private buffers", () =>
+            WithScene((store, project, scene) =>
+            {
+                using var cache = new DepthDecodedImageCache(16 * 1024 * 1024);
+                using var shared = new DepthSourceImages(images, store, 2, cache);
+                using var privateSources = new DepthSourceImages(images, store, 2);
+                var random = new Random(419);
+                foreach (var sourceWidth in new[] { 640, 2048 })
+                {
+                    using var bitmap = new SKBitmap(sourceWidth, 32);
+                    bitmap.Pixels = Enumerable.Range(0, sourceWidth * bitmap.Height)
+                        .Select(_ => new SKColor((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256))).ToArray();
+                    var photo = new Photo { Id = "filter-" + sourceWidth, Source = "filter-" + sourceWidth + ".png", Width = sourceWidth, Height = bitmap.Height };
+                    images.Save(bitmap, store.PathFor(photo.Source), SKEncodedImageFormat.Png, 100);
+                    using var decoded = images.Decode(store.PathFor(photo.Source));
+                    foreach (var requestedWidth in new[] { 640, 1279, 1280, 2048 })
+                    {
+                        var raw = images.ResizeGray(decoded, requestedWidth);
+                        var expected = raw.Pixels.ToArray();
+                        var scratch = new float[expected.Length];
+                        var passes = sourceWidth == 2048 && requestedWidth >= 1280 ? 4 : 1;
+                        for (var pass = 0; pass < passes; pass++)
+                        {
+                            GaussianBlur.Apply(expected, scratch, raw.Width, raw.Height, .7, default);
+                            scratch.CopyTo(expected, 0);
+                        }
+
+                        var filtered = shared.ReadLevel(photo, requestedWidth, true);
+                        var independent = privateSources.ReadLevel(photo, requestedWidth, true);
+                        var unfiltered = shared.ReadLevel(photo, requestedWidth, false);
+                        Check(filtered.Pixels.AsSpan(0, expected.Length).SequenceEqual(expected),
+                            "Stereo preparation used the wrong filter strength for the actual image width");
+                        Check(independent.Pixels.AsSpan(0, expected.Length).SequenceEqual(expected),
+                            "Private and shared stereo preparation disagree");
+                        Check(unfiltered.Pixels.AsSpan(0, expected.Length).SequenceEqual(raw.Pixels),
+                            "Filtered preparation contaminated an unfiltered cache entry");
+                        shared.ReleaseLevel();
+                        privateSources.ReleaseLevel();
+                    }
+                }
+            }));
         tests.Run("Shared depth levels preserve filtered pixels and reuse active and idle image buffers", () =>
             WithScene((store, project, scene) =>
             {
@@ -391,7 +433,7 @@ public sealed class DepthBackendTests
                     var fastUnit = accelerated.DepthUnits()[0];
                     Check(fastUnit != unit, "Fast Metal cannot reuse CPU/validated depth checkpoints");
                     var fastMetadata = json.Read<ProcessingMetadata>(store.PathFor(fastUnit + "/processing.json"));
-                    Check(fastMetadata.AlgorithmVersion == "echo-depth-pyramid12-metal-overlap1-sky1-subject2", "Version the direct Metal numerical contract");
+                    Check(fastMetadata.AlgorithmVersion == "echo-depth-pyramid13-metal-overlap1-sky1-subject2", "Version the direct Metal numerical contract");
                     var fastExecution = fastMetadata.Executions.Where(item => item.Component == "stereo-depth-search").ToList();
                     Check(fastExecution.Count == 2 && fastExecution.All(item => item.ActualBackend == "metal" && item.CpuSearches == 0), "Persist actual direct GPU execution without duplicate CPU work");
                     var fastRunMetadata = new ArtifactProcessingRecordCodec().ReadRecords(store.PathFor($"runs/{accelerated.Run.Id}/processing.bin"))

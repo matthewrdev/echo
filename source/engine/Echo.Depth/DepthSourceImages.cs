@@ -61,7 +61,14 @@ internal sealed class DepthSourceImages : IDisposable
             var gray = images.ResizeGray(source, width, pixels);
             if (filter)
             {
-                StereoImageFilter.Apply(pixels.AsSpan(0, gray.Width * gray.Height), gray.Width, gray.Height, cancellation);
+                // Fine stereo levels sample patches every two pixels. Four passes
+                // give an effective sigma of 1.4, matching that wider footprint
+                // without changing the validated single-pass filter arithmetic.
+                var passes = gray.Width >= 1280 ? 4 : 1;
+                for (var pass = 0; pass < passes; pass++)
+                {
+                    StereoImageFilter.Apply(pixels.AsSpan(0, gray.Width * gray.Height), gray.Width, gray.Height, cancellation);
+                }
             }
 
             return gray;
