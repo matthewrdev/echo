@@ -317,6 +317,14 @@ public sealed class PagingTests
             var visible = SurfaceVisibilityFilter.Filter(surface, fixture.Views, .01, default, work);
             Check(visible.Faces.Count == expected && visible.Vertices.All(point => point[2] == 10), "Visibility batch tail reused stale flags");
             Check(visible.SourceImages.SequenceEqual(Enumerable.Range(0, 5003).Where(index => index % 5 != 0).Select(index => "photo-" + index % 3)), "Photographs lost encounter order");
+            var cropped = SurfaceExclusionFilter.Filter(surface,
+                [new ExclusionRegion { Mode = CropRegionMode.Include, CentreZ = 10, Width = 1, Height = 1, Depth = .2 }], default, work);
+            Check(cropped.Faces.Count == expected && cropped.Vertices.Count == visible.Vertices.Count,
+                "Crop output must flush complete batches and the final partial batch");
+            Check(cropped.Vertices.Zip(visible.Vertices).All(pair => pair.First.SequenceEqual(pair.Second))
+                && cropped.Faces.Zip(visible.Faces).All(pair => pair.First.SequenceEqual(pair.Second)),
+                "Buffered cropping must preserve geometry and vertex encounter order");
+            Check(cropped.SourceImages.SequenceEqual(visible.SourceImages), "Buffered cropping must retain photograph assignments");
             var observed = new Surface { Vertices = [[-10, -10, 10], [10, -10, 10], [0, 10, 10]], Faces = [[0, 1, 2]] };
             var supported = SurfaceSupportFilter.Filter(surface, observed, .2, default, work);
             Check(supported.Faces.Count == expected && supported.Vertices.All(point => point[2] == 10), "Support batching changed retained geometry");

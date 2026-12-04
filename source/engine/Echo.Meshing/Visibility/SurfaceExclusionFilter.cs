@@ -25,7 +25,7 @@ public static class SurfaceExclusionFilter
         IList<int> vertices = scratch?.Filled(surface.Vertices.Count, -1, new IntRecordCodec(), cancellation)
             ?? Enumerable.Repeat(-1, surface.Vertices.Count).ToArray();
         var result = work?.Surface() ?? new Surface();
-        var writer = new SurfaceGeometryWriter(result);
+        var writer = new BufferedSurfaceGeometryWriter(result);
         Span<int> output = stackalloc int[3];
         var reader = new SurfaceGeometryReader(surface);
         var assigned = surface.SourceImages.Count == surface.Faces.Count;
@@ -46,8 +46,7 @@ public static class SurfaceExclusionFilter
                 var vertex = face[corner];
                 if (vertices[vertex] < 0)
                 {
-                    vertices[vertex] = result.Vertices.Count;
-                    writer.AddVertex(reader.Vertex(vertex));
+                    vertices[vertex] = writer.AddVertex(reader.Vertex(vertex));
                 }
 
                 output[corner] = vertices[vertex];
@@ -60,6 +59,7 @@ public static class SurfaceExclusionFilter
             }
         }
 
+        writer.Flush();
         return result;
     }
 }
