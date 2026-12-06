@@ -2,20 +2,48 @@ import Foundation
 
 struct NewProjectRequest: Identifiable {
     let id = UUID()
-    let photoFolders: [URL]
+    var imageSets: [PhotoFolderImportEntry]
+
+    var photoFolders: [URL] { imageSets.map(\.directory) }
 
     init() {
-        photoFolders = []
+        imageSets = []
     }
 
     init(directories: [URL]) throws {
         let request = try PhotoFolderImportRequest(directories: directories, projectRoot: "", projectName: "")
-        photoFolders = request.entries.map(\.directory)
+        imageSets = request.entries
+    }
+
+    mutating func addPhotoFolders(_ directories: [URL]) throws {
+        let request = try PhotoFolderImportRequest(directories: directories, projectRoot: "", projectName: "")
+        let existing = Set(photoFolders.map { $0.resolvingSymlinksInPath().standardizedFileURL.path })
+        imageSets.append(contentsOf: request.entries.filter { !existing.contains($0.directory.path) })
+    }
+
+    func validateImageSets() throws {
+        var names: Set<String> = []
+        for entry in imageSets {
+            let name = entry.setName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let reservedName = name == "All sets" || name == "Ungrouped"
+            let invalidName = name.isEmpty || name.rangeOfCharacter(from: .controlCharacters) != nil
+            guard !invalidName, !reservedName else {
+                throw CLIError(
+                    message: "Enter an image set name other than All sets or Ungrouped, without control characters.")
+            }
+            guard names.insert(name).inserted else {
+                throw CLIError(message: "An image set named \(name) already exists. Give each set a different name.")
+            }
+        }
+        if !imageSets.isEmpty {
+            _ = try PhotoFolderImportRequest(directories: photoFolders, projectRoot: "", projectName: "")
+        }
     }
 
     var suggestedName: String { photoFolders.first?.lastPathComponent ?? "Untitled" }
 
     func destination(name: String, directory: URL) throws -> URL {
+        try validateImageSets()
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let stem = trimmed.lowercased().hasSuffix(".echo") ? String(trimmed.dropLast(5)) : trimmed
         let invalidName = stem.isEmpty || stem == "." || stem == ".."
@@ -28,7 +56,7 @@ struct NewProjectRequest: Identifiable {
         else {
             throw CLIError(message: "Choose an available folder for your new project.")
         }
-        let destination = directory.appendingPathComponent(stem + ".echo", isDirectory: true)
+        let destination = directory.appendingPathComponent(stem, isDirectory: true)
         guard !FileManager.default.fileExists(atPath: destination.path) else {
             throw CLIError(
                 message: "A file or folder named \(destination.lastPathComponent) already exists. Choose another name.")
@@ -41,6 +69,6 @@ struct NewProjectRequest: Identifiable {
         guard !insidePhotoFolder else {
             throw CLIError(message: "Save the project outside the photo folders you are importing.")
         }
-        return destination
+        return destination.appendingPathComponent(stem + ".echo")
     }
 }

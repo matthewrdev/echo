@@ -53,8 +53,8 @@ pixels = b''.join(b'\0' + bytes([r * 16, 128, 64]) * 16 for r in range(16))
 open(sys.argv[1], 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b''))
 PY
 fi
-run_cli project init "$scratch/test.echo" --name 'Bundled metadata check' > /dev/null
-run_cli --project "$scratch/test.echo" images import "$scratch/photos" --events ndjson > "$scratch/import.ndjson"
+run_cli project init "$scratch/test/test.echo" --name 'Bundled metadata check' > /dev/null
+run_cli --project "$scratch/test/test.echo" images import "$scratch/photos" --events ndjson > "$scratch/import.ndjson"
 image_id="$(python3 - "$scratch/import.ndjson" <<'PY'
 import json, sys
 with open(sys.argv[1]) as events:
@@ -79,7 +79,7 @@ assert pathlib.Path(entries[0]['path']).parent.resolve() == pathlib.Path(sys.arg
 assert entries[0]['set'], entries
 PYTHON
 
-run_cli --project "$scratch/test.echo" images metadata "$image_id" > "$scratch/metadata.json"
+run_cli --project "$scratch/test/test.echo" images metadata "$image_id" > "$scratch/metadata.json"
 python3 - "$scratch/metadata.json" <<'PY'
 import json, sys
 tags = json.load(open(sys.argv[1]))
@@ -88,7 +88,7 @@ print(f'Imported photo and read {len(tags)} metadata fields without external too
 PY
 
 if [[ -n "$payload_tag" ]]; then
-    run_cli --project "$scratch/test.echo" images payload "$image_id" "$payload_tag" > "$scratch/payload.json"
+    run_cli --project "$scratch/test/test.echo" images payload "$image_id" "$payload_tag" > "$scratch/payload.json"
     python3 - "$scratch/payload.json" "$expected_payload" <<'PY'
 import base64, json, sys
 payload = base64.b64decode(json.load(open(sys.argv[1])))

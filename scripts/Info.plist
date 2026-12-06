@@ -20,13 +20,12 @@
 <key>CFBundleTypeName</key><string>Echo Project</string>
 <key>CFBundleTypeRole</key><string>Editor</string>
 <key>LSHandlerRank</key><string>Owner</string>
-<key>LSTypeIsPackage</key><true/>
 <key>LSItemContentTypes</key><array><string>dev.matthewr.echo.project</string></array>
 </dict></array>
 <key>UTExportedTypeDeclarations</key><array><dict>
 <key>UTTypeIdentifier</key><string>dev.matthewr.echo.project</string>
 <key>UTTypeDescription</key><string>Echo Project</string>
-<key>UTTypeConformsTo</key><array><string>com.apple.package</string><string>public.directory</string></array>
+<key>UTTypeConformsTo</key><array><string>public.data</string></array>
 <key>UTTypeTagSpecification</key><dict>
 <key>public.filename-extension</key><array><string>echo</string></array>
 </dict></dict></array>

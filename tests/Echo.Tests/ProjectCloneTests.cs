@@ -28,9 +28,9 @@ public sealed class ProjectCloneTests
         try
         {
             var source = CreateSource(scratch.FullName);
-            var before = File.ReadAllBytes(source.PathFor("project.bin"));
+            var before = File.ReadAllBytes(source.ProjectFile);
             Check(Clone(source, "Selected", "artifacts/mesh/mesh-a") == 0, "Clone selected mesh succeeds");
-            var copy = stores.Open(Path.Combine(scratch.FullName, "Selected.echo"));
+            var copy = stores.Open(Path.Combine(scratch.FullName, "Selected"));
             Check(copy.Load().Id != source.Load().Id && copy.Load().Name == "Selected", "Copy has its own name and identity");
             Check(File.Exists(copy.PathFor("artifacts/mesh/mesh-a/mesh.ply")), "Selected output is copied");
             Check(File.Exists(copy.PathFor("artifacts/fusion/fusion-a/volume.bin")), "Transitive dependency is copied");
@@ -46,7 +46,7 @@ public sealed class ProjectCloneTests
             File.WriteAllText(copy.PathFor("artifacts/mesh/mesh-a/mesh.ply"), "changed mesh");
             Check(File.ReadAllText(source.PathFor("sources/photo.jpg")) == "photo", "Source photo is independent");
             Check(File.ReadAllText(source.PathFor("artifacts/mesh/mesh-a/mesh.ply")) == "mesh", "Source artifact is independent");
-            Check(before.SequenceEqual(File.ReadAllBytes(source.PathFor("project.bin"))), "Source manifest is unchanged");
+            Check(before.SequenceEqual(File.ReadAllBytes(source.ProjectFile)), "Source manifest is unchanged");
         }
         finally
         {
@@ -61,7 +61,7 @@ public sealed class ProjectCloneTests
         {
             var source = CreateSource(scratch.FullName);
             Check(Clone(source, "Inputs") == 0, "Clone without artifacts succeeds");
-            var copy = stores.Open(Path.Combine(scratch.FullName, "Inputs.echo"));
+            var copy = stores.Open(Path.Combine(scratch.FullName, "Inputs"));
             Check(copy.Load().Images.Count == 1 && copy.Load().Settings.FaceLimit == 123456, "Photos and settings are retained");
             Check(File.ReadAllText(copy.PathFor("previews/photo.jpg")) == "preview", "Photo previews are copied");
             Check(copy.ListRuns().Count == 0 && !Directory.EnumerateFileSystemEntries(copy.PathFor("artifacts")).Any(),
@@ -105,7 +105,7 @@ public sealed class ProjectCloneTests
 
     private IProjectStore CreateSource(string parent)
     {
-        var source = stores.Open(Path.Combine(parent, "original.echo"));
+        var source = stores.Open(Path.Combine(parent, "original"));
         source.Init("Original");
         File.WriteAllText(source.PathFor("sources/photo.jpg"), "photo");
         File.WriteAllText(source.PathFor("previews/photo.jpg"), "preview");

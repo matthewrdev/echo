@@ -65,7 +65,7 @@ public sealed class ReferenceDatasetTests
         var temporary = Path.Combine(Path.GetTempPath(), "echo-blue-lake-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var store = stores.Open(Path.Combine(temporary, "combined.echo"));
+            var store = stores.Open(Path.Combine(temporary, "combined"));
             store.Init("Blue Lake combined");
             var expected = new Dictionary<string, ReferencePhoto>(StringComparer.Ordinal);
             foreach (var dataset in datasets.Where(dataset => dataset.Folder.StartsWith("blue-lake/", StringComparison.Ordinal)))
@@ -164,7 +164,7 @@ public sealed class ReferenceDatasetTests
                 File.Copy(source, Path.Combine(inputs, index + Path.GetExtension(source)));
             }
 
-            var store = stores.Open(Path.Combine(temporary, "fixture.echo"));
+            var store = stores.Open(Path.Combine(temporary, "fixture"));
             store.Init(dataset.Name);
             var imported = store.Import(inputs, dataset.Folder, int.MaxValue);
             Check(imported.Count == selected.Select(photo => photo.Sha256).Distinct().Count(), "Echo skipped an unsupported source photo");

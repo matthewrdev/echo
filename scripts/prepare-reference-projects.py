@@ -22,7 +22,7 @@ def prepare(arguments):
     for dataset in datasets:
         name = dataset["folder"].replace("/", "-")
         directory = arguments.assets_root.resolve() / dataset["folder"]
-        project = output / (name + ".echo")
+        project = output / name
         originals = json.loads((directory / "source-photos.json").read_text())["photos"]
         expected = {photo["sha256"] for photo in originals}
         if not project.exists():

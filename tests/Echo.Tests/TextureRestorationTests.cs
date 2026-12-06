@@ -52,7 +52,7 @@ public sealed class TextureRestorationTests
             store.Init("Restoration");
             var original = store.Load();
             Check(!original.Settings.TextureCorrectLensFlare && original.Settings.TextureRestoration == null, "Off by default");
-            var legacy = File.ReadAllBytes(store.PathFor("project.bin"));
+            var legacy = File.ReadAllBytes(store.ProjectFile);
             store.Edit(project =>
             {
                 project.Settings.TextureRestoration = Painting();

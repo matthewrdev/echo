@@ -137,8 +137,8 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         performance = PerformanceTraceViewModel(client: client, fileDialogLocations: fileDialogLocations)
         self.commandLog = commandLog
         self.projectThumbnails = projectThumbnails
-        root = project
-        outputMode = previewControl.mode(root: project)
+        root = project.isEmpty ? "" : ProjectFileLocation.root(URL(fileURLWithPath: project)).path
+        outputMode = previewControl.mode(root: root)
     }
 
     func setLivePreviewsEnabled(_ enabled: Bool) {
@@ -615,7 +615,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         panel.allowedContentTypes = [
-            .directory, .init(exportedAs: "dev.matthewr.echo.project", conformingTo: .package),
+            .directory, .init(exportedAs: "dev.matthewr.echo.project", conformingTo: .data),
         ]
         guard let url = fileDialogLocations.choose(panel, for: .openProject) else { return }
         open(path: url.path)
@@ -623,7 +623,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     func openProject(at url: URL) {
         guard url.isFileURL, url.pathExtension.lowercased() == "echo" else { return }
-        let path = url.standardizedFileURL.path
+        let path = ProjectFileLocation.root(url).standardizedFileURL.path
         if URL(fileURLWithPath: root).standardizedFileURL.path == path { return }
         guard canEdit, !openingProject else {
             errorMessage = "Wait for the current operation to finish before opening another project."
@@ -647,7 +647,9 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     func removeRecent(_ project: RecentProject) {
-        if root == project.path, inspection == nil { clearProject() }
+        if root == ProjectFileLocation.root(URL(fileURLWithPath: project.path)).path, inspection == nil {
+            clearProject()
+        }
         recentProjects = recentProjectStore.remove(path: project.path)
         openingError = nil
     }
@@ -696,19 +698,19 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             busy = false
             renamingProject = false
         }
-        let renamed = try await client.rename(root: project.path, name: name, renameFolder: renameFolder)
         let wasOpen =
             !root.isEmpty
-            && URL(fileURLWithPath: root).standardizedFileURL.path
-                == URL(fileURLWithPath: project.path).standardizedFileURL.path
-        if renamed.project == project.path {
+            && URL(fileURLWithPath: root).resolvingSymlinksInPath().path
+                == ProjectFileLocation.root(URL(fileURLWithPath: project.path)).resolvingSymlinksInPath().path
+        let renamed = try await client.rename(root: project.path, name: name, renameFolder: renameFolder)
+        if ProjectFileLocation.canonical(renamed.project) == project.path {
             recentProjects = recentProjectStore.rename(path: project.path, name: renamed.data.name)
         } else {
             _ = recentProjectStore.remove(path: project.path)
             recentProjects = recentProjectStore.record(path: renamed.project, name: renamed.data.name)
         }
         if wasOpen {
-            root = renamed.project
+            root = ProjectFileLocation.root(URL(fileURLWithPath: renamed.project)).path
             recordedRoot = renamed.project
             if let inspection {
                 self.inspection = Inspection(
@@ -736,10 +738,12 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                 alert.addButton(withTitle: "Cancel")
                 alert.addButton(withTitle: "Delete from Disk").hasDestructiveAction = true
                 guard alert.runModal() == .alertSecondButtonReturn else { return }
+                let deletingRoot = ProjectFileLocation.root(URL(fileURLWithPath: project.path)).path
                 try await client.command(
                     root: project.path, arguments: ["project", "delete", "--confirm", data.id],
                     progress: { _ in })
                 removeRecent(project)
+                if root == deletingRoot { clearProject() }
             } catch {
                 openingError = error.localizedDescription
             }
@@ -747,12 +751,12 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     func projectForDeletion(_ project: RecentProject) async throws -> ProjectData? {
-        let folder = URL(fileURLWithPath: project.path)
+        let folder = ProjectFileLocation.root(URL(fileURLWithPath: project.path))
         if !FileManager.default.fileExists(atPath: folder.path) {
             removeRecent(project)
             return nil
         }
-        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("project.bin").path) else {
+        guard ProjectFileLocation.manifest(in: folder) != nil else {
             throw CLIError(
                 message:
                     "This folder no longer contains an Echo project. Remove it from recents, or use Finder to manage its remaining files."
@@ -791,7 +795,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     private func open(path: String) {
-        root = path
+        root = ProjectFileLocation.root(URL(fileURLWithPath: path)).path
         destination = .images
         imagesViewMode = .tiles
         query = ""
@@ -828,7 +832,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         do {
             let request = try NewProjectRequest(directories: directories)
             if request.photoFolders.count == 1, let directory = request.photoFolders.first,
-                FileManager.default.fileExists(atPath: directory.appendingPathComponent("project.bin").path)
+                ProjectFileLocation.manifest(in: directory) != nil
             {
                 open(path: directory.path)
             } else {
@@ -874,13 +878,15 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             self.query = ""
             self.selectedSet = "All sets"
             self.locationFilter = "All images"
-            self.root = url.path
+            self.root = url.deletingLastPathComponent().path
             self.selectedRun = "latest"
             self.importingPhotos = !request.photoFolders.isEmpty
             defer { self.importingPhotos = false }
-            for folder in request.photoFolders {
-                self.status = "Importing photos from \(folder.lastPathComponent)…"
-                try await self.executeCommand(["images", "import", folder.path, "--set", folder.lastPathComponent])
+            for entry in request.imageSets {
+                let setName = entry.setName.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.status = "Importing image set \(setName)…"
+                self.photoImportProgress = nil
+                try await self.executeCommand(["images", "import", entry.directory.path, "--set", setName])
             }
         }
     }

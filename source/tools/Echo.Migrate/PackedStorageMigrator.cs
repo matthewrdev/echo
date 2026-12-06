@@ -34,7 +34,7 @@ public sealed class PackedStorageMigrator
 
     public void MigrateProject(IProjectStore store)
     {
-        MigrateSnapshot(store.PathFor("project.json"), store.PathFor("project.bin"));
+        MigrateSnapshot(store.PathFor("project.json"), store.ProjectFile);
         var revisions = store.PathFor("revisions");
         if (Directory.Exists(revisions))
         {

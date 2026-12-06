@@ -10,22 +10,30 @@ final class UserDefaultsRecentProjectStore: RecentProjectStore {
         guard let data = defaults.data(forKey: key),
             let projects = try? JSONDecoder().decode([RecentProject].self, from: data)
         else { return [] }
-        return projects.sorted { $0.lastOpened > $1.lastOpened }
+        var seen: Set<String> = []
+        let migrated = projects.sorted { $0.lastOpened > $1.lastOpened }.compactMap { project -> RecentProject? in
+            let path = ProjectFileLocation.canonical(project.path)
+            guard seen.insert(path).inserted else { return nil }
+            return RecentProject(path: path, name: project.name, lastOpened: project.lastOpened)
+        }
+        return save(migrated)
     }
 
     func record(path: String, name: String) -> [RecentProject] {
-        let canonical = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        let canonical = ProjectFileLocation.canonical(path)
         var projects = load().filter { $0.path != canonical }
         projects.insert(RecentProject(path: canonical, name: name, lastOpened: Date()), at: 0)
         return save(projects)
     }
 
-    func remove(path: String) -> [RecentProject] { save(load().filter { $0.path != path }) }
+    func remove(path: String) -> [RecentProject] {
+        save(load().filter { $0.path != ProjectFileLocation.canonical(path) })
+    }
 
     func rename(path: String, name: String) -> [RecentProject] {
         save(
             load().map { project in
-                project.path == path
+                project.path == ProjectFileLocation.canonical(path)
                     ? RecentProject(path: project.path, name: name, lastOpened: project.lastOpened) : project
             })
     }

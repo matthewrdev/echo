@@ -2,7 +2,7 @@ import SwiftUI
 
 struct NewProjectView: View {
     @ObservedObject var workspace: WorkspaceViewModel
-    let request: NewProjectRequest
+    @State private var request: NewProjectRequest
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
     @State private var directory: URL?
@@ -11,7 +11,7 @@ struct NewProjectView: View {
 
     init(workspace: WorkspaceViewModel, request: NewProjectRequest) {
         self.workspace = workspace
-        self.request = request
+        _request = State(initialValue: request)
         _name = State(initialValue: request.suggestedName)
         _directory = State(initialValue: workspace.quickStartDirectory)
     }
@@ -37,15 +37,44 @@ struct NewProjectView: View {
                     }
                 }
             }
-            if !request.photoFolders.isEmpty {
-                Text("Photos will be imported from:").font(.headline)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(request.photoFolders, id: \.self) { folder in
-                            Text(folder.path).font(.caption).textSelection(.enabled)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: 100)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Image sets").font(.headline)
+                    Spacer()
+                    Button("Add Folders…", systemImage: "plus") { choosePhotoFolders() }
+                        .accessibilityIdentifier("newProject.addImageSets")
+                }
+                if request.imageSets.isEmpty {
+                    Text("Add one or more photo folders and name each set. You can also add images later.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach($request.imageSets) { $entry in
+                                HStack(alignment: .top, spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        TextField("Image set name", text: $entry.setName)
+                                            .textFieldStyle(.roundedBorder)
+                                            .accessibilityIdentifier("newProject.imageSetName.\(entry.id)")
+                                        Label(entry.directory.path, systemImage: "folder")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                            .lineLimit(2).truncationMode(.middle).help(entry.directory.path)
+                                    }
+                                    Button {
+                                        request.imageSets.removeAll { $0.id == entry.id }
+                                        error = nil
+                                    } label: {
+                                        Image(systemName: "minus.circle")
+                                    }
+                                    .buttonStyle(.borderless).help("Remove image set")
+                                    .accessibilityLabel("Remove \(entry.setName)")
+                                }
+                            }
+                        }.padding(4)
+                    }.frame(height: min(CGFloat(request.imageSets.count) * 76, 228))
+                    Text("Photos will be imported into these sets when you create the project.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             if let error { Text(error).font(.callout).foregroundStyle(.red) }
             HStack {
@@ -75,6 +104,22 @@ struct NewProjectView: View {
         guard let directory else { return }
         do {
             try workspace.createProject(request, name: name, at: directory)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func choosePhotoFolders() {
+        let panel = NSOpenPanel()
+        panel.title = "Add image sets from photo folders"
+        panel.prompt = "Add Folders"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        guard workspace.fileDialogLocations.choose(panel, for: .importPhotos) != nil else { return }
+        do {
+            try request.addPhotoFolders(panel.urls)
+            error = nil
         } catch {
             self.error = error.localizedDescription
         }

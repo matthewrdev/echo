@@ -118,9 +118,8 @@ struct CloneProjectView: View {
     }
 
     private var destinationPath: String {
-        let current = URL(fileURLWithPath: project.path)
-        let suffix = current.pathExtension.isEmpty ? "" : "." + current.pathExtension
-        let folder = trimmedName.lowercased().hasSuffix(suffix.lowercased()) ? trimmedName : trimmedName + suffix
+        let current = ProjectFileLocation.root(URL(fileURLWithPath: project.path))
+        let folder = trimmedName.lowercased().hasSuffix(".echo") ? String(trimmedName.dropLast(5)) : trimmedName
         return current.deletingLastPathComponent().appendingPathComponent(folder).path
     }
 

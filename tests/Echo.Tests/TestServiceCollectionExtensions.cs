@@ -87,6 +87,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<ProgressivePreviewTests>();
         services.AddSingleton<ProjectInspectionTests>();
         services.AddSingleton<ProjectManagementTests>();
+        services.AddSingleton<ProjectLayoutTests>();
         services.AddSingleton<ProjectCloneTests>();
         services.AddSingleton<ReconstructionTests>();
         services.AddSingleton<ReconstructionValidationTests>();

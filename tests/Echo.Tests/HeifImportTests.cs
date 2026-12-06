@@ -43,7 +43,7 @@ public sealed class HeifImportTests
         var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "oriented-photo.heic"));
         File.WriteAllBytes(path, bytes);
 
-        var store = storeFactory.Open(Path.Combine(root, "project.echo"));
+        var store = storeFactory.Open(Path.Combine(root, "project"));
         store.Init();
         var photo = store.Import(input, "first", int.MaxValue).Single();
         Check(photo.Name == "rotated.HEIC" && photo.Width == 96 && photo.Height == 128,

@@ -9,14 +9,16 @@ public sealed class ProjectCommand : ICliCommand
     private readonly ICommandOutput output;
     private readonly IProjectManagementService management;
     private readonly IProjectCloneService cloning;
+    private readonly IProjectLayoutMigrator layout;
 
     public ProjectCommand(IProjectStoreFactory storeFactory, ICommandOutput output, IProjectManagementService management,
-        IProjectCloneService cloning)
+        IProjectCloneService cloning, IProjectLayoutMigrator layout)
     {
         this.storeFactory = storeFactory;
         this.output = output;
         this.management = management;
         this.cloning = cloning;
+        this.layout = layout;
     }
 
     public IReadOnlyCollection<string> Names => ["project"];
@@ -26,6 +28,9 @@ public sealed class ProjectCommand : ICliCommand
         new("project init",
             "project init PATH [--name NAME]",
             "Create an Echo project."),
+        new("project migrate-layout",
+            "--project PATH project migrate-layout [--folder-name NAME]",
+            "Move a legacy project to a normal folder containing a named .echo file."),
         new("project info",
             "--project PATH project info",
             "Read the project and its current revision."),
@@ -55,6 +60,12 @@ public sealed class ProjectCommand : ICliCommand
             ?? throw new EchoException("--project PATH is required.", 2));
         switch (action)
         {
+            case "migrate-layout":
+                output.Write(new
+                {
+                    project = layout.Migrate(project, arguments.Get("folder-name", null))
+                });
+                return 0;
             case "info":
                 output.Write(project.Load());
                 return 0;
@@ -84,7 +95,7 @@ public sealed class ProjectCommand : ICliCommand
     {
         output.Write(new
         {
-            project = project.Root,
+            project = project.ProjectFile,
             data = project.Load()
         });
     }

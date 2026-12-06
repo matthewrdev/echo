@@ -13,7 +13,7 @@ final class NewProjectTests: XCTestCase {
         for name in ["", "  ", ".", "..", "../escape", "a/b", "a:b", ".echo", "\0"] {
             XCTAssertThrowsError(try request.destination(name: name, directory: folder), name)
         }
-        let occupied = folder.appendingPathComponent("Existing.echo")
+        let occupied = folder.appendingPathComponent("Existing")
         try FileManager.default.createDirectory(at: occupied, withIntermediateDirectories: true)
         XCTAssertThrowsError(try request.destination(name: "Existing", directory: folder))
         XCTAssertTrue(FileManager.default.fileExists(atPath: occupied.path))
@@ -30,6 +30,69 @@ final class NewProjectTests: XCTestCase {
         try Data().write(to: file)
         XCTAssertThrowsError(try NewProjectRequest(directories: [file]))
         XCTAssertThrowsError(try NewProjectRequest(directories: []))
+    }
+
+    func testAddingFoldersPreservesEditedNamesAndRemovingSetsAllowsAnEmptyProject() throws {
+        let first = try temporaryFolder()
+        let second = try temporaryFolder()
+        var request = try NewProjectRequest(directories: [first])
+        request.imageSets[0].setName = "North face"
+        try request.addPhotoFolders([first, second, second])
+        XCTAssertEqual(request.imageSets.map(\.setName), ["North face", second.lastPathComponent])
+        XCTAssertEqual(request.photoFolders, [first, second].map { $0.resolvingSymlinksInPath().standardizedFileURL })
+        XCTAssertThrowsError(try request.destination(name: "Nested", directory: second))
+        request.imageSets.removeAll()
+        XCTAssertNoThrow(try request.destination(name: "Empty", directory: second))
+    }
+
+    @MainActor
+    func testInvalidImageSetsAreRejectedBeforeProjectCreation() async throws {
+        let cli = TestNewProjectCLIClient()
+        let workspace = workspace(cli: cli, defaults: try isolatedDefaults())
+        let first = try temporaryFolder()
+        let second = try temporaryFolder()
+        let destination = try temporaryFolder()
+        var request = try NewProjectRequest(directories: [first, second])
+        request.imageSets[0].setName = "North face"
+        for name in ["", "  ", "All sets", "Ungrouped", "North face  ", "invalid\0name"] {
+            request.imageSets[1].setName = name
+            XCTAssertThrowsError(try workspace.createProject(request, name: "New", at: destination), name)
+        }
+        request.imageSets[1].setName = "South face"
+        try FileManager.default.removeItem(at: second)
+        XCTAssertThrowsError(try workspace.createProject(request, name: "New", at: destination))
+        let commands = await cli.requests
+        XCTAssertTrue(commands.isEmpty)
+        XCTAssertFalse(workspace.busy)
+    }
+
+    @MainActor
+    func testNamedImageSetsImportInOrderAfterCreatingTheProject() async throws {
+        var request = NewProjectRequest()
+        let first = try temporaryFolder()
+        let second = try temporaryFolder()
+        try request.addPhotoFolders([first, second])
+        request.imageSets[0].setName = "  North face  "
+        request.imageSets[1].setName = "Drone flight"
+        let cli = TestNewProjectCLIClient()
+        let workspace = workspace(cli: cli, defaults: try isolatedDefaults())
+        let destination = try temporaryFolder()
+        try workspace.createProject(request, name: "Cliff", at: destination)
+        await waitForCreation(workspace)
+        XCTAssertNil(workspace.errorMessage)
+        let commands = await cli.requests
+        XCTAssertEqual(commands[0], ["project", "init", workspace.root + "/Cliff.echo", "--name", "Cliff"])
+        let imports = commands.filter { $0.contains("import") }
+        XCTAssertEqual(
+            imports,
+            [
+                ["--project", workspace.root, "images", "import", request.photoFolders[0].path, "--set", "North face"],
+                [
+                    "--project", workspace.root, "images", "import", request.photoFolders[1].path, "--set",
+                    "Drone flight",
+                ],
+            ])
+        XCTAssertFalse(workspace.importingPhotos)
     }
 
     @MainActor
@@ -61,9 +124,9 @@ final class NewProjectTests: XCTestCase {
         XCTAssertNil(workspace.errorMessage)
         XCTAssertNil(workspace.newProjectRequest)
         XCTAssertNotNil(workspace.inspection)
-        XCTAssertEqual(workspace.root, destination.appendingPathComponent("New cliff.echo").path)
+        XCTAssertEqual(workspace.root, destination.appendingPathComponent("New cliff").path)
         let commands = await cli.requests
-        XCTAssertEqual(commands[0], ["project", "init", workspace.root, "--name", "New cliff"])
+        XCTAssertEqual(commands[0], ["project", "init", workspace.root + "/New cliff.echo", "--name", "New cliff"])
         XCTAssertEqual(
             commands[1],
             [

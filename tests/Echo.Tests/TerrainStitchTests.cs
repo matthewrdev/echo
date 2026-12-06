@@ -113,8 +113,8 @@ public sealed class TerrainStitchTests
             terrainTextureSize = 128,
             gridLongEdge = 64,
             maxSeamErrorMetres = 1,
-            walls = new[] { new { project = "east.echo", run = first, heightOffsetMetres = offset },
-                new { project = "west.echo", run = second, heightOffsetMetres = 0d } }
+            walls = new[] { new { project = "east", run = first, heightOffsetMetres = offset },
+                new { project = "west", run = second, heightOffsetMetres = 0d } }
         }));
     }
 
@@ -131,7 +131,7 @@ public sealed class TerrainStitchTests
 
     private string CreateWall(string root, string name, int x)
     {
-        var store = stores.Open(Path.Combine(root, name + ".echo"));
+        var store = stores.Open(Path.Combine(root, name + ""));
         store.Init(name);
         const string mesh = "artifacts/mesh/example";
         const string texture = "artifacts/texture/example";
@@ -180,7 +180,7 @@ public sealed class TerrainStitchTests
         Check(ground.Pixels.Any(pixel => pixel.Red > 100), "The terrain atlas blends colours from the wall along the transition");
         for (var index = 1; index <= 2; index++)
         {
-            var source = Path.Combine(root, index == 1 ? "east.echo" : "west.echo", "artifacts/texture/example/atlas.jpg");
+            var source = Path.Combine(root, index == 1 ? "east" : "west", "artifacts/texture/example/atlas.jpg");
             var view = views[images[index].GetProperty("bufferView").GetInt32()];
             var offset = view.GetProperty("byteOffset").GetInt32();
             var count = view.GetProperty("byteLength").GetInt32();

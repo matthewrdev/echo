@@ -302,7 +302,7 @@ public sealed class ImageStageConcurrencyTests
                 FocalPixels = 128
             }).ToList();
             project.Hints.Add(new Hint { Id = "manual", Type = "tie", ImageId = "1", OtherImageId = "0", Pixel = [20, 30], OtherPixel = [21, 30] });
-            files.AtomicWrite(store.PathFor("project.bin"), stream => new ProjectSnapshotCodec().Write(stream, project));
+            files.AtomicWrite(store.ProjectFile, stream => new ProjectSnapshotCodec().Write(stream, project));
             action(store);
         }
         finally

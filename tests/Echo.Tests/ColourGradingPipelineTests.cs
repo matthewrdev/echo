@@ -36,7 +36,7 @@ public sealed class ColourGradingPipelineTests
         tests.Run("Saved colour grade rebakes textures and exports LAS colours while retaining original sources and caches", () =>
         {
             var directory = Path.Combine(Path.GetTempPath(), "echo-grade-pipeline-" + Guid.NewGuid().ToString("N"));
-            var store = stores.Open(Path.Combine(directory, "scan.echo"));
+            var store = stores.Open(Path.Combine(directory, "scan"));
             store.Init("Grade integration");
             try
             {

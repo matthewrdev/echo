@@ -1,6 +1,5 @@
 using Echo.Cli;
 using Echo.Models;
-using Echo.Infrastructure;
 using Echo.Projects;
 
 namespace Echo.Tests;
@@ -9,13 +8,11 @@ public sealed class ProjectManagementTests
 {
     private readonly ICommandApplication application;
     private readonly IProjectStoreFactory storeFactory;
-    private readonly IFileOperations fileOperations;
 
-    public ProjectManagementTests(ICommandApplication application, IProjectStoreFactory storeFactory, IFileOperations fileOperations)
+    public ProjectManagementTests(ICommandApplication application, IProjectStoreFactory storeFactory)
     {
         this.application = application;
         this.storeFactory = storeFactory;
-        this.fileOperations = fileOperations;
     }
 
     internal void Run(TestSuite tests)
@@ -49,12 +46,12 @@ public sealed class ProjectManagementTests
             });
             tests.Run("Invalid names and unconfirmed deletion leave the project unchanged", () =>
             {
-                var before = File.ReadAllBytes(store.PathFor("project.bin"));
+                var before = File.ReadAllBytes(store.ProjectFile);
                 Check(application.Run(["--project", root, "project", "rename", "--name", " "]) == 2, "Blank name is rejected");
                 Check(application.Run(["--project", root, "project", "rename", "--name", "Bad\nname"]) == 2, "Control characters are rejected");
                 Check(application.Run(["--project", root, "project", "delete"]) == 2, "Missing confirmation is rejected");
                 Check(application.Run(["--project", root, "project", "delete", "--confirm", "wrong-id"]) == 2, "Stale confirmation is rejected");
-                Check(before.SequenceEqual(File.ReadAllBytes(store.PathFor("project.bin"))), "Manifest is unchanged");
+                Check(before.SequenceEqual(File.ReadAllBytes(store.ProjectFile)), "Manifest is unchanged");
             });
             tests.Run("Project operations reject active processing and deletion rejects active editing or import", () =>
             {
@@ -100,7 +97,7 @@ public sealed class ProjectManagementTests
         var scratch = Directory.CreateTempSubdirectory("echo-rename-");
         try
         {
-            var store = storeFactory.Open(Path.Combine(scratch.FullName, "original.echo"));
+            var store = storeFactory.Open(Path.Combine(scratch.FullName, "original"));
             store.Init("Original");
             var photo = MakePhoto(store, "retained");
             store.Edit(project =>
@@ -114,7 +111,7 @@ public sealed class ProjectManagementTests
             var runBytes = File.ReadAllBytes(store.PathFor($"runs/{runId}/snapshot.bin"));
             Check(application.Run(["--project", store.Root, "project", "rename", "--name", "New cliff", "--rename-folder"]) == 0,
                 "Combined rename succeeds");
-            var moved = storeFactory.Open(Path.Combine(scratch.FullName, "New cliff.echo"));
+            var moved = storeFactory.Open(Path.Combine(scratch.FullName, "New cliff"));
             Check(!Directory.Exists(store.Root), "Old folder is not recreated");
             Check(moved.Load().Id == project.Id && moved.Load().Name == "New cliff", "Identity persists and the name changes");
             Check(moved.Load().StageRevisions["mesh"] == "retained-fingerprint", "Reconstruction fingerprint is preserved");
@@ -135,17 +132,17 @@ public sealed class ProjectManagementTests
         var scratch = Directory.CreateTempSubdirectory("echo-rename-guard-");
         try
         {
-            var store = storeFactory.Open(Path.Combine(scratch.FullName, "original.echo"));
+            var store = storeFactory.Open(Path.Combine(scratch.FullName, "original"));
             store.Init("Original");
-            var before = File.ReadAllBytes(store.PathFor("project.bin"));
-            var occupied = Path.Combine(scratch.FullName, "Occupied.echo");
+            var before = File.ReadAllBytes(store.ProjectFile);
+            var occupied = Path.Combine(scratch.FullName, "Occupied");
             Directory.CreateDirectory(occupied);
             File.WriteAllText(Path.Combine(occupied, "keep.txt"), "keep");
             foreach (var name in new[] { "Occupied", "../escape", "Bad/name", "Bad:name", ".." })
             {
                 Check(application.Run(["--project", store.Root, "project", "rename", "--name", name, "--rename-folder"]) == 2,
                     "Unsafe or occupied destination is rejected");
-                Check(before.SequenceEqual(File.ReadAllBytes(store.PathFor("project.bin"))), "Failed rename leaves the manifest unchanged");
+                Check(before.SequenceEqual(File.ReadAllBytes(store.ProjectFile)), "Failed rename leaves the manifest unchanged");
             }
 
             foreach (var operation in new[] { "run", "import", "edit" })
@@ -156,7 +153,7 @@ public sealed class ProjectManagementTests
             }
 
             Check(File.ReadAllText(Path.Combine(occupied, "keep.txt")) == "keep", "Occupied destination is preserved");
-            Check(before.SequenceEqual(File.ReadAllBytes(store.PathFor("project.bin"))), "Busy project is unchanged");
+            Check(before.SequenceEqual(File.ReadAllBytes(store.ProjectFile)), "Busy project is unchanged");
         }
         finally
         {
@@ -169,7 +166,7 @@ public sealed class ProjectManagementTests
         var scratch = Directory.CreateTempSubdirectory("echo-photo-deletion-");
         try
         {
-            var store = storeFactory.Open(Path.Combine(scratch.FullName, "test.echo"));
+            var store = storeFactory.Open(Path.Combine(scratch.FullName, "test"));
             store.Init();
             var saved = MakePhoto(store, "saved");
             var spare = MakePhoto(store, "spare");

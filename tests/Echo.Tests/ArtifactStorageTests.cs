@@ -80,11 +80,11 @@ public sealed class ArtifactStorageTests
 
             File.WriteAllText(store.PathFor("sources/photo.jpg"), "source bytes");
             File.WriteAllText(store.PathFor("previews/photo.jpg"), "preview bytes");
-            var originalProject = File.ReadAllBytes(store.PathFor("project.bin"));
+            var originalProject = File.ReadAllBytes(store.ProjectFile);
             storage.Delete(store, Selection(null), plan.Token);
             Check(!Directory.EnumerateFileSystemEntries(store.PathFor("artifacts")).Any(), "All artifacts removed");
             Check(File.ReadAllText(store.PathFor("sources/photo.jpg")) == "source bytes", "Source preserved");
-            Check(File.ReadAllBytes(store.PathFor("project.bin")).SequenceEqual(originalProject), "Settings and hints unchanged");
+            Check(File.ReadAllBytes(store.ProjectFile).SequenceEqual(originalProject), "Settings and hints unchanged");
             Check(File.Exists(store.PathFor("previews/photo.jpg")), "Photo thumbnails preserved");
         }));
         tests.Run("Storage deletion rejects path traversal and symbolic links", () => WithProject(store =>
@@ -132,7 +132,7 @@ public sealed class ArtifactStorageTests
                 temporary = true
             });
             File.WriteAllText(store.PathFor("sources/photo.jpg"), "source");
-            var project = File.ReadAllBytes(store.PathFor("project.bin"));
+            var project = File.ReadAllBytes(store.ProjectFile);
             var request = new ArtifactDeletionRequest { Kind = ArtifactDeletionKind.Unused, RetainedRuns = [support.Id] };
             var plan = storage.Plan(store, request);
             Check(plan.RetainedRuns.ToHashSet().SetEquals([latest.Id, support.Id]), "Latest must be retained even when omitted by the client");
@@ -154,7 +154,7 @@ public sealed class ArtifactStorageTests
             Check(File.Exists(store.PathFor($"runs/{latest.Id}/traces/index.json")), "Latest trace must survive");
             Check(store.GetRun(support.Id).Artifacts["cloud"] == cloud, "Display fallback run changed");
             Check(store.GetRun(latest.Id).Artifacts.Count == 2, "Cleanup rewrote latest processing state");
-            Check(File.ReadAllBytes(store.PathFor("project.bin")).SequenceEqual(project) && File.Exists(store.PathFor("sources/photo.jpg")), "Inputs changed");
+            Check(File.ReadAllBytes(store.ProjectFile).SequenceEqual(project) && File.Exists(store.PathFor("sources/photo.jpg")), "Inputs changed");
             Check(storage.Plan(store, request).Paths.Count == 0, "Cleanup should be idempotent");
         }));
         tests.Run("Unused cleanup rejects stale plans, unknown retention and active jobs", () => WithProject(store =>

@@ -17,7 +17,7 @@ struct RecentProjectThumbnail: View {
         .frame(width: 88, height: 66).clipShape(RoundedRectangle(cornerRadius: 7))
         .accessibilityLabel(image == nil ? "Project folder" : "Saved mesh preview")
         .task(id: project.lastOpened) {
-            let loaded = await loader?.load(root: URL(fileURLWithPath: project.path))
+            let loaded = await loader?.load(root: ProjectFileLocation.root(URL(fileURLWithPath: project.path)))
             guard !Task.isCancelled else { return }
             image = loaded
         }

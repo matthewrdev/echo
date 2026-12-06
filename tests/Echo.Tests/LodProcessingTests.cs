@@ -81,7 +81,7 @@ public sealed class LodProcessingTests
         var directory = Path.Combine(Path.GetTempPath(), "echo-selective-copy-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var store = stores.Open(Path.Combine(directory, "scan.echo"));
+            var store = stores.Open(Path.Combine(directory, "scan"));
             store.Init();
             var run = new RunData { Id = Guid.NewGuid().ToString("N"), Snapshot = store.Load(), Target = "mesh" };
             using var context = contexts.Create(store, run, default, null);
@@ -288,7 +288,7 @@ public sealed class LodProcessingTests
     private void Resume()
     {
         var directory = Path.Combine(Path.GetTempPath(), "echo-lod-resume-" + Guid.NewGuid().ToString("N"));
-        var store = stores.Open(Path.Combine(directory, "scan.echo"));
+        var store = stores.Open(Path.Combine(directory, "scan"));
         store.Init("LOD resume");
         var surface = Grid(16);
         var expected = tiles.Build(surface, [256, 512], (_, _) => { }, default);
@@ -616,7 +616,7 @@ public sealed class LodProcessingTests
     private void Pipeline()
     {
         var directory = Path.Combine(Path.GetTempPath(), "echo-lod-pipeline-" + Guid.NewGuid().ToString("N"));
-        var store = stores.Open(Path.Combine(directory, "scan.echo"));
+        var store = stores.Open(Path.Combine(directory, "scan"));
         store.Init("LOD integration");
         try
         {

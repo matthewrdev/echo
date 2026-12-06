@@ -230,6 +230,7 @@ Run(provider.GetRequiredService<StereoCostBatchTests>().Run);
 Run(provider.GetRequiredService<GrayscaleSamplerTests>().Run);
 Run(provider.GetRequiredService<ArtifactStorageTests>().Run);
 Run(provider.GetRequiredService<ProjectManagementTests>().Run, "--project-files");
+Run(provider.GetRequiredService<ProjectLayoutTests>().Run, "--project-files");
 Run(provider.GetRequiredService<ProjectCloneTests>().Run, "--project-files");
 Run(provider.GetRequiredService<ProjectInspectionTests>().Run);
 Run(provider.GetRequiredService<GaussianBlurTests>().Run);

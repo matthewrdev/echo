@@ -30,7 +30,7 @@ public sealed class ProjectCloneService : IProjectCloneService
         Directory.CreateDirectory(staging);
         try
         {
-            var copy = storeFactory.Open(staging);
+            var copy = storeFactory.Open(Path.Combine(staging, Path.GetFileName(destination) + ".echo"));
             CopyInputs(source, copy);
             var data = copy.Edit(project =>
             {
@@ -71,8 +71,12 @@ public sealed class ProjectCloneService : IProjectCloneService
             throw new EchoException("Cannot copy a filesystem root as a project.", 2);
         }
 
-        var extension = directory.Extension;
-        var folder = name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? name : name + extension;
+        var folder = name.EndsWith(".echo", StringComparison.OrdinalIgnoreCase) ? name[..^5] : name;
+        if (string.IsNullOrWhiteSpace(folder) || folder is "." or "..")
+        {
+            throw new EchoException("Enter a project folder name.", 2);
+        }
+
         var destination = Path.Combine(directory.Parent.FullName, folder);
         if (Path.Exists(destination))
         {
@@ -152,7 +156,8 @@ public sealed class ProjectCloneService : IProjectCloneService
 
     private void CopyInputs(IProjectStore source, IProjectStore copy)
     {
-        foreach (var file in new[] { "project.bin", "project.import.bin" })
+        CopyFile(source.ProjectFile, copy.ProjectFile);
+        foreach (var file in new[] { "project.import.bin" })
         {
             if (File.Exists(source.PathFor(file)))
             {

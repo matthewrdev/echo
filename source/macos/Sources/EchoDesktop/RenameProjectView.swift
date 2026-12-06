@@ -24,8 +24,12 @@ struct RenameProjectView: View {
                 .onSubmit { save() }
             Toggle("Also rename the project folder", isOn: $renameFolder)
                 .disabled(saving)
-            Text(renameFolder ? "New folder: \(destinationPath)" : "Folder: \(project.path)")
-                .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(
+                renameFolder
+                    ? "New folder: \(destinationPath)"
+                    : "Folder: \(ProjectFileLocation.root(URL(fileURLWithPath: project.path)).path)"
+            )
+            .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             if let error { Text(error).foregroundStyle(.red).font(.callout) }
             HStack {
                 if saving { ProgressView().controlSize(.small) }
@@ -40,10 +44,9 @@ struct RenameProjectView: View {
     private var canSave: Bool { !saving && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private var destinationPath: String {
-        let current = URL(fileURLWithPath: project.path)
+        let current = ProjectFileLocation.root(URL(fileURLWithPath: project.path))
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let suffix = current.pathExtension.isEmpty ? "" : "." + current.pathExtension
-        let folder = trimmed.lowercased().hasSuffix(suffix.lowercased()) ? trimmed : trimmed + suffix
+        let folder = trimmed.lowercased().hasSuffix(".echo") ? String(trimmed.dropLast(5)) : trimmed
         return current.deletingLastPathComponent().appendingPathComponent(folder).path
     }
 

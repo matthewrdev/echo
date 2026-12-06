@@ -15,10 +15,10 @@ struct CLICommandInvocation: Codable, Identifiable, Sendable {
         self.arguments = arguments
         var words = arguments
         if let index = words.firstIndex(of: "--project"), index + 1 < words.count {
-            projectRoot = URL(fileURLWithPath: words[index + 1]).standardizedFileURL.path
+            projectRoot = ProjectFileLocation.root(URL(fileURLWithPath: words[index + 1])).standardizedFileURL.path
             words.removeSubrange(index...(index + 1))
         } else if words.starts(with: ["project", "init"]), words.count > 2 {
-            projectRoot = URL(fileURLWithPath: words[2]).standardizedFileURL.path
+            projectRoot = ProjectFileLocation.root(URL(fileURLWithPath: words[2])).standardizedFileURL.path
         } else {
             projectRoot = nil
         }

@@ -47,7 +47,7 @@ public sealed class ProjectCatalogTests
         InProject(store =>
         {
             store.Edit(project => project.Settings.TextureJointSolve = false);
-            var original = File.ReadAllBytes(store.PathFor("project.bin"));
+            var original = File.ReadAllBytes(store.ProjectFile);
             Check(BitConverter.ToUInt32(original) == 0x38525045, "Default catalogue should retain EPR8 compatibility");
             var loaded = store.Load();
             Check(loaded.Catalog.Artifacts.Single().Id == "default", "Old projects need a default artefact");
@@ -63,7 +63,7 @@ public sealed class ProjectCatalogTests
         {
             Check(new Settings().TextureJointSolve && store.Load().Settings.TextureJointSolve,
                 "New settings and new projects enable joint solving");
-            Check(BitConverter.ToUInt32(File.ReadAllBytes(store.PathFor("project.bin"))) == 0x41525045,
+            Check(BitConverter.ToUInt32(File.ReadAllBytes(store.ProjectFile)) == 0x41525045,
                 "Enabled joint solving uses the versioned snapshot extension");
             store.Edit(project => project.Settings.TextureJointSolve = false);
             var legacy = store.Load();
@@ -90,7 +90,7 @@ public sealed class ProjectCatalogTests
             var selected = store.Load();
             Check(!selected.Settings.TextureJointSolve && selected.Catalog.Artifacts[1].Settings!.TextureJointSolve,
                 "Project opt-out and artefact opt-in survive the same snapshot");
-            Check(BitConverter.ToUInt32(File.ReadAllBytes(store.PathFor("project.bin"))) == 0x41525045,
+            Check(BitConverter.ToUInt32(File.ReadAllBytes(store.ProjectFile)) == 0x41525045,
                 "An enabled artefact also requires the versioned extension");
         });
     }
@@ -160,7 +160,7 @@ public sealed class ProjectCatalogTests
     {
         InProject(store =>
         {
-            var original = File.ReadAllBytes(store.PathFor("project.bin"));
+            var original = File.ReadAllBytes(store.ProjectFile);
             var catalog = Catalog();
             catalog.Artifacts.RemoveAt(0);
             ImportRejected(catalog);
@@ -179,7 +179,7 @@ public sealed class ProjectCatalogTests
             catalog = Catalog();
             catalog.Artifacts[1].GeoPolygonIds = ["area", "area"];
             ImportRejected(catalog);
-            Check(original.SequenceEqual(File.ReadAllBytes(store.PathFor("project.bin"))), "Rejected imports must be atomic");
+            Check(original.SequenceEqual(File.ReadAllBytes(store.ProjectFile)), "Rejected imports must be atomic");
 
             void ImportRejected(ProjectCatalog value)
             {
@@ -347,7 +347,7 @@ public sealed class ProjectCatalogTests
                 settings.TextureSize = 1024;
                 project.Catalog.Artifacts.Add(new ProjectArtifact { Id = "small", Name = "Small output", Settings = settings });
             });
-            var original = File.ReadAllBytes(store.PathFor("project.bin"));
+            var original = File.ReadAllBytes(store.ProjectFile);
             Check(application.Run(["--project", store.Root, "run", "start", "--target", "features", "--artifact", "small", "--events", "none"]) == 0,
                 "Named artefact starts successfully");
             var small = store.GetRun();
@@ -361,7 +361,7 @@ public sealed class ProjectCatalogTests
             Check(normal.Snapshot.Settings.TextureSize == 8192 && normal.Snapshot.Catalog.ActiveArtifactId == "default",
                 "Default artefact inherits saved project settings");
             Check(normal.Artifacts["features"] == small.Artifacts["features"], "Artefacts reuse identical image feature work");
-            Check(original.SequenceEqual(File.ReadAllBytes(store.PathFor("project.bin"))), "Artefact runs never modify the project catalogue");
+            Check(original.SequenceEqual(File.ReadAllBytes(store.ProjectFile)), "Artefact runs never modify the project catalogue");
             store.Edit(project => project.Catalog.Artifacts.Single(item => item.Id == "small").ImageIds = ["0", "1"]);
             Check(application.Run(["--project", store.Root, "run", "start", "--target", "features", "--artifact", "small", "--events", "none"]) == 0,
                 "An artefact can process a subset of shared images");

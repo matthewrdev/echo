@@ -25,7 +25,7 @@ public sealed class RunScriptingTests
             var scratch = Directory.CreateTempSubdirectory("echo-run-settings-");
             try
             {
-                var store = stores.Open(Path.Combine(scratch.FullName, "test.echo"));
+                var store = stores.Open(Path.Combine(scratch.FullName, "test"));
                 store.Init("Run settings test");
                 var before = store.Load();
                 var settingsPath = Path.Combine(scratch.FullName, "settings.json");

@@ -4,6 +4,11 @@ namespace Echo.Projects;
 
 public interface IProjectStore : IProjectPaths
 {
+    string ProjectFile
+    {
+        get;
+    }
+
     ProjectData Load();
     void Init(string? name = null);
     FileStream Lock(string name);

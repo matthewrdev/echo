@@ -38,13 +38,25 @@ public sealed class ProjectManagementService : IProjectManagementService
             Directory.Move(store.Root, destination);
         }
 
+        var movedFile = Path.Combine(destination, Path.GetFileName(store.ProjectFile));
+        var renamedFile = Path.Combine(destination, Path.GetFileName(destination) + ".echo");
         try
         {
+            if (movedFile != renamedFile)
+            {
+                File.Move(movedFile, renamedFile);
+            }
+
             var moved = storeFactory.Open(destination);
             return new ProjectRenameResult(destination, moved.Edit(project => project.Name = trimmed));
         }
         catch
         {
+            if (movedFile != renamedFile && File.Exists(renamedFile))
+            {
+                File.Move(renamedFile, movedFile);
+            }
+
             Directory.Move(destination, store.Root);
             throw;
         }
@@ -65,8 +77,12 @@ public sealed class ProjectManagementService : IProjectManagementService
             throw new EchoException("Enter a folder name without slashes, colons or control characters.", 2);
         }
 
-        var extension = directory.Extension;
-        var folderName = name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? name : name + extension;
+        var folderName = name.EndsWith(".echo", StringComparison.OrdinalIgnoreCase) ? name[..^5] : name;
+        if (string.IsNullOrWhiteSpace(folderName) || folderName is "." or "..")
+        {
+            throw new EchoException("Enter a project folder name.", 2);
+        }
+
         var destination = Path.Combine(directory.Parent.FullName, folderName);
         if (destination != root && Path.Exists(destination))
         {

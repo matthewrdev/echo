@@ -72,7 +72,7 @@ public sealed class ValidationInputs : IValidationInputs
                 }
             }
 
-            var store = stores.Open(Path.Combine(output, "model.echo"));
+            var store = stores.Open(Path.Combine(output, "model"));
             store.Init(fixture.Name);
             store.Import(staging, fixture.Dataset, int.MaxValue);
             var project = store.Load();

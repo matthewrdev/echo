@@ -11,7 +11,7 @@ final class FileDialogLocationsTests: XCTestCase {
         let locations = FileDialogLocations(defaults: defaults)
         let projects = URL.homeDirectory
         let photos = URL.temporaryDirectory
-        let project = projects.appending(path: "New.echo", directoryHint: .isDirectory)
+        let project = projects.appending(path: "New/New.echo")
 
         locations.remember(project, for: .newProject)
         XCTAssertEqual(locations.startingDirectory(for: .importPhotos, fallback: photos).path, photos.path)

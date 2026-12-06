@@ -38,7 +38,7 @@ struct GettingStartedView: View {
                     } label: {
                         Label("Open Project…", systemImage: "folder").frame(maxWidth: .infinity)
                     }.controlSize(.large).keyboardShortcut("o")
-                    Text("Open the project folder containing project.bin.")
+                    Text("Open the .echo file inside your project folder.")
                         .font(.caption).foregroundStyle(.secondary)
                     Text("Or drop a photo folder anywhere here to start a project.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -114,6 +114,12 @@ struct GettingStartedView: View {
                                 }.buttonStyle(.plain)
                                     .help("Reopen \(project.path)")
                                     .contextMenu {
+                                        Button("Reveal in Finder") {
+                                            NSWorkspace.shared.activateFileViewerSelecting([
+                                                URL(fileURLWithPath: ProjectFileLocation.canonical(project.path))
+                                            ])
+                                        }
+                                        Divider()
                                         Button("Rename…") { renamingProject = project }
                                         Button("Clone…") { cloningProject = project }
                                         Divider()

@@ -50,7 +50,7 @@ public sealed class MatchingMigrationTests
                 files.AtomicJson(store.PathFor($"runs/{run.Id}/run.json"), run);
                 var project = store.Load();
                 files.AtomicJson(store.PathFor("project.json"), project);
-                File.Delete(store.PathFor("project.bin"));
+                File.Delete(store.ProjectFile);
                 var events = store.PathFor($"runs/{run.Id}/events.ndjson");
                 File.WriteAllText(events, $$$"""
                     {"sequence":1,"timestamp":"2026-11-24T01:02:03+00:00","runId":"{{{run.Id}}}","type":"stageProgress","payload":{"stage":"matching","completed":1}}

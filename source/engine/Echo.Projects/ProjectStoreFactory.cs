@@ -6,16 +6,18 @@ namespace Echo.Projects;
 
 public sealed class ProjectStoreFactory : IProjectStoreFactory
 {
+    private readonly IProjectLocationResolver locations;
     private readonly IFileOperations fileOperations;
     private readonly IJsonCodec jsonCodec;
     private readonly IMetadataReader metadataReader;
     private readonly IRasterImageService rasterImageService;
 
-    public ProjectStoreFactory(IFileOperations fileOperations,
+    public ProjectStoreFactory(IProjectLocationResolver locations, IFileOperations fileOperations,
         IJsonCodec jsonCodec,
         IMetadataReader metadataReader,
         IRasterImageService rasterImageService)
     {
+        this.locations = locations;
         this.fileOperations = fileOperations;
         this.jsonCodec = jsonCodec;
         this.metadataReader = metadataReader;
@@ -24,6 +26,6 @@ public sealed class ProjectStoreFactory : IProjectStoreFactory
 
     public IProjectStore Open(string root)
     {
-        return new ProjectStore(root, fileOperations, jsonCodec, metadataReader, rasterImageService);
+        return new ProjectStore(locations.Resolve(root), fileOperations, jsonCodec, metadataReader, rasterImageService);
     }
 }

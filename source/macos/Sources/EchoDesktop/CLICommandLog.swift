@@ -10,10 +10,7 @@ actor CLICommandLog {
         load(root)
         history[root, default: []].append(invocation)
         pending[root, default: []].append(invocation)
-        guard
-            FileManager.default.fileExists(
-                atPath: URL(fileURLWithPath: root).appendingPathComponent("project.bin").path)
-        else { return }
+        guard ProjectFileLocation.manifest(in: URL(fileURLWithPath: root)) != nil else { return }
         do {
             let file = path(root)
             try FileManager.default.createDirectory(

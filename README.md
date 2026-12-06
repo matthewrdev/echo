@@ -43,10 +43,12 @@ See `./scripts/package-mac.sh --help` for distribution signing and notarisation.
 From a source checkout:
 
 ```bash
-./scripts/echo project init /path/to/cliff.echo --name "Cliff"
-./scripts/echo --project /path/to/cliff.echo images import /path/to/photos
-./scripts/echo --project /path/to/cliff.echo run start --target export --events ndjson
+./scripts/echo project init /path/to/cliff/cliff.echo --name "Cliff"
+./scripts/echo --project /path/to/cliff/cliff.echo images import /path/to/photos
+./scripts/echo --project /path/to/cliff/cliff.echo run start --target export --events ndjson
 ```
+
+Projects are normal folders containing a named `.echo` file, imported photos, and saved results. Open the `.echo` file in Echo; copy the whole folder when moving or sharing a project. To convert an older package, run `./scripts/echo --project /path/to/cliff.echo project migrate-layout`.
 
 Use `./scripts/echo doctor` to check dependencies and `./scripts/echo --help` to explore commands. The installed app also includes the CLI at `/Applications/Echo.app/Contents/MacOS/echo`. See the [CLI reference](source/engine/Echo.Cli/README.md) for settings, resumable runs, exports and scripting.
 

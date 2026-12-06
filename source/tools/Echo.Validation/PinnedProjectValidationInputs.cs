@@ -19,14 +19,16 @@ public sealed class PinnedProjectValidationInputs : IPinnedProjectValidationInpu
     public IProjectStore Prepare(ReconstructionCase fixture, string dataset, string output, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
+        var original = stores.Open(dataset);
+        dataset = original.Root;
         RejectPendingImports(dataset);
-        var snapshot = Path.Combine(dataset, "project.bin");
+        var snapshot = original.ProjectFile;
         if (files.HashFile(snapshot) != fixture.ProjectSnapshotSha256)
         {
             throw new InvalidDataException("Project snapshot changed; review the fixture before accepting new inputs.");
         }
 
-        var root = Path.Combine(output, "model.echo");
+        var root = Path.Combine(output, "model");
         if (Directory.Exists(root) || File.Exists(root))
         {
             throw new IOException("Validation requires a fresh project directory without saved checkpoints.");
@@ -35,7 +37,7 @@ public sealed class PinnedProjectValidationInputs : IPinnedProjectValidationInpu
         Directory.CreateDirectory(root);
         try
         {
-            CopyPinned(snapshot, Path.Combine(root, "project.bin"), fixture.ProjectSnapshotSha256!, cancellation);
+            CopyPinned(snapshot, Path.Combine(root, "model.echo"), fixture.ProjectSnapshotSha256!, cancellation);
             // Load only the copy. Reading the original through a project store
             // would allow an unpinned import journal to alter the selected inputs.
             var store = stores.Open(root);

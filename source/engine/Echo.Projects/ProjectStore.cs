@@ -22,13 +22,14 @@ public sealed class ProjectStore : IProjectStore
     private readonly BinaryJournalReader<ProjectImportRecord> importReader;
     private readonly RunProgressCodec progressSnapshots = new();
 
-    public ProjectStore(string root,
+    public ProjectStore(ProjectLocation location,
         IFileOperations fileOperations,
         IJsonCodec jsonCodec,
         IMetadataReader metadataReader,
         IRasterImageService rasterImageService)
     {
-        Root = Path.GetFullPath(root);
+        Root = location.Root;
+        ProjectFile = location.ProjectFile;
         importReader = new BinaryJournalReader<ProjectImportRecord>(imports);
         this.fileOperations = fileOperations;
         this.jsonCodec = jsonCodec;
@@ -41,11 +42,16 @@ public sealed class ProjectStore : IProjectStore
         get;
     }
 
+    public string ProjectFile
+    {
+        get;
+    }
+
     public string PathFor(string relative) => Path.Combine(Root, relative);
 
     public ProjectData Load()
     {
-        if (!File.Exists(PathFor("project.bin")))
+        if (!File.Exists(ProjectFile))
         {
             if (File.Exists(PathFor("project.json")))
             {
@@ -56,7 +62,7 @@ public sealed class ProjectStore : IProjectStore
         }
 
         using var journal = importReader.OpenRead(PathFor(ImportJournalFile));
-        var data = snapshots.Read(PathFor("project.bin"));
+        var data = snapshots.Read(ProjectFile);
         if (data.SchemaVersion != 1)
         {
             throw new EchoException("Unsupported project schema.");
@@ -107,7 +113,9 @@ public sealed class ProjectStore : IProjectStore
     {
         Directory.CreateDirectory(Root);
         using var gate = Lock("edit");
-        if (File.Exists(PathFor("project.bin")) || File.Exists(PathFor("project.json")))
+        var existingSnapshot = File.Exists(PathFor("project.bin")) || File.Exists(PathFor("project.json"));
+        var existingProjectFile = Directory.EnumerateFiles(Root).Any(file => file.EndsWith(".echo", StringComparison.OrdinalIgnoreCase));
+        if (existingSnapshot || existingProjectFile)
         {
             throw new EchoException("Project already exists.");
         }
@@ -125,8 +133,8 @@ public sealed class ProjectStore : IProjectStore
             Directory.CreateDirectory(PathFor(folder));
         }
 
-        var project = new ProjectData { Name = name ?? Path.GetFileName(Root) };
-        fileOperations.AtomicWrite(PathFor("project.bin"), stream => snapshots.Write(stream, project));
+        var project = new ProjectData { Name = name ?? Path.GetFileNameWithoutExtension(ProjectFile) };
+        fileOperations.AtomicWrite(ProjectFile, stream => snapshots.Write(stream, project));
     }
 
     public FileStream Lock(string name)
@@ -273,7 +281,7 @@ public sealed class ProjectStore : IProjectStore
     private void SaveProject(ProjectData data)
     {
         fileOperations.AtomicWrite(PathFor($"revisions/{data.Revision:D6}.bin"), stream => snapshots.Write(stream, data));
-        fileOperations.AtomicWrite(PathFor("project.bin"), stream => snapshots.Write(stream, data));
+        fileOperations.AtomicWrite(ProjectFile, stream => snapshots.Write(stream, data));
         File.Delete(PathFor(ImportJournalFile));
     }
 

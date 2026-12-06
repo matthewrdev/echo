@@ -15,7 +15,9 @@ enum FileDialogFeature: String {
         switch self {
         case .importPhotos, .droneImportDestination:
             return selection
-        case .newProject, .openProject, .meshExport, .imageExport, .pointCloudExport, .geographicExport,
+        case .newProject:
+            return selection.deletingLastPathComponent().deletingLastPathComponent()
+        case .openProject, .meshExport, .imageExport, .pointCloudExport, .geographicExport,
             .performanceTraceExport:
             return selection.deletingLastPathComponent()
         }

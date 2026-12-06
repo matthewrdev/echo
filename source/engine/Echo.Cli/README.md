@@ -63,7 +63,7 @@ In the macOS app choose **File → Build Terrain from Input…**, or run the com
   "terrainTextureSize": 8192,
   "maxSeamErrorMetres": 5,
   "walls": [
-    { "project": "wall.echo", "run": "SAVED_RUN_ID", "heightOffsetMetres": 22.1 }
+    { "project": "wall/wall.echo", "run": "SAVED_RUN_ID", "heightOffsetMetres": 22.1 }
   ]
 }
 ```

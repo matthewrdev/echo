@@ -82,7 +82,7 @@ public sealed class HumanOutputTests
             {
                 Console.SetOut(stdout);
                 Console.SetError(stderr);
-                var store = stores.Open(Path.Combine(scratch.FullName, "test.echo"));
+                var store = stores.Open(Path.Combine(scratch.FullName, "test"));
                 store.Init("Human output test");
                 var result = application.Run(["--project", store.Root, "run", "start", "--target", "features"]);
                 var readableFailure = result == 3 && stderr.ToString().Contains("Error: ", StringComparison.Ordinal)

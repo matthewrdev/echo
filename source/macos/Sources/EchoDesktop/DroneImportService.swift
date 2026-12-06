@@ -23,7 +23,7 @@ struct DroneImportService {
         progress: @escaping @Sendable (String) -> Void
     ) async throws -> DroneImportProject {
         let name = group.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let target = destination.appendingPathComponent(name + ".echo", isDirectory: true)
+        let target = try NewProjectRequest().destination(name: name, directory: destination).deletingLastPathComponent()
         let sourcePath = source.volume.resolvingSymlinksInPath().path
         let destinationPath = destination.resolvingSymlinksInPath().path
         guard destinationPath != sourcePath, !destinationPath.hasPrefix(sourcePath + "/") else {
@@ -39,7 +39,7 @@ struct DroneImportService {
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
         defer { try? fileManager.removeItem(at: staging) }
 
-        let project = staging.appendingPathComponent("project.echo", isDirectory: true)
+        let project = staging.appendingPathComponent(target.lastPathComponent, isDirectory: true)
         let manifest = staging.appendingPathComponent("photos.json")
         try JSONEncoder().encode(grouping.entries(for: photos)).write(to: manifest)
         _ = try await cli.execute(["project", "init", project.path, "--name", name], progress: { _ in })

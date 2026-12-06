@@ -15,19 +15,17 @@ public sealed class RunRecoveryTests
 {
     private readonly IRunStateRecovery recovery;
     private readonly IProjectStoreFactory stores;
-    private readonly IFileOperations files;
     private readonly ICommandApplication application;
     private readonly IRunContextFactory contexts;
     private readonly IDepthExecutionPlanner depthPlanner;
     private readonly IProcessingResourcePlanner resourcePlanner;
 
     public RunRecoveryTests(IRunStateRecovery recovery, IProjectStoreFactory stores,
-        IFileOperations files, ICommandApplication application, IRunContextFactory contexts, IDepthExecutionPlanner depthPlanner,
+        ICommandApplication application, IRunContextFactory contexts, IDepthExecutionPlanner depthPlanner,
         IProcessingResourcePlanner resourcePlanner)
     {
         this.recovery = recovery;
         this.stores = stores;
-        this.files = files;
         this.application = application;
         this.contexts = contexts;
         this.depthPlanner = depthPlanner;

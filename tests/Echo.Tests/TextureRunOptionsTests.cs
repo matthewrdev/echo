@@ -128,7 +128,7 @@ public sealed class TextureRunOptionsTests
                 project.Settings.FusionIslandMode = IslandTrimMode.Off;
                 project.Settings.MeshIslandMode = IslandTrimMode.Small;
             });
-            var before = File.ReadAllBytes(store.PathFor("project.bin"));
+            var before = File.ReadAllBytes(store.ProjectFile);
             Check(application.Run(["--project", directory, "run", "start", "--target", "features", "--colour-tuning", "off", "--edge-softening", "off"]) == 0,
                 "CLI starts a run with both operations disabled");
             var disabled = store.GetRun();
@@ -137,7 +137,7 @@ public sealed class TextureRunOptionsTests
                 "New runs preserve the project cleanup choices");
             Check(disabled.Snapshot.Settings.TextureColourEnhancement == 0 && disabled.Snapshot.Settings.TextureSeamBlendPixels == 0,
                 "The saved run records both overrides");
-            Check(before.SequenceEqual(File.ReadAllBytes(store.PathFor("project.bin"))), "Per-run options do not edit the project");
+            Check(before.SequenceEqual(File.ReadAllBytes(store.ProjectFile)), "Per-run options do not edit the project");
             var saved = File.ReadAllBytes(store.PathFor($"runs/{disabled.Id}/run.json"));
             Check(application.Run(["--project", directory, "run", "resume", disabled.Id, "--colour-tuning", "on"]) == 2,
                 "Resume refuses to change frozen inputs");

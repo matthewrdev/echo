@@ -73,13 +73,13 @@ public sealed class ProjectInspectionTests
                     File.WriteAllText(scene, contents);
                 }
 
-                var projectBefore = File.ReadAllBytes(store.PathFor("project.bin"));
+                var projectBefore = File.ReadAllBytes(store.ProjectFile);
                 var runBefore = File.ReadAllBytes(store.PathFor($"runs/{store.GetRun().Id}/run.json"));
                 var result = inspector.Inspect(store, summary: true);
                 Check(result.Project.Id == store.Load().Id && result.Run?.Id == store.GetRun().Id, "Project and run remain available");
                 Check(result.Reconstruction == null && result.Cloud?.RetainedSamples == 17, "Only the unreadable artifact is omitted");
                 Check(result.Warnings.Count == 1 && result.Warnings[0].Contains("alignment", StringComparison.Ordinal), "Artifact failure is visible");
-                Check(projectBefore.SequenceEqual(File.ReadAllBytes(store.PathFor("project.bin"))), "Project is not rewritten");
+                Check(projectBefore.SequenceEqual(File.ReadAllBytes(store.ProjectFile)), "Project is not rewritten");
                 Check(runBefore.SequenceEqual(File.ReadAllBytes(store.PathFor($"runs/{store.GetRun().Id}/run.json"))), "Saved run is not rewritten");
                 Reject(() => inspector.Inspect(store));
             }

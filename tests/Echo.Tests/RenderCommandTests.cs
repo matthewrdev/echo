@@ -12,16 +12,14 @@ public sealed class RenderCommandTests
 {
     private readonly IArgumentParser parser;
     private readonly IProjectStoreFactory stores;
-    private readonly IFileOperations files;
     private readonly ICommandOutput output;
     private readonly IModelRenderer native;
 
-    public RenderCommandTests(IArgumentParser parser, IProjectStoreFactory stores, IFileOperations files,
+    public RenderCommandTests(IArgumentParser parser, IProjectStoreFactory stores,
         ICommandOutput output, IModelRenderer native)
     {
         this.parser = parser;
         this.stores = stores;
-        this.files = files;
         this.output = output;
         this.native = native;
     }
@@ -40,7 +38,7 @@ public sealed class RenderCommandTests
                 Status = "completed",
                 Artifacts = new Dictionary<string, string> { ["export"] = "artifacts/export/saved" }
             });
-            var projectBefore = File.ReadAllBytes(store.PathFor("project.bin"));
+            var projectBefore = File.ReadAllBytes(store.ProjectFile);
             var recording = new RecordingModelRenderer();
             var command = new RenderCommand(stores, recording, output);
             var destination = store.PathFor("previews/rendered model.png");
@@ -48,7 +46,7 @@ public sealed class RenderCommandTests
                 "--view", "oblique", "--mode", "normals", "--width", "1920", "--height", "1080"]);
             Check(command.Execute(arguments) == 0, "Render command succeeds");
             Check(recording.Request == new ModelRenderRequest(model, destination, 1920, 1080, "oblique", "normals"), "Selected model and camera forwarded");
-            Check(File.ReadAllBytes(store.PathFor("project.bin")).SequenceEqual(projectBefore), "Project unchanged");
+            Check(File.ReadAllBytes(store.ProjectFile).SequenceEqual(projectBefore), "Project unchanged");
             Check(File.ReadAllText(model) == "saved model", "Model unchanged");
         }));
 

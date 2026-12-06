@@ -10,7 +10,9 @@ struct WorkspacePollFiles: Equatable {
 
     static func read(root path: String, selectedRun: String?, activeRun: String?) -> Self? {
         let root = URL(fileURLWithPath: path, isDirectory: true)
-        guard let project = WorkspaceFileStamp(file: root.appendingPathComponent("project.bin")) else { return nil }
+        guard let manifest = ProjectFileLocation.manifest(in: root),
+            let project = WorkspaceFileStamp(file: manifest)
+        else { return nil }
         let runsFolder = root.appendingPathComponent("runs", isDirectory: true)
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: runsFolder.path)) ?? []
         var runs: [String: WorkspaceFileStamp] = [:]

@@ -63,7 +63,7 @@ public sealed class ReconstructionValidationTests
                 "depthPlanes", "depthRefinementSamples", "depthNeighbours", "depthRangeAutomatic",
                 "subjectDistanceMode", "cloudNeighbours", "cloudMinimumSupport", "cloudDepthTolerance",
                 "cloudReprojectionTolerancePixels", "cloudMinimumParallaxDegrees", "fusionIslandMode",
-                "faceLimit", "meshCompleteSurface", "meshCloseHull", "meshIslandMode", "textureSize"];
+                "faceLimit", "meshCompleteSurface", "meshIslandMode", "textureSize"];
             using var defaults = JsonDocument.Parse(json.Encode(new Settings()));
             foreach (var name in new[] { "can-lolo", "northern-buttress", "je-taime" })
             {
@@ -216,7 +216,7 @@ public sealed class ReconstructionValidationTests
             });
             files.AtomicBytes(source.PathFor("artifacts/mesh/stale/sentinel"), [1]);
             files.AtomicBytes(source.PathFor("runs/stale/sentinel"), [2]);
-            var snapshotHash = files.HashFile(source.PathFor("project.bin"));
+            var snapshotHash = files.HashFile(source.ProjectFile);
             var fixture = new ReconstructionCase
             {
                 Name = "pinned-test",
@@ -246,7 +246,7 @@ public sealed class ReconstructionValidationTests
                 Check(files.HashFile(prepared.PathFor(photo.Preview)) == files.HashFile(source.PathFor(photo.Preview)), "The matching preview is retained");
             }
 
-            Check(files.HashFile(source.PathFor("project.bin")) == snapshotHash,
+            Check(files.HashFile(source.ProjectFile) == snapshotHash,
                 "Preparing validation leaves the source snapshot unchanged");
             Expect<IOException>(() => inputs.Prepare(fixture, root, destination, default));
             fixture.ProjectSnapshotSha256 = new string('0', 64);
@@ -258,8 +258,8 @@ public sealed class ReconstructionValidationTests
             File.WriteAllBytes(source.PathFor(photos[0].Source), [99]);
             var corrupted = Path.Combine(root, "corrupted");
             Expect<InvalidDataException>(() => inputs.Prepare(fixture, root, corrupted, default));
-            Check(!Directory.Exists(Path.Combine(corrupted, "model.echo")), "A rejected preparation removes its incomplete destination only");
-            Check(files.HashFile(source.PathFor("project.bin")) == snapshotHash, "Rejected input preparation never edits the source snapshot");
+            Check(!Directory.Exists(Path.Combine(corrupted, "model")), "A rejected preparation removes its incomplete destination only");
+            Check(files.HashFile(source.ProjectFile) == snapshotHash, "Rejected input preparation never edits the source snapshot");
             Expect<OperationCanceledException>(() => inputs.Prepare(fixture, root, Path.Combine(root, "cancelled"), new CancellationToken(true)));
         }
         finally
