@@ -8,5 +8,6 @@ public interface IPerformanceTrace
     PerformanceBatchRecorder? CreateBatchRecorder(string name, PerformanceBackend backend);
     PerformanceTraceScope? Begin(string name, PerformanceSpanKind kind, PerformanceBackend backend = PerformanceBackend.Cpu, string? stage = null);
     void Operation(OperationProgress progress, PerformanceBackend? backend = null);
+    void EndOperation();
     void Measurement(string name, double value, string unit = "items");
 }

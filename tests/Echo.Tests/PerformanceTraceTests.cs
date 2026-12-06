@@ -32,6 +32,28 @@ public sealed class PerformanceTraceTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Ending input loading keeps later checkpoints outside its timing and allocation scope", () =>
+        {
+            using var session = trace.BeginRun("scope-test", "texture");
+            using (trace.Begin("texture", PerformanceSpanKind.Stage, stage: "texture"))
+            {
+                trace.Operation(new OperationProgress("Load inputs", "Loading scene"));
+                trace.EndOperation();
+                trace.EndOperation();
+                using (trace.Begin("texture-layout", PerformanceSpanKind.Checkpoint))
+                {
+                    trace.Operation(new OperationProgress("UV charts", "Building charts"));
+                }
+            }
+
+            var document = session.CaptureCheckpoint().Document;
+            var stage = document.Spans.Single(span => span.Kind == PerformanceSpanKind.Stage);
+            var loading = document.Spans.Single(span => span.Name == "Load inputs");
+            var layout = document.Spans.Single(span => span.Name == "texture-layout");
+            Check(layout.ParentId == stage.Id, "UV layout must not be nested inside input loading");
+            Check(loading.StartMilliseconds + loading.DurationMilliseconds <= layout.StartMilliseconds,
+                "Input loading ends before layout starts");
+        });
         tests.Run("Summary batch tracing preserves concurrent totals, units and partial flushes", () =>
         {
             using var session = trace.BeginRun("summary", "depth", PerformanceTraceMode.Summary);

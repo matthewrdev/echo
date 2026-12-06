@@ -1,5 +1,5 @@
 enum PerformanceTracePage: String, CaseIterable {
-    case overview = "What happened"
+    case overview = "Stage timeline"
     case timings = "Detailed timings"
     case diagnostics = "Diagnostics"
 }

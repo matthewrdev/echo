@@ -114,7 +114,6 @@ public sealed class MeshStage : IPipelineStage
         var meshPath = context.Build("mesh", GpsCropFingerprint.Apply(meshInputs, project.Settings.GpsPolygons), dir =>
         {
             var progress = new MeshProgress(project.Settings, update => context.ReportOperation(Name, update));
-            progress.Begin(MeshPhase.LoadInputs);
             var prepared = context.Build(tiled ? "mesh-prepared" : "mesh",
                 GpsCropFingerprint.Apply(tiled ? preparedInputs : originalInputs, project.Settings.GpsPolygons),
                 folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface11-supported-model",
@@ -209,7 +208,7 @@ public sealed class MeshStage : IPipelineStage
             var reconstructed = completionBuffers.Replace(work => surfaceReconstructor.Reconstruct(observed, scene, volume.VoxelSize, cancellation,
                 message => context.ReportProgress(Name, message), context.Memory, work));
             reconstructed = completionBuffers.Replace(work => SurfaceExclusionFilter.Filter(reconstructed, depthContext.Crop, cancellation, work));
-            context.ReportProgress(Name, "Restoring observed detail on the completed surface…");
+            progress.Report(new OperationProgress("Restore observed detail", "Restoring observed detail on the completed surface…"));
             reconstructed = completionBuffers.Replace(work => detailRefitter.Refit(reconstructed, observed, volume.VoxelSize * 6.5, cancellation, work));
             context.ReportProgress(Name, "Adapting the completed surface to its geometric detail…");
             reconstructed = completionBuffers.Replace(work => edgeCollapse.Reduce(reconstructed, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
@@ -221,7 +220,9 @@ public sealed class MeshStage : IPipelineStage
             });
             if (project.Settings.MeshCloseHull)
             {
+                progress.Report(new OperationProgress("Save measurement hull", "Measuring and saving the separate measurement hull…"));
                 SaveMeasurementHull(context, dir, reconstructed, preparedWork);
+                context.Trace.EndOperation();
             }
 
             // A measurement shell may extend behind and below the scan. Retain it

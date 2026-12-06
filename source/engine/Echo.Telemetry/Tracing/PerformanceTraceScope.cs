@@ -77,6 +77,15 @@ public sealed class PerformanceTraceScope : IDisposable
         }
     }
 
+    internal void EndOperation()
+    {
+        lock (session.Gate)
+        {
+            operation?.Complete();
+            operation = null;
+        }
+    }
+
     public void Dispose()
     {
         if (disposed)

@@ -55,7 +55,7 @@ public sealed class AlignmentStage : IPipelineStage
     {
         var progress = new AlignmentProgress(context.Run.Snapshot.Settings.GuidedAlignmentPass,
             update => context.ReportOperation(Name, update));
-        progress.Begin(AlignmentPhase.LoadMatches, "Loading verified image correspondences…");
+        progress.Report(new OperationProgress("Load match index", "Loading verified image correspondence index…"));
         var previewPublisher = context.Headless ? null : new RunPreviewPublisher(context, fileOperations, RunPreviewStage.Alignment);
         bool WantsPreview() => previewPublisher?.IsDue == true;
         void Preview(ReconstructionScene scene)
@@ -76,6 +76,7 @@ public sealed class AlignmentStage : IPipelineStage
 
         List<ImagePair> LoadPairs() => loadedPairs ??= Enumerable.Range(0, pairUnits.Count).Select(LoadPair).ToList();
 
+        context.Trace.EndOperation();
         var initial = context.Build("alignment-initial", new Dictionary<string, object?>
         {
             ["algorithmVersion"] = 14,
@@ -88,8 +89,10 @@ public sealed class AlignmentStage : IPipelineStage
             ["hints"] = project.Hints
         }, directory =>
         {
+            progress.Begin(AlignmentPhase.LoadMatches, "Loading verified image correspondences…");
+            var pairs = LoadPairs();
             progress.Begin(AlignmentPhase.InitialSolve, "Initial alignment: verifying image geometry and refining camera poses.");
-            var scene = reconstructor.Align(project, LoadPairs(), context.Cancellation, context.Headless ? null : Preview, progress.Report, WantsPreview);
+            var scene = reconstructor.Align(project, pairs, context.Cancellation, context.Headless ? null : Preview, progress.Report, WantsPreview);
             progress.Begin(AlignmentPhase.SaveInitial, "Saving initial cameras and sparse points…");
             fileOperations.AtomicData(Path.Combine(directory, "scene.json"), scene);
             WriteSparsePoints(directory, scene);
