@@ -49,4 +49,21 @@ final class PhotoLocationTests: XCTestCase {
         try original.write(to: url)
         XCTAssertNil(PhotoLocation.read(url))
     }
+
+    func testDJIMetadataAndTiltFromRealCaptureWhenAvailable() throws {
+        guard let root = ProcessInfo.processInfo.environment["ECHO_REFERENCE_ASSETS_ROOT"] else {
+            throw XCTSkip("Set ECHO_REFERENCE_ASSETS_ROOT to run the real DJI metadata check")
+        }
+        let url = URL(fileURLWithPath: root).appendingPathComponent(
+            "blue-lake/northern-buttress/photos/DJI_20241208132209_0154_D.JPG")
+        let location = try XCTUnwrap(PhotoLocation.read(url))
+        XCTAssertEqual(try XCTUnwrap(location.heading), 349.2, accuracy: 0.01)
+        XCTAssertNotNil(location.pitch)
+        XCTAssertNotNil(location.roll)
+        XCTAssertEqual(PhotoMapFrustum().corners(location: location, distance: 20).count, 4)
+        let entries = try ImageMetadataReader().read(url)
+        XCTAssertTrue(entries.contains { $0.key.contains("GimbalPitchDegree") })
+        XCTAssertTrue(entries.contains { $0.key.contains("FocalLength") })
+        XCTAssertTrue(entries.contains { $0.key.contains("GPS") })
+    }
 }

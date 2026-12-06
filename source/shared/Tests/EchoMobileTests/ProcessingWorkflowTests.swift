@@ -1,5 +1,4 @@
 import EchoMobile
-import ImageIO
 import XCTest
 
 final class ProcessingWorkflowTests: XCTestCase {
@@ -141,22 +140,5 @@ final class ProcessingWorkflowTests: XCTestCase {
         XCTAssertTrue(PhotoMapFrustum().corners(location: east, distance: 20).allSatisfy { $0.longitude > 0 })
         let unknown = PhotoLocation(latitude: 0, longitude: 0, accuracy: nil, heading: 90)
         XCTAssertTrue(PhotoMapFrustum().corners(location: unknown, distance: 20).isEmpty)
-    }
-
-    func testDJIMetadataAndTiltFromRealCaptureWhenAvailable() throws {
-        let path = "/Users/matthewrobbins/3d-assets/blue-lake/northern-buttress/photos/DJI_20241208132209_0154_D.JPG"
-        guard FileManager.default.fileExists(atPath: path) else {
-            throw XCTSkip("Optional real-data fixture is unavailable")
-        }
-        let url = URL(fileURLWithPath: path)
-        let location = try XCTUnwrap(PhotoLocation.read(url))
-        XCTAssertEqual(try XCTUnwrap(location.heading), 349.2, accuracy: 0.01)
-        XCTAssertNotNil(location.pitch)
-        XCTAssertNotNil(location.roll)
-        XCTAssertEqual(PhotoMapFrustum().corners(location: location, distance: 20).count, 4)
-        let entries = try ImageMetadataReader().read(url)
-        XCTAssertTrue(entries.contains { $0.key.contains("GimbalPitchDegree") })
-        XCTAssertTrue(entries.contains { $0.key.contains("FocalLength") })
-        XCTAssertTrue(entries.contains { $0.key.contains("GPS") })
     }
 }

@@ -14,19 +14,17 @@ public sealed class PerformanceTraceExportTests
     private readonly IPerformanceTraceStore traces;
     private readonly IPerformanceTraceExporter exporter;
     private readonly IProjectStoreFactory stores;
-    private readonly IFileOperations files;
     private readonly IJsonCodec json;
     private readonly IArgumentParser parser;
     private readonly ICommandOutput output;
 
     public PerformanceTraceExportTests(IPerformanceTrace trace, IPerformanceTraceStore traces, IPerformanceTraceExporter exporter,
-        IProjectStoreFactory stores, IFileOperations files, IJsonCodec json, IArgumentParser parser, ICommandOutput output)
+        IProjectStoreFactory stores, IJsonCodec json, IArgumentParser parser, ICommandOutput output)
     {
         this.trace = trace;
         this.traces = traces;
         this.exporter = exporter;
         this.stores = stores;
-        this.files = files;
         this.json = json;
         this.parser = parser;
         this.output = output;
