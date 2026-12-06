@@ -12,6 +12,16 @@ public static class ProjectCatalogValidation
         var artifacts = catalog.Artifacts ?? throw new EchoException("Artefacts must be an array.", 2);
         var geoPolygons = catalog.GeoPolygons ?? throw new EchoException("Geographic polygons must be an array.", 2);
         var terrainLayers = catalog.TerrainLayers ?? throw new EchoException("Terrain layers must be an array.", 2);
+        var demSources = catalog.DemSources ?? throw new EchoException("DEM sources must be an array.", 2);
+        ValidateNames(demSources.Select(item => item?.Id), demSources.Select(item => item?.Name));
+        foreach (var source in demSources)
+        {
+            if (string.IsNullOrWhiteSpace(source.Source) || string.IsNullOrWhiteSpace(source.VerticalDatum))
+            {
+                throw new EchoException("DEM sources need a raster path or ImageServer URL and a vertical datum (or unknown).", 2);
+            }
+        }
+
         ValidateNames(artifacts.Select(item => item?.Id), artifacts.Select(item => item?.Name));
         ValidateNames(geoPolygons.Select(item => item?.Id), geoPolygons.Select(item => item?.Name));
         ValidateNames(terrainLayers.Select(item => item?.Id), terrainLayers.Select(item => item?.Name));
@@ -37,6 +47,7 @@ public static class ProjectCatalogValidation
 
             ValidateSelection(artifact.GeoPolygonIds, polygonIds, "geographic polygon");
             ValidateSelection(artifact.ImageIds, imageIds, "image");
+            ValidateFilters(artifact.Filters, polygonIds, demSources.Select(source => source.Id).ToHashSet(StringComparer.Ordinal));
             artifact.Settings?.Validate();
             ValidateMetadata(artifact.Metadata);
         }
@@ -54,6 +65,59 @@ public static class ProjectCatalogValidation
         if (catalog.ActiveArtifactId != null && !artifacts.Any(item => item.Id == catalog.ActiveArtifactId))
         {
             throw new EchoException("Unknown active artefact.", 2);
+        }
+    }
+
+    private static void ValidateFilters(List<ProjectArtifactFilter> filters, IReadOnlySet<string> polygons, IReadOnlySet<string> dems)
+    {
+        if (filters == null)
+        {
+            throw new EchoException("Artefact filters must be an array.", 2);
+        }
+
+        ValidateNames(filters.Select(filter => filter?.Id), filters.Select(filter => filter?.Kind));
+        foreach (var filter in filters)
+        {
+            if (filter.Kind is not ("geographic" or "dem" or "imageSet"))
+            {
+                throw new EchoException("Unknown artefact filter kind: " + filter.Kind, 2);
+            }
+
+            var validRange = double.IsFinite(filter.RangeMetres) && filter.RangeMetres > 0 && filter.RangeMetres <= 20000;
+            var validClearance = double.IsFinite(filter.ClearanceMetres) && filter.ClearanceMetres >= 0;
+            var validOffset = !filter.CameraHeightOffsetMetres.HasValue || double.IsFinite(filter.CameraHeightOffsetMetres.Value);
+            if (!validRange || !validClearance || !validOffset)
+            {
+                throw new EchoException("Filters need a range in (0, 20000] metres, nonnegative clearance and a finite height offset.", 2);
+            }
+
+            if (filter.PolygonIds == null || filter.ImageSets == null)
+            {
+                throw new EchoException("Filter polygons and image sets must be arrays.", 2);
+            }
+
+            ValidateSelection(filter.PolygonIds, polygons, "filter polygon");
+            ValidateSelection(filter.ImageSets, null, "image set");
+            var needsPolygons = filter.Kind is "geographic" or "dem";
+            if (needsPolygons && filter.PolygonIds.Count == 0)
+            {
+                throw new EchoException("Geographic and DEM filters need at least one focal polygon.", 2);
+            }
+
+            if (filter.PolygonMode is not ("cameraLocation" or "frustumIntersection"))
+            {
+                throw new EchoException("Unknown geographic filter mode.", 2);
+            }
+
+            if (filter.Kind == "dem" && (filter.DemSourceId == null || !dems.Contains(filter.DemSourceId)))
+            {
+                throw new EchoException("DEM filter references an unknown DEM source.", 2);
+            }
+
+            if (filter.Kind == "imageSet" && filter.ImageSets.Count == 0)
+            {
+                throw new EchoException("Image-set filters need at least one set.", 2);
+            }
         }
     }
 

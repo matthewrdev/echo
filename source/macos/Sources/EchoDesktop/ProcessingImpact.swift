@@ -86,7 +86,39 @@ struct ProcessingImpact {
     }
 
     func firstChangedStage(from old: ProjectData, to new: ProjectData) -> PipelineStage? {
+        var old = old
+        var new = new
+        let oldArtifact = old.catalog?.artifacts.first { $0.id == (old.catalog?.activeArtifactId ?? "default") }
+        let newArtifact = new.catalog?.artifacts.first { $0.id == (new.catalog?.activeArtifactId ?? "default") }
+        // Compare original input enablement, before run-only visibility filtering.
+        if let ids = oldArtifact?.filterInputImageIds {
+            let selected = Set(ids)
+            for index in old.images.indices { old.images[index].enabled = selected.contains(old.images[index].id) }
+        }
+        if let ids = newArtifact?.filterInputImageIds {
+            let selected = Set(ids)
+            for index in new.images.indices { new.images[index].enabled = selected.contains(new.images[index].id) }
+        }
         var changes: [PipelineStage] = []
+        let filterEncoder = JSONEncoder()
+        filterEncoder.outputFormatting = .sortedKeys
+        let oldFilters = oldArtifact?.filters?.filter(\.enabled) ?? []
+        let newFilters = newArtifact?.filters?.filter(\.enabled) ?? []
+        if (try? filterEncoder.encode(oldFilters)) != (try? filterEncoder.encode(newFilters)) {
+            changes.append(.features)
+        }
+        if !oldFilters.isEmpty || !newFilters.isEmpty {
+            let changedAreas =
+                (try? filterEncoder.encode(old.catalog?.geoPolygons))
+                != (try? filterEncoder.encode(new.catalog?.geoPolygons))
+            let changedDems =
+                (try? filterEncoder.encode(old.catalog?.demSources ?? []))
+                != (try? filterEncoder.encode(new.catalog?.demSources ?? []))
+            if changedAreas || changedDems { changes.append(.features) }
+            let oldSets = old.images.map { $0.sets.sorted() }
+            let newSets = new.images.map { $0.sets.sorted() }
+            if oldSets != newSets { changes.append(.features) }
+        }
         for stage in PipelineStage.allCases {
             if old.stageRevisions?[stage.rawValue] != new.stageRevisions?[stage.rawValue] { changes.append(stage) }
         }

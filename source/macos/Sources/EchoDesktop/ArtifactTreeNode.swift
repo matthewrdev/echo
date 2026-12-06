@@ -68,7 +68,7 @@ struct ArtifactTreeNode<Summary: View>: View {
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.leading, 42).padding(.trailing, 10).padding(.bottom, 7)
+                .padding(.leading, 50).padding(.trailing, 10).padding(.bottom, 7)
                 .overlay(alignment: .leading) {
                     Rectangle().fill(.quaternary).frame(width: 1).padding(.leading, 32).padding(.bottom, 5)
                 }
@@ -98,7 +98,7 @@ struct ArtifactTreeNode<Summary: View>: View {
                     }
                 }
                 .help(activityHelp)
-                .padding(.leading, 42).padding(.trailing, 10).padding(.bottom, 9)
+                .padding(.leading, 50).padding(.trailing, 10).padding(.bottom, 9)
             }
         }
     }

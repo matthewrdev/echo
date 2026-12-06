@@ -12,10 +12,11 @@ struct ProjectArtifactsView: View {
                 Button {
                     expanded.toggle()
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 0) {
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 12)
-                        Label("Artefacts", systemImage: "shippingbox")
+                            .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                            .frame(width: 24, height: 32)
+                        Label("Artefacts", systemImage: "shippingbox").labelStyle(WorkspaceTreeLabelStyle())
                             .font(.subheadline.weight(.semibold))
                     }.contentShape(Rectangle())
                 }

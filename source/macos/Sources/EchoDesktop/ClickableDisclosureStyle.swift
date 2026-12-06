@@ -6,11 +6,11 @@ struct ClickableDisclosureStyle: DisclosureGroupStyle {
             Button {
                 configuration.isExpanded.toggle()
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 0) {
                     Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        .frame(width: 12)
-                    configuration.label
+                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                        .frame(width: 24, height: 32)
+                    configuration.label.labelStyle(WorkspaceTreeLabelStyle())
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())

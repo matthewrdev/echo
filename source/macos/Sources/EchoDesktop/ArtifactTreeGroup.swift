@@ -23,20 +23,18 @@ struct ArtifactTreeGroup<Content: View>: View {
                         select()
                     }
                 } label: {
-                    HStack(spacing: 7) {
-                        Image(
-                            systemName: group.isExpandable
-                                ? (expanded ? "chevron.down" : "chevron.right") : group.symbol
-                        )
-                        .font(.system(size: group.isExpandable ? 9 : 13, weight: .semibold))
-                        .frame(width: 18)
-                        .foregroundStyle(selected ? Color.accentColor : .secondary)
-                        Text(group.title).font(.subheadline.weight(.semibold))
+                    HStack(spacing: 0) {
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                            .frame(width: 24).opacity(group.isExpandable ? 1 : 0)
+                            .foregroundStyle(.secondary)
+                        Label(group.title, systemImage: group.symbol)
+                            .labelStyle(WorkspaceTreeLabelStyle()).font(.subheadline.weight(.semibold))
                         Spacer(minLength: 0)
                         ArtifactStatusIcon(symbol: statusSymbol, color: statusColor, isProcessing: activity != nil)
                             .help(status)
                     }
-                    .padding(.vertical, 8).padding(.leading, 7).contentShape(Rectangle())
+                    .frame(height: 32).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(
@@ -58,12 +56,12 @@ struct ArtifactTreeGroup<Content: View>: View {
 
             Text(status).font(.caption).foregroundStyle(statusColor)
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 32).padding(.trailing, 8).padding(.bottom, 4)
+                .padding(.leading, 50).padding(.trailing, 8).padding(.bottom, 4)
             if let activity, !expanded || !group.isExpandable {
                 ProgressView(value: activity.fractionCompleted)
                     .progressViewStyle(.linear).controlSize(.small)
                     .accessibilityLabel("\(group.title) progress")
-                    .padding(.leading, 32).padding(.trailing, 8).padding(.bottom, 5)
+                    .padding(.leading, 50).padding(.trailing, 8).padding(.bottom, 5)
             }
             if group.isExpandable && expanded {
                 VStack(alignment: .leading, spacing: 2, content: content)

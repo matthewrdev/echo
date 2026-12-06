@@ -24,12 +24,17 @@ public sealed class SetsCommand : ICliCommand
         new("sets assign",
             "--project PATH sets assign IMAGE_ID --set NAME",
             "Assign a photo to an image set."),
+        new("sets rename",
+            "--project PATH sets rename OLD_NAME --name NEW_NAME",
+            "Rename an image set and preserve its photo membership and artefact filters."),
+        new("sets remove",
+            "--project PATH sets remove NAME",
+            "Remove an image set, keeping photos and saved runs. Filters retain the name and no longer match that set."),
     ];
 
     public int Execute(Arguments args)
     {
         var action = args.Word(1, "");
-        var ndjson = args.IsNdjson;
         var store = storeFactory.Open(args.Get("project", null) ?? throw new EchoException("--project PATH is required.", 2));
         store.Load();
         switch (action)
@@ -52,9 +57,68 @@ public sealed class SetsCommand : ICliCommand
                     }
                 }));
                 return 0;
+            case "rename":
+                Rename(store, args.RequiredWord(2), args.Get("name", null) ?? throw new EchoException("--name is required.", 2));
+                return 0;
+            case "remove":
+                Remove(store, args.RequiredWord(2));
+                return 0;
             default:
                 throw new EchoException("Unknown sets action. Use --help.", 2);
         }
+    }
+
+    private void Rename(IProjectStore store, string oldName, string newName)
+    {
+        newName = newName.Trim();
+        var invalidName = string.IsNullOrWhiteSpace(newName) || newName.Any(char.IsControl)
+            || newName is "All sets" or "Ungrouped";
+        if (invalidName)
+        {
+            throw new EchoException("Enter a set name other than All sets or Ungrouped, without control characters.", 2);
+        }
+
+        using var lease = store.Lock("run");
+        WriteReceipt(store.Edit(project =>
+        {
+            if (!project.Images.Any(photo => photo.Sets.Contains(oldName)))
+            {
+                throw new EchoException($"Unknown image set: {oldName}", 2);
+            }
+
+            if (newName != oldName && project.Images.Any(photo => photo.Sets.Contains(newName)))
+            {
+                throw new EchoException($"An image set named '{newName}' already exists. Choose a different name.", 2);
+            }
+
+            foreach (var photo in project.Images)
+            {
+                photo.Sets = photo.Sets.Select(name => name == oldName ? newName : name).ToList();
+            }
+
+            foreach (var filter in project.Catalog.Artifacts.SelectMany(artifact => artifact.Filters))
+            {
+                filter.ImageSets = filter.ImageSets.Select(name => name == oldName ? newName : name)
+                    .Distinct(StringComparer.Ordinal).ToList();
+            }
+        }));
+    }
+
+    private void Remove(IProjectStore store, string name)
+    {
+        using var lease = store.Lock("run");
+        WriteReceipt(store.Edit(project =>
+        {
+            if (!project.Images.Any(photo => photo.Sets.Contains(name)))
+            {
+                throw new EchoException($"Unknown image set: {name}", 2);
+            }
+
+            foreach (var photo in project.Images)
+            {
+                photo.Sets.RemoveAll(set => set == name);
+            }
+        }));
     }
 
     private Photo FindImage(ProjectData project, string id)

@@ -4,6 +4,10 @@ struct ProjectAssetsView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @State private var polygonsExpanded = true
     @State private var editing = false
+    @State private var terrainExpanded = true
+    @State private var demExpanded = true
+    @State private var editingTerrain = false
+    @State private var editingDem: ProjectDemSource?
 
     private var photos: [Photo] { workspace.inspection?.project.images ?? [] }
 
@@ -43,12 +47,49 @@ struct ProjectAssetsView: View {
                     }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .font(.caption).padding(.leading, 24).padding(.bottom, 6)
                 .disabled(workspace.inspection == nil || !workspace.canEdit)
             } label: {
                 Label("Geographic polygons", systemImage: "map")
                     .font(.subheadline.weight(.semibold))
             }
+            DisclosureGroup(isExpanded: $terrainExpanded) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(workspace.projectCatalog.terrainLayers) { layer in
+                        Button(layer.name, systemImage: "mountain.2") { editingTerrain = true }.buttonStyle(.plain)
+                    }
+                    Button("Add / manage terrain…", systemImage: "plus") { editingTerrain = true }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .font(.caption).padding(.leading, 24).padding(.bottom, 6)
+                    .disabled(workspace.inspection == nil || !workspace.canEdit)
+            } label: {
+                Label("Terrain", systemImage: "mountain.2").font(.subheadline.weight(.semibold))
+            }
+            DisclosureGroup(isExpanded: $demExpanded) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(workspace.projectCatalog.demSources ?? []) { source in
+                        Button(source.name, systemImage: "square.3.layers.3d") { editingDem = source }.buttonStyle(
+                            .plain)
+                    }
+                    Button("Add DEM source…", systemImage: "plus") { editingDem = ProjectDemSource() }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .font(.caption).padding(.leading, 24).padding(.bottom, 6)
+                    .disabled(workspace.inspection == nil || !workspace.canEdit)
+            } label: {
+                Label("DEM", systemImage: "square.3.layers.3d").font(.subheadline.weight(.semibold))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .disclosureGroupStyle(ClickableDisclosureStyle())
+        .labelStyle(WorkspaceTreeLabelStyle())
+        .sheet(isPresented: $editingTerrain) {
+            ProjectCatalogEditor(workspace: workspace, initialTab: "terrain")
+        }
+        .sheet(item: $editingDem) { source in
+            ProjectDemSourceEditor(workspace: workspace, source: source)
         }
         .sheet(isPresented: $editing) {
             ProjectCatalogEditor(workspace: workspace, initialTab: "polygons")

@@ -5,6 +5,9 @@ struct ImagesView: View {
     @State private var collapsed: Set<String> = []
     @State private var gridColumnCount = 1
     @State private var selectedTile: PhotoTileIdentifier?
+    @State private var renamingSet: PhotoGroup?
+    @State private var removingSet: PhotoGroup?
+    @State private var confirmingRemoval = false
     @FocusState private var gridFocused: Bool
     @AppStorage("images.tileWidth") private var tileWidth = 190.0
 
@@ -24,6 +27,34 @@ struct ImagesView: View {
             }
         }
         .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .sheet(item: $renamingSet) { group in
+            RenamePhotoSetView(name: group.name, workspace: workspace) { newName in
+                if collapsed.remove(group.name) != nil { collapsed.insert(newName) }
+                if let selectedTile, selectedTile.group == group.name {
+                    self.selectedTile = PhotoTileIdentifier(group: newName, photoID: selectedTile.photoID)
+                }
+            }
+        }
+        .alert("Remove image set ‘\(removingSet?.name ?? "")’?", isPresented: $confirmingRemoval) {
+            Button("Cancel", role: .cancel) { removingSet = nil }
+            Button("Remove set", role: .destructive) {
+                guard let group = removingSet else { return }
+                removingSet = nil
+                Task {
+                    do {
+                        try await workspace.removePhotoSet(group.name)
+                        collapsed.remove(group.name)
+                        selectedTile = nil
+                    } catch {
+                        workspace.errorMessage = error.localizedDescription
+                    }
+                }
+            }
+        } message: {
+            Text(
+                "All photos stay in the project and on disk. Photos without another set move to Ungrouped. Filters using this set will no longer match its photos. Saved runs are kept."
+            )
+        }
     }
 
     private var tiles: some View {
@@ -100,6 +131,16 @@ struct ImagesView: View {
                         } label: {
                             Text("\(group.name) · \(group.photos.count.formatted())")
                                 .font(.subheadline.weight(.semibold))
+                                .contextMenu {
+                                    if group.photos.contains(where: { $0.sets.contains(group.name) }) {
+                                        Button("Rename set…", systemImage: "pencil") { renamingSet = group }
+                                            .disabled(!workspace.canEdit)
+                                        Button("Remove set…", role: .destructive) {
+                                            removingSet = group
+                                            confirmingRemoval = true
+                                        }.disabled(!workspace.canEdit)
+                                    }
+                                }
                         }
                     }
                 }.padding(2)

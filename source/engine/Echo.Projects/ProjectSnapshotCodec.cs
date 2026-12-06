@@ -132,6 +132,7 @@ public sealed class ProjectSnapshotCodec
         var hasJointSolve = project.Settings.TextureJointSolve
             || project.Catalog.Artifacts.Any(artifact => artifact.Settings?.TextureJointSolve == true);
         var hasSelections = project.Catalog.Artifacts[0].ImageIds != null || project.Catalog.Artifacts[0].GeoPolygonIds != null;
+        hasSelections |= project.Catalog.Artifacts[0].Filters.Count > 0 || project.Catalog.DemSources.Count > 0;
         var hasCatalog = hasJointSolve || hasSelections || project.Catalog.ActiveArtifactId != null || project.Catalog.GeoPolygons.Count > 0
             || project.Catalog.TerrainLayers.Count > 0 || project.Catalog.Artifacts.Count != 1
             || project.Catalog.Artifacts[0].Name != "Default" || project.Catalog.Artifacts[0].Settings != null

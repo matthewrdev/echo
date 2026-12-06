@@ -20,5 +20,10 @@ public sealed class ProjectArtifact
     {
         get; set;
     }
+    public List<string>? FilterInputImageIds
+    {
+        get; set;
+    }
+    public List<ProjectArtifactFilter> Filters { get; set; } = [];
     public Dictionary<string, string> Metadata { get; set; } = [];
 }

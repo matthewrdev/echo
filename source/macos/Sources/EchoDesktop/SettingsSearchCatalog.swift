@@ -14,7 +14,7 @@ struct SettingsSearchCatalog {
                 actionID: "trimmingFrustum", section: .images, title: "Frustum likeness",
                 concepts: "camera field view footprint coverage likeness"),
             SettingsSearchItem(
-                actionID: "trimSimilarPhotos", section: .images, title: "Trim similar photos",
+                actionID: "trimSimilarPhotos", section: .images, title: "Trim matching images",
                 concepts:
                     "image photo deduplicate deduplication duplicates similar trim discard sharpest restore selection"),
             SettingsSearchItem(

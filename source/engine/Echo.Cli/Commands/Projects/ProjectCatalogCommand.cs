@@ -23,10 +23,10 @@ public sealed class ProjectCatalogCommand : ICliCommand
     [
         new("project-catalog list",
             "--project PATH project-catalog list",
-            "List named artefacts, geographic polygons and terrain layers. All artefacts share the project's top-level images and image sets."),
+            "List named artefacts, geographic polygons, terrain layers and DEM sources. All artefacts share the project's top-level images and image sets."),
         new("project-catalog import",
             "--project PATH project-catalog import FILE",
-            "Replace the project catalogue with JSON containing artifacts, geoPolygons and terrainLayers. Retain the artefact with id default. Artefacts have id, name, optional imageIds and geoPolygonIds arrays, optional settings and string metadata. Omitted imageIds or geoPolygonIds include all available images or polygons; empty arrays select none. Legacy geoPolygonId selects one polygon. Omitted settings inherit project settings. Geographic polygons have id, name and latitude/longitude vertices. Terrain layers have id, name, elevationSource, optional imagerySource and metadata. Run an artefact with run start --artifact ID.")
+            "Replace the project catalogue with JSON containing artifacts, geoPolygons and terrainLayers. Retain the artefact with id default. Artefacts have id, name, optional imageIds and geoPolygonIds arrays, optional settings and string metadata. Omitted imageIds or geoPolygonIds include all available images or polygons; empty arrays select none. Legacy geoPolygonId selects one polygon. Omitted settings inherit project settings. Geographic polygons have id, name and latitude/longitude vertices. Terrain layers have id, name, elevationSource, optional imagerySource and metadata. Optional demSources have id, name, source, verticalDatum, providerId and attribution. Artefact filters have id, kind (imageSet, geographic or dem), enabled, imageSets, polygonIds, polygonMode (cameraLocation or frustumIntersection), demSourceId, rangeMetres, clearanceMetres and optional cameraHeightOffsetMetres. Filters intersect; polygon and image-set lists within a filter are unions. DEM visibility needs GDAL and metre elevations; uncertain visibility retains images. Filters apply only to new run snapshots. Run an artefact with run start --artifact ID.")
     ];
 
     public int Execute(Arguments args)

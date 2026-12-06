@@ -958,6 +958,36 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         }
     }
 
+    func renamePhotoSet(_ oldName: String, to name: String) async throws {
+        guard canEdit, !openingProject else { throw CLIError(message: "Wait for the current operation to finish.") }
+        let newName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !newName.isEmpty else { throw CLIError(message: "Enter a set name.") }
+        busy = true
+        defer { busy = false }
+        try await executeCommand(["sets", "rename", oldName, "--name", newName])
+        if selectedSet == oldName { selectedSet = newName }
+        await reload()
+        status = "Image set renamed."
+    }
+
+    func removePhotoSet(_ name: String) async throws {
+        guard canEdit, !openingProject else { throw CLIError(message: "Wait for the current operation to finish.") }
+        busy = true
+        defer { busy = false }
+        try await executeCommand(["sets", "remove", name])
+        if selectedSet == name { selectedSet = "All sets" }
+        await reload()
+        status = "Image set removed. Photos kept in the project."
+    }
+
+    func removeArtifact(_ id: String) {
+        guard canEdit, id != "default" else { return }
+        var catalog = projectCatalog
+        guard catalog.artifacts.contains(where: { $0.id == id }) else { return }
+        catalog.artifacts.removeAll { $0.id == id }
+        save(catalog: catalog)
+    }
+
     var canRunGroups: Bool {
         canRunArtifact(selectedArtifactID)
     }

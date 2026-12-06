@@ -1,0 +1,75 @@
+import SwiftUI
+
+struct ArtifactFiltersTree: View {
+    @ObservedObject var workspace: WorkspaceViewModel
+    let artifact: ProjectArtifact
+    @State private var expanded = true
+    @State private var editing: ProjectArtifactFilter?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 0) {
+                Button {
+                    expanded.toggle()
+                } label: {
+                    HStack(spacing: 0) {
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                            .frame(width: 24, height: 32)
+                        Label("Filters", systemImage: "line.3.horizontal.decrease.circle")
+                            .labelStyle(WorkspaceTreeLabelStyle()).font(.subheadline.weight(.semibold))
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                Spacer(minLength: 0)
+                Menu {
+                    Button("Geographic polygons…") { add("geographic") }
+                    Button("DEM visibility…") { add("dem") }
+                    Button("Image sets…") { add("imageSet") }
+                } label: {
+                    Image(systemName: "plus").frame(width: 24, height: 24)
+                }
+                .menuStyle(.borderlessButton).fixedSize().help("Add filter")
+                .accessibilityLabel("Add filter to \(artifact.name)")
+                .disabled(!workspace.canEdit || workspace.inspection == nil)
+            }
+            if expanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    if artifact.imageIds != nil {
+                        Text("Image selection · \(artifact.imageIds?.count ?? 0)").foregroundStyle(.secondary)
+                    }
+                    if let ids = artifact.geoPolygonIds ?? artifact.geoPolygonId.map({ [$0] }), !ids.isEmpty {
+                        Text("Output boundary · \(ids.count) polygons").foregroundStyle(.secondary)
+                    }
+                    ForEach(artifact.filters ?? []) { filter in
+                        Button {
+                            editing = filter
+                        } label: {
+                            Label(filter.title + (filter.enabled ? "" : " (off)"), systemImage: filter.symbol)
+                                .labelStyle(WorkspaceTreeLabelStyle()).lineLimit(1)
+                        }
+                        .buttonStyle(.plain).disabled(!workspace.canEdit)
+                        .help(details(filter))
+                    }
+                    if (artifact.filters ?? []).isEmpty {
+                        Text("Add a filter to narrow input images.").foregroundStyle(.secondary)
+                    }
+                }.font(.caption).padding(.leading, 24).padding(.bottom, 6)
+            }
+        }
+        .sheet(item: $editing) { filter in
+            ArtifactFilterEditor(workspace: workspace, artifactID: artifact.id, filter: filter)
+        }
+        .accessibilityIdentifier("project.artifact.\(artifact.id).filters")
+    }
+
+    private func add(_ kind: String) {
+        expanded = true
+        editing = ProjectArtifactFilter(kind: kind)
+    }
+
+    private func details(_ filter: ProjectArtifactFilter) -> String {
+        if filter.kind == "imageSet" { return filter.imageSets.joined(separator: ", ") }
+        return workspace.projectCatalog.geoPolygons.filter { filter.polygonIds.contains($0.id) }
+            .map(\.name).joined(separator: ", ")
+    }
+}

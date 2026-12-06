@@ -161,6 +161,7 @@ var tests = new TestSuite();
 
 Run(provider.GetRequiredService<MeshMeasurementTests>().Run);
 Run(provider.GetRequiredService<ProjectCatalogTests>().Run, "--project-catalog");
+Run(provider.GetRequiredService<ArtifactInputFilterTests>().Run, "--project-catalog");
 Run(provider.GetRequiredService<CameraRegistrationTests>().Run, "--alignment-performance");
 Run(provider.GetRequiredService<ProcessingAllocationTests>().Run, "--processing-allocations");
 Run(provider.GetRequiredService<CloudResidencyTests>().Run, "--cloud-overlap", "--processing-allocations");
@@ -223,6 +224,7 @@ Run(provider.GetRequiredService<SemanticQualityTests>().Run, "--depth");
 Run(provider.GetRequiredService<DepthRecoveryTests>().Run, "--depth");
 Run(provider.GetRequiredService<DepthSamplingTests>().Run, "--depth");
 Run(provider.GetRequiredService<DepthRangeTests>().Run);
+Run(provider.GetRequiredService<ImageSetTests>().Run, "--image-sets");
 Run(provider.GetRequiredService<SubjectDistanceTests>().Run);
 Run(provider.GetRequiredService<SubjectDistanceRunOptionsTests>().Run);
 Run(provider.GetRequiredService<DepthNeighbourTests>().Run, "--depth");

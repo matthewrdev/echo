@@ -13,6 +13,10 @@ struct ProjectData: Decodable {
     func selectingArtifact(_ id: String) -> ProjectData {
         var project = self
         guard let artifact = catalog?.artifacts.first(where: { $0.id == id }) else { return project }
+        project.catalog?.activeArtifactId = id
+        if let index = project.catalog?.artifacts.firstIndex(where: { $0.id == id }) {
+            project.catalog?.artifacts[index].filterInputImageIds = nil
+        }
         project.settings = artifact.settings ?? settings
         if let imageIDs = artifact.imageIds {
             let selected = Set(imageIDs)

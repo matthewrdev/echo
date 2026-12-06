@@ -8,6 +8,8 @@ public static class TestServiceCollectionExtensions
     {
         services.AddSingleton<MeshMeasurementTests>();
         services.AddSingleton<ProjectCatalogTests>();
+        services.AddSingleton<ImageSetTests>();
+        services.AddSingleton<ArtifactInputFilterTests>();
         services.AddSingleton<HandoffTests>();
         services.AddSingleton<MobileReviewFixture>();
         services.AddSingleton<MobileAlignmentFixture>();

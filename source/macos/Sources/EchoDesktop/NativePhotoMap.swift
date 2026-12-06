@@ -17,6 +17,8 @@ struct NativePhotoMap: NSViewRepresentable {
     var pickLocation: ((CLLocationCoordinate2D) -> Void)? = nil
     var gpsPolygons: [GpsPolygon] = []
     var gpsDraft: GpsPolygon? = nil
+    var focusVertices: [GpsPolygonVertex] = []
+    var focusIdentity = ""
 
     func makeCoordinator() -> PhotoMapCoordinator {
         PhotoMapCoordinator(selection: singleSelection ?? { selected = $0 })
@@ -58,6 +60,7 @@ struct NativePhotoMap: NSViewRepresentable {
         context.coordinator.updateModel(map: map, model: modelOverlay, opacity: modelOpacity)
         context.coordinator.updateGpsPolygons(map: map, polygons: gpsPolygons, draft: gpsDraft)
         context.coordinator.update(map: map, cameras: cameras, identity: identity, selected: selected, boxed: boxed)
+        context.coordinator.updateFocus(map: map, vertices: focusVertices, identity: focusIdentity)
         context.coordinator.updateProbe(map: map, position: testLocation, accuracy: testAccuracy)
     }
 

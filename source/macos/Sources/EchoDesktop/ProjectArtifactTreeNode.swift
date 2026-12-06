@@ -5,6 +5,7 @@ struct ProjectArtifactTreeNode: View {
     let artifact: ProjectArtifact
     @State private var expanded = false
     @State private var editing = false
+    @State private var confirmingRemoval = false
 
     private var selected: Bool { workspace.selectedArtifactID == artifact.id }
 
@@ -24,7 +25,7 @@ struct ProjectArtifactTreeNode: View {
                     workspace.showArtifact(workspace.selectedStage)
                     expanded = true
                 } label: {
-                    Label(artifact.name, systemImage: "cube")
+                    Label(artifact.name, systemImage: "cube").labelStyle(WorkspaceTreeLabelStyle())
                         .font(.subheadline.weight(.semibold)).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(height: 32).contentShape(Rectangle())
@@ -40,14 +41,26 @@ struct ProjectArtifactTreeNode: View {
                     workspace.selectedArtifactID = artifact.id
                     workspace.showProcessingSettings()
                 }
+                Divider()
+                Button("Remove artefact…", role: .destructive) { confirmingRemoval = true }
+                    .disabled(!workspace.canEdit || artifact.id == "default")
             }
             if expanded {
+                ArtifactFiltersTree(workspace: workspace, artifact: artifact).padding(.leading, 12)
                 ArtifactProcessingTree(workspace: workspace, artifactID: artifact.id)
                     .padding(.leading, 12)
             }
         }
         .sheet(isPresented: $editing) {
             ProjectArtifactEditor(workspace: workspace, artifact: artifact)
+        }
+        .alert("Remove ‘\(artifact.name)’?", isPresented: $confirmingRemoval) {
+            Button("Cancel", role: .cancel) {}
+            Button("Remove artefact", role: .destructive) { workspace.removeArtifact(artifact.id) }
+        } message: {
+            Text(
+                "This removes the artefact and its filter settings from the project. Photos, saved runs and generated files are kept."
+            )
         }
         .accessibilityIdentifier("project.artifact.\(artifact.id)")
         .onChange(of: selected, initial: true) { _, selected in

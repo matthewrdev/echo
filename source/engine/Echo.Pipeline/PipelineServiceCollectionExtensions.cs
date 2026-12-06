@@ -1,4 +1,5 @@
 using Echo.Infrastructure;
+using Echo.Pipeline.Filtering;
 using Echo.Pipeline.Alignment;
 using Echo.Pipeline.Artifacts;
 using Echo.Pipeline.Cloud;
@@ -22,6 +23,8 @@ public static class PipelineServiceCollectionExtensions
 {
     public static IServiceCollection AddPipeline(this IServiceCollection services)
     {
+        services.AddSingleton<IArtifactInputFilter, ArtifactInputFilter>();
+        services.AddSingleton<IDemGridReader, DemGridReader>();
         services.AddSingleton<IAlignmentPreviewReader, AlignmentPreviewReader>();
         services.AddSingleton<IAlignmentPreviewWriter, AlignmentPreviewWriter>();
         services.AddSingleton<IArtifactStorageService, ArtifactStorageService>();

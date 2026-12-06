@@ -1,6 +1,7 @@
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Runs;
+using Echo.Pipeline.Filtering;
 using Echo.Projects;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -13,18 +14,21 @@ public sealed class Processor : IProcessor
     private readonly IRunContextFactory contextFactory;
     private readonly IFileOperations fileOperations;
     private readonly IJsonCodec json;
+    private readonly IArtifactInputFilter inputFilters;
     private readonly ILogger<Processor> logger;
 
     public Processor(IEnumerable<IPipelineStage> stages,
         IRunContextFactory contextFactory,
         IFileOperations fileOperations,
         IJsonCodec json,
+        IArtifactInputFilter inputFilters,
         ILogger<Processor>? logger = null)
     {
         this.stages = stages.OrderBy(stage => stage.Order).ToArray();
         this.contextFactory = contextFactory;
         this.fileOperations = fileOperations;
         this.json = json;
+        this.inputFilters = inputFilters;
         this.logger = logger ?? NullLogger<Processor>.Instance;
     }
 
@@ -109,6 +113,12 @@ public sealed class Processor : IProcessor
                 cancellation.Cancel();
             }
         }, null, 0, 200);
+        if (resumeId == null)
+        {
+            var artifact = ProjectArtifactSelection.Resolve(run.Snapshot, artifactId);
+            inputFilters.Apply(run.Snapshot, artifact, store.Root, cancellation.Token);
+        }
+
         using var context = contextFactory.Create(store, run, cancellation.Token, output, headless, outputMode, traceMode);
         context.Start();
         using var resourceMonitor = new RunResourceMonitor(context, cancellation);

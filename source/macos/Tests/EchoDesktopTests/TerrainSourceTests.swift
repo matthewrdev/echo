@@ -3,6 +3,22 @@ import XCTest
 @testable import EchoDesktop
 
 final class TerrainSourceTests: XCTestCase {
+    func testProviderSearchMatchesWordsAcrossNamesRegionsAndAccessTypes() {
+        let source = TerrainSource(
+            id: "survey", name: "Élévation Survey", kind: .elevation, region: "New Zealand",
+            source: "", verticalDatum: "NZVD2016", attribution: "Survey team", informationURL: "",
+            accessNotes: "LiDAR terrain data")
+        for query in ["", "  \n ", "ELEVATION", "zealand survey", "new download", "lidar NZVD2016"] {
+            XCTAssertTrue(source.matchesSearch(query), query)
+        }
+        XCTAssertFalse(source.matchesSearch("online"))
+        XCTAssertFalse(source.matchesSearch("survey australia"))
+        var online = source
+        online.source = "https://example.com/ImageServer"
+        XCTAssertTrue(online.matchesSearch("survey online"))
+        XCTAssertFalse(online.matchesSearch("download"))
+    }
+
     @MainActor
     func testCustomSourcesPersistWithoutChangingBuiltInCatalog() throws {
         let suite = "EchoTests.\(UUID().uuidString)"

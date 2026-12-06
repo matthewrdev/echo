@@ -23,6 +23,13 @@ final class PhotoMapCoordinator: NSObject, MKMapViewDelegate {
     private var gpsDraft: GpsPolygon?
     private var gpsOverlays: [MKOverlay] = []
     private var gpsColors: [ObjectIdentifier: NSColor] = [:]
+    private var focusIdentity: String?
+
+    func updateFocus(map: MKMapView, vertices: [GpsPolygonVertex], identity: String) {
+        guard focusIdentity != identity, let bounds = ProjectPolygonGeometry().mapRect(vertices) else { return }
+        focusIdentity = identity
+        map.setVisibleMapRect(bounds, animated: false)
+    }
 
     func updateGpsPolygons(map: MKMapView, polygons: [GpsPolygon], draft: GpsPolygon?) {
         guard gpsPolygons != polygons || gpsDraft != draft else { return }

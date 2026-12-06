@@ -36,6 +36,9 @@ struct TerrainSourcePicker: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                if let notes = source?.accessNotes {
+                    Text(notes).font(.caption).foregroundStyle(.secondary)
+                }
                 if let source, let url = URL(string: source.informationURL), !source.informationURL.isEmpty {
                     Link("Provider, downloads & usage terms", destination: url).font(.caption)
                 }
