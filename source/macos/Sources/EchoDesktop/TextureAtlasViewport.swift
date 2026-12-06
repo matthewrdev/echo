@@ -7,7 +7,8 @@ struct TextureAtlasViewport: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            TextureAtlasStatisticsView(statistics: data.coverage.statistics, mode: mode)
+            TextureAtlasStatisticsView(
+                statistics: data.coverage.statistics, mode: mode, sampled: data.coverageIsSampled)
             HStack(spacing: 10) {
                 Button(mode.rawValue, systemImage: mode.symbol) { mode = mode.next }
                     .labelStyle(ViewerIconLabelStyle(selected: true)).buttonStyle(.plain)

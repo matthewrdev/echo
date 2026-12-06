@@ -5,4 +5,5 @@ struct TextureAtlasPresentation {
     let image: NSImage
     let coverage: TextureAtlasCoverage
     let triangles: [CGPath]
+    var coverageIsSampled = false
 }

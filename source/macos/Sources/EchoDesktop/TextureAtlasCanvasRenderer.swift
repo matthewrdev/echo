@@ -8,7 +8,7 @@ final class TextureAtlasCanvasRenderer: CanvasRenderer {
     private var cachedOverlay: CGImage?
     var identity: String { data.id.uuidString }
     var size: CGSize {
-        CGSize(width: data.coverage.statistics.size, height: data.coverage.statistics.size)
+        CGSize(width: data.coverage.statistics.width, height: data.coverage.statistics.height)
     }
 
     init(data: TextureAtlasPresentation, mode: TextureAtlasViewMode) {
@@ -17,11 +17,11 @@ final class TextureAtlasCanvasRenderer: CanvasRenderer {
     }
 
     func draw(in context: CGContext, scale: CGFloat) {
-        let image = mode == .coverage ? data.coverage.image : data.image
+        let image = (mode == .coverage || mode == .coverageUVs) ? data.coverage.image : data.image
         image.draw(
             in: CGRect(origin: .zero, size: size), from: .zero,
             operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        guard mode == .uvs else { return }
+        guard mode == .uvs || mode == .coverageUVs else { return }
         context.saveGState()
         context.clip(to: CGRect(origin: .zero, size: size))
         let visible = context.boundingBoxOfClipPath.intersection(CGRect(origin: .zero, size: size))

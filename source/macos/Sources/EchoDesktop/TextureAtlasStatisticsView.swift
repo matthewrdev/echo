@@ -3,6 +3,7 @@ import SwiftUI
 struct TextureAtlasStatisticsView: View {
     let statistics: TextureAtlasStatistics
     let mode: TextureAtlasViewMode
+    var sampled = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -10,10 +11,12 @@ struct TextureAtlasStatisticsView: View {
                 columns: [GridItem(.adaptive(minimum: 145), alignment: .leading)], alignment: .leading, spacing: 10
             ) {
                 metric("Triangle coverage", statistics.coverage.formatted(.percent.precision(.fractionLength(1))))
-                metric("Padding footprint", statistics.padding.formatted(.percent.precision(.fractionLength(1))))
+                if statistics.gutterPixels != nil {
+                    metric("Padding footprint", statistics.padding.formatted(.percent.precision(.fractionLength(1))))
+                }
                 metric("Unused space", statistics.empty.formatted(.percent.precision(.fractionLength(1))))
-                metric("Covered texels", statistics.coveredTexels.formatted())
-                metric("Total texels", statistics.totalTexels.formatted())
+                metric(sampled ? "Covered samples" : "Covered texels", statistics.coveredTexels.formatted())
+                metric(sampled ? "Total samples" : "Total texels", statistics.totalTexels.formatted())
                 if let density = statistics.texelsPerWorldUnit {
                     metric(
                         "Texel density",
@@ -25,11 +28,15 @@ struct TextureAtlasStatisticsView: View {
                 if let shared = statistics.sharedSwatchCount { metric("Shared patches", shared.formatted()) }
             }
             HStack(spacing: 16) {
-                if mode == .coverage {
-                    Label("Cyan: \(statistics.gutterPixels) px padding", systemImage: "square.fill").foregroundStyle(
-                        .cyan)
+                if mode == .coverage || mode == .coverageUVs {
+                    if let gutter = statistics.gutterPixels {
+                        Label("Cyan: \(gutter) px padding", systemImage: "square.fill").foregroundStyle(.cyan)
+                    }
                     Label("Purple: unused gaps", systemImage: "square.fill").foregroundStyle(.purple)
                     Text("Original colour: mapped surface").foregroundStyle(.secondary)
+                    if mode == .coverageUVs {
+                        Label("Cyan: UV edges", systemImage: "triangle").foregroundStyle(.cyan)
+                    }
                 } else if mode == .uvs {
                     Label("Cyan: UV triangle edges", systemImage: "triangle").foregroundStyle(.cyan)
                 } else {

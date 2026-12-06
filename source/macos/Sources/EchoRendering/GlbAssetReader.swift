@@ -3,25 +3,25 @@ import AppKit
 package final class GlbAssetReader {
     package init() {}
 
+    package func inspect(_ url: URL) throws -> GlbInformation {
+        let container = try GlbContainer(data: Data(contentsOf: url, options: .mappedIfSafe))
+        return try GlbInformationBuilder.build(container)
+    }
+
     package func read(_ url: URL) throws -> GlbAsset {
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        let container = try GlbContainer(data: Data(contentsOf: url, options: .mappedIfSafe))
+        let data = container.data
+        let binary = container.binaryRange.lowerBound
+        let root = container.root
         func integer(_ offset: Int) throws -> Int {
-            guard offset >= 0, offset + 4 <= data.count else { throw ModelRenderError(message: "Truncated GLB.") }
+            guard offset >= binary, offset <= container.binaryRange.upperBound - 4 else {
+                throw ModelRenderError(message: "GLB accessor exceeds its binary chunk.")
+            }
             return data.withUnsafeBytes {
                 Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self)))
             }
         }
-        guard try integer(0) == 0x4654_6c67, try integer(4) == 2, try integer(8) == data.count,
-            try integer(16) == 0x4e4f_534a
-        else { throw ModelRenderError(message: "Expected a GLB 2 file.") }
-        let jsonLength = try integer(12)
-        let binary = 28 + jsonLength
-        guard binary <= data.count, try integer(24 + jsonLength) == 0x004e_4942 else {
-            throw ModelRenderError(message: "Missing GLB binary data.")
-        }
         guard
-            let root = try JSONSerialization.jsonObject(with: data.subdata(in: 20..<(20 + jsonLength)))
-                as? [String: Any],
             let meshes = root["meshes"] as? [[String: Any]],
             let primitives = meshes.first?["primitives"] as? [[String: Any]],
             let primitive = primitives.first,
@@ -75,7 +75,7 @@ package final class GlbAssetReader {
                 let length = views[viewIndex]["byteLength"] as? Int
             else { throw ModelRenderError(message: "Unsupported Draco GLB mesh profile.") }
             let offset = views[viewIndex]["byteOffset"] as? Int ?? 0
-            let binaryLength = try integer(20 + jsonLength)
+            let binaryLength = container.binaryRange.count
             guard offset >= 0, length > 0, binaryLength <= data.count - binary,
                 offset <= binaryLength, length <= binaryLength - offset
             else { throw ModelRenderError(message: "Draco buffer view exceeds the GLB binary chunk.") }

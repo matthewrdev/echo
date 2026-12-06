@@ -10,6 +10,27 @@ final class StandaloneModelReader: StandaloneModelReading {
         self.scenes = scenes
     }
 
+    func open(_ url: URL) async throws -> StandaloneModelDocument {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        try Task.checkCancellation()
+        let information = try glb.inspect(url)
+        do {
+            let asset = try glb.read(url)
+            try Task.checkCancellation()
+            return StandaloneModelDocument(
+                information: information, asset: asset, presentation: makePresentation(asset, url: url),
+                previewError: nil)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return StandaloneModelDocument(
+                information: information, asset: nil, presentation: nil, previewError: error.localizedDescription)
+        }
+    }
+
     func load(_ url: URL) async throws -> ArtifactPresentation {
         let scoped = url.startAccessingSecurityScopedResource()
         defer {
@@ -18,6 +39,10 @@ final class StandaloneModelReader: StandaloneModelReading {
         try Task.checkCancellation()
         let asset = try glb.read(url)
         try Task.checkCancellation()
+        return makePresentation(asset, url: url)
+    }
+
+    private func makePresentation(_ asset: GlbAsset, url: URL) -> ArtifactPresentation {
         let metadata = readMetadata(beside: url)
         let reconstruction = metadata.map { value in
             ReconstructionScene(
@@ -29,7 +54,7 @@ final class StandaloneModelReader: StandaloneModelReading {
             surface: asset.surface, uvs: asset.uvs, texture: asset.image)
         return ArtifactPresentation(
             title: url.lastPathComponent,
-            detail: "\(asset.surface.faces.count.formatted()) triangles · exported GLB",
+            detail: "\(asset.surface.faces.count.formatted()) triangles · GLB",
             scene: scene, sceneIdentity: url.standardizedFileURL.path, metricScale: metadata?.referenced ?? false)
     }
     private func readMetadata(beside url: URL) -> ExportedModelMetadata? {
