@@ -38,6 +38,13 @@ public sealed class TextureBaker : ITextureBaker
         WorkBuffers? work = null, TextureLayout? preparedLayout = null, Func<int, V3>? correctionForCorner = null,
         bool writeAtlasVariants = true, IReadOnlyDictionary<string, SemanticMap>? semantics = null)
     {
+        var classifyVegetation = preparedLayout == null && vegetationFaces == null
+            && project.Settings.OptimiseVegetation && project.Settings.VegetationTextureScale < 1;
+        if (classifyVegetation && semantics != null)
+        {
+            vegetationFaces = TextureVegetationClassifier.Classify(project, scene, mesh, semantics, cancellation);
+        }
+
         var layout = preparedLayout ?? layoutPlanner.Plan(project, scene, mesh, cancellation, progress, vegetationFaces, work, operationProgress);
         var surface = work?.Surface() ?? new Surface();
         var result = CreateTextureResult(project.Settings, layout, surface, work);

@@ -7,7 +7,9 @@ public sealed class TextureSemanticSource : ITextureSemanticSource
 {
     public IReadOnlyDictionary<string, SemanticMap> Read(RunContext context)
     {
-        if (!context.Run.Snapshot.Settings.TextureSuppressSky || !context.Run.Artifacts.ContainsKey("semantics"))
+        var settings = context.Run.Snapshot.Settings;
+        var needsSemantics = settings.TextureSuppressSky || settings.OptimiseVegetation;
+        if (!needsSemantics || !context.Run.Artifacts.ContainsKey("semantics"))
         {
             return new Dictionary<string, SemanticMap>();
         }

@@ -29,6 +29,7 @@ public sealed class ProjectCatalogTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Hole closure settings survive project and run snapshots", HoleClosurePersistence);
         tests.Run("Legacy projects gain a default artefact without changing their snapshot format", LegacyDefault);
         tests.Run("Project catalogue round trips named artefacts, polygons, terrain and settings", RoundTrip);
         tests.Run("Invalid catalogue imports preserve the saved project", RejectInvalid);
@@ -40,6 +41,32 @@ public sealed class ProjectCatalogTests
         tests.Run("Joint texture solving defaults on and preserves immutable legacy snapshots", JointSolvePersistence);
         tests.Run("Missing joint texture JSON fields preserve legacy project and artefact settings", JointSolveJson);
         tests.Run("Disabling joint texture solving preserves legacy cache inputs and algorithm identities", JointSolveFingerprints);
+    }
+
+    private void HoleClosurePersistence()
+    {
+        InProject(store =>
+        {
+            foreach (var enabled in new[] { false, true })
+            {
+                foreach (var radius in new[] { 0.0, 5.72, 100.0 })
+                {
+                    store.Edit(project =>
+                    {
+                        project.Settings.MeshCloseInteriorHoles = enabled;
+                        project.Settings.MeshMaximumHoleRadius = radius;
+                    });
+                    var restored = store.Load();
+                    Check(restored.Settings.MeshCloseInteriorHoles == enabled && restored.Settings.MeshMaximumHoleRadius == radius,
+                        "Project snapshots preserve the chosen closure policy and metre limit");
+                    var run = new RunData { Id = Guid.NewGuid().ToString("N"), Snapshot = restored, Target = "mesh", Status = "completed" };
+                    store.SaveRun(run);
+                    var snapshot = store.GetRun(run.Id).Snapshot;
+                    Check(snapshot.Settings.MeshCloseInteriorHoles == enabled && snapshot.Settings.MeshMaximumHoleRadius == radius,
+                        "Immutable run snapshots preserve closure settings");
+                }
+            }
+        });
     }
 
     private void LegacyDefault()

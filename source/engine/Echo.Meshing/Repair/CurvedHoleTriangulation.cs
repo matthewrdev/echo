@@ -11,7 +11,7 @@ namespace Echo.Meshing.Repair;
 internal static class CurvedHoleTriangulation
 {
     public static List<int[]>? Fill(Surface mesh, List<int> loop, BinaryHashIndex<SurfaceEdge, BoundaryEdge> edges,
-        SurfaceTriangleIndex surface, CancellationToken cancellation, WorkBuffers? work = null)
+        SurfaceTriangleIndex surface, CancellationToken cancellation, WorkBuffers? work = null, double qualityWeight = .02)
     {
         using var scratch = work?.CreateScope(preferResident: true);
         var count = loop.Count;
@@ -42,6 +42,7 @@ internal static class CurvedHoleTriangulation
             var patch = new List<int[]>();
             var patchGeometry = new DynamicTriangleIndex(scratch);
             var remaining = count;
+            var lastRetryRemaining = count;
             void Enqueue(int index)
             {
                 var a = points[before[index]];
@@ -52,7 +53,7 @@ internal static class CurvedHoleTriangulation
                 var agreement = Math.Min(normal.Dot(normals[before[index]]), normal.Dot(normals[index]));
                 var quality = ((b - a).Length * (b - a).Length + (c - b).Length * (c - b).Length + (a - c).Length * (a - c).Length)
                     / Math.Max(cross.Length, 1e-12);
-                pending.Enqueue(index, 1 - agreement + .02 * quality);
+                pending.Enqueue(index, 1 - agreement + qualityWeight * quality);
             }
             for (var index = 0; index < count; index++)
             {
@@ -64,7 +65,23 @@ internal static class CurvedHoleTriangulation
                 cancellation.ThrowIfCancellationRequested();
                 if (!pending.TryDequeue(out var index, out _))
                 {
-                    return null;
+                    if (remaining == lastRetryRemaining)
+                    {
+                        return null;
+                    }
+
+                    // A remote boundary vertex can block an ear. Removing that
+                    // vertex may unlock the ear without changing either neighbour.
+                    lastRetryRemaining = remaining;
+                    for (var retry = 0; retry < count; retry++)
+                    {
+                        if (active[retry])
+                        {
+                            Enqueue(retry);
+                        }
+                    }
+
+                    continue;
                 }
 
                 if (!active[index])

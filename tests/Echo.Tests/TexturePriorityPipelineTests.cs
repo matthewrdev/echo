@@ -3,6 +3,8 @@ using Echo.Models;
 using Echo.Pipeline.Runs;
 using Echo.Pipeline;
 using Echo.Projects;
+using System.Text.Json;
+using SkiaSharp;
 
 namespace Echo.Tests;
 
@@ -24,6 +26,7 @@ public sealed class TexturePriorityPipelineTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Texture material budgets use selected photo semantics without a geometry vegetation file", VerifyVegetationBudgets);
         tests.Run("Texture stage rebakes painted priorities, reuses unchanged painting and preserves earlier runs", () =>
         {
             var directory = Path.Combine(Path.GetTempPath(), "echo-priority-pipeline-" + Guid.NewGuid().ToString("N"));
@@ -139,7 +142,79 @@ public sealed class TexturePriorityPipelineTests
         });
     }
 
-    private RunData Bake(IProjectStore store)
+    private void VerifyVegetationBudgets()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "echo-vegetation-texture-" + Guid.NewGuid().ToString("N"));
+        var store = stores.Open(directory);
+        store.Init("Vegetation texture test");
+        try
+        {
+            store.Edit(project =>
+            {
+                project.Settings.ComputeBackend = ComputeBackend.Cpu;
+                project.Settings.TextureSuppressSky = false;
+                project.Settings.OptimiseVegetation = true;
+                project.Settings.TextureSize = 256;
+                project.Images.Add(new Photo { Id = "photo", Source = "photo.jpg", Width = 64, Height = 64, FocalPixels = 64 });
+            });
+            using (var bitmap = new SKBitmap(64, 64))
+            {
+                bitmap.Erase(new SKColor(40, 90, 35));
+                using var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 95);
+                files.AtomicBytes(store.PathFor("photo.jpg"), data.ToArray());
+            }
+
+            files.AtomicData(store.PathFor("artifacts/alignment/test/scene.json"), new ReconstructionScene
+            {
+                Cameras = [new CameraPose { ImageId = "photo" }]
+            });
+            files.AtomicData(store.PathFor("artifacts/mesh/test/mesh.json"), new Surface
+            {
+                Vertices = [[-1, -1, 10], [1, -1, 10], [0, 1, 10]],
+                Faces = [[0, 1, 2]],
+                SourceImages = ["photo"]
+            });
+            foreach (var material in new[] { "vegetation", "rock" })
+            {
+                var mapPath = "artifacts/semantic-image/" + material;
+                files.AtomicData(store.PathFor(mapPath + "/semantics.json"), new SemanticMap
+                {
+                    ImageId = "photo",
+                    Width = 16,
+                    Height = 16,
+                    Vegetation = Enumerable.Repeat(material == "vegetation" ? (byte)255 : (byte)0, 256).ToArray(),
+                    Rock = Enumerable.Repeat(material == "rock" ? (byte)255 : (byte)0, 256).ToArray()
+                });
+                files.AtomicJson(store.PathFor($"artifacts/semantics/{material}/units.json"), new Dictionary<string, string> { ["photo"] = mapPath });
+            }
+
+            var plant = Bake(store, "artifacts/semantics/vegetation");
+            using var plantTexture = JsonDocument.Parse(File.ReadAllText(store.PathFor(plant.Artifacts["texture"] + "/texture.json")));
+            if (plantTexture.RootElement.GetProperty("vegetationChartCount").GetInt32() != 1)
+            {
+                throw new Exception("Photographed vegetation must receive a reduced texture budget with sky suppression disabled.");
+            }
+
+            var rock = Bake(store, "artifacts/semantics/rock");
+            using var rockTexture = JsonDocument.Parse(File.ReadAllText(store.PathFor(rock.Artifacts["texture"] + "/texture.json")));
+            if (rock.Artifacts["texture"] == plant.Artifacts["texture"]
+                || rockTexture.RootElement.GetProperty("vegetationChartCount").GetInt32() != 0)
+            {
+                throw new Exception("Changed semantic evidence must invalidate both layout and texture and preserve rock detail.");
+            }
+
+            if (Bake(store, "artifacts/semantics/vegetation").Artifacts["texture"] != plant.Artifacts["texture"])
+            {
+                throw new Exception("Restoring semantic evidence must reuse the compatible texture.");
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    private RunData Bake(IProjectStore store, string? semanticsPath = null)
     {
         var run = new RunData
         {
@@ -148,6 +223,11 @@ public sealed class TexturePriorityPipelineTests
             Snapshot = store.Load(),
             Artifacts = new Dictionary<string, string> { ["alignment"] = "artifacts/alignment/test", ["mesh"] = "artifacts/mesh/test" }
         };
+        if (semanticsPath != null)
+        {
+            run.Artifacts["semantics"] = semanticsPath;
+        }
+
         using var context = contexts.Create(store, run, default, null);
         context.Start();
         texture.Execute(context);

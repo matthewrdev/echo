@@ -18,6 +18,7 @@ public sealed class ProjectSnapshotCodec
     private const uint PackingResolutionMagic = 0x38525045; // EPR8
     private const uint CatalogMagic = 0x39525045; // EPR9
     private const uint JointSolveMagic = 0x41525045; // EPRA (version 10)
+    private const uint HoleRepairMagic = 0x42525045; // EPRB (version 11)
     private readonly PhotoRecordCodec photos = new();
 
     public ProjectData Read(string path)
@@ -25,7 +26,7 @@ public sealed class ProjectSnapshotCodec
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         using var reader = new BinaryReader(stream);
         var magic = reader.ReadUInt32();
-        if (magic is not (Magic or GpsPolygonMagic or CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic))
+        if (magic is not (Magic or GpsPolygonMagic or CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic or HoleRepairMagic))
         {
             throw new InvalidDataException("Unsupported project snapshot.");
         }
@@ -46,12 +47,12 @@ public sealed class ProjectSnapshotCodec
             project.StageRevisions.Add(reader.ReadString(), reader.ReadString());
         }
 
-        if (magic is GpsPolygonMagic or CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic)
+        if (magic is GpsPolygonMagic or CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic or HoleRepairMagic)
         {
             project.Settings.GpsPolygons = GpsPolygonCodec.Read(reader);
         }
 
-        if (magic is CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic)
+        if (magic is CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic or HoleRepairMagic)
         {
             var count = reader.ReadCount();
             var hints = project.Hints.ToDictionary(hint => hint.Id, StringComparer.Ordinal);
@@ -62,14 +63,14 @@ public sealed class ProjectSnapshotCodec
             }
         }
 
-        if (magic is LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic)
+        if (magic is LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic or HoleRepairMagic)
         {
             project.Settings.ProcessingKind = reader.ReadBoolean() ? ProcessingKind.Lod : ProcessingKind.Model;
             project.Settings.LodDepth = reader.ReadInt32();
             project.Settings.LodTextureSize = reader.ReadInt32();
         }
 
-        var hasBudgets = magic is PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic ? reader.ReadBoolean() : magic == LodBudgetMagic;
+        var hasBudgets = magic is PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic or HoleRepairMagic ? reader.ReadBoolean() : magic == LodBudgetMagic;
         if (hasBudgets)
         {
             var count = reader.ReadInt32();
@@ -81,20 +82,20 @@ public sealed class ProjectSnapshotCodec
             project.Settings.LodTriangleBudgets = Enumerable.Range(0, count).Select(_ => reader.ReadInt32()).ToList();
         }
 
-        if (magic is PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic)
+        if (magic is PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic or HoleRepairMagic)
         {
             project.Settings.TextureCorrectLensFlare = reader.ReadBoolean();
             project.Settings.TextureRestoration = reader.ReadBoolean() ? TextureRestorationCodec.Read(reader) : null;
         }
 
-        if (magic is IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic)
+        if (magic is IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic or HoleRepairMagic)
         {
             project.Settings.TextureReuseIslands = reader.ReadBoolean();
             project.Settings.TextureReuseColourTolerance = reader.ReadInt32();
             project.Settings.TextureReuseVariationTolerance = reader.ReadInt32();
         }
 
-        if (magic is PackingResolutionMagic or CatalogMagic or JointSolveMagic)
+        if (magic is PackingResolutionMagic or CatalogMagic or JointSolveMagic or HoleRepairMagic)
         {
             project.Settings.TexturePackingDivisor = reader.ReadInt32();
         }
@@ -104,7 +105,7 @@ public sealed class ProjectSnapshotCodec
             project.Settings.TexturePackingDivisor = 0;
         }
 
-        if (magic is CatalogMagic or JointSolveMagic)
+        if (magic is CatalogMagic or JointSolveMagic or HoleRepairMagic)
         {
             project.Catalog = JsonSerializer.Deserialize(reader.ReadString(), CoreJsonReadContext.Default.ProjectCatalog)
                 ?? throw new InvalidDataException("Missing project catalogue.");
@@ -112,7 +113,13 @@ public sealed class ProjectSnapshotCodec
         }
 
         // Old projects and immutable run snapshots retain their original solver.
-        project.Settings.TextureJointSolve = magic == JointSolveMagic && reader.ReadBoolean();
+        project.Settings.TextureJointSolve = (magic is JointSolveMagic or HoleRepairMagic) && reader.ReadBoolean();
+
+        if (magic == HoleRepairMagic)
+        {
+            project.Settings.MeshCloseInteriorHoles = reader.ReadBoolean();
+            project.Settings.MeshMaximumHoleRadius = reader.ReadDouble();
+        }
 
         if (stream.Position != stream.Length)
         {
@@ -129,7 +136,8 @@ public sealed class ProjectSnapshotCodec
         var polygons = project.Settings.GpsPolygons;
         var hasPolygons = polygons is { Count: > 0 };
         var accuracyHints = project.Hints.Where(hint => hint.VerticalUncertaintyMetres.HasValue).ToArray();
-        var hasJointSolve = project.Settings.TextureJointSolve
+        var hasHoleRepair = !project.Settings.MeshCloseInteriorHoles || project.Settings.MeshMaximumHoleRadius != 0;
+        var hasJointSolve = hasHoleRepair || project.Settings.TextureJointSolve
             || project.Catalog.Artifacts.Any(artifact => artifact.Settings?.TextureJointSolve == true);
         var hasSelections = project.Catalog.Artifacts[0].ImageIds != null || project.Catalog.Artifacts[0].GeoPolygonIds != null;
         hasSelections |= project.Catalog.Artifacts[0].Filters.Count > 0 || project.Catalog.DemSources.Count > 0;
@@ -145,7 +153,7 @@ public sealed class ProjectSnapshotCodec
         var hasLodBudgets = project.Settings.LodTriangleBudgets != null;
         var hasLodSettings = hasRestoration || hasLodBudgets || project.Settings.ProcessingKind == ProcessingKind.Lod || project.Settings.LodDepth != 2
             || project.Settings.LodTextureSize != 2048;
-        writer.Write(hasJointSolve ? JointSolveMagic : hasCatalog ? CatalogMagic : hasPackingResolution ? PackingResolutionMagic : hasReuseSettings ? IslandReuseMagic : hasRestoration ? PhotoRestorationMagic : hasLodBudgets ? LodBudgetMagic : hasLodSettings ? LodMagic : accuracyHints.Length > 0 ? CameraAccuracyMagic : hasPolygons ? GpsPolygonMagic : Magic);
+        writer.Write(hasHoleRepair ? HoleRepairMagic : hasJointSolve ? JointSolveMagic : hasCatalog ? CatalogMagic : hasPackingResolution ? PackingResolutionMagic : hasReuseSettings ? IslandReuseMagic : hasRestoration ? PhotoRestorationMagic : hasLodBudgets ? LodBudgetMagic : hasLodSettings ? LodMagic : accuracyHints.Length > 0 ? CameraAccuracyMagic : hasPolygons ? GpsPolygonMagic : Magic);
         writer.Write(project.SchemaVersion);
         writer.Write(project.Id);
         writer.Write(project.Name);
@@ -222,6 +230,12 @@ public sealed class ProjectSnapshotCodec
         if (hasJointSolve)
         {
             writer.Write(project.Settings.TextureJointSolve);
+        }
+
+        if (hasHoleRepair)
+        {
+            writer.Write(project.Settings.MeshCloseInteriorHoles);
+            writer.Write(project.Settings.MeshMaximumHoleRadius);
         }
     }
 }

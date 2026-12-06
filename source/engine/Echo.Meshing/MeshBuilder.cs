@@ -55,9 +55,12 @@ public sealed class MeshBuilder : IMeshBuilder
         var writer = new BufferedSurfaceGeometryWriter(result);
         Span<int> output = stackalloc int[3];
         var reporter = new PhotographSelectionProgress(progress, operationProgress);
+        var inferred = depthContext.InferredSurface == null ? null
+            : SurfaceInferredRegions.ClassifyFaces(geometry, depthContext.InferredSurface,
+                depthContext.InferredTolerance, cancellation, work);
         var selection = FaceViewSelection.Select(geometry, views, photos, cancellation, selectionProgress: reporter, work: work,
             compute: compute, backend: project.Settings.ComputeBackend, optimizeSeams: !forCompletion,
-            sharpness: forCompletion ? null : depthContext.Sharpness);
+            sharpness: forCompletion ? null : depthContext.Sharpness, inferredFaces: inferred, forCompletion: forCompletion);
         reporter.Start(PhotographSelectionPhase.AssembleMesh, geometry.Faces.Count);
         for (var faceIndex = 0; faceIndex < geometry.Faces.Count; faceIndex++)
         {
@@ -107,12 +110,19 @@ public sealed class MeshBuilder : IMeshBuilder
         ValidateRepair(geometry, voxelSize, cancellation);
         var views = (depthContext ?? new MeshDepthContext(project, scene, maps)).Views;
         var originalFaces = geometry.Faces.Count;
-        // Curved patches are inferred only when general completion is enabled.
-        // Both modes preserve the scan perimeter and reject observed empty space.
+        var closeInteriorHoles = project.Settings.MeshCompleteSurface && project.Settings.MeshCloseInteriorHoles;
+        // Completion must also repair enclosed gaps beyond the local support
+        // distance. Explicit closure overrides depth rejection, while retaining
+        // the perimeter and intersection checks. Voxel size is not a hole limit.
         var repaired = SurfaceHoleRepair.Fill(geometry, voxelSize, cancellation,
-            acceptsTriangle: triangle => !SurfaceVisibilityEvidence.Contradicts(triangle, views, project.Settings.CloudDepthTolerance), work: work, progress: operationProgress,
-            allowCurvedInference: project.Settings.MeshCompleteSurface);
-        return new SurfaceHoleRepairResult(repaired, geometry.Faces.Count - originalFaces);
+            acceptsTriangle: triangle => closeInteriorHoles || !SurfaceVisibilityEvidence.Contradicts(triangle, views, project.Settings.CloudDepthTolerance), work: work, progress: operationProgress,
+            allowCurvedInference: project.Settings.MeshCompleteSurface,
+            allowLargeInference: closeInteriorHoles, maximumRadius: project.Settings.MeshMaximumHoleRadius);
+        return new SurfaceHoleRepairResult(repaired, geometry.Faces.Count - originalFaces)
+        {
+            InferredSurface = closeInteriorHoles
+                ? SurfaceInferredRegions.Capture(geometry, originalFaces, cancellation, work) : null
+        };
     }
 
     public void FillHoles(ProjectData project, ReconstructionScene scene, IReadOnlyList<DepthMap> maps,

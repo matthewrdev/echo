@@ -2,6 +2,7 @@ using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Runs;
 using Echo.Pipeline.Semantics;
+using Echo.Pipeline.Texture;
 using Echo.Pipeline;
 using Echo.Projects;
 
@@ -44,6 +45,23 @@ public sealed class SemanticArtifactReuseTests
                 Check(classifier.Classifications == 2 && classifier.ModelRequests == 1, "Second run skips model processing entirely");
                 var log = string.Join("\n", PackedTestFiles.ReadEvents(store.PathFor($"runs/{reused.Id}/events.bin")).Select(record => record.GetRawText()));
                 Check(log.Contains("Reused saved sky") && !log.Contains("Detecting sky"), "Reuse must not masquerade as fresh inference");
+                var textureRun = new RunData
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Target = "texture",
+                    Snapshot = store.Load(),
+                    Artifacts = new Dictionary<string, string>(reused.Artifacts)
+                };
+                textureRun.Snapshot.Settings.TextureSuppressSky = false;
+                textureRun.Snapshot.Settings.OptimiseVegetation = true;
+                using (var textureContext = contexts.Create(store, textureRun, default, null))
+                {
+                    var source = new TextureSemanticSource();
+                    Check(source.Read(textureContext).Count == 2, "Vegetation texture allocation needs semantics even with sky suppression disabled");
+                    textureRun.Snapshot.Settings.OptimiseVegetation = false;
+                    Check(source.Read(textureContext).Count == 0, "Unused semantics need not be loaded");
+                }
+
                 classifier.AllowProcessing = true;
                 store.Edit(project => project.Images[0].SourceHash = "changed");
                 Run(store, artifacts);

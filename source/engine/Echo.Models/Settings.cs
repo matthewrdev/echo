@@ -166,6 +166,8 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     public int TextureSize { get; set; } = 8192;
     public int FaceLimit { get; set; } = 2000000;
     public bool MeshCompleteSurface { get; set; } = true;
+    public bool MeshCloseInteriorHoles { get; set; } = true;
+    public double MeshMaximumHoleRadius { get; set; } = 0;
     public bool MeshCloseHull { get; set; } = false;
     public IslandTrimMode MeshIslandMode { get; set; } = IslandTrimMode.Main;
     public double MeshIslandMinimumAreaPercent { get; set; } = .1;
@@ -180,6 +182,11 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
 
     public void Validate()
     {
+        if (!double.IsFinite(MeshMaximumHoleRadius) || MeshMaximumHoleRadius < 0)
+        {
+            throw new EchoException("Maximum hole radius must be nonnegative metres; use 0 for unlimited.", 2);
+        }
+
         if (!Enum.IsDefined(ProcessingKind))
         {
             throw new EchoException("Unknown processing kind. Choose model or lod.", 2);

@@ -1,4 +1,3 @@
-using Echo.Storage.Artifacts;
 using Echo.Compute;
 using Echo.Infrastructure;
 using Echo.Models;
@@ -55,13 +54,16 @@ public sealed class TextureStage : IPipelineStage
         project.Settings.TextureRestoration?.ValidateAlignment(alignment);
         var scene = context.Scene();
         var meshPath = context.Artifact("mesh");
-        var semanticPath = project.Settings.TextureSuppressSky ? context.Run.Artifacts.GetValueOrDefault("semantics") : null;
+        var needsSemantics = project.Settings.TextureSuppressSky || project.Settings.OptimiseVegetation;
+        var semanticPath = needsSemantics ? context.Run.Artifacts.GetValueOrDefault("semantics") : null;
         var inputs = new Dictionary<string, object?>
         {
             ["meshPath"] = meshPath,
             ["alignment"] = alignment,
             ["textureSize"] = project.Settings.TextureSize,
-            ["textureVersion"] = 26,
+            ["textureVersion"] = 27,
+            ["vegetationClassificationVersion"] = 1,
+            ["optimiseVegetation"] = project.Settings.OptimiseVegetation,
             ["skySemantics"] = semanticPath,
             ["texturePackingDivisor"] = project.Settings.TexturePackingDivisor,
             ["textureReuseIslands"] = project.Settings.TextureReuseIslands,
@@ -113,6 +115,7 @@ public sealed class TextureStage : IPipelineStage
         var texture = context.Build("texture", fingerprint, dir =>
                 {
                     var surface = context.ReadData<Surface>(store.PathFor(meshPath + "/mesh.json"));
+                    var semanticMaps = semantics.Read(context);
                     TextureLayout? layout = null;
                     var layoutInputs = new Dictionary<string, object?>
                     {
@@ -125,6 +128,8 @@ public sealed class TextureStage : IPipelineStage
                         ["computeImplementation"] = inputs["computeImplementation"],
                         ["packingImplementation"] = inputs["packingImplementation"],
                         ["optimiseVegetation"] = project.Settings.OptimiseVegetation,
+                        ["vegetationClassificationVersion"] = 1,
+                        ["semantics"] = semanticPath,
                         ["vegetationTextureScale"] = project.Settings.VegetationTextureScale,
                         ["textureChartFaces"] = project.Settings.TextureChartFaces,
                         ["textureChartAngle"] = project.Settings.TextureChartAngle,
@@ -133,12 +138,18 @@ public sealed class TextureStage : IPipelineStage
                     TextureJointSolveFingerprint.AddInputs(layoutInputs, project.Settings.TextureJointSolve);
                     layoutArtifact = context.Build("texture-layout", layoutInputs, directory =>
                     {
-                        var vegetation = project.Settings.OptimiseVegetation
-                            ? new FaceFlagsCodec().Read(store.PathFor(meshPath + "/vegetation.bin")) : null;
+                        var reduceVegetation = project.Settings.OptimiseVegetation && project.Settings.VegetationTextureScale < 1;
+                        var vegetation = reduceVegetation
+                            ? TextureVegetationClassifier.Classify(project, scene, surface, semanticMaps, cancellation) : null;
+                        if (vegetation != null)
+                        {
+                            context.ReportProgress(Name, $"Confirmed vegetation in {vegetation.Count(value => value):N0}/{vegetation.Length:N0} triangles using their texture photographs.");
+                        }
+
                         layout = layoutPlanner.Plan(project, scene, surface, cancellation,
                             message => context.ReportProgress(Name, message), vegetation, context.Work, progress.Report);
                         layouts.Write(Path.Combine(directory, "layout.bin"), layout, cancellation);
-                    }, algorithmVersion: TextureJointSolveFingerprint.LayoutVersion(project.Settings.TextureJointSolve), sources: [meshPath, alignment]);
+                    }, algorithmVersion: TextureJointSolveFingerprint.LayoutVersion(project.Settings.TextureJointSolve), sources: [meshPath, alignment, semanticPath]);
                     if (layout == null)
                     {
                         progress.Report(new OperationProgress("UV charts", "Loading saved UV charts…") { Steps = [] });
@@ -150,7 +161,7 @@ public sealed class TextureStage : IPipelineStage
                     }
                     var result = textureBaker.Bake(store, project, scene, surface, Path.Combine(dir, "atlas.jpg"), cancellation,
                         message => context.ReportProgress(Name, message), operationProgress: progress.Report,
-                        work: context.Work, preparedLayout: layout, semantics: semantics.Read(context));
+                        work: context.Work, preparedLayout: layout, semantics: semanticMaps);
                     progress.Report(new OperationProgress("Save texture", "Saving textured geometry…", 0, 3, "files") { Steps = [] });
                     fileOperations.AtomicData(Path.Combine(dir, "mesh.json"), result.Surface!, cancellation);
                     progress.Report(new OperationProgress("Save texture", "Saving UV coordinates…", 1, 3, "files"));

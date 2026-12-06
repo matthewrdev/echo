@@ -6,7 +6,7 @@ struct SettingsSearchCatalog {
                 concepts:
                     "working artifacts artefacts live previews completed stages final results global default override"),
             SettingsSearchItem(
-                actionID: "processingQualityPreset", section: .general, title: "Processing quality",
+                actionID: "processingQualityPreset", section: .quality, title: "Processing quality",
                 concepts: "preset presets fast balanced detailed custom speed quality performance 200k 4k"),
             SettingsSearchItem(
                 actionID: "resetProcessingDefaults", section: .general, title: "Reset to defaults",
@@ -223,6 +223,12 @@ struct SettingsSearchCatalog {
                 concepts:
                     "mesh fill holes gaps missing surfaces complete completion watertight poisson reconstruction slow processing time"
             ),
+            SettingsSearchItem(
+                key: .meshCloseInteriorHoles, stage: .mesh, title: "Close interior holes",
+                concepts: "mesh fill holes gaps main hull enclosed closure missing surface"),
+            SettingsSearchItem(
+                key: .meshMaximumHoleRadius, stage: .mesh, title: "Maximum hole radius (m)",
+                concepts: "mesh hole fill size limit metres meters unlimited radius"),
             SettingsSearchItem(
                 key: .meshCloseHull, stage: .mesh, title: "Keep measurement hull",
                 concepts:

@@ -198,6 +198,36 @@ public sealed class SemanticQualityTests
                 "Occluded vegetation labels cannot simplify the hidden surface");
         });
         tests.Run("Cliff recovery uses fine stereo detail, preserves existing samples and refuses unsupported gaps", VerifyRecovery);
+        tests.Run("Texture vegetation follows its baked photograph while geometry boundaries stay protected", () =>
+        {
+            var fixture = new VegetationTextureFixture();
+            var vertices = SurfaceVegetationClassifier.Classify(fixture.Surface, fixture.Project, fixture.Scene, fixture.Maps, fixture.Semantics, default);
+            Check(vertices.All(value => !value), "Rock corners must remain locked for simplification");
+            fixture.Semantics["right"].Vegetation = new byte[4096];
+            fixture.Semantics["right"].Rock = Enumerable.Repeat((byte)255, 4096).ToArray();
+            var faces = TextureVegetationClassifier.Classify(fixture.Project, fixture.Scene, fixture.Surface, fixture.Semantics, default);
+            Check(faces.SequenceEqual(new[] { true, false }), "Classify the selected photograph's vegetation while preserving rock texels");
+            fixture.Surface.SourceImages[0] = "right";
+            Check(!TextureVegetationClassifier.Classify(fixture.Project, fixture.Scene, fixture.Surface, fixture.Semantics, default)[0],
+                "A changed photographic assignment must change the texture material label");
+        });
+        tests.Run("Texture vegetation requires evidence across the triangle and retains unknown surfaces", () =>
+        {
+            var fixture = new VegetationTextureFixture();
+            fixture.Surface.Vertices[0] = [-3, -3, 10];
+            fixture.Surface.Vertices[1] = [3, -3, 10];
+            fixture.Surface.Vertices[2] = [0, 3, 10];
+            Check(!TextureVegetationClassifier.Classify(fixture.Project, fixture.Scene, fixture.Surface, fixture.Semantics, default)[0],
+                "A green centre must not downscale a mostly rocky triangle");
+            fixture = new VegetationTextureFixture();
+            fixture.Surface.SourceImages[0] = "";
+            Check(!TextureVegetationClassifier.Classify(fixture.Project, fixture.Scene, fixture.Surface, fixture.Semantics, default)[0],
+                "Inferred colour has no photographic vegetation evidence");
+            fixture.Surface.SourceImages[0] = "left";
+            fixture.Semantics.Remove("left");
+            Check(!TextureVegetationClassifier.Classify(fixture.Project, fixture.Scene, fixture.Surface, fixture.Semantics, default)[0],
+                "Missing semantics must preserve full texture detail");
+        });
     }
 
     private void VerifyRecovery()

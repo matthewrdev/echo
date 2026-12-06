@@ -334,18 +334,34 @@ struct StageSettingsEditor: View {
                 Text(
                     "Completes missing surfaces. Turn off to inspect the measured shape without inferred surface completion. Small local hole repairs still run. Changing this setting reuses fusion."
                 ).font(.caption).foregroundStyle(.secondary)
+                Toggle("Close interior holes", isOn: $settings.meshCloseInteriorHoles)
+                    .settingsSearchTarget(.meshCloseInteriorHoles)
+                    .disabled(!settings.meshCompleteSurface)
+                HStack {
+                    Text("Maximum hole radius (m)")
+                    TextField("Unlimited", value: $settings.meshMaximumHoleRadius, format: .number)
+                        .frame(width: 100)
+                    if settings.meshMaximumHoleRadius == 0 {
+                        Text("Unlimited").foregroundStyle(.secondary)
+                    }
+                }
+                .settingsSearchTarget(.meshMaximumHoleRadius)
+                .disabled(!settings.meshCompleteSurface || !settings.meshCloseInteriorHoles)
+                Text(
+                    "Closes enclosed gaps in the reconstructed surface even where photos cannot recover the missing shape. Use 0 for no size limit. Open scan edges and crop cuts stay open. Filled surfaces are inferred."
+                ).font(.caption).foregroundStyle(.secondary)
                 Toggle(isOn: $settings.meshCloseHull) {
                     settingLabel("Keep measurement hull", .meshCloseHull)
                 }
                 .settingsSearchTarget(.meshCloseHull)
                 .disabled(!settings.meshCompleteSurface)
                 Text(
-                    "Saves a separate inferred shell for volume measurement, including an unobserved back and bottom. The visible model stays restricted to supported surfaces and preserves observed openings. Select Inferred hull explicitly when measuring. Explicit crop cuts remain open in both surfaces."
+                    "Saves a separate inferred shell for volume measurement, including an unobserved back and bottom. Interior hole filling is controlled separately above. Select Inferred hull explicitly when measuring. Explicit crop cuts remain open in both surfaces."
                 ).font(.caption).foregroundStyle(.secondary)
                 Toggle("Optimise vegetation", isOn: $settings.optimiseVegetation)
                     .settingsSearchTarget(.optimiseVegetation)
                 Text(
-                    "Identifies vegetation before simplifying it. With surface completion enabled, also fills bounded vegetation gaps confirmed by multiple photos. Requires the optional 228 MB model download described below."
+                    "Flattens small-scale vegetation relief into a coarse canopy and merges nearby foliage layers, keeping rock and uncertain boundaries fixed. With surface completion enabled, also fills supported vegetation gaps. Requires the optional 228 MB model download described below."
                 )
                 .font(.caption).foregroundStyle(.secondary)
                 ModelDependencyNotice()
@@ -357,7 +373,7 @@ struct StageSettingsEditor: View {
                     .settingsSearchTarget(.vegetationMeshToleranceMultiplier)
                     .disabled(!settings.optimiseVegetation)
                     Text(
-                        "Simplifies vegetation confirmed by multiple views. Rock, uncertain regions and vegetation boundaries keep their detail. Also enables a separate vegetation texture budget."
+                        "Sets the canopy scale relative to the existing vegetation triangles, with the scan voxel size as a minimum. Higher values produce a coarser canopy with fewer triangles. Rock and uncertain material boundaries keep their detail."
                     )
                     .font(.caption).foregroundStyle(.secondary)
                 }
@@ -441,7 +457,7 @@ struct StageSettingsEditor: View {
                     .settingsSearchTarget(.vegetationTextureScale)
                     .disabled(!settings.optimiseVegetation)
                     Text(
-                        "Defaults to 1, preserving full texture quality and skipping extra vegetation layout searches. Lower values compare additional layouts to reserve more space for rock, which can add substantial processing time. 0.65 uses about 42% as many texels per surface area. Uncertain faces retain full quality."
+                        "Defaults to 0.25, using about 6% as many texels per vegetation surface area before padding. Lower values reserve more space for rock; comparing additional layouts can add processing time. Uncertain faces retain full quality."
                     )
                     .font(.caption).foregroundStyle(.secondary)
                 }

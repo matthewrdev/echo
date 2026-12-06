@@ -11,12 +11,16 @@ internal static class FaceViewResolution
     public static double Density(DepthView view, Photo photo, V3 a, V3 b, V3 c, double surfaceArea)
         => Measure(view, photo, a, b, c, surfaceArea).Density;
 
-    public static FaceViewFootprint Measure(DepthView view, Photo photo, V3 a, V3 b, V3 c, double surfaceArea)
+    public static FaceViewFootprint Measure(DepthView view, Photo photo, V3 a, V3 b, V3 c, double surfaceArea,
+        bool requireFullFootprint = true)
     {
         var first = view.Projection.Project(a);
         var second = view.Projection.Project(b);
         var third = view.Projection.Project(c);
-        var covered = Inside(first, photo) && Inside(second, photo) && Inside(third, photo);
+        var projected = first.HasValue && second.HasValue && third.HasValue;
+        var covered = requireFullFootprint
+            ? Inside(first, photo) && Inside(second, photo) && Inside(third, photo)
+            : projected && Inside(view.Projection.Project((a + b + c) / 3), photo);
         if (!covered)
         {
             return default;

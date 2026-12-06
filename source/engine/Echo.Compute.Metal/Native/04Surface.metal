@@ -89,7 +89,11 @@ kernel void semantic_project(device const float* views [[buffer(0)]], device con
     if (facing < .05f) return;
     float3 surface;
     bool measured = depth_surface(view, depths, world, .01f, surface);
-    if (!measured && (p[1] == 0 || isfinite(depth_difference(view, depths, world)))) return;
+    float difference = depth_difference(view, depths, world);
+    float canopyTolerance = as_type<float>(p[2]);
+    bool missingDepth = p[1] > 0 && !isfinite(difference);
+    bool canopyBackground = canopyTolerance > 0 && difference >= 0 && difference <= canopyTolerance;
+    if (!measured && !missingDepth && !canopyBackground) return;
     int2 sample = int2(floor(uv * map.xy - .5f));
     float2 probabilities = 0;
     if (sample.x >= 0 && sample.y >= 0 && sample.x + 1 < int(map.x) && sample.y + 1 < int(map.y)) {

@@ -221,6 +221,7 @@ Run(provider.GetRequiredService<StereoImageFilterTests>().Run, "--depth");
 Run(provider.GetRequiredService<DepthBackendTests>().Run, "--depth");
 Run(provider.GetRequiredService<ProcessingMetadataTests>().Run);
 Run(provider.GetRequiredService<SemanticQualityTests>().Run, "--depth");
+Run(provider.GetRequiredService<VegetationCanopyTests>().Run, "--mesh", "--depth");
 Run(provider.GetRequiredService<DepthRecoveryTests>().Run, "--depth");
 Run(provider.GetRequiredService<DepthSamplingTests>().Run, "--depth");
 Run(provider.GetRequiredService<DepthRangeTests>().Run);

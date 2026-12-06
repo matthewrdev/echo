@@ -13,11 +13,22 @@ internal static class SurfaceHoleRepair
 {
     public static int Fill(Surface mesh, double voxelSize, CancellationToken cancellation,
         Func<V3, bool>? supportsSurface = null, Func<SurfaceTriangle, bool>? acceptsTriangle = null, WorkBuffers? work = null, Action<OperationProgress>? progress = null,
-        bool allowCurvedInference = false, Func<IReadOnlyList<int>, bool>? acceptsBoundary = null, bool allowIrregularInference = false)
+        bool allowCurvedInference = false, Func<IReadOnlyList<int>, bool>? acceptsBoundary = null, bool allowIrregularInference = false,
+        bool allowLargeInference = false, double maximumRadius = 0)
     {
+        if (!double.IsFinite(maximumRadius) || maximumRadius < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maximumRadius));
+        }
+
         if (allowCurvedInference && acceptsTriangle == null)
         {
             throw new ArgumentException("Inferred patches require a visibility check.", nameof(acceptsTriangle));
+        }
+
+        if (allowLargeInference && !allowCurvedInference)
+        {
+            throw new ArgumentException("Large inferred patches require curved completion and a visibility check.", nameof(allowLargeInference));
         }
 
         var unverifiedIrregularInference = allowIrregularInference
@@ -29,9 +40,19 @@ internal static class SurfaceHoleRepair
 
         using var scratch = work?.CreateScope(preferResident: true);
         work = scratch;
-        var maximumLoop = supportsSurface != null ? 8192 : allowCurvedInference ? 1024 : 256;
+        var reader = new SurfaceGeometryReader(mesh);
+        var writer = new SurfaceGeometryWriter(mesh);
+        var maximumLoop = supportsSurface != null || allowLargeInference ? 8192 : allowCurvedInference ? 1024 : 256;
         var edges = new BinaryHashIndex<SurfaceEdge, BoundaryEdge>(mesh.Faces.Count, new SurfaceEdgeRecordCodec(), new BoundaryEdgeRecordCodec(), work, cancellation);
         var loops = SurfaceBoundaryLoops.Find(mesh, cancellation, work, progress, edges);
+        HashSet<SurfaceBoundaryLoop>? exterior = null;
+        if (allowLargeInference)
+        {
+            var boundaries = loops.ToList();
+            exterior = SurfaceExteriorBoundaries.Find(mesh, boundaries, cancellation, work);
+            loops = boundaries;
+        }
+
         SurfaceTriangleIndex? index = null;
         var repaired = 0;
         var examined = 0;
@@ -49,10 +70,23 @@ internal static class SurfaceHoleRepair
                 }
 
                 examined++;
+                if (exterior?.Contains(boundary) == true)
+                {
+                    continue;
+                }
+
                 var loop = boundary.Vertices;
                 if (loop.Count > maximumLoop)
                 {
-                    continue;
+                    if (!allowLargeInference)
+                    {
+                        continue;
+                    }
+
+                    var expanded = ArrayPool<V3>.Shared.Rent(loop.Count);
+                    ArrayPool<V3>.Shared.Return(positions);
+                    maximumLoop = loop.Count;
+                    positions = expanded;
                 }
 
                 if (acceptsBoundary != null && !acceptsBoundary(loop))
@@ -64,10 +98,10 @@ internal static class SurfaceHoleRepair
                 var points = positions.AsSpan(0, loop.Count);
                 for (var vertex = 0; vertex < loop.Count; vertex++)
                 {
-                    points[vertex] = new V3(mesh.Vertices[loop[vertex]]);
+                    points[vertex] = reader.Vertex(loop[vertex]);
                 }
 
-                if (!SupportedLoop(points, boundary.AdjacentNormal, voxelSize, supportsSurface != null, allowCurvedInference, allowIrregularInference,
+                if (!SupportedLoop(points, boundary.AdjacentNormal, voxelSize, supportsSurface != null, allowCurvedInference, allowIrregularInference, allowLargeInference, maximumRadius,
                     out var patchNormal, out var requiresObservation))
                 {
                     continue;
@@ -86,8 +120,23 @@ internal static class SurfaceHoleRepair
                     // when its boundary projects to a simple polygon. Prefer the
                     // adjacent normals and intersection checks in the 3D order.
                     index ??= new SurfaceTriangleIndex(mesh, cancellation, work);
-                    patch = CurvedHoleTriangulation.Fill(mesh, loop, edges, index, cancellation, work)
-                        ?? Triangulate(loop, points, patchNormal, edges, cancellation);
+                    patch = CurvedHoleTriangulation.Fill(mesh, loop, edges, index, cancellation, work);
+                    if (patch == null && allowLargeInference)
+                    {
+                        // Greedy ear selection can strand the final part of an
+                        // irregular hole. Retry normal-first and shape-first
+                        // orders before concluding that no valid patch exists.
+                        foreach (var qualityWeight in new[] { 0.0, .1, 1.0 })
+                        {
+                            patch = CurvedHoleTriangulation.Fill(mesh, loop, edges, index, cancellation, work, qualityWeight);
+                            if (patch != null)
+                            {
+                                break;
+                            }
+                        }
+                    }
+
+                    patch ??= Triangulate(loop, points, patchNormal, edges, cancellation);
                 }
                 else
                 {
@@ -105,7 +154,7 @@ internal static class SurfaceHoleRepair
                     continue;
                 }
 
-                if (verifyObservation && !ObservedPatch(mesh, patch, supportsSurface!, cancellation))
+                if (verifyObservation && !ObservedPatch(reader, patch, supportsSurface!, cancellation))
                 {
                     continue;
                 }
@@ -113,7 +162,7 @@ internal static class SurfaceHoleRepair
                 if (acceptsTriangle != null)
                 {
                     index ??= new SurfaceTriangleIndex(mesh, cancellation, work);
-                    if (!AcceptedPatch(mesh, patch, acceptsTriangle, index, cancellation))
+                    if (!AcceptedPatch(reader, patch, acceptsTriangle, index, cancellation))
                     {
                         continue;
                     }
@@ -122,12 +171,12 @@ internal static class SurfaceHoleRepair
                 repaired++;
                 foreach (var face in patch)
                 {
-                    mesh.Faces.Add(face);
+                    writer.AddFace(new SurfaceTriangleVertices(face[0], face[1], face[2]));
                 }
 
                 foreach (var face in patch)
                 {
-                    index?.Add(new SurfaceTriangle(new V3(mesh.Vertices[face[0]]), new V3(mesh.Vertices[face[1]]), new V3(mesh.Vertices[face[2]])));
+                    index?.Add(new SurfaceTriangle(reader.Vertex(face[0]), reader.Vertex(face[1]), reader.Vertex(face[2])));
                     for (var corner = 0; corner < 3; corner++)
                     {
                         var from = face[corner];
@@ -153,14 +202,14 @@ internal static class SurfaceHoleRepair
         return repaired;
     }
 
-    private static bool AcceptedPatch(Surface mesh, List<int[]> patch, Func<SurfaceTriangle, bool> acceptsTriangle,
+    private static bool AcceptedPatch(SurfaceGeometryReader reader, List<int[]> patch, Func<SurfaceTriangle, bool> acceptsTriangle,
         SurfaceTriangleIndex index, CancellationToken cancellation)
     {
         foreach (var face in patch)
         {
             cancellation.ThrowIfCancellationRequested();
-            var triangle = new SurfaceTriangle(new V3(mesh.Vertices[face[0]]),
-                new V3(mesh.Vertices[face[1]]), new V3(mesh.Vertices[face[2]]));
+            var triangle = new SurfaceTriangle(reader.Vertex(face[0]),
+                reader.Vertex(face[1]), reader.Vertex(face[2]));
             if (!acceptsTriangle(triangle) || index.Intersects(triangle))
             {
                 return false;
@@ -171,7 +220,7 @@ internal static class SurfaceHoleRepair
     }
 
     private static bool SupportedLoop(ReadOnlySpan<V3> points, V3 adjacentNormal, double voxelSize,
-        bool allowObservedCompletion, bool allowCurvedInference, bool allowIrregularInference, out V3 normal, out bool requiresObservation)
+        bool allowObservedCompletion, bool allowCurvedInference, bool allowIrregularInference, bool allowLargeInference, double maximumRadius, out V3 normal, out bool requiresObservation)
     {
         requiresObservation = false;
         var origin = points[0];
@@ -188,7 +237,8 @@ internal static class SurfaceHoleRepair
         normal = area.Unit;
         centre /= points.Length;
         var minimumAlignment = allowIrregularInference ? .2 : .5;
-        if (area.Length < voxelSize * voxelSize * 1e-6 || normal.Dot(adjacentNormal) < minimumAlignment)
+        var rejectsOrientation = !allowLargeInference && normal.Dot(adjacentNormal) < minimumAlignment;
+        if (area.Length < voxelSize * voxelSize * 1e-6 || rejectsOrientation)
         {
             return false;
         }
@@ -199,7 +249,12 @@ internal static class SurfaceHoleRepair
             radius = Math.Max(radius, (point - centre).Length);
         }
 
-        if (allowCurvedInference && radius > voxelSize * 24)
+        if (maximumRadius > 0 && radius > maximumRadius)
+        {
+            return false;
+        }
+
+        if (allowCurvedInference && !allowLargeInference && radius > voxelSize * 24)
         {
             return false;
         }
@@ -208,7 +263,7 @@ internal static class SurfaceHoleRepair
         {
             var deviation = Math.Abs((point - centre).Dot(normal));
             requiresObservation |= deviation > voxelSize * .75;
-            var maximumDeviation = allowIrregularInference ? radius
+            var maximumDeviation = allowIrregularInference || allowLargeInference ? radius
                 : allowCurvedInference ? Math.Min(voxelSize * 6, radius * .4)
                 : allowObservedCompletion ? Math.Max(voxelSize * 4, radius * .4) : voxelSize * .75;
             if (deviation > maximumDeviation)
@@ -233,14 +288,14 @@ internal static class SurfaceHoleRepair
         return true;
     }
 
-    private static bool ObservedPatch(Surface mesh, List<int[]> patch, Func<V3, bool> supportsSurface, CancellationToken cancellation)
+    private static bool ObservedPatch(SurfaceGeometryReader reader, List<int[]> patch, Func<V3, bool> supportsSurface, CancellationToken cancellation)
     {
         foreach (var face in patch)
         {
             cancellation.ThrowIfCancellationRequested();
-            var a = new V3(mesh.Vertices[face[0]]);
-            var b = new V3(mesh.Vertices[face[1]]);
-            var c = new V3(mesh.Vertices[face[2]]);
+            var a = reader.Vertex(face[0]);
+            var b = reader.Vertex(face[1]);
+            var c = reader.Vertex(face[2]);
             var observed = supportsSurface((a + b + c) / 3) && supportsSurface((a + b) * .5)
                 && supportsSurface((b + c) * .5) && supportsSurface((c + a) * .5);
             if (!observed)

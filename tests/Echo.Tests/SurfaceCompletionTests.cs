@@ -150,16 +150,22 @@ public sealed class SurfaceCompletionTests
                 var originalVertices = measured.Vertices.Select(point => point.ToArray()).ToArray();
                 var originalFaces = measured.Faces.Select(face => face.ToArray()).ToArray();
                 var samples = OrientedSurfaceSamples.BuildRecords(measured, scene, default, interiorSampleEdgeThreshold: .4 * scale);
-                Check(samples.Count == 7, "Only the coarse triangle needs an additional interior constraint");
+                Check(OrientedSurfaceSamples.Build(measured, scene, default).Length == 6,
+                    "Sampling without a reconstruction interval preserves the original vertices");
                 Check(samples.All(sample => Math.Abs(sample.Position.Z - 10 * scale) < scale * 1e-10 && sample.Normal.Z < -.999),
                     "New samples remain on the measured plane and both windings face the observing camera");
-                Check(samples.Any(sample =>
+                for (var x = .1; x < 2; x += .1)
                 {
-                    var insideX = sample.Position.X > .6 * scale && sample.Position.X < .7 * scale;
-                    var insideY = sample.Position.Y > .6 * scale && sample.Position.Y < .7 * scale;
-                    return insideX && insideY;
-                }),
-                    "The large measured face receives an interior constraint at every scene scale");
+                    for (var y = .1; y < 2 - x; y += .1)
+                    {
+                        var point = new V3(x * scale, y * scale, 10 * scale);
+                        Check(samples.Any(sample => (sample.Position - point).Length <= .4 * scale),
+                            "Every part of a large measured face has a nearby reconstruction constraint");
+                    }
+                }
+
+                Check(samples.Count(sample => sample.Position.X >= 3 * scale) == 3,
+                    "Small measured triangles retain their original sampling");
                 Check(measured.Vertices.Select((point, index) => point.SequenceEqual(originalVertices[index])).All(equal => equal)
                     && measured.Faces.Select((face, index) => face.SequenceEqual(originalFaces[index])).All(equal => equal),
                     "Sampling leaves the original measured mesh exactly unchanged");

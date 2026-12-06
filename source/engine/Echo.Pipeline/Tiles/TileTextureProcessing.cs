@@ -1,6 +1,5 @@
 using Echo.Geometry;
 using Echo.Pipeline.Texture;
-using Echo.Storage.Artifacts;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Runs;
@@ -36,12 +35,15 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         var settings = context.Run.Snapshot.Settings;
         var meshPath = context.Artifact("mesh");
         var alignment = context.Artifact("alignment");
-        var semanticPath = settings.TextureSuppressSky ? context.Run.Artifacts.GetValueOrDefault("semantics") : null;
+        var needsSemantics = settings.TextureSuppressSky || settings.OptimiseVegetation;
+        var semanticPath = needsSemantics ? context.Run.Artifacts.GetValueOrDefault("semantics") : null;
         settings.TexturePriority?.ValidateAlignment(alignment);
         settings.TextureRestoration?.ValidateAlignment(alignment);
         var inputs = new Dictionary<string, object?>
         {
-            ["tileTextureVersion"] = 3,
+            ["tileTextureVersion"] = 4,
+            ["vegetationClassificationVersion"] = 1,
+            ["optimiseVegetation"] = settings.OptimiseVegetation,
             ["skySemantics"] = semanticPath,
             ["texturePackingDivisor"] = settings.TexturePackingDivisor,
             ["textureReuseIslands"] = settings.TextureReuseIslands,
@@ -115,11 +117,8 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
             var mesh = context.ReadData<Surface>(Path.Combine(meshDirectory, "tiles", tile.Id, "mesh.json"));
             project.Settings.TextureSize = Math.Min(context.Run.Snapshot.Settings.LodTextureSize, level == 0 ? 1024 : 4096);
             using var work = context.Work?.CreateScope();
-            var vegetation = project.Settings.OptimiseVegetation
-                ? new FaceFlagsCodec().Read(Path.Combine(meshDirectory, "tiles", tile.Id, "vegetation.bin")) : null;
             var result = baker.Bake(context.Store, project, scene, mesh, Path.Combine(folder, "atlas.jpg"), context.Cancellation,
                 progress: progress.Message, operationProgress: progress.Report, work: work,
-                vegetationFaces: vegetation,
                 correctionForCorner: corner => colours.GetValueOrDefault(mesh.SourceImages[corner / 3]), writeAtlasVariants: false, semantics: semanticMaps);
             if (tile.TriangleBudget is int budget && result.Surface!.Faces.Count > budget)
             {

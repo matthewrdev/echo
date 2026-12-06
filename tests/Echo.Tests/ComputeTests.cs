@@ -1,6 +1,7 @@
 using Echo.Compute;
 using Echo.Models;
 using Echo.Matching;
+using Echo.Meshing.Visibility;
 
 namespace Echo.Tests;
 
@@ -25,6 +26,34 @@ public sealed class ComputeTests
 
             Console.WriteLine("  Compute device: " + probe.Device);
         }
+
+        tests.Run("Metal canopy classification agrees with CPU for background depths and foreground occlusion", () =>
+        {
+            var fixture = new VegetationHoleRepairFixture();
+            foreach (var map in fixture.Semantics.Values)
+            {
+                map.Vegetation[5] = 150;
+                map.Rock[10] = 180;
+            }
+            foreach (var depth in new[] { 8f, 10f, 11f, 13f })
+            {
+                foreach (var map in fixture.Maps)
+                {
+                    map.Depth = Enumerable.Repeat(depth, 1024).ToArray();
+                }
+
+                foreach (var tolerance in new[] { 0d, 1.1 })
+                {
+                    fixture.Project.Settings.ComputeBackend = ComputeBackend.Cpu;
+                    var cpu = SurfaceVegetationClassifier.Classify(fixture.Surface, fixture.Project, fixture.Scene, fixture.Maps,
+                        fixture.Semantics, default, canopyDepthTolerance: tolerance);
+                    fixture.Project.Settings.ComputeBackend = ComputeBackend.Metal;
+                    var gpu = SurfaceVegetationClassifier.Classify(fixture.Surface, fixture.Project, fixture.Scene, fixture.Maps,
+                        fixture.Semantics, default, compute: compute, canopyDepthTolerance: tolerance);
+                    Check(cpu.SequenceEqual(gpu), $"Canopy classification changed at depth {depth}, tolerance {tolerance}");
+                }
+            }
+        });
 
         tests.Run("Overlapping Metal descriptor sessions reuse immutable bytes and isolate mutations", () =>
         {

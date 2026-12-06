@@ -14,7 +14,7 @@ final class ProcessingQualityPresetTests: XCTestCase {
         XCTAssertFalse(settings.textureReuseIslands)
         XCTAssertFalse(settings.meshCompleteSurface)
         XCTAssertFalse(settings.optimiseVegetation)
-        XCTAssertEqual(settings.vegetationTextureScale, 1)
+        XCTAssertEqual(settings.vegetationTextureScale, 0.25)
     }
 
     func testPresetsIncreaseDetailWithinSupportedLimitsAndKeepFusionAutomatic() throws {
@@ -27,7 +27,7 @@ final class ProcessingQualityPresetTests: XCTestCase {
             let settings = preset.applying(to: ProcessingSettings())
             XCTAssertEqual(settings.fusionVoxelSize, 0)
             XCTAssertFalse(settings.meshCloseHull)
-            XCTAssertEqual(settings.vegetationTextureScale, 1)
+            XCTAssertEqual(settings.vegetationTextureScale, 0.25)
             let saved = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(settings))
             XCTAssertTrue(preset.matches(saved))
             XCTAssertEqual(ProcessingQualityPreset.allCases.filter { $0.matches(saved) }, [preset])
@@ -103,7 +103,9 @@ final class ProcessingQualityPresetTests: XCTestCase {
     func testPresetsCanBeFoundThroughSettingsSearch() {
         for term in ["Fast", "Balanced", "Detailed", "quality presets", "200k 4k"] {
             XCTAssertTrue(
-                SettingsSearchIndex().search(term).contains { $0.item.targetID == "processingQualityPreset" }, term)
+                SettingsSearchIndex().search(term).contains {
+                    $0.item.targetID == "processingQualityPreset" && $0.item.section == .quality
+                }, term)
         }
     }
 

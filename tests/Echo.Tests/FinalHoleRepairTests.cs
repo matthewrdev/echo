@@ -1,4 +1,5 @@
 using Echo.Geometry;
+using Echo.Meshing.Geometry;
 using Echo.Meshing.Repair;
 using Echo.Meshing.Visibility;
 using Echo.Meshing;
@@ -63,9 +64,74 @@ public sealed class FinalHoleRepairTests
                     "The exterior scan boundary stays open");
             }
         });
-        tests.Run("Curved inference preserves real cave openings and rejects deep folds", () =>
+        tests.Run("Explicit closure fills a folded interior boundary while preserving each scan perimeter", () =>
+        {
+            var surface = FoldedRing();
+            var second = FoldedRing();
+            var offset = surface.Vertices.Count;
+            foreach (var point in second.Vertices)
+            {
+                surface.Vertices.Add([point[0] + 20, point[1], point[2]]);
+            }
+
+            foreach (var face in second.Faces)
+            {
+                surface.Faces.Add(face.Select(vertex => vertex + offset).ToArray());
+            }
+
+            var originalFaces = surface.Faces.Count;
+            var originalVertices = surface.Vertices.Select(point => point.ToArray()).ToArray();
+            var project = new ProjectData { Settings = new Settings { MeshCloseInteriorHoles = false } };
+            Check(meshes.RepairFinalHoles(project, new ReconstructionScene(), [], surface, .1, default).RepairedHoles == 0,
+                "The surrounding fold rejects these holes under the conservative orientation policy");
+            project.Settings.MeshCloseInteriorHoles = true;
+            using var original = new SurfaceTriangleIndex(surface, default);
+            var repaired = meshes.RepairFinalHoles(project, new ReconstructionScene(), [], surface, .1, default);
+            Check(repaired.RepairedHoles == 2 && repaired.AddedFaces == 4,
+                "Explicit closure fills both inward-facing gaps");
+            var boundaries = SurfaceBoundaryLoops.Find(surface, default).ToArray();
+            Check(boundaries.Length == 2 && boundaries.All(boundary => boundary.Vertices.All(vertex => vertex % 12 < 4)),
+                "Each disconnected scan retains its own outside perimeter");
+            Check(surface.Vertices.Take(originalVertices.Length).Select((point, index) => point.SequenceEqual(originalVertices[index])).All(equal => equal),
+                "Closing folded boundaries does not move measured vertices");
+            Check(repaired.InferredSurface?.Faces.Count == repaired.AddedFaces,
+                "The invented geometry is retained independently for later photographic masking");
+            Check(surface.Faces.Skip(originalFaces).All(face => !original.Intersects(new SurfaceTriangle(
+                new V3(surface.Vertices[face[0]]), new V3(surface.Vertices[face[1]]), new V3(surface.Vertices[face[2]])))),
+                "The new faces do not cross the measured folded collar");
+        });
+        tests.Run("Invented faces reject background photographs even when missing depth permits ordinary fallback", () =>
         {
             var project = new ProjectData();
+            project.Images.Add(new Photo { Id = "photo", Width = 100, Height = 100, FocalPixels = 100 });
+            var scene = new ReconstructionScene { Cameras = [new CameraPose { ImageId = "photo" }] };
+            var maps = new[] { new DepthMap { ImageId = "photo", Width = 100, Height = 100, Depth = new float[10000] } };
+            var geometry = new Surface
+            {
+                Vertices = [[-2, -2, 10], [2, -2, 10], [2, 2, 10], [-2, 2, 10]],
+                Faces = [[0, 1, 2], [0, 2, 3]]
+            };
+            var fallback = meshes.AssignCameras(project, scene, maps, geometry, default, retainUnobserved: true);
+            Check(fallback.SourceImages.All(source => source == "photo"),
+                "The fixture allows photographic fallback when no depth observations exist");
+            using var context = new MeshDepthContext(project, scene, maps)
+            {
+                InferredSurface = SurfaceInferredRegions.Capture(geometry, 1, default)
+            };
+            var repaired = meshes.AssignCameras(project, scene, maps, geometry, default, retainUnobserved: true, depthContext: context);
+            Check(repaired.SourceImages.SequenceEqual(new[] { "photo", "" }),
+                "Only the invented face uses boundary colour; its measured neighbour retains the photograph");
+            Check(repaired.Faces.Count == geometry.Faces.Count,
+                "Rejecting an unrelated photograph does not remove the filled surface");
+
+            Array.Fill(maps[0].Depth, 10f);
+            var verified = meshes.AssignCameras(project, scene, maps, geometry, default, retainUnobserved: true, depthContext: context);
+            Check(verified.SourceImages.All(source => source == "photo"),
+                "A completed face keeps real photographic detail when measured depth verifies its surface");
+        });
+        tests.Run("Curved inference preserves real cave openings and rejects deep folds", () =>
+        {
+            var project = new ProjectData { Settings = new Settings { MeshCloseInteriorHoles = false } };
             var scene = new ReconstructionScene();
             var maps = new List<DepthMap>();
             for (var index = 0; index < 3; index++)
@@ -100,11 +166,77 @@ public sealed class FinalHoleRepairTests
             Check(meshes.RepairFinalHoles(new ProjectData(), new ReconstructionScene(), [], surface, .25, default).AddedFaces == 0,
                 "A repeated final pass does not duplicate the cap");
         });
-        tests.Run("Final repair rejects large openings and patches crossing existing geometry", () =>
+        tests.Run("Completion repairs large enclosed gaps independently of fusion resolution", () =>
+        {
+            foreach (var voxelSize in new[] { .01, .001 })
+            {
+                var surface = CurvedRing(1);
+                var originalVertices = surface.Vertices.Select(point => point.ToArray()).ToArray();
+                var project = new ProjectData();
+                var result = meshes.RepairFinalHoles(project, new ReconstructionScene(), [], surface, voxelSize, default);
+                Check(result.RepairedHoles == 1 && result.AddedFaces == 2,
+                    "Completion fills a curved gap beyond the former 24-voxel radius and six-voxel deviation limits");
+                Check(SurfaceBoundaryLoops.Find(surface, default).Count() == 1,
+                    "The outer scan boundary remains open");
+                Check(surface.Vertices.Select((point, index) => point.SequenceEqual(originalVertices[index])).All(equal => equal),
+                    "Large patches preserve every measured vertex");
+            }
+
+            var limited = new ProjectData { Settings = new Settings { MeshMaximumHoleRadius = .5 } };
+            Check(meshes.RepairFinalHoles(limited, new ReconstructionScene(), [], Ring(), .01, default).AddedFaces == 0,
+                "A user-specified radius limits closure in metres");
+            limited.Settings.MeshMaximumHoleRadius = 1;
+            Check(meshes.RepairFinalHoles(limited, new ReconstructionScene(), [], Ring(), .01, default).RepairedHoles == 1,
+                "A gap inside the chosen limit closes");
+            foreach (var invalid in new[] { -1, double.NaN, double.PositiveInfinity })
+            {
+                Expect<EchoException>(() => new Settings { MeshMaximumHoleRadius = invalid }.Validate());
+            }
+
+            Expect<ArgumentException>(() => SurfaceHoleRepair.Fill(Ring(), .01, default, allowLargeInference: true));
+        });
+        tests.Run("Interior closure retries irregular curved gaps without intersecting their surrounding surface", () =>
+        {
+            var random = new Random(195);
+            const int Count = 12;
+            var surface = new Surface();
+            for (var index = 0; index < Count; index++)
+            {
+                var angle = 2 * Math.PI * index / Count;
+                var radius = .6 + random.NextDouble() * .8;
+                var height = (random.NextDouble() - .5) * 1.2;
+                surface.Vertices.Add([Math.Cos(angle) * radius, Math.Sin(angle) * radius, height]);
+            }
+
+            for (var index = 0; index < Count; index++)
+            {
+                var point = surface.Vertices[index];
+                surface.Vertices.Add([point[0] * 1.2, point[1] * 1.2, point[2] + (random.NextDouble() - .5) * 2]);
+            }
+
+            for (var index = 0; index < Count; index++)
+            {
+                var next = (index + 1) % Count;
+                surface.Faces.Add([index, next + Count, index + Count]);
+                surface.Faces.Add([index, next, next + Count]);
+            }
+
+            using var original = new SurfaceTriangleIndex(surface, default);
+            var repair = meshes.RepairFinalHoles(new ProjectData(), new ReconstructionScene(), [], surface, .001, default);
+            Check(repair.RepairedHoles == 1 && repair.AddedFaces == Count - 2,
+                "The irregular gap closes when the initial curved order stalls and the planar patch crosses the collar");
+            Check(SurfaceBoundaryLoops.Find(surface, default).Count() == 1,
+                "Only the outer scan boundary remains");
+            Check(surface.Faces.Skip(Count * 2).All(face => !original.Intersects(new SurfaceTriangle(
+                new V3(surface.Vertices[face[0]]), new V3(surface.Vertices[face[1]]), new V3(surface.Vertices[face[2]])))),
+                "The completed patch does not cross the measured collar");
+        });
+        tests.Run("Final repair respects disabled completion and rejects patches crossing existing geometry", () =>
         {
             var large = Ring();
-            Check(meshes.RepairFinalHoles(new ProjectData(), new ReconstructionScene(), [], large, .01, default).AddedFaces == 0,
-                "An opening much larger than the fusion resolution stays open");
+            var observedOnly = new ProjectData { Settings = new Settings { MeshCompleteSurface = false } };
+            Check(meshes.RepairFinalHoles(observedOnly, new ReconstructionScene(), [], large, .01, default).AddedFaces == 0,
+                "Large openings remain open when inferred completion is disabled");
             var crossing = Ring();
             crossing.Vertices = [.. crossing.Vertices, [0, -.4, 9], [0, .4, 9], [0, 0, 11]];
             crossing.Faces.Add([8, 9, 10]);
@@ -113,7 +245,7 @@ public sealed class FinalHoleRepairTests
         });
         tests.Run("Final repair preserves a small opening when multiple depth views prove it is empty space", () =>
         {
-            var project = new ProjectData();
+            var project = new ProjectData { Settings = new Settings { MeshCloseInteriorHoles = false } };
             var scene = new ReconstructionScene();
             var maps = new List<DepthMap>();
             foreach (var id in new[] { "a", "b", "c" })
@@ -126,6 +258,10 @@ public sealed class FinalHoleRepairTests
             var surface = Ring();
             Check(meshes.RepairFinalHoles(project, scene, maps, surface, .25, default).AddedFaces == 0,
                 "Hole repair cannot reverse a coherent free-space rejection");
+            project.Settings.MeshCloseInteriorHoles = true;
+            Check(meshes.RepairFinalHoles(project, scene, maps, Ring(), .01, default).RepairedHoles == 1,
+                "Explicit closure overrides depth rejection for an enclosed hole");
+            project.Settings.MeshCloseInteriorHoles = false;
             foreach (var map in maps)
             {
                 Array.Fill(map.Depth, 10f);
@@ -167,7 +303,7 @@ public sealed class FinalHoleRepairTests
         });
         tests.Run("Final repair validates geometry ordering and supports cancellation", () =>
         {
-            var project = new ProjectData();
+            var project = new ProjectData { Settings = new Settings { MeshCloseInteriorHoles = false } };
             var scene = new ReconstructionScene();
             Expect<OperationCanceledException>(() => meshes.RepairFinalHoles(project, scene, [], Ring(), .25, new CancellationToken(true)));
             Expect<ArgumentOutOfRangeException>(() => meshes.RepairFinalHoles(project, scene, [], Ring(), double.NaN, default));
@@ -184,6 +320,28 @@ public sealed class FinalHoleRepairTests
         Faces = [[0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5],
             [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]]
     };
+
+    private Surface FoldedRing()
+    {
+        var surface = new Surface
+        {
+            Vertices = [[-3, -3, -2], [3, -3, -2], [3, 3, -2], [-3, 3, -2],
+                [-.5, -.5, -1], [.5, -.5, -1], [.5, .5, -1], [-.5, .5, -1],
+                [-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]]
+        };
+        for (var ring = 0; ring < 2; ring++)
+        {
+            for (var corner = 0; corner < 4; corner++)
+            {
+                var first = ring * 4 + corner;
+                var next = ring * 4 + (corner + 1) % 4;
+                surface.Faces.Add([first, next, next + 4]);
+                surface.Faces.Add([first, next + 4, first + 4]);
+            }
+        }
+
+        return surface;
+    }
 
     private Surface CurvedRing(double scale)
     {

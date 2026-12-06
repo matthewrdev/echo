@@ -64,7 +64,7 @@ internal static class SemanticProjectionCompute
     }
 
     public static void Evaluate(IComputeSession session, ReadOnlySpan<V3> vertices, ReadOnlySpan<V3> normals,
-        int faceCount, V3 origin, int views, Span<float> result)
+        int faceCount, V3 origin, int views, Span<float> result, double canopyDepthTolerance = 0)
     {
         var count = vertices.Length;
         result = result[..checked(count * views * 4)];
@@ -87,7 +87,8 @@ internal static class SemanticProjectionCompute
 
             session.Upload<float>(2, points.AsSpan(0, count * 8));
             session.Allocate(3, checked(result.Length * sizeof(float)));
-            session.Dispatch(ComputeKernel.SemanticProject, count * views, [views, faceCount]);
+            session.Dispatch(ComputeKernel.SemanticProject, count * views,
+                [views, faceCount, BitConverter.SingleToInt32Bits((float)canopyDepthTolerance)]);
             session.Read<float>(3, result);
         }
         finally

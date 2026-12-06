@@ -44,14 +44,9 @@ public static class OrientedSurfaceSamples
                 throw new EchoException("A surface photograph has no reconstructed camera.", 5);
             }
 
-            var resample = interiorSampleEdgeThreshold.HasValue
-                && LongestEdge(a, b, c) > interiorSampleEdgeThreshold.Value;
-            if (resample)
+            if (interiorSampleEdgeThreshold.HasValue)
             {
-                var centre = (a + b + c) / 3;
-                AccumulateTriangle(normals, a, b, centre, camera);
-                AccumulateTriangle(normals, b, c, centre, camera);
-                AccumulateTriangle(normals, c, a, centre, camera);
+                SampleTriangle(normals, a, b, c, camera, interiorSampleEdgeThreshold.Value, cancellation);
             }
             else
             {
@@ -75,8 +70,41 @@ public static class OrientedSurfaceSamples
     // Sampling a virtual subdivision constrains simplified face interiors while
     // retaining the area-weighted normals of that same sampled surface.
     // The measured mesh is never modified.
-    private static double LongestEdge(V3 a, V3 b, V3 c)
-        => Math.Max((b - a).Length, Math.Max((c - b).Length, (a - c).Length));
+    private static void SampleTriangle(BinaryHashIndex<V3, V3> normals, V3 a, V3 b, V3 c,
+        V3 camera, double maximumEdge, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var ab = (b - a).Length;
+        var bc = (c - b).Length;
+        var ca = (a - c).Length;
+        if (Math.Max(ab, Math.Max(bc, ca)) <= maximumEdge)
+        {
+            AccumulateTriangle(normals, a, b, c, camera);
+            return;
+        }
+
+        // Bisect the longest edge so thin triangles do not allocate a square
+        // sampling grid based on their length. Every leaf covers at most one
+        // sampling interval, including the interior of very large faces.
+        if (ab >= bc && ab >= ca)
+        {
+            var middle = (a + b) / 2;
+            SampleTriangle(normals, a, middle, c, camera, maximumEdge, cancellation);
+            SampleTriangle(normals, middle, b, c, camera, maximumEdge, cancellation);
+        }
+        else if (bc >= ca)
+        {
+            var middle = (b + c) / 2;
+            SampleTriangle(normals, a, b, middle, camera, maximumEdge, cancellation);
+            SampleTriangle(normals, a, middle, c, camera, maximumEdge, cancellation);
+        }
+        else
+        {
+            var middle = (c + a) / 2;
+            SampleTriangle(normals, a, b, middle, camera, maximumEdge, cancellation);
+            SampleTriangle(normals, middle, b, c, camera, maximumEdge, cancellation);
+        }
+    }
 
     private static void AccumulateTriangle(BinaryHashIndex<V3, V3> normals, V3 a, V3 b, V3 c, V3 camera)
     {

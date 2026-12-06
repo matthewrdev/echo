@@ -57,6 +57,8 @@ struct ProcessingImpact {
             || old.vegetationMeshToleranceMultiplier != new.vegetationMeshToleranceMultiplier
             || old.faceLimit != new.faceLimit || old.meshIslandMode != new.meshIslandMode
             || old.meshCompleteSurface != new.meshCompleteSurface
+            || old.meshCloseInteriorHoles != new.meshCloseInteriorHoles
+            || old.meshMaximumHoleRadius != new.meshMaximumHoleRadius
             || old.meshCloseHull != new.meshCloseHull
             || old.meshIslandMinimumAreaPercent != new.meshIslandMinimumAreaPercent
         if mesh { return .mesh }

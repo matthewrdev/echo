@@ -326,6 +326,22 @@ final class ProcessingSettingsTests: XCTestCase {
         XCTAssertEqual(impact.firstChangedStage(from: original, to: changed), .texture)
     }
 
+    func testHoleClosureSettingsRoundTripAndInvalidateOnlyMesh() throws {
+        let defaults = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
+        XCTAssertTrue(defaults.meshCloseInteriorHoles)
+        XCTAssertEqual(defaults.meshMaximumHoleRadius, 0)
+        var changed = defaults
+        changed.meshMaximumHoleRadius = 5.72
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: defaults, to: changed), .mesh)
+        changed.meshCloseInteriorHoles = false
+        let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(changed))
+        XCTAssertFalse(restored.meshCloseInteriorHoles)
+        XCTAssertEqual(restored.meshMaximumHoleRadius, 5.72)
+        changed = defaults
+        changed.meshCloseInteriorHoles = false
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: defaults, to: changed), .mesh)
+    }
+
     func testSurfaceCompletionCanBeDisabledWithoutInvalidatingFusion() throws {
         let original = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
         XCTAssertTrue(original.meshCompleteSurface)

@@ -11,7 +11,7 @@ struct ProcessingQualityConfiguration: Equatable {
     var meshCompleteSurface = true
     var meshCloseHull = false
     var optimiseVegetation = true
-    var vegetationTextureScale = 1.0
+    var vegetationTextureScale = 0.25
     var textureJointSolve = false
     var texturePackingDivisor = 0
     var textureReuseIslands = false

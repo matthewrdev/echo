@@ -234,6 +234,58 @@ public sealed class PhotographSelectionTests
             Check(observed.SourceImages.SequenceEqual(["photo"]) && observed.Vertices.Count == 3, "Completion lost verified geometry");
             Check(!operations.Contains("Choose coherent photographs") && !operations.Contains("Build seam neighbours"), "Completion still paid for texture seam optimization");
         });
+        tests.Run("Completion preserves a measured face when its photographic corner is occluded", () =>
+        {
+            var project = new ProjectData { Images = [new Photo { Id = "photo", Width = 400, Height = 400, FocalPixels = 200 }] };
+            var scene = new ReconstructionScene { Cameras = [new CameraPose { ImageId = "photo" }] };
+            var surface = Triangle();
+            surface.Vertices = [.. surface.Vertices, [-.55, -.55, 5], [-.25, -.55, 5], [-.4, -.25, 5]];
+            surface.Faces.Add([3, 4, 5]);
+            foreach (var foregroundDepth in new[] { false, true })
+            {
+                var map = Map("photo", 100, 10);
+                if (foregroundDepth)
+                {
+                    for (var y = 43; y <= 47; y++)
+                    {
+                        for (var x = 43; x <= 47; x++)
+                        {
+                            map.Depth[y * 100 + x] = 5;
+                        }
+                    }
+                }
+
+                var views = MeshDepthViews.Build(project, scene, [map]);
+                var photos = project.Images.ToDictionary(photo => photo.Id);
+                var textured = FaceViewSelection.Select(surface, views, photos, default);
+                var oriented = FaceViewSelection.Select(surface, views, photos, default, forCompletion: true);
+                Check(textured[0] < 0, "Texture projection must reject the occluded corner");
+                Check(oriented[0] == 0, "A visible, depth-verified centre must preserve the measured face for reconstruction");
+                var observed = meshes.AssignCameras(project, scene, [map], surface, default, forCompletion: true);
+                Check(observed.Vertices.Any(point => point.SequenceEqual(surface.Vertices[0])),
+                    "Normal orientation must not discard valid cliff geometry because an edge is hidden");
+            }
+
+            surface.Vertices[3] = [-.2, -.4, 5];
+            surface.Vertices[4] = [.2, -.4, 5];
+            surface.Vertices[5] = [0, 0, 5];
+            var hiddenViews = MeshDepthViews.Build(project, scene, [Map("photo", 100, 10)]);
+            var hidden = FaceViewSelection.Select(surface, hiddenViews, project.Images.ToDictionary(photo => photo.Id), default, forCompletion: true);
+            Check(hidden[0] < 0, "An occluded centre cannot orient a reconstructed surface");
+        });
+        tests.Run("Completion can orient a face whose verified centre is inside a cropped photograph", () =>
+        {
+            var photo = new Photo { Id = "photo", Width = 20, Height = 20, FocalPixels = 100 };
+            var project = new ProjectData { Images = [photo] };
+            var scene = new ReconstructionScene { Cameras = [new CameraPose { ImageId = photo.Id }] };
+            var surface = Triangle();
+            var views = MeshDepthViews.Build(project, scene, [Map(photo.Id, 20, 10)]);
+            var photos = project.Images.ToDictionary(image => image.Id);
+            Check(FaceViewSelection.Select(surface, views, photos, default).Single() < 0,
+                "A cropped photograph cannot texture the full triangle");
+            Check(FaceViewSelection.Select(surface, views, photos, default, forCompletion: true).Single() == 0,
+                "The verified central ray still supplies the reconstruction normal orientation");
+        });
         tests.Run("Photograph candidate pruning applies density before the top-32 score limit", () =>
         {
             var options = Enumerable.Range(0, 64).Select(view => new FaceViewCandidate(view, 1000 - view, 10)).ToList();

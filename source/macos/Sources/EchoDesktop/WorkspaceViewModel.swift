@@ -114,7 +114,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     @Published var imagesViewMode = ImagesViewMode.tiles
     private var lastArtifactStage = PipelineStage.alignment
     @Published var sheet: WorkspaceSheet?
-    @Published var settingsSection = ProjectSettingsSection.general
+    @Published var settingsSection = ProjectSettingsSection.quality
     @Published var photoTrimmingOptions = PhotoTrimmingOptions() {
         didSet { photoTrimmingPreview = nil }
     }
@@ -710,7 +710,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     func showProcessingSettings(for stage: PipelineStage? = nil) {
-        settingsSection = stage.map(ProjectSettingsSection.stage) ?? .general
+        settingsSection = stage.map(ProjectSettingsSection.stage) ?? .quality
         sheet = .settings
     }
 

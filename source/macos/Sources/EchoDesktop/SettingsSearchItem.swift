@@ -51,6 +51,11 @@ struct SettingsSearchItem: Identifiable {
         case .fusionAllowCoarserResolution:
             return settings.fusionVoxelSize == 0
                 ? "Choose an explicit Target voxel size to edit this setting. Auto already allows coarser voxels." : nil
+        case .meshCloseInteriorHoles:
+            return settings.meshCompleteSurface ? nil : "Turn on Infer missing surfaces to close interior holes."
+        case .meshMaximumHoleRadius:
+            return settings.meshCompleteSurface && settings.meshCloseInteriorHoles
+                ? nil : "Turn on Infer missing surfaces and Close interior holes to set a size limit."
         case .meshCloseHull:
             return settings.meshCompleteSurface ? nil : "Turn on Infer missing surfaces to keep a measurement hull."
         case .vegetationMeshToleranceMultiplier, .vegetationTextureScale:

@@ -95,6 +95,8 @@ struct ProcessingSettings: Codable {
     var textureColourEnhancement: Double = 0.5
     var textureJpegQuality: Int = 92
     var faceLimit: Int = 2_000_000
+    var meshCloseInteriorHoles: Bool = true
+    var meshMaximumHoleRadius: Double = 0
     var meshCompleteSurface: Bool = true
     var meshCloseHull: Bool = false
     var meshIslandMode: IslandTrimMode = .main
@@ -188,6 +190,8 @@ struct ProcessingSettings: Codable {
         textureJpegQuality = try values.decodeIfPresent(Int.self, forKey: .textureJpegQuality) ?? 92
         faceLimit = try values.decodeIfPresent(Int.self, forKey: .faceLimit) ?? 2_000_000
         meshCompleteSurface = try values.decodeIfPresent(Bool.self, forKey: .meshCompleteSurface) ?? true
+        meshCloseInteriorHoles = try values.decodeIfPresent(Bool.self, forKey: .meshCloseInteriorHoles) ?? true
+        meshMaximumHoleRadius = try values.decodeIfPresent(Double.self, forKey: .meshMaximumHoleRadius) ?? 0
         meshCloseHull = try values.decodeIfPresent(Bool.self, forKey: .meshCloseHull) ?? false
         meshIslandMode = try values.decodeIfPresent(IslandTrimMode.self, forKey: .meshIslandMode) ?? .main
         meshIslandMinimumAreaPercent =
@@ -285,6 +289,8 @@ struct ProcessingSettings: Codable {
         try values.encode(textureJpegQuality, forKey: .textureJpegQuality)
         try values.encode(faceLimit, forKey: .faceLimit)
         try values.encode(meshCompleteSurface, forKey: .meshCompleteSurface)
+        try values.encode(meshCloseInteriorHoles, forKey: .meshCloseInteriorHoles)
+        try values.encode(meshMaximumHoleRadius, forKey: .meshMaximumHoleRadius)
         try values.encode(meshCloseHull, forKey: .meshCloseHull)
         try values.encode(meshIslandMode, forKey: .meshIslandMode)
         try values.encode(meshIslandMinimumAreaPercent, forKey: .meshIslandMinimumAreaPercent)

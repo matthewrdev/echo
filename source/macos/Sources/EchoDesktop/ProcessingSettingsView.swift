@@ -4,6 +4,7 @@ struct ProcessingSettingsView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @State private var draft = ProcessingSettings()
     @State private var section: ProjectSettingsSection
+    @State private var showCustom: Bool
     @State private var query = ""
     @State private var results: [SettingsSearchResult] = []
     @State private var selectedResult: SettingsSearchItem?
@@ -23,6 +24,10 @@ struct ProcessingSettingsView: View {
     init(workspace: WorkspaceViewModel) {
         self.workspace = workspace
         _section = State(initialValue: workspace.settingsSection)
+        let settings = workspace.processingSettings ?? ProcessingSettings()
+        _showCustom = State(
+            initialValue: workspace.settingsSection.requiresCustom
+                || !ProcessingQualityPreset.allCases.contains { $0.matches(settings) })
     }
 
     var body: some View {
@@ -32,25 +37,23 @@ struct ProcessingSettingsView: View {
             HStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 5) {
-                        sectionButton(.general)
-                        searchResults(in: .general)
+                        sectionButton(.quality)
+                        searchResults(in: .quality)
                         sectionButton(.images)
                         searchResults(in: .images)
-                        Divider().padding(.vertical, 6)
-                        ForEach(PipelineStage.allCases) { item in
-                            sectionButton(.stage(item))
-                            searchResults(in: .stage(item))
+                        if showCustom || searching {
+                            Divider().padding(.vertical, 6)
+                            sectionButton(.general)
+                            searchResults(in: .general)
+                            ForEach(PipelineStage.allCases) { item in
+                                sectionButton(.stage(item))
+                                searchResults(in: .stage(item))
+                            }
                         }
                     }.padding(12)
                 }.frame(width: searching ? 280 : 220)
                 Divider()
                 VStack(alignment: .leading, spacing: 12) {
-                    if section != .images {
-                        ProcessingQualityPresetPicker(settings: $draft)
-                            .environment(\.settingsSearch, searchContext)
-                            .disabled(!workspace.canEdit)
-                        Divider()
-                    }
                     if searching {
                         Text(results.isEmpty ? "No matching settings" : matchCount(results.count))
                             .font(.callout.bold())
@@ -151,20 +154,25 @@ struct ProcessingSettingsView: View {
 
     private var settingsContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(section.title).font(.title2.bold())
-                Spacer()
-                if section == .general {
-                    Button("Reset to defaults") {
-                        workspace.resetProcessingSettings { draft = $0 }
-                    }
-                    .disabled(!workspace.canEdit)
-                    .help("Restore all processing settings for this project and its artefacts to new-project defaults.")
-                    .accessibilityIdentifier("settings.resetDefaults")
-                    .modifier(SettingsSearchTarget(targetID: "resetProcessingDefaults"))
-                }
+            if section != .quality {
+                sectionHeader
             }
             switch section {
+            case .quality:
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        ProcessingQualityPresetPicker(settings: $draft)
+                            .disabled(!workspace.canEdit)
+                        Divider()
+                        Toggle("Custom", isOn: $showCustom)
+                            .toggleStyle(.checkbox)
+                            .accessibilityIdentifier("settings.custom")
+                        Text("Show detailed processing settings to adjust individual stages.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(5)
+                }
             case .images:
                 ImageSettingsView(workspace: workspace)
             case .stage(let stage):
@@ -187,11 +195,28 @@ struct ProcessingSettingsView: View {
         }
     }
 
+    private var sectionHeader: some View {
+        HStack {
+            Text(section.title).font(.title2.bold())
+            Spacer()
+            if section == .general {
+                Button("Reset to defaults") {
+                    workspace.resetProcessingSettings { draft = $0 }
+                }
+                .disabled(!workspace.canEdit)
+                .help("Restore all processing settings for this project and its artefacts to new-project defaults.")
+                .accessibilityIdentifier("settings.resetDefaults")
+                .modifier(SettingsSearchTarget(targetID: "resetProcessingDefaults"))
+            }
+        }
+    }
+
     private func matchCount(_ count: Int) -> String {
         count == 1 ? "1 matching setting" : "\(count) matching settings"
     }
 
     private func select(_ item: SettingsSearchItem) {
+        if item.section.requiresCustom { showCustom = true }
         section = item.section
         selectedResult = item
         navigationID = UUID()
@@ -200,6 +225,7 @@ struct ProcessingSettingsView: View {
     private func sectionButton(_ item: ProjectSettingsSection) -> some View {
         let matches = results.filter { $0.item.section == item }
         return Button {
+            if item.requiresCustom { showCustom = true }
             section = item
             selectedResult = nil
             if let first = matches.first { select(first.item) }

@@ -13,8 +13,14 @@ namespace Echo.Meshing.Visibility;
 public static class SurfaceVegetationClassifier
 {
     public static IReadOnlyList<bool> Classify(Surface surface, ProjectData project, ReconstructionScene scene,
-        IReadOnlyList<DepthMap> maps, IReadOnlyDictionary<string, SemanticMap> semantics, CancellationToken cancellation, WorkBuffers? work = null, Action<OperationProgress>? progress = null, IComputeService? compute = null, MeshDepthContext? depthContext = null)
+        IReadOnlyList<DepthMap> maps, IReadOnlyDictionary<string, SemanticMap> semantics, CancellationToken cancellation, WorkBuffers? work = null, Action<OperationProgress>? progress = null, IComputeService? compute = null, MeshDepthContext? depthContext = null,
+        double canopyDepthTolerance = 0)
     {
+        if (!double.IsFinite(canopyDepthTolerance) || canopyDepthTolerance < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(canopyDepthTolerance));
+        }
+
         depthContext ??= new MeshDepthContext(project, scene, maps);
         var photos = depthContext.Photos;
         var views = depthContext.Views.Where(view => semantics.ContainsKey(view.Map.ImageId)).ToArray();
@@ -63,7 +69,7 @@ public static class SurfaceVegetationClassifier
                     try
                     {
                         SemanticProjectionCompute.Evaluate(acceleration, points.AsSpan(0, batchCount), batchNormals.AsSpan(0, batchCount),
-                            surface.Faces.Count, origin, views.Length, projectionBuffer);
+                            surface.Faces.Count, origin, views.Length, projectionBuffer, canopyDepthTolerance);
                         projectedVotes = projectionBuffer;
                     }
                     catch (ComputeException) when (project.Settings.ComputeBackend == ComputeBackend.Auto)
@@ -175,14 +181,17 @@ public static class SurfaceVegetationClassifier
                     }
 
                     var measured = view.TrySurfacePoint(point, .01, out _);
-                    var missingDepth = surface.Faces.Count > 0 && !double.IsFinite(view.Difference(point));
-                    if ((!measured && !missingDepth) || visibility.HasOccluder(view.Centre, point))
+                    var difference = view.Difference(point);
+                    var missingDepth = surface.Faces.Count > 0 && !double.IsFinite(difference);
+                    var canopyBackground = canopyDepthTolerance > 0 && difference >= 0 && difference <= canopyDepthTolerance;
+                    var supportedDepth = measured || missingDepth || canopyBackground;
+                    if (!supportedDepth || visibility.HasOccluder(view.Centre, point))
                     {
                         continue;
                     }
-                    // Completed vegetation may have no measured depth. Its existing
-                    // mesh line of sight can establish semantic visibility; it never
-                    // provides new geometry or overrides contradictory measured depth.
+                    // Stereo may measure behind a leaf. Bounded background depth
+                    // can support photographed canopy, while nearer depths and
+                    // mesh occluders still prevent borrowing hidden vegetation.
                     var vegetation = SemanticProbabilities.ConservativeSample(map, map.VegetationSamples, u, v);
                     var rock = SemanticProbabilities.ConservativeSample(map, map.RockSamples, u, v);
                     var slot = count < votes.Length ? count++ : weakest;
@@ -204,7 +213,8 @@ public static class SurfaceVegetationClassifier
                     }
                 }
 
-                labels[index - start] = confirmed >= 2 && plant >= total * .65 && stone < total * .2;
+                var supportedVegetation = confirmed >= 2 && plant >= total * .65 && stone < total * .2;
+                labels[index - start] = supportedVegetation;
             });
                 RecordListOperations.Write(result, start, labels.AsSpan(0, batchCount));
                 progress?.Invoke(new("Vegetation classification", "Combining vegetation evidence from visible photographs.", end, result.Count, "vertices"));

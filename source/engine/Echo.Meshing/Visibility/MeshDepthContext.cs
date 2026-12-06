@@ -13,6 +13,14 @@ public sealed class MeshDepthContext : IDisposable
     private readonly PageMemoryReservation? reservation;
 
     public IReadOnlyDictionary<string, PhotographSharpnessMap> Sharpness { get; init; } = new Dictionary<string, PhotographSharpnessMap>();
+    public Surface? InferredSurface
+    {
+        get; set;
+    }
+    public double InferredTolerance
+    {
+        get; set;
+    } = 1e-6;
 
     internal IReadOnlyDictionary<string, Photo> Photos
     {

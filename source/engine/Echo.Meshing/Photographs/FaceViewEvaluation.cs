@@ -13,7 +13,8 @@ internal static class FaceViewEvaluation
     public static void Evaluate(SurfaceTriangleIndex visibility, SurfaceOcclusionCompute? occlusion,
         IReadOnlyList<DepthView> views, Photo[] photos, FaceViewCandidateStore candidates, double[] scales,
         int[] selected, bool fallback, PhotographSelectionProgress reporter, CancellationToken cancellation, WorkBuffers? work = null,
-        IReadOnlyDictionary<string, PhotographSharpnessMap>? sharpness = null)
+        IReadOnlyDictionary<string, PhotographSharpnessMap>? sharpness = null, IReadOnlyList<bool>? inferredFaces = null,
+        bool forCompletion = false)
     {
         var bytesPerFace = checked(Math.Max(1, views.Count) * 81L + 128);
         var batchSize = (int)Math.Max(1, Math.Min(256, 16L * 1024 * 1024 / bytesPerFace));
@@ -41,6 +42,11 @@ internal static class FaceViewEvaluation
             while (first < selected.Length && count < batchSize)
             {
                 var face = first++;
+                if (fallback && inferredFaces?[face] == true)
+                {
+                    continue;
+                }
+
                 if (!fallback || selected[face] < 0)
                 {
                     faceIndices[count++] = face;
@@ -87,14 +93,15 @@ internal static class FaceViewEvaluation
                 scales[face] = Math.Sqrt(area);
                 foreach (var view in visibleViews[local / cullingSize])
                 {
-                    var footprint = FaceViewResolution.Measure(views[view], photos[view], triangle.A, triangle.B, triangle.C, area);
+                    var footprint = FaceViewResolution.Measure(views[view], photos[view], triangle.A, triangle.B, triangle.C, area,
+                        requireFullFootprint: !forCompletion);
                     var density = footprint.Density;
                     if (!(density > 0))
                     {
                         continue;
                     }
 
-                    var score = FaceViewSelection.Score(views[view], triangle.A, triangle.B, triangle.C, centre, density, fallback);
+                    var score = FaceViewSelection.Score(views[view], triangle.A, triangle.B, triangle.C, centre, density, fallback, forCompletion);
                     if (score > 0)
                     {
                         if (sharpness != null && sharpness.TryGetValue(photos[view].Id, out var focus))
@@ -108,7 +115,10 @@ internal static class FaceViewEvaluation
 
                         var slot = local * views.Count + view;
                         options[slot] = new FaceViewCandidate(view, score, density);
-                        boundaryVisibility[slot] = footprint.RequiresBoundaryVisibility;
+                        // Orienting a reconstruction normal needs a visible,
+                        // depth-verified centre. Texture projection additionally
+                        // requires visibility across the complete face footprint.
+                        boundaryVisibility[slot] = !forCompletion && footprint.RequiresBoundaryVisibility;
                     }
                 }
             });

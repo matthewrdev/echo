@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Echo.Storage.Artifacts;
 using Echo.Compute;
 using Echo.Infrastructure;
@@ -78,13 +79,15 @@ public sealed class MeshStage : IPipelineStage
             ["completionVersion"] = (project.Settings.MeshCompleteSurface ? 19 : 10)
                 + (project.Settings.ExclusionRegions.Any(region => region.Shape == ExclusionShape.ProjectedHull) ? 1 : 0),
             ["meshCompleteSurface"] = project.Settings.MeshCompleteSurface,
+            ["meshCloseInteriorHoles"] = project.Settings.MeshCloseInteriorHoles,
+            ["meshMaximumHoleRadius"] = project.Settings.MeshMaximumHoleRadius,
             ["closeHull"] = project.Settings.MeshCompleteSurface && project.Settings.MeshCloseHull,
             ["exclusionRegions"] = project.Settings.ExclusionRegions,
             ["simplificationVersion"] = 5,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Mesh),
             ["photographSelectionVersion"] = 4,
-            ["vegetationVersion"] = 4,
+            ["vegetationVersion"] = 6,
             ["semanticsPath"] = semanticsPath,
             ["optimiseVegetation"] = project.Settings.OptimiseVegetation,
             ["vegetationMeshToleranceMultiplier"] = project.Settings.VegetationMeshToleranceMultiplier,
@@ -116,7 +119,7 @@ public sealed class MeshStage : IPipelineStage
             var progress = new MeshProgress(project.Settings, update => context.ReportOperation(Name, update));
             var prepared = context.Build(tiled ? "mesh-prepared" : "mesh",
                 GpsCropFingerprint.Apply(tiled ? preparedInputs : originalInputs, project.Settings.GpsPolygons),
-                folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface11-supported-model",
+                folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface17-density-verified-completion",
                 sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
             var preparedDirectory = store.PathFor(prepared);
             // Sharpness refinement reads the immutable prepared geometry and writes
@@ -134,7 +137,14 @@ public sealed class MeshStage : IPipelineStage
             {
                 var mesh = context.ReadData<Surface>(Path.Combine(dir, "mesh.json"));
                 var maps = context.DepthMaps();
-                using var depthContext = new MeshDepthContext(project, scene, maps, context.Work, cancellation) { Sharpness = focus };
+                var inferredPath = Path.Combine(dir, "inferred-surface.json");
+                var report = jsonCodec.Read<JsonElement>(Path.Combine(dir, "mesh.report.json"));
+                using var depthContext = new MeshDepthContext(project, scene, maps, context.Work, cancellation)
+                {
+                    Sharpness = focus,
+                    InferredSurface = File.Exists(inferredPath) ? context.ReadData<Surface>(inferredPath) : null,
+                    InferredTolerance = Math.Max(1e-6, report.GetProperty("voxelSize").GetDouble() * .5)
+                };
                 progress.Begin(MeshPhase.BuildLodTiles);
                 tiles.Write(context, dir, mesh, maps, depthContext, progress.Report, prepared);
             }
@@ -237,7 +247,8 @@ public sealed class MeshStage : IPipelineStage
             context.ReportProgress(Name, $"Rejected {rejectedAfterCompletion:N0} completed triangles contradicted by observed empty space.");
         }
 
-        context.ReportProgress(Name, "Repairing bounded enclosed holes after visibility cleanup…");
+        context.ReportProgress(Name, project.Settings.MeshCompleteSurface && project.Settings.MeshCloseInteriorHoles
+            ? "Closing interior holes after visibility cleanup…" : "Repairing supported enclosed holes after visibility cleanup…");
         if (tiled)
         {
             RequireWorkingMeshBudget(reduced, faceLimit);
@@ -245,7 +256,14 @@ public sealed class MeshStage : IPipelineStage
 
         progress.Begin(MeshPhase.RepairFinalHoles);
         var finalRepair = meshBuilder.RepairFinalHoles(project, scene, maps, reduced, volume.VoxelSize, cancellation, preparedWork, progress.Report, depthContext);
-        context.ReportProgress(Name, $"Closed {finalRepair.RepairedHoles:N0} bounded holes with {finalRepair.AddedFaces:N0} triangles.");
+        depthContext.InferredSurface = finalRepair.InferredSurface;
+        depthContext.InferredTolerance = volume.VoxelSize * .5;
+        if (finalRepair.InferredSurface != null)
+        {
+            fileOperations.AtomicData(Path.Combine(dir, "inferred-surface.json"), finalRepair.InferredSurface, cancellation);
+        }
+
+        context.ReportProgress(Name, $"Closed {finalRepair.RepairedHoles:N0} enclosed holes with {finalRepair.AddedFaces:N0} triangles.");
         if (reduced.Faces.Count > faceLimit)
         {
             reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
@@ -257,22 +275,39 @@ public sealed class MeshStage : IPipelineStage
         }
 
         var vegetationRemovedFaces = 0;
+        VegetationCanopyResult? canopy = null;
+        var canopyCellSize = volume.VoxelSize * project.Settings.VegetationMeshToleranceMultiplier;
         var vegetationHoleRepair = new SurfaceHoleRepairResult(0, 0);
         if (project.Settings.OptimiseVegetation)
         {
             context.ReportProgress(Name, "Allocating fewer triangles to vegetation confirmed by multiple visible photographs…");
             progress.Begin(MeshPhase.OptimiseVegetation);
             using var vegetationWork = preparedWork?.CreateScope();
-            var labels = SurfaceVegetationClassifier.Classify(reduced, project, scene, maps, semantics, cancellation, vegetationWork, progress.Report, compute, depthContext);
+            var labels = SurfaceVegetationClassifier.Classify(reduced, project, scene, maps, semantics, cancellation, vegetationWork, progress.Report, compute, depthContext,
+                canopyDepthTolerance: volume.VoxelSize * 8);
+            if (finalRepair.InferredSurface != null)
+            {
+                labels = SurfaceInferredRegions.PreserveGeometry(reduced, labels, finalRepair.InferredSurface,
+                    depthContext.InferredTolerance, cancellation, vegetationWork);
+            }
+
             context.ReportProgress(Name, "Filling bounded vegetation gaps confirmed by visible photographs…");
             vegetationHoleRepair = SurfaceVegetationHoleRepair.Fill(reduced, labels, project, scene, maps, semantics,
                 volume.VoxelSize, cancellation, vegetationWork, progress.Report, depthContext);
             context.ReportProgress(Name, $"Closed {vegetationHoleRepair.RepairedHoles:N0} vegetation holes with {vegetationHoleRepair.AddedFaces:N0} inferred triangles.");
-            var tolerances = SurfaceVegetationClassifier.Tolerances(reduced, labels,
-                detailTolerance * project.Settings.VegetationMeshToleranceMultiplier, vegetationWork, cancellation);
             var before = reduced.Faces.Count;
+            canopyCellSize = VegetationCanopyScale.Resolve(reduced, labels, volume.VoxelSize,
+                project.Settings.VegetationMeshToleranceMultiplier, cancellation);
+            context.ReportProgress(Name, $"Approximating vegetation canopy on a {canopyCellSize:F3}-unit grid…");
+            reduced = geometryBuffers.Replace(work =>
+            {
+                canopy = SurfaceVegetationCanopy.Rebuild(reduced, labels, canopyCellSize, cancellation, work, progress.Report);
+                return canopy.Surface;
+            });
+            labels = canopy!.VegetationVertices;
+            var tolerances = SurfaceVegetationClassifier.Tolerances(reduced, labels, canopyCellSize, vegetationWork, cancellation);
             progress.Report(new OperationProgress("Vegetation simplification", "Simplifying vegetation…"));
-            reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, before, cancellation, vertexTolerances: tolerances, work: work, progress: progress.Report));
+            reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, reduced.Faces.Count, cancellation, vertexTolerances: tolerances, work: work, progress: progress.Report));
             vegetationRemovedFaces = before - reduced.Faces.Count;
             context.ReportProgress(Name, $"Removed {vegetationRemovedFaces:N0} vegetation triangles; rock and material boundaries remain fixed.");
         }
@@ -322,7 +357,8 @@ public sealed class MeshStage : IPipelineStage
         if (project.Settings.OptimiseVegetation)
         {
             using var vegetationWork = preparedWork?.CreateScope();
-            var labels = SurfaceVegetationClassifier.Classify(mesh, project, scene, maps, semantics, cancellation, vegetationWork, progress.Report, compute, depthContext);
+            var labels = SurfaceVegetationClassifier.Classify(mesh, project, scene, maps, semantics, cancellation, vegetationWork, progress.Report, compute, depthContext,
+                canopyDepthTolerance: volume.VoxelSize * 8);
             var faces = SurfaceVegetationClassifier.FaceLabels(mesh, labels, cancellation);
             fileOperations.AtomicWrite(Path.Combine(dir, "vegetation.bin"), stream => new FaceFlagsCodec().Write(stream, faces));
         }
@@ -334,6 +370,13 @@ public sealed class MeshStage : IPipelineStage
         {
             vegetationRemovedFaces,
             vegetationHoleRepair,
+            vegetationCanopy = new
+            {
+                cellSize = canopyCellSize,
+                removedFaces = canopy?.RemovedFaces ?? 0,
+                mergedVertices = canopy?.MergedVertices ?? 0,
+                rejectedCells = canopy?.RejectedCells ?? 0
+            },
             excludedFaces,
             extractedFaces,
             reducedFaces = reduced.Faces.Count,
@@ -346,6 +389,8 @@ public sealed class MeshStage : IPipelineStage
             detailTolerance,
             completed,
             completionEnabled = project.Settings.MeshCompleteSurface,
+            closeInteriorHoles = project.Settings.MeshCloseInteriorHoles,
+            maximumHoleRadius = project.Settings.MeshMaximumHoleRadius,
             closeHull = false,
             measurementHull = completed && project.Settings.MeshCloseHull,
             hullArtifact = completed && project.Settings.MeshCloseHull ? "hull.json" : null,
@@ -371,7 +416,7 @@ public sealed class MeshStage : IPipelineStage
                 ? "Visibility-constrained screened Poisson completion, adaptive simplification and graph-cut photographic view selection"
                 : "Observed surface extraction, supported hole repair, adaptive simplification and graph-cut photographic view selection",
             note = completed
-                ? "Completed regions are inferred geometry. Distant extrapolation and surfaces contradicted by visible depth rays are removed. Any requested measurement hull is saved separately and is not part of the visible model."
+                ? "Completed regions are inferred geometry. Distant extrapolation and surfaces contradicted by visible depth rays are removed before optional interior-hole closure. Explicit closure can infer patches despite missing or contradictory depths. Any requested measurement hull is saved separately and is not part of the visible model."
                 : "No inferred surface completion was applied. Small local holes may be repaired; missing and occluded depths remain neutral."
         });
     }

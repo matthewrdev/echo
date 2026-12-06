@@ -5,7 +5,7 @@ import XCTest
 
 final class ProjectManagementTests: XCTestCase {
     @MainActor
-    func testStageOptionsTargetClickedStageAndGeneralSettingsResetSelection() throws {
+    func testStageOptionsTargetClickedStageAndProjectSettingsOpenQuality() throws {
         let suite = "EchoTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -25,7 +25,7 @@ final class ProjectManagementTests: XCTestCase {
         XCTAssertEqual(model.selectedStage, .texture)
 
         model.showProcessingSettings()
-        XCTAssertEqual(model.settingsSection, .general)
+        XCTAssertEqual(model.settingsSection, .quality)
     }
 
     @MainActor

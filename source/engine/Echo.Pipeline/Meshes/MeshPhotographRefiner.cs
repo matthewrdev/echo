@@ -45,7 +45,20 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
 
         var maps = context.DepthMaps();
         using var work = context.Work?.CreateScope();
-        using var depth = new MeshDepthContext(project, scene, maps, work, cancellation) { Sharpness = focus };
+        var inferredPath = Path.Combine(geometryDirectory ?? directory, "inferred-surface.json");
+        var reportPath = Path.Combine(directory, "mesh.report.json");
+        JsonObject report;
+        using (var stream = File.OpenRead(reportPath))
+        {
+            report = JsonNode.Parse(stream)!.AsObject();
+        }
+
+        using var depth = new MeshDepthContext(project, scene, maps, work, cancellation)
+        {
+            Sharpness = focus,
+            InferredSurface = File.Exists(inferredPath) ? context.ReadData<Surface>(inferredPath) : null,
+            InferredTolerance = Math.Max(1e-6, (report["voxelSize"]?.GetValue<double>() ?? 0) * .5)
+        };
         var geometry = context.ReadData<Surface>(Path.Combine(geometryDirectory ?? directory, "mesh.json"));
         var refined = meshes.AssignCameras(project, scene, maps, geometry, cancellation,
             retainUnobserved: true, operationProgress: progress, work: work, depthContext: depth);
@@ -63,13 +76,6 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
         }
 
         ply.Write(Path.Combine(directory, "mesh.ply"), refined.Vertices, refined.Faces);
-        var reportPath = Path.Combine(directory, "mesh.report.json");
-        JsonObject report;
-        using (var stream = File.OpenRead(reportPath))
-        {
-            report = JsonNode.Parse(stream)!.AsObject();
-        }
-
         report["photographCoverage"] = JsonNode.Parse(json.Encode(coverage));
         report["inferredColourFaces"] = coverage.InferredFaces;
         report["sharpnessRefinedFaces"] = changed;

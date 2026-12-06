@@ -14,7 +14,8 @@ internal static class FaceViewSelection
     public static int[] Select(Surface mesh, IReadOnlyList<DepthView> views, IReadOnlyDictionary<string, Photo> photos,
         CancellationToken cancellation, Action<string>? progress = null, PhotographSelectionProgress? selectionProgress = null, WorkBuffers? work = null,
         IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto, bool optimizeSeams = true,
-        IReadOnlyDictionary<string, PhotographSharpnessMap>? sharpness = null)
+        IReadOnlyDictionary<string, PhotographSharpnessMap>? sharpness = null, IReadOnlyList<bool>? inferredFaces = null,
+        bool forCompletion = false)
     {
         using var scratch = work?.CreateScope();
         var reporter = selectionProgress ?? new PhotographSelectionProgress(progress);
@@ -30,14 +31,14 @@ internal static class FaceViewSelection
         {
             reporter.Start(PhotographSelectionPhase.CheckMeasuredVisibility, mesh.Faces.Count);
             FaceViewEvaluation.Evaluate(visibility, occlusion, views, sourcePhotos, candidates, scales, selected,
-                false, reporter, cancellation, scratch, sharpness);
+                false, reporter, cancellation, scratch, sharpness, inferredFaces, forCompletion);
             reporter.Complete();
-            var missing = selected.Count(view => view < 0);
+            var missing = Enumerable.Range(0, selected.Length).Count(face => selected[face] < 0 && inferredFaces?[face] != true);
             reporter.Start(PhotographSelectionPhase.CheckCompletedGaps, views.Count > 0 ? missing : 0);
             if (missing > 0 && views.Count > 0)
             {
                 FaceViewEvaluation.Evaluate(visibility, occlusion, views, sourcePhotos, candidates, scales, selected,
-                    true, reporter, cancellation, scratch, sharpness);
+                    true, reporter, cancellation, scratch, sharpness, inferredFaces, forCompletion);
             }
 
             reporter.Complete();
@@ -104,9 +105,15 @@ internal static class FaceViewSelection
         FaceViewCandidateRanking.RetainBest(candidates, 32);
     }
 
-    internal static double Score(DepthView view, V3 a, V3 b, V3 c, V3 centre, double density, bool fallback = false)
+    internal static double Score(DepthView view, V3 a, V3 b, V3 c, V3 centre, double density, bool fallback = false,
+        bool forCompletion = false)
     {
         ReadOnlySpan<V3> samples = [centre, BoundarySample(a, centre), BoundarySample(b, centre), BoundarySample(c, centre)];
+        if (forCompletion)
+        {
+            samples = samples[..1];
+        }
+
         var supported = 0;
         var centreSupported = false;
         var residual = 0.0;
