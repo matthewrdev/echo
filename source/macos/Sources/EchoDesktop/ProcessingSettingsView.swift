@@ -174,6 +174,8 @@ struct ProcessingSettingsView: View {
             case .general:
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        ProjectResultsSettings(workspace: workspace)
+                        Divider()
                         PagingSettingsEditor(settings: $draft)
                         Divider()
                         ProcessingKindEditor(settings: $draft)

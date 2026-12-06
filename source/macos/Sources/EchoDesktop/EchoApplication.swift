@@ -76,7 +76,7 @@ struct EchoApplication: App {
             clipboard: SystemTextClipboard(), commandLog: commandLog,
             projectThumbnails: ProjectThumbnailLoader(scenes: NativeSceneFactory(), json: json, glb: GlbAssetReader()),
             fileDialogLocations: FileDialogLocations(defaults: .standard),
-            previewControl: LivePreviewControl(files: .default))
+            previewControl: LivePreviewControl(files: .default, defaults: defaults))
         _workspace = StateObject(wrappedValue: workspace)
         _artifacts = StateObject(wrappedValue: ArtifactViewModel(reader: reader))
         appDelegate.openModel = { [weak modelWindows] in modelWindows?.open($0) }
@@ -129,7 +129,7 @@ struct EchoApplication: App {
             }
         }
         Settings {
-            AlphaFeaturesView()
+            ApplicationSettingsView(workspace: workspace)
         }
     }
 

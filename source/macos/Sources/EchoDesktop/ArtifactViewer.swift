@@ -43,7 +43,6 @@ struct ArtifactViewer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LivePreviewControls(workspace: workspace)
             if showsToolbar {
                 HStack {
                     if workspace.selectedStage == .cloud {

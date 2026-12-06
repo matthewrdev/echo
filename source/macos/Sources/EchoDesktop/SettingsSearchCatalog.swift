@@ -2,6 +2,10 @@ struct SettingsSearchCatalog {
     var items: [SettingsSearchItem] {
         [
             SettingsSearchItem(
+                actionID: "processingOutputMode", section: .general, title: "Results during processing",
+                concepts:
+                    "working artifacts artefacts live previews completed stages final results global default override"),
+            SettingsSearchItem(
                 actionID: "processingQualityPreset", section: .general, title: "Processing quality",
                 concepts: "preset presets fast balanced detailed custom speed quality performance 200k 4k"),
             SettingsSearchItem(

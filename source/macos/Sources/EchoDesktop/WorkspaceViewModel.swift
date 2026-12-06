@@ -55,9 +55,14 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     @Published var showsTelemetry = false
     @Published var openingError: String?
     @Published private(set) var outputMode: ProcessingOutputMode = .full
+    @Published private(set) var defaultOutputMode: ProcessingOutputMode
+    @Published private(set) var outputModeOverride: ProcessingOutputMode?
     var livePreviewsEnabled: Bool { outputMode == .full }
     @Published var root: String {
-        didSet { outputMode = previewControl.mode(root: root) }
+        didSet {
+            outputMode = previewControl.mode(root: root)
+            outputModeOverride = previewControl.overrideMode(root: root)
+        }
     }
     @Published var inspection: Inspection? {
         didSet {
@@ -136,6 +141,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         previewControl: LivePreviewControl = LivePreviewControl(files: .default)
     ) {
         self.previewControl = previewControl
+        defaultOutputMode = previewControl.defaultMode
         self.clipboard = clipboard
         self.recentProjectStore = recentProjectStore
         self.fileDialogLocations = fileDialogLocations
@@ -149,6 +155,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         self.projectThumbnails = projectThumbnails
         root = project.isEmpty ? "" : ProjectFileLocation.root(URL(fileURLWithPath: project)).path
         outputMode = previewControl.mode(root: root)
+        outputModeOverride = previewControl.overrideMode(root: root)
     }
 
     func setLivePreviewsEnabled(_ enabled: Bool) {
@@ -156,11 +163,35 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     func setOutputMode(_ mode: ProcessingOutputMode) {
+        setOutputModeOverride(mode)
+    }
+
+    func setDefaultOutputMode(_ mode: ProcessingOutputMode) {
+        previewControl.defaultMode = mode
+        defaultOutputMode = mode
+        synchronizeOutputMode()
+    }
+
+    func setOutputModeOverride(_ mode: ProcessingOutputMode?) {
         do {
-            try previewControl.setMode(mode, root: root)
-            outputMode = mode
+            try previewControl.setOverride(mode, root: root)
+            outputModeOverride = previewControl.overrideMode(root: root)
+            outputMode = previewControl.mode(root: root)
         } catch {
-            errorMessage = "Could not change live updates: \(error.localizedDescription)"
+            errorMessage = "Could not change results during processing: \(error.localizedDescription)"
+        }
+    }
+
+    @discardableResult
+    private func synchronizeOutputMode() -> Bool {
+        do {
+            try previewControl.synchronize(root: root)
+            outputModeOverride = previewControl.overrideMode(root: root)
+            outputMode = previewControl.mode(root: root)
+            return true
+        } catch {
+            errorMessage = "Could not apply results during processing: \(error.localizedDescription)"
+            return false
         }
     }
 
@@ -577,6 +608,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                 selectedStage = stage
             }
             inspection = visibleInspection
+            synchronizeOutputMode()
             openingProject = false
             openingError = nil
             if recordedRoot != requestedRoot {
@@ -1015,6 +1047,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     func start(through stage: PipelineStage? = nil) {
         guard canEdit else { return }
+        guard synchronizeOutputMode() else { return }
         selectedRun = "latest"
         var arguments = [
             "run", "start", "--target", (stage ?? selectedStage).rawValue,
@@ -1031,6 +1064,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     func resume() {
         guard canResume, let run = inspection?.run else { return }
+        guard synchronizeOutputMode() else { return }
         execute("Resuming saved run…", ["run", "resume", run.id, "--events", "none"])
     }
 
