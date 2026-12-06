@@ -2,6 +2,12 @@ struct SettingsSearchCatalog {
     var items: [SettingsSearchItem] {
         [
             SettingsSearchItem(
+                actionID: "processingQualityPreset", section: .general, title: "Processing quality",
+                concepts: "preset presets fast balanced detailed custom speed quality performance 200k 4k"),
+            SettingsSearchItem(
+                actionID: "resetProcessingDefaults", section: .general, title: "Reset to defaults",
+                concepts: "restore reset baseline default settings all stages project artefacts"),
+            SettingsSearchItem(
                 actionID: "captureLikeness", section: .images, title: "Capture likeness",
                 concepts: "flight extent scale similarity heuristic oversampling redundant"),
             SettingsSearchItem(

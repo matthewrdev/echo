@@ -20,6 +20,15 @@ final class CLIProjectClient: ProjectClient {
         return try JSONDecoder().decode(ProjectData.self, from: bytes)
     }
 
+    func depthRange(root: String, run: String, settings: ProcessingSettings) async throws -> DepthRangePreview {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("echo-depth-range-\(UUID()).json")
+        try JSONEncoder().encode(settings).write(to: file, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let bytes = try await cli.execute(
+            ["--project", root, "depth-range", "--run", run, "--settings", file.path], progress: { _ in })
+        return try JSONDecoder().decode(DepthRangePreview.self, from: bytes)
+    }
+
     func photoTrimming(root: String, options: PhotoTrimmingOptions, applyRevision: Int?) async throws
         -> PhotoTrimmingResponse
     {

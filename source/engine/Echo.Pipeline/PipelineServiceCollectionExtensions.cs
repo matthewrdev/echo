@@ -31,6 +31,7 @@ public static class PipelineServiceCollectionExtensions
         services.AddSingleton<ICheckpointStore, CheckpointStore>();
         services.AddSingleton<ICheckpointPayloadCopier, CheckpointPayloadCopier>();
         services.AddSingleton<ICliffRecoveryArtifacts, CliffRecoveryArtifacts>();
+        services.AddSingleton<IDepthRangePreviewService, DepthRangePreviewService>();
         services.AddSingleton<IFeatureSetCacheFactory, FeatureSetCacheFactory>();
         services.AddSingleton<IGisExportService, GisExportService>();
         services.AddSingleton<ITileExporter, TileExporter>();

@@ -24,6 +24,10 @@ public sealed class JsonDecodingTests
         {
             var settings = Read<Settings>("{}");
             settings.Validate();
+            Check(!new Settings().MeshCloseHull && !settings.MeshCloseHull,
+                "Measurement hulls are opt-in for new projects and omitted settings");
+            Check(json.Clone(Read<Settings>("""{"meshCloseHull":true}""")).MeshCloseHull,
+                "Explicit measurement hull settings survive loading and cloning");
             Check(settings.VegetationTextureScale == 1 && settings.OptimiseVegetation,
                 "Legacy settings preserve their original vegetation texture scale");
             Check(new Settings().VegetationTextureScale == .25,

@@ -5,6 +5,7 @@ struct StageSettingsEditor: View {
     @Binding var settings: ProcessingSettings
     @Environment(\.settingsSearch) private var search
     let imageCount: Int
+    var depthRangePreview: AnyView? = nil
 
     private var showsReuseTolerances: Bool {
         let matchedTolerance =
@@ -242,8 +243,9 @@ struct StageSettingsEditor: View {
                 Toggle("Automatic depth range", isOn: $settings.depthRangeAutomatic)
                     .settingsSearchTarget(.depthRangeAutomatic)
                 if settings.depthRangeAutomatic {
+                    depthRangePreview
                     Text(
-                        "Uses aligned scene points with a margin per photo, falling back to camera bounds. The range appears in the activity log."
+                        "Uses aligned scene points with a margin per photo, falling back to camera bounds."
                     )
                     .font(.caption).foregroundStyle(.secondary)
                 }

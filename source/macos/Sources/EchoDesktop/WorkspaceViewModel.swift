@@ -3,6 +3,16 @@ import SwiftUI
 
 @MainActor
 final class WorkspaceViewModel: ObservableObject, ApplicationWork {
+    var depthRangeAlignmentRunID: String? {
+        let run = savedArtifactSources[.alignment] ?? displayedRun
+        return run?.artifacts["alignment"] == nil ? nil : run?.id
+    }
+
+    func estimateDepthRange(settings: ProcessingSettings) async throws -> DepthRangePreview {
+        guard let run = depthRangeAlignmentRunID else { throw CocoaError(.fileNoSuchFile) }
+        return try await client.depthRange(root: root, run: run, settings: settings)
+    }
+
     func measureVolume(surface: MeshMeasurementSurface = .model) async throws -> MeshMeasurementResult {
         guard let run = savedArtifactSources[.mesh] ?? displayedRun else { throw CocoaError(.fileNoSuchFile) }
         return try await client.measureVolume(root: root, run: run.id, surface: surface)
@@ -1148,6 +1158,15 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         }
     }
 
+    func resetProcessingSettings(completion: @escaping @MainActor (ProcessingSettings) -> Void) {
+        perform("Resetting processing settings…") {
+            try await self.client.command(root: self.root, arguments: ["config", "reset"], progress: { _ in })
+            let project = try await self.client.project(root: self.root)
+            self.photoTrimmingOptions = PhotoTrimmingOptions()
+            completion(project.settings)
+        }
+    }
+
     func save(catalog: ProjectCatalog, completion: @escaping @MainActor () -> Void = {}) {
         perform("Saving project artefacts…") {
             try await self.client.importValue(root: self.root, command: "project-catalog", value: catalog)
@@ -1297,6 +1316,9 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             busy = false
             await reload()
             if title == "Saving processing settings…", errorMessage == nil { status = "Processing settings saved." }
+            if title == "Resetting processing settings…", errorMessage == nil {
+                status = "Processing settings reset to defaults."
+            }
             if title == "Trimming similar photos…", errorMessage == nil {
                 let enabled = inspection?.project.images.filter(\.enabled).count ?? 0
                 let trimmed = max(0, enabledBefore - enabled)

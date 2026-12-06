@@ -907,6 +907,7 @@ public sealed class ReconstructionTests
             });
             tests.Run("Measurement hull is separate from the supported model while closure edits reuse fusion", () =>
             {
+                store.Edit(project => project.Settings.MeshCloseHull = true);
                 var closed = processor.Execute(store, "export", default);
                 using var report = JsonDocument.Parse(File.ReadAllText(store.PathFor(closed.Artifacts["mesh"] + "/mesh.report.json")));
                 Check(report.RootElement.GetProperty("measurementHull").GetBoolean(), "Requested measurement hull is retained separately");

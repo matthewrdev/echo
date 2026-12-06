@@ -96,7 +96,7 @@ struct ProcessingSettings: Codable {
     var textureJpegQuality: Int = 92
     var faceLimit: Int = 2_000_000
     var meshCompleteSurface: Bool = true
-    var meshCloseHull: Bool = true
+    var meshCloseHull: Bool = false
     var meshIslandMode: IslandTrimMode = .main
     var meshIslandMinimumAreaPercent: Double = 0.1
     var textureChartFaces: Int = 512
@@ -188,7 +188,7 @@ struct ProcessingSettings: Codable {
         textureJpegQuality = try values.decodeIfPresent(Int.self, forKey: .textureJpegQuality) ?? 92
         faceLimit = try values.decodeIfPresent(Int.self, forKey: .faceLimit) ?? 2_000_000
         meshCompleteSurface = try values.decodeIfPresent(Bool.self, forKey: .meshCompleteSurface) ?? true
-        meshCloseHull = try values.decodeIfPresent(Bool.self, forKey: .meshCloseHull) ?? true
+        meshCloseHull = try values.decodeIfPresent(Bool.self, forKey: .meshCloseHull) ?? false
         meshIslandMode = try values.decodeIfPresent(IslandTrimMode.self, forKey: .meshIslandMode) ?? .main
         meshIslandMinimumAreaPercent =
             try values.decodeIfPresent(Double.self, forKey: .meshIslandMinimumAreaPercent) ?? 0.1

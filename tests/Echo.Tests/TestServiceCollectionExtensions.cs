@@ -38,6 +38,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<DepthNeighbourTests>();
         services.AddSingleton<DepthProgressTests>();
         services.AddSingleton<DepthRangeTests>();
+        services.AddSingleton<DepthRangePreviewTests>();
         services.AddSingleton<DepthRecoveryTests>();
         services.AddSingleton<DepthSamplingTests>();
         services.AddSingleton<DepthSkyFilterTests>();
@@ -97,6 +98,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<ReferenceDatasetTests>();
         services.AddSingleton<RenderCommandTests>();
         services.AddSingleton<ResetCommandTests>();
+        services.AddSingleton<ConfigurationResetTests>();
         services.AddSingleton<RunRecoveryTests>();
         services.AddSingleton<RunScriptingTests>();
         services.AddSingleton<ScaleSpaceFeatureTests>();

@@ -29,6 +29,7 @@ public sealed class ArgumentParser : IArgumentParser
             "revision",
             "name",
             "rename-folder",
+            "folder-name",
             "project",
             "set",
             "limit",

@@ -174,7 +174,7 @@ final class ProcessingSettingsTests: XCTestCase {
             "depthPlanes", "depthRefinementSamples", "depthNeighbours", "depthRangeAutomatic",
             "subjectDistanceMode", "cloudNeighbours", "cloudMinimumSupport", "cloudDepthTolerance",
             "cloudReprojectionTolerancePixels", "cloudMinimumParallaxDegrees", "fusionIslandMode",
-            "faceLimit", "meshCompleteSurface", "meshCloseHull", "meshIslandMode", "textureSize",
+            "faceLimit", "meshCompleteSurface", "meshIslandMode", "textureSize",
         ]
         for name in ["can-lolo", "northern-buttress", "je-taime"] {
             let file = repository.appendingPathComponent("tests/Echo.Tests/Fixtures/reconstruction/\(name).json")
@@ -197,12 +197,13 @@ final class ProcessingSettingsTests: XCTestCase {
 
     func testHullClosureRoundTripAndMeshOnlyImpact() throws {
         let original = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
-        XCTAssertTrue(original.meshCloseHull)
+        XCTAssertFalse(ProcessingSettings().meshCloseHull)
+        XCTAssertFalse(original.meshCloseHull)
         var changed = original
-        changed.meshCloseHull = false
+        changed.meshCloseHull = true
         XCTAssertEqual(ProcessingImpact().firstChangedStage(from: original, to: changed), .mesh)
         let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(changed))
-        XCTAssertFalse(restored.meshCloseHull)
+        XCTAssertTrue(restored.meshCloseHull)
     }
 
     func testSubjectDistanceDefaultsRoundTripAndDepthImpact() throws {

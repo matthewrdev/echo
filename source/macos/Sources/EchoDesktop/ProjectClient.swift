@@ -1,6 +1,7 @@
 import Foundation
 
 protocol ProjectClient {
+    func depthRange(root: String, run: String, settings: ProcessingSettings) async throws -> DepthRangePreview
     func photoTrimming(root: String, options: PhotoTrimmingOptions, applyRevision: Int?) async throws
         -> PhotoTrimmingResponse
     func measureVolume(root: String, run: String, surface: MeshMeasurementSurface) async throws -> MeshMeasurementResult
@@ -24,6 +25,10 @@ protocol ProjectClient {
 }
 
 extension ProjectClient {
+    func depthRange(root: String, run: String, settings: ProcessingSettings) async throws -> DepthRangePreview {
+        throw CocoaError(.featureUnsupported)
+    }
+
     func photoTrimming(root: String, options: PhotoTrimmingOptions, applyRevision: Int?) async throws
         -> PhotoTrimmingResponse
     {

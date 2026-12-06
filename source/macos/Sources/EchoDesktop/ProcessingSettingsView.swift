@@ -45,6 +45,12 @@ struct ProcessingSettingsView: View {
                 }.frame(width: searching ? 280 : 220)
                 Divider()
                 VStack(alignment: .leading, spacing: 12) {
+                    if section != .images {
+                        ProcessingQualityPresetPicker(settings: $draft)
+                            .environment(\.settingsSearch, searchContext)
+                            .disabled(!workspace.canEdit)
+                        Divider()
+                    }
                     if searching {
                         Text(results.isEmpty ? "No matching settings" : matchCount(results.count))
                             .font(.callout.bold())
@@ -90,6 +96,10 @@ struct ProcessingSettingsView: View {
                     }
                     if section != .images && workspace.status == "Processing settings saved." {
                         Label("Saved", systemImage: "checkmark.circle").font(.caption).foregroundStyle(.green)
+                    }
+                    if section != .images && workspace.status == "Processing settings reset to defaults." {
+                        Label("Reset to defaults", systemImage: "checkmark.circle").font(.caption).foregroundStyle(
+                            .green)
                     }
                 }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
@@ -141,19 +151,32 @@ struct ProcessingSettingsView: View {
 
     private var settingsContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(section.title).font(.title2.bold())
+            HStack {
+                Text(section.title).font(.title2.bold())
+                Spacer()
+                if section == .general {
+                    Button("Reset to defaults") {
+                        workspace.resetProcessingSettings { draft = $0 }
+                    }
+                    .disabled(!workspace.canEdit)
+                    .help("Restore all processing settings for this project and its artefacts to new-project defaults.")
+                    .accessibilityIdentifier("settings.resetDefaults")
+                    .modifier(SettingsSearchTarget(targetID: "resetProcessingDefaults"))
+                }
+            }
             switch section {
             case .images:
                 ImageSettingsView(workspace: workspace)
             case .stage(let stage):
                 StageSettingsEditor(
-                    stage: stage, settings: $draft, imageCount: workspace.inspection?.project.images.count ?? 0)
+                    stage: stage, settings: $draft, imageCount: workspace.inspection?.project.images.count ?? 0,
+                    depthRangePreview: AnyView(DepthRangePreviewView(workspace: workspace, settings: draft)))
             case .general:
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        ProcessingKindEditor(settings: $draft)
-                        Divider()
                         PagingSettingsEditor(settings: $draft)
+                        Divider()
+                        ProcessingKindEditor(settings: $draft)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(5)

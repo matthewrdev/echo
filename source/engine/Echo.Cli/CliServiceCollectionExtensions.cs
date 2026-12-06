@@ -26,6 +26,7 @@ public static class CliServiceCollectionExtensions
         services.AddSingleton<IHumanCommandOutput, HumanCommandOutput>();
         services.AddSingleton<ICliCommand, ConfigurationCommand>();
         services.AddSingleton<ICliCommand, DoctorCommand>();
+        services.AddSingleton<ICliCommand, DepthRangeCommand>();
         services.AddSingleton<ICliCommand, DroneScanCommand>();
         services.AddSingleton<ICliCommand, ExchangeCommand>();
         services.AddSingleton<ICliCommand, GisCommand>();
