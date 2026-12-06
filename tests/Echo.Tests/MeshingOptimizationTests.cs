@@ -5,6 +5,7 @@ using Echo.Geometry;
 using Echo.Meshing.Geometry;
 using Echo.Meshing.Photographs;
 using Echo.Meshing.Repair;
+using Echo.Meshing.Topology;
 using Echo.Meshing.Visibility;
 using Echo.Meshing.Volumes;
 using Echo.Meshing;
@@ -31,6 +32,101 @@ public sealed class MeshingOptimizationTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Fragment cleanup retains exact geometry when resident tables spill and reports its own phase", () => InDirectory(directory =>
+        {
+            var source = new Surface();
+            const int size = 65;
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    source.Vertices.Add([x * .01, y * .01, 0]);
+                    if (x > 0 && y > 0)
+                    {
+                        var vertex = y * size + x;
+                        source.Faces.Add([vertex - size - 1, vertex - 1, vertex]);
+                        source.Faces.Add([vertex - size - 1, vertex, vertex - size]);
+                    }
+                }
+            }
+
+            var isolated = source.Vertices.Count;
+            source.Vertices.Add([0, 0, 1]);
+            source.Vertices.Add([.001, 0, 1]);
+            source.Vertices.Add([0, .001, 1]);
+            source.Faces.Insert(17, [isolated, isolated + 1, isolated + 2]);
+            var expected = SurfaceFragments.RemoveSmall(source, .1, default);
+            Check(expected.Faces.Count == source.Faces.Count - 1 && expected.Vertices.Count == isolated,
+                "Fragment cleanup must discard only the disconnected speck");
+            foreach (var budget in new[] { 65536, 16 * 1024 * 1024 })
+            {
+                using var data = new BulkDataSession(budget, 0);
+                using var work = new WorkBuffers(data, Path.Combine(directory, budget.ToString()));
+                var paged = work.Surface();
+                foreach (var vertex in source.Vertices)
+                {
+                    paged.Vertices.Add(vertex);
+                }
+
+                foreach (var face in source.Faces)
+                {
+                    paged.Faces.Add(face);
+                }
+
+                var before = data.Statistics;
+                var updates = new List<OperationProgress>();
+                var actual = SurfaceFragments.RemoveSmall(paged, .1, default, work, updates.Add);
+                var after = data.Statistics;
+                Check(actual.Vertices.Count == expected.Vertices.Count && actual.Faces.Count == expected.Faces.Count,
+                    "Spilling fragment tables changed geometry counts");
+                Check(actual.Vertices.Zip(expected.Vertices).All(pair => pair.First.SequenceEqual(pair.Second))
+                    && actual.Faces.Zip(expected.Faces).All(pair => pair.First.SequenceEqual(pair.Second)),
+                    "Spilling fragment tables changed ordered geometry");
+                Check(updates.All(update => update.Operation == "Fragment cleanup")
+                    && updates[^1].Completed == source.Faces.Count * 3L, "Fragment cleanup has no distinct completed progress phase");
+                Check(after.PeakResidentBytes <= budget, "Fragment tables exceeded the shared memory budget");
+                if (budget > 65536)
+                {
+                    var accesses = after.Hits + after.Misses - before.Hits - before.Misses;
+                    Check(accesses < source.Faces.Count * 5L, "Component links still use per-record page-cache accesses");
+                }
+            }
+        }));
+        tests.Run("Parallel volume gap search preserves candidate order, batch tails and the bounded fallback", () => InDirectory(directory =>
+        {
+            var samples = new Dictionary<Grid, float>();
+            for (var index = 0; index < 17003; index++)
+            {
+                samples.Add(new Grid(index * 16, 0, 0), 0);
+                samples.Add(new Grid(index * 16 + 8, 0, 0), 0);
+            }
+
+            var serial = VolumeGapCandidates.Find(samples, default, null, maximumWorkers: 1)!;
+            var parallel = VolumeGapCandidates.Find(samples, default, null, maximumWorkers: 4)!;
+            Check(serial.Count == (samples.Count - 1) * 7, "Gap search omitted bracketed positions");
+            Check(parallel.Keys.SequenceEqual(serial.Keys), "Parallel search changed candidate order or missed a batch tail");
+            var limited = samples.Take(8193).ToDictionary();
+            const int budget = 2 * 1024 * 1024;
+            using var data = new BulkDataSession(budget, 0);
+            using var work = new WorkBuffers(data, directory, preferResident: true);
+            var fallback = VolumeGapCandidates.Find(limited, default, work, maximumWorkers: 4)!;
+            Check(fallback.Keys.SequenceEqual(serial.Keys.Take((limited.Count - 1) * 7)), "The budget-limited search changed candidates");
+            Check(data.Statistics.PeakResidentBytes <= budget, "Gap search exceeded the shared memory budget");
+
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            var observedCancellation = false;
+            try
+            {
+                VolumeGapCandidates.Find(samples, cancelled.Token, work, maximumWorkers: 4);
+            }
+            catch (OperationCanceledException)
+            {
+                observedCancellation = true;
+            }
+
+            Check(observedCancellation, "Gap search ignored cancellation");
+        }));
         tests.Run("Resident extraction indexes preserve ordered geometry when they spill", () => InDirectory(directory =>
         {
             var volume = new FusedVolume { VoxelSize = 1 };

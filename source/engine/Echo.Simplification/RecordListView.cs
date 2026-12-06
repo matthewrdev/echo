@@ -15,6 +15,8 @@ internal sealed class RecordListView<TRecord, TValue> : IList<TValue>
         this.convert = convert;
     }
 
+    internal IList<TRecord> Records => records;
+
     public int Count => records.Count;
     public bool IsReadOnly => true;
     public TValue this[int index]

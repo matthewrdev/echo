@@ -16,6 +16,23 @@ public sealed class FusionCandidateTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Fusion preflight rejects only resolutions whose exact subset exceeds capacity", () =>
+        {
+            var fixture = RandomCloud();
+            var sample = new DenseCloudData
+            {
+                ImageIds = fixture.Cloud.ImageIds,
+                Samples = fixture.Cloud.Samples.Where((_, index) => index % 4 == 0).ToArray()
+            };
+            var options = new FusionGridPlanningOptions(2, 47);
+            var sources = fixture.Views.ToArray();
+            var full = FusionCandidatePlanner.Build(fixture.Cloud, sources, .01, .125, 1000000,
+                options, default, null, new FusionPlanningProgress(null))!;
+            Check(FusionGridProbe.Exceeds(sample, sources, .01, .125, 1, options, default, null),
+                "The subset should reject an impossible capacity");
+            Check(!FusionGridProbe.Exceeds(sample, sources, .01, .125, full.Count, options, default, null),
+                "A subset must never reject a resolution that fits the full grid");
+        });
         tests.Run("Compressed fusion grids retain 64-bit counts without expanding their cells", () =>
         {
             var ranges = new[] { new GridSpan(1, 2, 0, int.MaxValue), new GridSpan(3, 4, -5, 5) };

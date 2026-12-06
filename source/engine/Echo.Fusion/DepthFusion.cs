@@ -72,7 +72,7 @@ public sealed class DepthFusion : IDepthFusion
         };
         var cleanup = project.Settings.FusionIslandMode != IslandTrimMode.Off;
         var plan = FusionIntegrationPlanning.Resolve(resources.MemoryBudgetBytes, compute?.MemoryBudgetBytes ?? 0,
-            keys.Count, views.Sum(view => (long)view.Map.SampleCount));
+            keys.Count, views.Sum(view => (long)view.Map.SampleCount), views.Max(view => view.Map.SampleCount));
         var backend = plan.SelectBackend(project.Settings.ComputeBackend);
         var usesTiles = plan.ResidentDepthCount == 0 || backend == ComputeBackend.Cpu || compute == null;
         var masks = usesTiles ? views.Select(view => view.Map.Samples).OfType<ExcludedDepthSamples>().ToArray() : [];
@@ -102,8 +102,13 @@ public sealed class DepthFusion : IDepthFusion
         var previewSamples = preview == null ? null : new FusionPreviewSampler();
         var appender = new FusionVolumeAppender(result.Samples, previewSamples, crop, voxel);
         long lastPreview = 0;
+        var chunkCapacity = chunks == null ? plan.BatchCapacity : Math.Max(plan.BatchCapacity, plan.CheckpointCapacity);
+        var supportsOverlap = chunks?.SupportsConcurrentWrites == true;
+        using var overlapMemory = supportsOverlap ? work?.TryReserveMemory(chunkCapacity * 20L) : null;
+        var overlap = supportsOverlap && (work == null || overlapMemory != null);
         using var batches = new FusionChunkIntegrator(PrepareIntegrator, keys.OpenReader(),
-            chunks == null ? plan.BatchCapacity : Math.Max(plan.BatchCapacity, plan.CheckpointCapacity), cancellation);
+            chunkCapacity, cancellation, doubleBuffered: overlap);
+        using var pipeline = overlap ? new FusionChunkPipeline(chunks!) : null;
         var integrationProgress = new FusionPlanningProgress(update =>
         {
             if (operationProgress != null)
@@ -126,7 +131,8 @@ public sealed class DepthFusion : IDepthFusion
                 generated = true;
                 return batches.Integrate(count, done => integrationProgress.Advance(first + done));
             }
-            var completed = chunks?.ReadOrBuild(first, count, Integrate) ?? Integrate();
+            var completed = pipeline?.ReadOrBuild(first, count, Integrate)
+                ?? chunks?.ReadOrBuild(first, count, Integrate) ?? Integrate();
             if (!generated)
             {
                 batches.Skip(count);
@@ -143,6 +149,7 @@ public sealed class DepthFusion : IDepthFusion
             integrationProgress.Advance(first + count);
         }
 
+        pipeline?.Dispose();
         progress?.Invoke($"Integrated {keys.Count:N0} grid samples; {result.Samples.Count:N0} retained.");
         if (result.Samples.Count < 100)
         {

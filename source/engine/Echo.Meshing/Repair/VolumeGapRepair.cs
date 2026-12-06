@@ -1,3 +1,4 @@
+using System.Buffers;
 using Echo.Meshing.Volumes;
 using Echo.Models;
 using Echo.Storage.Pages;
@@ -12,46 +13,30 @@ internal static class VolumeGapRepair
     public static IReadOnlyDictionary<Grid, float> Complete(FusedVolume volume, CancellationToken cancellation, WorkBuffers? work = null, Action<string>? progress = null)
     {
         var samples = new BinaryHashIndex<Grid, float>(volume.Samples.Count, new GridRecordCodec(), new FloatRecordCodec(), work, cancellation);
-        foreach (var sample in volume.Samples)
+        var buffer = ArrayPool<VolumeSample>.Shared.Rent(4096);
+        try
         {
-            cancellation.ThrowIfCancellationRequested();
-            samples.Add(new Grid(sample.X, sample.Y, sample.Z), sample.Distance);
+            for (var start = 0; start < volume.Samples.Count;)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var block = buffer.AsSpan(0, Math.Min(buffer.Length, volume.Samples.Count - start));
+                RecordListOperations.Read(volume.Samples, start, block);
+                foreach (ref readonly var sample in block)
+                {
+                    samples.Add(new Grid(sample.X, sample.Y, sample.Z), sample.Distance);
+                }
+
+                start += block.Length;
+            }
+        }
+        finally
+        {
+            ArrayPool<VolumeSample>.Shared.Return(buffer);
         }
 
         progress?.Invoke($"Indexed {samples.Count:N0} volume samples; finding bounded gaps…");
         using var scratch = work?.CreateScope();
-        BinaryHashIndex<Grid, int>? candidates = null;
-        foreach (var key in samples.Keys)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            for (var axis = 0; axis < 3; axis++)
-            {
-                var x = axis == 0 ? 1 : 0;
-                var y = axis == 1 ? 1 : 0;
-                var z = axis == 2 ? 1 : 0;
-                if (samples.ContainsKey(key.Add(x, y, z)))
-                {
-                    continue;
-                }
-
-                for (var span = 2; span <= 8; span++)
-                {
-                    if (!samples.ContainsKey(key.Add(x * span, y * span, z * span)))
-                    {
-                        continue;
-                    }
-
-                    for (var step = 1; step < span; step++)
-                    {
-                        candidates ??= new BinaryHashIndex<Grid, int>(Math.Min(volume.Samples.Count, 4096),
-                            new GridRecordCodec(), new IntRecordCodec(), scratch, cancellation);
-                        candidates.TryAdd(key.Add(x * step, y * step, z * step), 0);
-                    }
-
-                    break;
-                }
-            }
-        }
+        var candidates = VolumeGapCandidates.Find(samples, cancellation, scratch);
 
         if (candidates == null)
         {

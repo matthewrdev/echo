@@ -276,6 +276,7 @@ public sealed class PagedList<T> : IRecordList<T>, IDisposable
             return;
         }
 
+        file.Reserve(offset + ((long)Count + source.Length) * codec.Size);
         var bytes = ArrayPool<byte>.Shared.Rent(Math.Max(codec.Size, 65536));
         try
         {
@@ -309,6 +310,7 @@ public sealed class PagedList<T> : IRecordList<T>, IDisposable
             return;
         }
 
+        file.Reserve(offset + ((long)Count + count) * codec.Size);
         var bytes = ArrayPool<byte>.Shared.Rent(Math.Max(codec.Size, 65536));
         try
         {
@@ -414,10 +416,8 @@ public sealed class PagedList<T> : IRecordList<T>, IDisposable
     public bool Contains(T item) => IndexOf(item) >= 0;
     public void CopyTo(T[] array, int arrayIndex)
     {
-        foreach (var value in this)
-        {
-            array[arrayIndex++] = value;
-        }
+        ArgumentNullException.ThrowIfNull(array);
+        ReadRange(0, array.AsSpan(arrayIndex, Count));
     }
 
     public void Insert(int index, T item)

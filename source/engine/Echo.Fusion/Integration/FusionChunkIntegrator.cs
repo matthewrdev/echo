@@ -9,13 +9,17 @@ internal sealed class FusionChunkIntegrator : IDisposable
     private FusionBatchIntegrator? integrator;
     private readonly FusionGridReader reader;
     private VolumeSample[]? output;
+    private VolumeSample[]? alternate;
+    private readonly bool doubleBuffered;
     private readonly CancellationToken cancellation;
 
-    public FusionChunkIntegrator(Func<FusionBatchIntegrator> prepare, FusionGridReader reader, int capacity, CancellationToken cancellation)
+    public FusionChunkIntegrator(Func<FusionBatchIntegrator> prepare, FusionGridReader reader, int capacity, CancellationToken cancellation,
+        bool doubleBuffered = false)
     {
         this.prepare = prepare;
         this.reader = reader;
         this.cancellation = cancellation;
+        this.doubleBuffered = doubleBuffered;
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
         Capacity = capacity;
     }
@@ -29,6 +33,13 @@ internal sealed class FusionChunkIntegrator : IDisposable
     {
         cancellation.ThrowIfCancellationRequested();
         integrator ??= prepare();
+        if (doubleBuffered)
+        {
+            var previous = output;
+            output = alternate;
+            alternate = previous;
+        }
+
         output ??= ArrayPool<VolumeSample>.Shared.Rent(Capacity);
         var retained = 0;
         for (var first = 0; first < count; first += integrator.Capacity)
@@ -59,6 +70,12 @@ internal sealed class FusionChunkIntegrator : IDisposable
         {
             ArrayPool<VolumeSample>.Shared.Return(output);
             output = null;
+        }
+
+        if (alternate != null)
+        {
+            ArrayPool<VolumeSample>.Shared.Return(alternate);
+            alternate = null;
         }
     }
 }

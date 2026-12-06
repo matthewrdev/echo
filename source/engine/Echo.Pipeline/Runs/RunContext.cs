@@ -734,7 +734,7 @@ public sealed class RunContext : IDisposable
         // The event journal is the incremental history. Polling only needs this
         // small latest-value snapshot, not another copy of every source photo.
         var progress = Run.Progress!;
-        fileOperations.AtomicWrite(Store.PathFor($"runs/{Run.Id}/progress.bin"), stream => progressCodec.Write(stream, progress));
+        fileOperations.AtomicSnapshot(Store.PathFor($"runs/{Run.Id}/progress.bin"), stream => progressCodec.Write(stream, progress));
         lastProgressSave = now;
     }
 

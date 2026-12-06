@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using Echo.DenseCloud;
 using Echo.Fusion;
+using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Exporting;
 using Echo.Pipeline;
@@ -19,17 +20,62 @@ public sealed class DiskIoTests
     private readonly ICloudBuilder clouds;
     private readonly IPlyWriter plyWriter;
     private readonly IArtifactWriteObserver writes;
+    private readonly IFileOperations files;
 
-    public DiskIoTests(IBulkArtifactStore artifacts, ICloudBuilder clouds, IPlyWriter plyWriter, IArtifactWriteObserver writes)
+    public DiskIoTests(IBulkArtifactStore artifacts, ICloudBuilder clouds, IPlyWriter plyWriter, IArtifactWriteObserver writes, IFileOperations files)
     {
         this.artifacts = artifacts;
         this.clouds = clouds;
         this.plyWriter = plyWriter;
         this.writes = writes;
+        this.files = files;
     }
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Block file hashing preserves SHA-256 for empty files and partial buffer tails", () => InDirectory(directory =>
+        {
+            var bytes = Enumerable.Range(0, 262145).Select(index => (byte)(index * 79)).ToArray();
+            var path = Path.Combine(directory, "hash.bin");
+            foreach (var count in new[] { 0, 1, 131071, 131072, 131073, bytes.Length })
+            {
+                File.WriteAllBytes(path, bytes.AsSpan(0, count));
+                var expected = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes.AsSpan(0, count)));
+                Check(files.HashFile(path) == expected, "Block hashing changed the checkpoint checksum");
+            }
+        }));
+        tests.Run("Replaceable progress snapshots publish atomically and preserve the previous snapshot on failure", () => InDirectory(directory =>
+        {
+            var path = Path.Combine(directory, "progress.bin");
+            files.AtomicSnapshot(path, stream => stream.Write(new byte[] { 1, 2, 3 }));
+            try
+            {
+                files.AtomicSnapshot(path, stream =>
+                {
+                    stream.WriteByte(4);
+                    throw new IOException("snapshot interrupted");
+                });
+                throw new InvalidOperationException("Expected interrupted publication");
+            }
+            catch (IOException)
+            {
+            }
+
+            Check(File.ReadAllBytes(path).SequenceEqual(new byte[] { 1, 2, 3 }), "A partial snapshot replaced readable progress");
+            Check(Directory.GetFiles(directory).Length == 1, "Interrupted snapshots leaked temporary files");
+            files.AtomicSnapshot(path, stream => stream.WriteByte(5));
+            Check(File.ReadAllBytes(path).SequenceEqual(new byte[] { 5 }), "Successful replacement is not immediately readable");
+        }));
+        tests.Run("Parallel scratch cleanup can join disposal without retaining a shared deletion lock", () => InDirectory(directory =>
+        {
+            using var session = artifacts.OpenSession(65536, 0);
+            using var records = session.TemporaryRecords(directory, new IntRecordCodec());
+            var values = Enumerable.Range(0, 20003).ToArray();
+            var runs = Enumerable.Range(0, 32).Select(_ => records.Write(values)).ToArray();
+            Parallel.Invoke(() => Parallel.ForEach(runs, records.Delete), records.Dispose);
+            Check(session.Statistics.ScratchBytes == 0 && !Directory.EnumerateFiles(directory, "run-*.bin", SearchOption.AllDirectories).Any(),
+                "Concurrent deletion leaked a run or its disk reservation");
+        }));
         tests.Run("Binary mesh PLY preserves float coordinates and triangle order across paged block tails", () => InDirectory(directory =>
         {
             using var session = artifacts.OpenSession(65536, 0);

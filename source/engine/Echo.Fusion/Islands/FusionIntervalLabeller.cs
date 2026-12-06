@@ -15,15 +15,16 @@ internal sealed class FusionIntervalLabeller
     public FusionComponentLabels? TryBuild(IList<VolumeSample> samples, CancellationToken cancellation,
         WorkBuffers? work, Action<string>? progress)
     {
-        var maximumRuns = Math.Min(2_000_000, samples.Count / 4);
-        using var reservation = work?.TryReserveMemory((long)maximumRuns * 100);
-        if (maximumRuns == 0 || (work != null && reservation == null))
+        var maximumRuns = samples.Count / 4;
+        using var memory = new FusionIntervalMemory(work, maximumRuns);
+        if (maximumRuns == 0 || !memory.EnsureCapacity(runs))
         {
             return null;
         }
 
         progress?.Invoke("Grouping adjacent fusion samples into row intervals.");
-        if (!ReadRuns(samples, maximumRuns, cancellation))
+        var axis = SelectAxis(samples, cancellation);
+        if (!ReadRuns(samples, memory, axis, cancellation))
         {
             return null;
         }
@@ -52,7 +53,49 @@ internal sealed class FusionIntervalLabeller
         return ExpandLabels(samples.Count, work, cancellation);
     }
 
-    private bool ReadRuns(IList<VolumeSample> samples, int maximumRuns, CancellationToken cancellation)
+    private GridAxis SelectAxis(IList<VolumeSample> samples, CancellationToken cancellation)
+    {
+        var buffer = ArrayPool<VolumeSample>.Shared.Rent(4096);
+        try
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var count = Math.Min(4096, samples.Count);
+            RecordListOperations.Read(samples, 0, buffer.AsSpan(0, count));
+            Span<int> adjacent = stackalloc int[3];
+            adjacent.Clear();
+            for (var index = 1; index < count; index++)
+            {
+                var previous = buffer[index - 1];
+                var current = buffer[index];
+                var adjacentX = current.Y == previous.Y && current.Z == previous.Z && current.X == (long)previous.X + 1;
+                if (adjacentX)
+                {
+                    adjacent[0]++;
+                }
+
+                var adjacentY = current.X == previous.X && current.Z == previous.Z && current.Y == (long)previous.Y + 1;
+                if (adjacentY)
+                {
+                    adjacent[1]++;
+                }
+
+                var adjacentZ = current.X == previous.X && current.Y == previous.Y && current.Z == (long)previous.Z + 1;
+                if (adjacentZ)
+                {
+                    adjacent[2]++;
+                }
+            }
+
+            return adjacent[2] > adjacent[0] && adjacent[2] > adjacent[1] ? GridAxis.Z
+                : adjacent[1] > adjacent[0] ? GridAxis.Y : GridAxis.X;
+        }
+        finally
+        {
+            ArrayPool<VolumeSample>.Shared.Return(buffer);
+        }
+    }
+
+    private bool ReadRuns(IList<VolumeSample> samples, FusionIntervalMemory memory, GridAxis axis, CancellationToken cancellation)
     {
         var buffer = ArrayPool<VolumeSample>.Shared.Rent(4096);
         try
@@ -72,8 +115,13 @@ internal sealed class FusionIntervalLabeller
                         return false;
                     }
 
-                    var extendsRun = run.Count > 0 && sample.Y == run.Y
-                        && sample.Z == run.Z && sample.X == run.End + 1;
+                    // Permuting coordinates preserves all 26 neighbours and
+                    // input-order component seeds while following the stored runs.
+                    var x = axis == GridAxis.X ? sample.X : axis == GridAxis.Y ? sample.Y : sample.Z;
+                    var y = axis == GridAxis.X ? sample.Y : sample.X;
+                    var z = axis == GridAxis.Z ? sample.Y : sample.Z;
+                    var extendsRun = run.Count > 0 && y == run.Y
+                        && z == run.Z && x == run.End + 1;
                     if (extendsRun)
                     {
                         run = run with
@@ -85,17 +133,23 @@ internal sealed class FusionIntervalLabeller
 
                     if (run.Count > 0)
                     {
-                        runs.Add(run);
-                        if (runs.Count == maximumRuns)
+                        if (!memory.EnsureCapacity(runs))
                         {
                             return false;
                         }
+
+                        runs.Add(run);
                     }
 
-                    run = new FusionVoxelRun(sample.X, sample.Y, sample.Z, start + index, 1);
+                    run = new FusionVoxelRun(x, y, z, start + index, 1);
                 }
 
                 start += block.Length;
+            }
+
+            if (!memory.EnsureCapacity(runs))
+            {
+                return false;
             }
 
             runs.Add(run);

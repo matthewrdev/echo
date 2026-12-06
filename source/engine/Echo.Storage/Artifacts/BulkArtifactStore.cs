@@ -61,14 +61,7 @@ public sealed class BulkArtifactStore : IBulkArtifactStore
                 Warnings = scene.Warnings,
                 Bundle = scene.Bundle
             },
-            DepthMap map => new DepthMap
-            {
-                ImageId = map.ImageId,
-                Width = map.Width,
-                Height = map.Height,
-                Depth = Enumerable.Range(0, map.SampleCount).Select(map.DepthAt).ToArray(),
-                Confidence = Enumerable.Range(0, map.SampleCount).Select(map.ConfidenceAt).ToArray()
-            },
+            DepthMap map => MaterializeDepth(map),
             FusedVolume volume => new FusedVolume
             {
                 VoxelSize = volume.VoxelSize,
@@ -88,6 +81,21 @@ public sealed class BulkArtifactStore : IBulkArtifactStore
             _ => throw new InvalidDataException("Unsupported bulk artifact.")
         };
         return (T)result;
+    }
+
+    private DepthMap MaterializeDepth(DepthMap source)
+    {
+        var result = new DepthMap
+        {
+            ImageId = source.ImageId,
+            Width = source.Width,
+            Height = source.Height,
+            Depth = new float[source.SampleCount],
+            Confidence = new float[source.SampleCount]
+        };
+        source.ReadDepth(0, result.Depth);
+        source.ReadConfidence(0, result.Confidence);
+        return result;
     }
 
     public void Write<T>(string path, T value, CancellationToken cancellation = default)

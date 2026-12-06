@@ -36,6 +36,110 @@ public sealed class PagingTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Releasing interleaved cache files preserves other owners through eviction and reuse", () => InDirectory(directory =>
+        {
+            const int pageSize = 4096;
+            using var cache = new PageCache(64 * pageSize, 0, pageSize);
+            using var first = new PageFile(Path.Combine(directory, "first.bin"), cache, true, PageFileLifetime.Temporary);
+            using var retained = new PageFile(Path.Combine(directory, "retained.bin"), cache, true, PageFileLifetime.Temporary);
+            using var last = new PageFile(Path.Combine(directory, "last.bin"), cache, true, PageFileLifetime.Temporary);
+            var bytes = new byte[pageSize];
+            for (var page = 0; page < 16; page++)
+            {
+                bytes.AsSpan().Fill((byte)page);
+                first.WriteBytes(page * (long)pageSize, bytes);
+                retained.WriteBytes(page * (long)pageSize, bytes);
+                last.WriteBytes(page * (long)pageSize, bytes);
+            }
+
+            var before = cache.Statistics;
+            first.Dispose();
+            last.Dispose();
+            Check(cache.Statistics.ResidentBytes == before.ResidentBytes - 32 * pageSize,
+                "File release retained owned pages or removed another file's pages");
+            Check(cache.Statistics.WrittenBytes == before.WrittenBytes, "Discarding scratch files flushed their dirty pages");
+            using var reservation = cache.TryReserveMemory(60 * pageSize);
+            Check(reservation != null && cache.Statistics.Evictions > 0, "The ownership test did not exercise eviction");
+            for (var page = 0; page < 16; page++)
+            {
+                retained.ReadBytes(page * (long)pageSize, bytes);
+                Check(bytes.All(value => value == page), "File release or eviction corrupted retained pages");
+            }
+
+            retained.Dispose();
+            Check(cache.Statistics.ScratchBytes == 0, "File ownership retained released scratch space");
+        }));
+        tests.Run("Bulk paged copies decode blocks while preserving dirty records, offsets and tails", () => InDirectory(directory =>
+        {
+            using var session = new BulkDataSession(4 * 65536, 0);
+            using var records = session.Open(Path.Combine(directory, "copy.bin"), new IntRecordCodec(), writable: true);
+            var expected = Enumerable.Range(0, 40003).Select(value => value * -7919).ToArray();
+            records.AddRange(expected);
+            var before = session.Statistics;
+            var actual = new int[expected.Length + 4];
+            Array.Fill(actual, 123);
+            records.CopyTo(actual, 2);
+            Check(actual.AsSpan(2, expected.Length).SequenceEqual(expected) && actual[0] == 123 && actual[^1] == 123,
+                "Block copy changed values or overwrote the surrounding destination");
+            var after = session.Statistics;
+            Check(after.Hits + after.Misses - before.Hits - before.Misses < 16,
+                "Bulk copying still acquires the cache for individual records");
+            Check(records.ToArray().SequenceEqual(expected) && records.ToList().SequenceEqual(expected),
+                "Collection materialization changed values");
+        }));
+        tests.Run("Concurrent disjoint writes share page boundaries while memory reservations evict dirty pages", () => InDirectory(directory =>
+        {
+            const int blockLength = 73729;
+            using var cache = new PageCache(4 * 65536, 0);
+            var path = Path.Combine(directory, "shared.bin");
+            using var file = new PageFile(path, cache, writable: true);
+            Parallel.For(0, 32, new ParallelOptions { MaxDegreeOfParallelism = 8 }, worker =>
+            {
+                using var memory = cache.TryReserveMemory(4096);
+                var bytes = new byte[blockLength];
+                Array.Fill(bytes, (byte)(worker + 1));
+                file.WriteBytes(worker * (long)blockLength, bytes);
+                var restored = new byte[blockLength];
+                file.ReadBytes(worker * (long)blockLength, restored);
+                Check(restored.AsSpan().SequenceEqual(bytes), "Overlapping cache pages lost disjoint writes");
+            });
+
+            file.Flush();
+            var stored = File.ReadAllBytes(path);
+            for (var worker = 0; worker < 32; worker++)
+            {
+                Check(stored.AsSpan(worker * blockLength, blockLength).IndexOfAnyExcept((byte)(worker + 1)) < 0,
+                    "Concurrent flushes lost persisted bytes");
+            }
+
+            Check(cache.Statistics.PeakResidentBytes <= 4 * 65536, "Reservations and I/O exceeded the shared memory limit");
+        }));
+        tests.Run("Concurrent paging survives dirty eviction, shared reads and file-handle turnover", () => InDirectory(directory =>
+        {
+            using var session = new BulkDataSession(4 * 65536, 0);
+            var paths = Enumerable.Range(0, 40).Select(index => Path.Combine(directory, $"parallel-{index}.bin")).ToArray();
+            Parallel.For(0, paths.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, index =>
+            {
+                using var records = session.Open(paths[index], new IntRecordCodec(), writable: true);
+                var values = Enumerable.Range(0, 40000).Select(value => value ^ index).ToArray();
+                records.AddRange(values);
+                records.Commit();
+                var restored = new int[values.Length];
+                records.ReadRange(0, restored);
+                Check(restored.AsSpan().SequenceEqual(values), "Concurrent dirty eviction corrupted records");
+                Parallel.For(0, 4, reader =>
+                {
+                    var sample = new int[997];
+                    for (var start = reader; start < values.Length - sample.Length; start += 1994)
+                    {
+                        records.ReadRange(start, sample);
+                        Check(sample.AsSpan().SequenceEqual(values.AsSpan(start, sample.Length)), "Concurrent cache misses changed records");
+                    }
+                });
+            });
+
+            Check(session.Statistics.PeakResidentBytes <= 4 * 65536, "Concurrent I/O escaped the cache budget");
+        }));
         tests.Run("Mesh replacement releases old outputs while retaining no-op and failed inputs", () => InDirectory(directory =>
         {
             using var session = new BulkDataSession(65536 * 4, 0);
@@ -852,6 +956,51 @@ public sealed class PagingTests
             for (var index = 0; index < baseline.Surface.Faces.Count; index++)
             {
                 Check(result.Surface.Faces[index].SequenceEqual(baseline.Surface.Faces[index]), "Island trimming changed face order");
+            }
+        }));
+        tests.Run("Island cleanup crosses geometry batches without losing photographs or budget limits", () => InDirectory(directory =>
+        {
+            var source = new Surface();
+            for (var column = 0; column <= 2500; column++)
+            {
+                source.Vertices.Add([column, 0, 0]);
+                source.Vertices.Add([column, 1, 0]);
+                if (column > 0)
+                {
+                    var vertex = column * 2;
+                    source.Faces.Add([vertex - 2, vertex, vertex + 1]);
+                    source.Faces.Add([vertex - 2, vertex + 1, vertex - 1]);
+                    source.SourceImages.Add($"front-{column % 7}");
+                    source.SourceImages.Add($"back-{column % 11}");
+                }
+            }
+
+            var detached = source.Vertices.Count;
+            source.Vertices.Add([0, 10, 0]);
+            source.Vertices.Add([1, 10, 0]);
+            source.Vertices.Add([0, 11, 0]);
+            source.Faces.Add([detached, detached + 1, detached + 2]);
+            source.SourceImages.Add("detached");
+            var expected = SurfaceIslandTrimmer.Trim(source, IslandTrimMode.Main, 0, default);
+            foreach (var budget in new[] { 65536L, 64 * 1048576L })
+            {
+                using var session = artifacts.OpenSession(budget, 0);
+                using (var work = new WorkBuffers(session, Path.Combine(directory, budget.ToString())))
+                {
+                    var result = SurfaceIslandTrimmer.Trim(source, IslandTrimMode.Main, 0, default, work);
+                    Check(result.InputComponents == 2 && result.RemovedFaces == 1 && result.RemovedArea == .5,
+                        "Batched connectivity changed component membership or area");
+                    Check(result.Surface.Vertices.Count == 5002 && result.Surface.Faces.Count == 5000,
+                        "A pending vertex or face batch was lost");
+                    Check(result.Surface.SourceImages.SequenceEqual(source.SourceImages.Take(5000)),
+                        "Batched output lost photograph alignment");
+                    Check(result.Surface.Vertices.Zip(expected.Surface.Vertices).All(pair => pair.First.SequenceEqual(pair.Second))
+                        && result.Surface.Faces.Zip(expected.Surface.Faces).All(pair => pair.First.SequenceEqual(pair.Second)),
+                        "Resident and paged island cleanup differ");
+                }
+
+                var released = session.Statistics.ResidentBytes == 0 && session.Statistics.ScratchBytes == 0;
+                Check(session.Statistics.PeakResidentBytes <= budget && released, "Island cleanup exceeded or leaked its budget");
             }
         }));
         tests.Run("Paged fusion and extraction match in-memory output exactly", () => InDirectory(directory =>

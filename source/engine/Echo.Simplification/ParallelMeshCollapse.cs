@@ -123,7 +123,12 @@ internal static class ParallelMeshCollapse
         (owners as IDisposable)?.Dispose();
         (localIndices as IDisposable)?.Dispose();
 
-        workers = Math.Min(workers, regionCount);
+        var maximumWorkers = Math.Min(workers, regionCount);
+        var availableMemory = scratch?.AvailableMemoryBytes
+            ?? Math.Max(0, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes - GC.GetTotalMemory(false));
+        workers = CollapseWorkerPlanning.Workers(regions.Select(region =>
+            CollapseWorkerPlanning.EstimateMemory(region.Faces.Count, region.Vertices.Count)), maximumWorkers, availableMemory);
+
         var updates = new ParallelCollapseProgress(regionCount, workers, progress);
         progress?.Invoke(new OperationProgress("Parallel edge collapse", $"Simplifying {regionCount} independent regions with {workers} CPU workers…", 0, null, "candidates"));
         var schedule = Enumerable.Range(0, regionCount).OrderByDescending(index => regions[index].Faces.Count).ToArray();
@@ -142,10 +147,13 @@ internal static class ParallelMeshCollapse
             region.Reduced = simplifier.ReduceCore(region.Surface, faceTarget, cancellation, detailTolerance,
                 (IReadOnlyList<double>?)region.Tolerances, region.Work, update => updates.Report(index, update),
                 (IReadOnlyList<bool>)region.Locked, region.OutputVertices, region.OutputTolerances, outputStates: region.OutputStates);
+            region.ReleaseInputGeometry();
             updates.Complete();
         });
 
         progress?.Invoke(new OperationProgress("Join mesh regions", "Joining fixed shared boundaries by original vertex identity…", 0, regionCount, "regions"));
+        var positionCodec = new PositionRecordCodec();
+        var faceCodec = new FaceVerticesCodec();
         var joined = scratch?.Surface() ?? new Surface();
         IList<Vertex> joinedStates = scratch?.List(new VertexRecordCodec()) ?? new List<Vertex>();
         IList<int> remap = scratch?.Filled(source.Vertices.Count, -1, new IntRecordCodec(), cancellation)
@@ -164,7 +172,7 @@ internal static class ParallelMeshCollapse
                 {
                     mapped = joined.Vertices.Count;
                     remap[original] = mapped;
-                    joined.Vertices.Add(reduced.Vertices[index]);
+                    SimplificationGeometry.AddVertex(joined, SimplificationGeometry.Vertex(reduced, index, positionCodec), positionCodec);
                     joinedStates.Add(region.OutputStates[index]);
                     joinedTolerances?.Add(region.OutputTolerances![index]);
                     joinedLocked?.Add(lockedVertices![original]);
@@ -190,10 +198,10 @@ internal static class ParallelMeshCollapse
                 region.OutputVertices[index] = mapped;
             }
 
-            foreach (var face in reduced.Faces)
+            foreach (var face in SimplificationGeometry.Faces(reduced))
             {
                 cancellation.ThrowIfCancellationRequested();
-                joined.Faces.Add([region.OutputVertices[face[0]], region.OutputVertices[face[1]], region.OutputVertices[face[2]]]);
+                SimplificationGeometry.AddFace(joined, new FaceVertices(region.OutputVertices[face.A], region.OutputVertices[face.B], region.OutputVertices[face.C]), faceCodec);
             }
 
             region.Work?.Dispose();

@@ -14,4 +14,12 @@ internal sealed class CachedPage
     {
         get; set;
     }
+    public bool Busy
+    {
+        get; set;
+    }
+    public LinkedListNode<CachedPage>? FileNode
+    {
+        get; set;
+    }
 }

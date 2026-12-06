@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.Intrinsics;
 
 namespace Echo.Depth;
 
@@ -24,6 +25,7 @@ internal static class StereoImageFilter
         }
 
         var buffer = ArrayPool<float>.Shared.Rent(checked(width * kernel.Length));
+        Span<int> rows = stackalloc int[7];
         try
         {
             for (var row = 0; row < kernel.Length; row++)
@@ -34,15 +36,40 @@ internal static class StereoImageFilter
             for (var y = 0; y < height; y++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                for (var x = 0; x < width; x++)
+                for (var row = 0; row < kernel.Length; row++)
+                {
+                    rows[row] = (y + row) % kernel.Length * width;
+                }
+
+                var destination = pixels.Slice(y * width, width);
+                var x = 0;
+                if (Vector128.IsHardwareAccelerated)
+                {
+                    for (; x <= width - 4; x += 4)
+                    {
+                        var low = Vector128<double>.Zero;
+                        var high = Vector128<double>.Zero;
+                        for (var row = 0; row < kernel.Length; row++)
+                        {
+                            var values = Vector128.LoadUnsafe(ref buffer[rows[row] + x]);
+                            var weight = Vector128.Create(kernel[row]);
+                            low = Vector128.Add(low, Vector128.Multiply(Vector128.WidenLower(values), weight));
+                            high = Vector128.Add(high, Vector128.Multiply(Vector128.WidenUpper(values), weight));
+                        }
+
+                        Vector128.Narrow(low, high).CopyTo(destination[x..]);
+                    }
+                }
+
+                for (; x < width; x++)
                 {
                     double value = 0;
                     for (var row = 0; row < kernel.Length; row++)
                     {
-                        value += buffer[((y + row) % kernel.Length) * width + x] * kernel[row];
+                        value += buffer[rows[row] + x] * kernel[row];
                     }
 
-                    pixels[y * width + x] = (float)value;
+                    destination[x] = (float)value;
                 }
 
                 if (y + 1 < height)
@@ -59,15 +86,55 @@ internal static class StereoImageFilter
 
     private static void Horizontal(ReadOnlySpan<float> source, Span<float> destination, ReadOnlySpan<double> kernel)
     {
-        for (var x = 0; x < source.Length; x++)
+        var x = 0;
+        for (; x < Math.Min(3, source.Length); x++)
+        {
+            destination[x] = Border(source, x, kernel);
+        }
+
+        if (Vector128.IsHardwareAccelerated)
+        {
+            for (; x <= source.Length - 7; x += 4)
+            {
+                var low = Vector128<double>.Zero;
+                var high = Vector128<double>.Zero;
+                for (var index = 0; index < kernel.Length; index++)
+                {
+                    var values = Vector128.Create(source.Slice(x + index - 3, 4));
+                    var weight = Vector128.Create(kernel[index]);
+                    low = Vector128.Add(low, Vector128.Multiply(Vector128.WidenLower(values), weight));
+                    high = Vector128.Add(high, Vector128.Multiply(Vector128.WidenUpper(values), weight));
+                }
+
+                Vector128.Narrow(low, high).CopyTo(destination[x..]);
+            }
+        }
+
+        for (; x < source.Length - 3; x++)
         {
             double value = 0;
             for (var index = 0; index < kernel.Length; index++)
             {
-                value += source[Math.Clamp(x + index - 3, 0, source.Length - 1)] * kernel[index];
+                value += source[x + index - 3] * kernel[index];
             }
 
             destination[x] = (float)value;
         }
+
+        for (; x < source.Length; x++)
+        {
+            destination[x] = Border(source, x, kernel);
+        }
+    }
+
+    private static float Border(ReadOnlySpan<float> source, int x, ReadOnlySpan<double> kernel)
+    {
+        double value = 0;
+        for (var index = 0; index < kernel.Length; index++)
+        {
+            value += source[Math.Clamp(x + index - 3, 0, source.Length - 1)] * kernel[index];
+        }
+
+        return (float)value;
     }
 }

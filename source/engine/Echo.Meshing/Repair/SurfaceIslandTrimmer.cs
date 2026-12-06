@@ -1,3 +1,4 @@
+using System.Buffers;
 using Echo.Geometry;
 using Echo.Meshing.Geometry;
 using Echo.Models;
@@ -38,15 +39,16 @@ public static class SurfaceIslandTrimmer
             return new SurfaceIslandTrimResult { Surface = source, InputComponents = 0 };
         }
 
-        using var scratch = work?.CreateScope();
+        using var scratch = work?.CreateScope(preferResident: true);
         var reader = new SurfaceGeometryReader(source);
         var parents = BuildComponents(source, cancellation, scratch, progress);
         IList<double> areas = scratch?.Filled(source.Faces.Count, 0d, new DoubleRecordCodec()) ?? new double[source.Faces.Count];
-        for (var index = 0; index < source.Faces.Count; index++)
+        var faceIndex = 0;
+        foreach (var face in reader.EnumerateFaces(cancellation))
         {
             cancellation.ThrowIfCancellationRequested();
+            var index = faceIndex++;
             parents[index] = Root(parents, index);
-            var face = reader.Face(index);
             var origin = reader.Vertex(face.A);
             areas[parents[index]] += (reader.Vertex(face.B) - origin)
                 .Cross(reader.Vertex(face.C) - origin).Length * .5;
@@ -97,42 +99,59 @@ public static class SurfaceIslandTrimmer
 
     private static IList<int> BuildComponents(Surface source, CancellationToken cancellation, WorkBuffers? work, Action<OperationProgress>? progress)
     {
-        using var scratch = work?.CreateScope();
+        using var scratch = work?.CreateScope(preferResident: true);
         var reader = new SurfaceGeometryReader(source);
         // Weld only exact positions for connectivity. Keep the original vertices
         // and photograph seams in the output; never bridge a physical gap.
         var positions = new BinaryHashIndex<V3, int>(source.Vertices.Count, new PositionKeyCodec(), new IntRecordCodec(), scratch, cancellation);
         IList<int> welded = scratch?.Filled(source.Vertices.Count, 0, new IntRecordCodec()) ?? new int[source.Vertices.Count];
-        for (var index = 0; index < welded.Count; index++)
+        var buffer = ArrayPool<V3>.Shared.Rent(4096);
+        try
         {
-            cancellation.ThrowIfCancellationRequested();
-            var point = reader.Vertex(index);
-            if (!positions.TryGetValue(point, out var id))
+            for (var start = 0; start < welded.Count;)
             {
-                id = positions.Count;
-                positions.Add(point, id);
-            }
+                cancellation.ThrowIfCancellationRequested();
+                var length = Math.Min(buffer.Length, welded.Count - start);
+                reader.ReadVertices(start, buffer.AsSpan(0, length));
+                for (var index = 0; index < length; index++)
+                {
+                    var point = buffer[index];
+                    if (!positions.TryGetValue(point, out var id))
+                    {
+                        id = positions.Count;
+                        positions.Add(point, id);
+                    }
 
-            welded[index] = id;
+                    welded[start + index] = id;
+                }
+
+                start += length;
+            }
+        }
+        finally
+        {
+            ArrayPool<V3>.Shared.Return(buffer);
         }
 
         IList<int> parents = work?.List(new IntRecordCodec()) ?? new List<int>(source.Faces.Count);
         for (var index = 0; index < source.Faces.Count; index++)
         {
+            cancellation.ThrowIfCancellationRequested();
             parents.Add(index);
         }
 
         IList<int> sizes = scratch?.Filled(parents.Count, 1, new IntRecordCodec()) ?? Enumerable.Repeat(1, parents.Count).ToArray();
         var edges = new BinaryHashIndex<SurfaceEdge, int>(source.Faces.Count, new SurfaceEdgeRecordCodec(), new IntRecordCodec(), scratch, cancellation);
-        for (var index = 0; index < source.Faces.Count; index++)
+        var faceIndex = 0;
+        foreach (var face in reader.EnumerateFaces(cancellation))
         {
             cancellation.ThrowIfCancellationRequested();
+            var index = faceIndex++;
             if (index % 10000 == 0)
             {
                 progress?.Invoke(new OperationProgress("Island connectivity", "Connecting triangles across shared edges…", index, source.Faces.Count, "triangles"));
             }
 
-            var face = reader.Face(index);
             for (var corner = 0; corner < 3; corner++)
             {
                 var a = welded[face[corner]];
@@ -175,30 +194,30 @@ public static class SurfaceIslandTrimmer
 
     private static Surface CopyRetainedFaces(Surface source, IList<int> parents, IList<bool> remove, CancellationToken cancellation, WorkBuffers? work)
     {
-        using var scratch = work?.CreateScope();
+        using var scratch = work?.CreateScope(preferResident: true);
         var reader = new SurfaceGeometryReader(source);
         var result = work?.Surface() ?? new Surface();
-        var writer = new SurfaceGeometryWriter(result);
+        var writer = new BufferedSurfaceGeometryWriter(result);
         Span<int> output = stackalloc int[3];
         IList<int> remap = scratch?.Filled(source.Vertices.Count, -1, new IntRecordCodec()) ?? Enumerable.Repeat(-1, source.Vertices.Count).ToArray();
-        for (var index = 0; index < source.Faces.Count; index++)
+        var faceIndex = 0;
+        foreach (var face in reader.EnumerateFaces(cancellation))
         {
             cancellation.ThrowIfCancellationRequested();
+            var index = faceIndex++;
             if (remove[parents[index]])
             {
                 continue;
             }
 
-            var face = reader.Face(index);
             for (var corner = 0; corner < 3; corner++)
             {
                 var vertex = face[corner];
                 var mapped = remap[vertex];
                 if (mapped < 0)
                 {
-                    mapped = result.Vertices.Count;
+                    mapped = writer.AddVertex(reader.Vertex(vertex));
                     remap[vertex] = mapped;
-                    writer.AddVertex(reader.Vertex(vertex));
                 }
 
                 output[corner] = mapped;
@@ -211,17 +230,23 @@ public static class SurfaceIslandTrimmer
             }
         }
 
+        writer.Flush();
         return result;
     }
 
     private static int Root(IList<int> parents, int face)
     {
-        while (parents[face] != face)
+        while (true)
         {
-            parents[face] = parents[parents[face]];
-            face = parents[face];
-        }
+            var parent = parents[face];
+            if (parent == face)
+            {
+                return face;
+            }
 
-        return face;
+            var grandparent = parents[parent];
+            parents[face] = grandparent;
+            face = grandparent;
+        }
     }
 }

@@ -12,7 +12,7 @@ public sealed class AtomicFileWriter : IAtomicFileWriter
         this.writes = writes;
     }
 
-    public string? AtomicWrite(string path, Action<Stream> write)
+    public string? AtomicWrite(string path, Action<Stream> write, bool durable = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -23,7 +23,7 @@ public sealed class AtomicFileWriter : IAtomicFileWriter
             using (var hashing = new ChecksummedWriteStream(stream))
             {
                 write(hashing);
-                stream.Flush(true);
+                stream.Flush(durable);
                 checksum = hashing.CompleteChecksum();
             }
 

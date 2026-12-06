@@ -69,4 +69,27 @@ internal sealed class CollapseRegion
         Vertices = new RecordListView<V3, double[]>(Vertices, point => point.Array),
         Faces = new RecordListView<FaceVertices, int[]>(Faces, face => [face.A, face.B, face.C])
     };
+
+    public void ReleaseInputGeometry()
+    {
+        Release(Vertices);
+        Release(Faces);
+        if (Tolerances != null)
+        {
+            Release(Tolerances);
+        }
+    }
+
+    private void Release<T>(IList<T> records)
+    {
+        if (records is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
+        else if (records is List<T> list)
+        {
+            list.Clear();
+            list.TrimExcess();
+        }
+    }
 }

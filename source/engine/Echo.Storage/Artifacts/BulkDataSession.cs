@@ -25,6 +25,7 @@ public sealed class BulkDataSession : IDisposable
     }
 
     public PagingStatistics Statistics => cache.Statistics;
+    public long AvailableMemoryBytes => cache.AvailableMemoryBytes;
 
     internal PageMemoryReservation? TryReserveMemory(long bytes) => cache.TryReserveScratchMemory(bytes);
 

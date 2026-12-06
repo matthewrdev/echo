@@ -121,16 +121,14 @@ public sealed class PageFile : IDisposable
         }
     }
 
-    internal void SetLength(long length)
-    {
-        var handle = cache.Handle(this);
-        RandomAccess.SetLength(handle, length);
-        Length = length;
-    }
+    internal void Reserve(long length) => cache.Grow(this, length);
 
-    internal void Read(long offset, Span<byte> bytes)
+    internal void SetLength(SafeFileHandle handle, long length) => RandomAccess.SetLength(handle, length);
+
+    internal void RecordLength(long length) => Length = length;
+
+    internal void Read(SafeFileHandle handle, long offset, Span<byte> bytes)
     {
-        var handle = cache.Handle(this);
         while (!bytes.IsEmpty)
         {
             var count = RandomAccess.Read(handle, bytes, offset);
@@ -144,12 +142,12 @@ public sealed class PageFile : IDisposable
         }
     }
 
-    internal void Write(long offset, ReadOnlySpan<byte> bytes)
+    internal void Write(SafeFileHandle handle, long offset, ReadOnlySpan<byte> bytes)
     {
-        var handle = cache.Handle(this);
         RandomAccess.Write(handle, bytes, offset);
-        MaterializedLength = Math.Max(MaterializedLength, offset + bytes.Length);
     }
+
+    internal void RecordWrite(long end) => MaterializedLength = Math.Max(MaterializedLength, end);
 
     internal SafeFileHandle Open() => File.OpenHandle(path, FileMode.Open,
         Writable ? FileAccess.ReadWrite : FileAccess.Read, FileShare.Read);

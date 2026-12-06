@@ -8,6 +8,7 @@ public interface IFileOperations
     void AtomicData<T>(string path, T value, CancellationToken cancellation = default);
     void AtomicJson<T>(string path, T value);
     string? AtomicWrite(string path, Action<Stream> write);
+    void AtomicSnapshot(string path, Action<Stream> write);
     void CopyVerified(string source, string destination, string checksum);
     void AtomicBytes(string path, byte[] bytes);
 }

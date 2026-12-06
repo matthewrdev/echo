@@ -4,7 +4,7 @@ internal static class DepthBatchSizing
 {
     public static int Rows(int columns, int maximumPlanes)
     {
-        return Math.Clamp(SampleLimit(maximumPlanes) / Math.Max(1, columns), 1, 8);
+        return Math.Clamp(SampleLimit(maximumPlanes) / Math.Max(1, columns), 1, 32);
     }
 
     public static long WorkerBytes(int maximumWidth, int maximumPlanes, int refinementPlanes)
@@ -16,5 +16,5 @@ internal static class DepthBatchSizing
         return capacity * (24L * maximumPlanes + 16L * refinementPlanes + 1024);
     }
 
-    private static int SampleLimit(int maximumPlanes) => Math.Min(4096, Math.Max(1, 524288 / maximumPlanes));
+    private static int SampleLimit(int maximumPlanes) => Math.Min(16384, Math.Max(1, 1048576 / maximumPlanes));
 }

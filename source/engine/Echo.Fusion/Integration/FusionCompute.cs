@@ -12,6 +12,9 @@ internal sealed class FusionCompute : IDisposable
     private readonly float[] values;
     private readonly float[] metadata;
     private FusionDepthWindow[] residentWindows = [];
+    private readonly List<FusionResidentBank> residentBanks = [];
+    private readonly int residentBankCapacity;
+    private readonly IComputeStreamingSession? bindings;
     private readonly IComputeStreamingSession? streaming;
     private int tileIndex;
     private bool compactionUseful = true;
@@ -21,6 +24,8 @@ internal sealed class FusionCompute : IDisposable
     public FusionCompute(IComputeSession session, FusionIntegrationPlan plan, int viewCount)
     {
         this.session = session;
+        residentBankCapacity = plan.ResidentBankCapacity;
+        bindings = session is IComputeStreamingSession { SupportsStreaming: true } bound ? bound : null;
         streaming = session as IComputeStreamingSession;
         if (streaming?.SupportsStreaming != true || plan.BatchCapacity < 4096)
         {
@@ -29,7 +34,10 @@ internal sealed class FusionCompute : IDisposable
 
         metadata = new float[Math.Max(128, viewCount) * 24];
         session.Allocate(0, metadata.Length * sizeof(float));
-        session.Allocate(1, checked(Math.Max(plan.ResidentDepthCount, plan.DepthCapacity) * sizeof(float)));
+        if (plan.ResidentDepthCount == 0)
+        {
+            session.Allocate(1, checked(plan.DepthCapacity * sizeof(float)));
+        }
         session.Allocate(2, checked(plan.BatchCapacity * 4 * sizeof(float)));
         session.Allocate(3, checked(plan.BatchCapacity * 4 * sizeof(float)));
         session.Allocate(4, 2 * sizeof(float));
@@ -94,47 +102,97 @@ internal sealed class FusionCompute : IDisposable
         CancellationToken cancellation, Action<int, int>? progress)
     {
         residentWindows = new FusionDepthWindow[views.Count];
+        var firstView = 0;
         var offset = 0;
         for (var index = 0; index < views.Count; index++)
         {
             var view = views[index];
-            residentWindows[index] = new FusionDepthWindow(view,
-                new FusionDepthRegion(0, 0, view.Map.Width, view.Map.Height), offset);
-            for (var start = 0; start < view.Map.SampleCount; start += staging.Length)
+            if (view.Map.SampleCount > residentBankCapacity)
             {
-                cancellation.ThrowIfCancellationRequested();
-                var count = Math.Min(staging.Length, view.Map.SampleCount - start);
-                view.Map.ReadDepth(start, staging[..count]);
-                session.UploadRange<float>(1, offset + start, staging[..count]);
+                throw new ComputeException("A resident depth map exceeds the bank capacity.");
             }
 
-            offset = checked(offset + view.Map.SampleCount);
-            progress?.Invoke(index + 1, views.Count);
+            if (offset > residentBankCapacity - view.Map.SampleCount)
+            {
+                AddResidentBank(firstView, index - firstView, offset);
+                firstView = index;
+                offset = 0;
+            }
+
+            residentWindows[index] = new FusionDepthWindow(view,
+                new FusionDepthRegion(0, 0, view.Map.Width, view.Map.Height), offset);
+            offset += view.Map.SampleCount;
         }
+
+        if (offset > 0)
+        {
+            AddResidentBank(firstView, views.Count - firstView, offset);
+        }
+
+        foreach (var bank in residentBanks)
+        {
+            session.Allocate(bank.Slot, checked(bank.SampleCount * sizeof(float)));
+            for (var index = bank.FirstView; index < bank.FirstView + bank.ViewCount; index++)
+            {
+                var window = residentWindows[index];
+                var map = window.View.Map;
+                for (var start = 0; start < map.SampleCount; start += staging.Length)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    var count = Math.Min(staging.Length, map.SampleCount - start);
+                    map.ReadDepth(start, staging[..count]);
+                    session.UploadRange<float>(bank.Slot, window.Offset + start, staging[..count]);
+                }
+
+                progress?.Invoke(index + 1, views.Count);
+            }
+        }
+    }
+
+    private void AddResidentBank(int firstView, int viewCount, int sampleCount)
+    {
+        if (residentBanks.Count == 4 || (residentBanks.Count > 0 && bindings == null))
+        {
+            throw new ComputeException("Resident depth banks require explicit compute buffer bindings.");
+        }
+
+        var slot = residentBanks.Count == 0 ? 1 : residentBanks.Count + 4;
+        residentBanks.Add(new FusionResidentBank(slot, firstView, viewCount, sampleCount));
     }
 
     public void AddResident(FusionBounds bounds, V3 origin, int count)
     {
-        var selected = 0;
-        foreach (var window in residentWindows)
+        foreach (var bank in residentBanks)
         {
-            var region = FusionDepthProjection.Project(window.View, bounds, origin);
-            if (region.Width < 2 || region.Height < 2)
+            var selected = 0;
+            foreach (var window in residentWindows.AsSpan(bank.FirstView, bank.ViewCount))
+            {
+                var region = FusionDepthProjection.Project(window.View, bounds, origin);
+                if (region.Width < 2 || region.Height < 2)
+                {
+                    continue;
+                }
+
+                WriteMetadata(new ReadOnlySpan<FusionDepthWindow>(in window), origin, selected++);
+            }
+
+            if (selected == 0)
             {
                 continue;
             }
 
-            WriteMetadata(new ReadOnlySpan<FusionDepthWindow>(in window), origin, selected++);
-        }
+            session.Upload<float>(0, metadata.AsSpan(0, selected * 24));
+            if (residentBanks.Count > 1)
+            {
+                bindings!.DispatchBound(ComputeKernel.FusionIntegrate, count, [selected, first ? 1 : 0], [0, bank.Slot, 2, 3, 4]);
+            }
+            else
+            {
+                session.Dispatch(ComputeKernel.FusionIntegrate, count, [selected, 1]);
+            }
 
-        if (selected == 0)
-        {
-            return;
+            first = false;
         }
-
-        session.Upload<float>(0, metadata.AsSpan(0, selected * 24));
-        session.Dispatch(ComputeKernel.FusionIntegrate, count, [selected, 1]);
-        first = false;
     }
 
     private void WriteMetadata(ReadOnlySpan<FusionDepthWindow> windows, V3 origin, int start = 0)
@@ -175,7 +233,7 @@ internal sealed class FusionCompute : IDisposable
         var readCount = cells.Length;
         // Small batches cost less to compact on CPU. Dense batches keep the
         // direct read path; sparse batches transfer only retained records.
-        if (cells.Length >= 65536 && compactionUseful)
+        if (cells.Length >= 65536 && compactionUseful && residentBanks.Count <= 1)
         {
             var groups = (cells.Length + 255) / 256;
             session.Allocate(5, groups * sizeof(int));

@@ -22,7 +22,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
         if (regions >= 2)
         {
             return ParallelMeshCollapse.Reduce(this, sourceMesh, targetFaceCount, cancellation, detailTolerance,
-                vertexTolerances, work, progress, regions, Math.Min(8, Environment.ProcessorCount));
+                vertexTolerances, work, progress, regions, Environment.ProcessorCount);
         }
 
         return ReduceCore(sourceMesh, targetFaceCount, cancellation, detailTolerance, vertexTolerances, work, progress);
@@ -421,7 +421,6 @@ public sealed class EdgeCollapse : IEdgeCollapse
         var neighboursA = new HashSet<int>();
         var neighboursB = new HashSet<int>();
         var affected = new List<int>();
-        var affectedSet = new HashSet<int>();
         var touched = new HashSet<int>();
         var updatedNeighbours = new HashSet<int>();
         var survivingTriangles = new HashSet<TriangleKey>();
@@ -509,16 +508,16 @@ public sealed class EdgeCollapse : IEdgeCollapse
             }
 
             affected.Clear();
-            affectedSet.Clear();
             foreach (var face in adjacency.Faces(a.Id))
             {
                 affected.Add(face);
-                affectedSet.Add(face);
             }
 
             foreach (var face in adjacency.Faces(b.Id))
             {
-                if (affectedSet.Add(face))
+                // The link check already found the one or two shared faces.
+                // Reuse that exact intersection instead of hashing both fans.
+                if (!commonFaces.Contains(face))
                 {
                     affected.Add(face);
                 }
@@ -672,12 +671,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
                 var neighbourhood = neighbourhoods[neighbourhoodCount++];
                 neighbourhood.Vertex = vi;
                 var previousBoundary = vi == edge.A ? previousSurvivorBoundary : boundaries[vi];
-                if (vi == edge.A)
-                {
-                    neighbourhood.Neighbours.Clear();
-                    neighbourhood.Neighbours.UnionWith(updatedNeighbours);
-                }
-                else
+                if (vi != edge.A)
                 {
                     boundaries[vi] = BoundaryState.Unknown;
                     Neighbours(vi, neighbourhood.Neighbours);
@@ -692,7 +686,10 @@ public sealed class EdgeCollapse : IEdgeCollapse
             {
                 var neighbourhood = neighbourhoods[index];
                 var vi = neighbourhood.Vertex;
-                foreach (var n in neighbourhood.Neighbours)
+                // The survivor's neighbourhood was just measured. Its set is
+                // unchanged until the next collapse, so enumerate it directly.
+                var neighbours = vi == edge.A ? updatedNeighbours : neighbourhood.Neighbours;
+                foreach (var n in neighbours)
                 {
                     if (vi < n || !touched.Contains(n))
                     {
@@ -720,13 +717,15 @@ public sealed class EdgeCollapse : IEdgeCollapse
             indices.AsSpan().Fill(-1);
             remap = indices;
         }
+        var positionCodec = new PositionRecordCodec();
+        var faceCodec = new FaceVerticesCodec();
+        Span<int> output = stackalloc int[3];
         for (var i = 0; i < faces.Count; i++)
         {
             cancellation.ThrowIfCancellationRequested();
             updates.Advance(i);
             if (!removed[i])
             {
-                var output = new int[3];
                 var face = faces[i];
                 for (var j = 0; j < 3; j++)
                 {
@@ -736,7 +735,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
                     {
                         index = result.Vertices.Count;
                         remap[v] = index;
-                        result.Vertices.Add(vertices[v].Position.Array);
+                        SimplificationGeometry.AddVertex(result, vertices[v].Position, positionCodec);
                         outputVertices?.Add(textureVertices == null ? v : textureVertices[v]);
                         outputStates?.Add(vertices[v]);
                         if (outputTolerances != null)
@@ -748,7 +747,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
                     output[j] = index;
                 }
 
-                result.Faces.Add(output);
+                SimplificationGeometry.AddFace(result, new FaceVertices(output[0], output[1], output[2]), faceCodec);
             }
         }
 

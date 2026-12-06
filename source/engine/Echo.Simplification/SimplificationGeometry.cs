@@ -10,6 +10,16 @@ internal static class SimplificationGeometry
 {
     public static IEnumerable<V3> Vertices(Surface mesh)
     {
+        if (mesh.Vertices is RecordListView<V3, double[]> view)
+        {
+            foreach (var point in view.Records)
+            {
+                yield return point;
+            }
+
+            yield break;
+        }
+
         if (mesh.Vertices is not PagedList<double[]> paged)
         {
             foreach (var vertex in mesh.Vertices)
@@ -35,6 +45,16 @@ internal static class SimplificationGeometry
 
     public static IEnumerable<FaceVertices> Faces(Surface mesh)
     {
+        if (mesh.Faces is RecordListView<FaceVertices, int[]> view)
+        {
+            foreach (var face in view.Records)
+            {
+                yield return face;
+            }
+
+            yield break;
+        }
+
         if (mesh.Faces is not PagedList<int[]> paged)
         {
             foreach (var face in mesh.Faces)
@@ -55,6 +75,47 @@ internal static class SimplificationGeometry
             {
                 yield return values[index];
             }
+        }
+    }
+
+    public static V3 Vertex(Surface mesh, int index, PositionRecordCodec codec)
+    {
+        if (mesh.Vertices is PagedList<double[]> paged)
+        {
+            Span<V3> point = stackalloc V3[1];
+            paged.ReadRange(index, point, codec);
+            return point[0];
+        }
+
+        if (mesh.Vertices is RecordListView<V3, double[]> view)
+        {
+            return view.Records[index];
+        }
+
+        return new V3(mesh.Vertices[index]);
+    }
+
+    public static void AddVertex(Surface mesh, V3 point, PositionRecordCodec codec)
+    {
+        if (mesh.Vertices is PagedList<double[]> paged)
+        {
+            paged.AddRecord(point, codec);
+        }
+        else
+        {
+            mesh.Vertices.Add(point.Array);
+        }
+    }
+
+    public static void AddFace(Surface mesh, FaceVertices face, FaceVerticesCodec codec)
+    {
+        if (mesh.Faces is PagedList<int[]> paged)
+        {
+            paged.AddRecord(face, codec);
+        }
+        else
+        {
+            mesh.Faces.Add([face.A, face.B, face.C]);
         }
     }
 

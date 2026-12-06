@@ -7,6 +7,8 @@ namespace Echo.Pipeline.Fusion;
 
 public sealed class FusionChunkCheckpoints : IFusionChunkStore
 {
+    public bool SupportsConcurrentWrites => true;
+
     private readonly RunContext context;
     private readonly object inputs;
     private readonly IReadOnlyList<string> sources;
@@ -32,6 +34,7 @@ public sealed class FusionChunkCheckpoints : IFusionChunkStore
         }, directory =>
         {
             generated = build();
+            using var saving = context.Trace.Begin("Save fusion chunk", PerformanceSpanKind.Transfer, PerformanceBackend.Cpu, "fusion");
             files.AtomicData(Path.Combine(directory, "volume.json"), new FusedVolume { Samples = generated }, context.Cancellation);
         }, sources: sources);
         // Return an in-memory chunk, whose lifetime ends after the caller appends

@@ -16,14 +16,16 @@ public sealed class StereoImageFilterTests
             var random = new Random(27);
             foreach (var height in new[] { 1, 2, 7, 31 })
             {
-                const int width = 23;
-                var source = Enumerable.Range(0, width * height).Select(_ => (float)random.NextDouble()).ToArray();
-                var expected = new float[source.Length];
-                GaussianBlur.Apply(source, expected, width, height, .7, default);
-                StereoImageFilter.Apply(source, width, height, default);
-                if (!source.AsSpan().SequenceEqual(expected))
+                foreach (var width in new[] { 1, 2, 3, 6, 7, 8, 23, 64 })
                 {
-                    throw new InvalidOperationException("Rolling rows changed Gaussian samples or reused overwritten input");
+                    var source = Enumerable.Range(0, width * height).Select(_ => (float)random.NextDouble()).ToArray();
+                    var expected = new float[source.Length];
+                    GaussianBlur.Apply(source, expected, width, height, .7, default);
+                    StereoImageFilter.Apply(source, width, height, default);
+                    if (!source.AsSpan().SequenceEqual(expected))
+                    {
+                        throw new InvalidOperationException($"SIMD rolling rows changed Gaussian samples at {width}x{height}");
+                    }
                 }
             }
         });

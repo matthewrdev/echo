@@ -54,6 +54,10 @@ internal static class FusionGridBuilder
 
         var status = new FusionPlanningProgress(operationProgress, settings.FusionIslandMode != IslandTrimMode.Off);
         var axis = FusionGridAxes.Select(cloud, sources, cancellation);
+        var probeBytes = allowCoarser ? FusionGridProbe.MemoryBytes(cloud.Samples.Count) : 0;
+        using var probeMemory = probeBytes > 0 ? work?.TryReserveMemory(probeBytes) : null;
+        var canProbe = probeBytes > 0 && (work == null || probeMemory != null);
+        var probe = canProbe ? FusionGridProbe.Sample(cloud, cancellation) : null;
         for (var pass = 0; pass < 64; pass++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -65,7 +69,9 @@ internal static class FusionGridBuilder
                 Axis = axis
             };
             progress?.Invoke($"Building fusion coverage with {options.Workers} CPU workers and bounded per-worker batches; duplicate cells are merged before integration.");
-            var keys = FusionCandidatePlanner.Build(cloud, sources, settings.CloudDepthTolerance, voxel,
+            var exceeds = probe != null && FusionGridProbe.Exceeds(probe, sources, settings.CloudDepthTolerance, voxel,
+                maximumSamples, options, cancellation, work);
+            var keys = exceeds ? null : FusionCandidatePlanner.Build(cloud, sources, settings.CloudDepthTolerance, voxel,
                 maximumSamples, options, cancellation, work, status);
             if (keys != null)
             {

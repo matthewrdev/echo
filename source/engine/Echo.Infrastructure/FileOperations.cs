@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Echo.Models;
@@ -23,8 +24,23 @@ public sealed class FileOperations : IFileOperations
 
     public string HashFile(string file)
     {
-        using var stream = File.OpenRead(file);
-        return Convert.ToHexStringLower(SHA256.HashData(stream));
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        try
+        {
+            int count;
+            while ((count = stream.Read(buffer)) > 0)
+            {
+                hash.AppendData(buffer.AsSpan(0, count));
+            }
+
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     public string Hash(object value)
@@ -93,4 +109,8 @@ public sealed class FileOperations : IFileOperations
     public void AtomicBytes(string path, byte[] bytes) => AtomicWrite(path, stream => stream.Write(bytes));
 
     public string? AtomicWrite(string path, Action<Stream> write) => atomic.AtomicWrite(path, write);
+
+    // Replaceable UI state must be visible atomically, but need not force the
+    // device to persist it. Artifacts and recovery journals remain durable.
+    public void AtomicSnapshot(string path, Action<Stream> write) => atomic.AtomicWrite(path, write, durable: false);
 }

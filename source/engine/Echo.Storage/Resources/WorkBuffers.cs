@@ -31,6 +31,7 @@ public sealed class WorkBuffers : IDisposable
     }
 
     public PageMemoryReservation? TryReserveMemory(long bytes) => session.TryReserveMemory(bytes);
+    public long AvailableMemoryBytes => session.AvailableMemoryBytes;
 
     public IList<T> List<T>(RecordCodec<T> codec)
     {

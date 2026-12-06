@@ -143,14 +143,23 @@ public sealed class FusionQualityTests
                 }
             }
 
-            var progress = new List<string>();
-            var labels = FusionComponentLabeller.Build(samples, default, null, progress.Add);
-            Check(progress.Count == 1 && progress[0].Contains("row intervals"),
-                "This fixture must exercise the interval labeller without the voxel fallback");
-            Check(labels.RegionCount == 2 && labels.Largest == 0 && labels.Sizes[0] == 64 && labels.Sizes[16] == 64,
-                "Diagonal interval endpoints connect and equal islands retain the earliest seed");
-            Check(labels.Labels.Select((label, index) => label == index / 16 % 2 * 16).All(matches => matches),
-                "Every voxel retains its input-order label");
+            foreach (var axis in Enum.GetValues<GridAxis>())
+            {
+                var rotated = samples.Select(sample => sample with
+                {
+                    X = axis == GridAxis.X ? sample.X : sample.Y,
+                    Y = axis == GridAxis.Y ? sample.X : sample.Z,
+                    Z = axis == GridAxis.Z ? sample.X : axis == GridAxis.X ? sample.Y : sample.Z
+                }).ToList();
+                var progress = new List<string>();
+                var labels = FusionComponentLabeller.Build(rotated, default, null, progress.Add);
+                Check(progress.Count == 1 && progress[0].Contains("row intervals"),
+                    "Every storage axis must use interval labelling without the voxel fallback");
+                Check(labels.RegionCount == 2 && labels.Largest == 0 && labels.Sizes[0] == 64 && labels.Sizes[16] == 64,
+                    "Diagonal interval endpoints connect and equal islands retain the earliest seed");
+                Check(labels.Labels.Select((label, index) => label == index / 16 % 2 * 16).All(matches => matches),
+                    "Every voxel retains its input-order label");
+            }
         });
         tests.Run("Fusion labels preserve first-seen ties and connectivity when scratch buffers spill", () =>
         {

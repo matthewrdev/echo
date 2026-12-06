@@ -19,6 +19,112 @@ public sealed class FusionIntegrationTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Fusion overlaps integration with persistence and joins writers before releasing output buffers", () =>
+        {
+            using var firstSaving = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            var saved = new System.Collections.Concurrent.ConcurrentDictionary<long, VolumeSample[]>();
+            var store = new DelegateFusionChunkStore((first, count, build) =>
+            {
+                var samples = build();
+                if (first == 0)
+                {
+                    firstSaving.Set();
+                    if (!release.Wait(TimeSpan.FromSeconds(10)))
+                    {
+                        throw new TimeoutException("The test did not release the checkpoint writer");
+                    }
+                }
+
+                saved[first] = samples.ToArray();
+                return samples;
+            });
+            using var pipeline = new FusionChunkPipeline(store);
+            try
+            {
+                var first = pipeline.ReadOrBuild(0, 1, () => new[] { new VolumeSample { X = 17 } }).Single();
+                Check(firstSaving.Wait(TimeSpan.FromSeconds(5)), "The first checkpoint did not start saving");
+                var second = pipeline.ReadOrBuild(1, 1, () => new[] { new VolumeSample { X = 23 } }).Single();
+                Check(first.X == 17 && second.X == 23 && !saved.ContainsKey(0),
+                    "The second integration must finish while the first checkpoint is still blocked");
+            }
+            finally
+            {
+                release.Set();
+            }
+
+            pipeline.Dispose();
+            Check(saved.Count == 2 && saved[0][0].X == 17 && saved[1][0].X == 23, "Drain lost a checkpoint");
+        });
+        tests.Run("Fusion pipeline surfaces write failures and cancellation instead of publishing success", () =>
+        {
+            foreach (var cancelled in new[] { false, true })
+            {
+                var store = new DelegateFusionChunkStore((first, count, build) =>
+                {
+                    var samples = build();
+                    if (cancelled)
+                    {
+                        throw new OperationCanceledException();
+                    }
+
+                    throw new IOException("checkpoint write failed");
+                });
+                var pipeline = new FusionChunkPipeline(store);
+                pipeline.ReadOrBuild(0, 1, () => new[] { new VolumeSample { X = 17 } });
+                try
+                {
+                    pipeline.Dispose();
+                    throw new InvalidOperationException("Expected checkpoint failure");
+                }
+                catch (OperationCanceledException) when (cancelled)
+                {
+                }
+                catch (IOException) when (!cancelled)
+                {
+                }
+            }
+        });
+        tests.Run("Overlapping fusion chunks keep the preceding integration buffer unchanged", () =>
+        {
+            var fixture = Fixture();
+            var grid = new FusionCandidateGrid([new GridSpan(0, 0, 76, 139)], 64, GridAxis.Z);
+            using var batches = new FusionChunkIntegrator(() => new FusionBatchIntegrator(fixture.Views, .125, .01,
+                new FusionIntegrationPlan(16, 64), null, ComputeBackend.Cpu, default), grid.OpenReader(), 32, default, doubleBuffered: true);
+            var first = batches.Integrate(32);
+            var expected = first.ToArray();
+            var second = batches.Integrate(32);
+            Check(first.Count > 0 && !ReferenceEquals(first.Array, second.Array) && first.SequenceEqual(expected),
+                "The next integration overwrote a buffer still owned by checkpoint persistence");
+        });
+        tests.Run("Pipelined fusion preserves complete output and lazily reuses committed chunks", () =>
+        {
+            var fixture = new FusionFixture();
+            fixture.Project.Settings.ComputeBackend = ComputeBackend.Cpu;
+            var saved = new System.Collections.Concurrent.ConcurrentDictionary<long, VolumeSample[]>();
+            var builds = 0;
+            var store = new DelegateFusionChunkStore((first, count, build) =>
+            {
+                if (saved.TryGetValue(first, out var existing))
+                {
+                    return existing;
+                }
+
+                var samples = build().ToArray();
+                saved[first] = samples;
+                Interlocked.Increment(ref builds);
+                return samples;
+            });
+            var fusion = new DepthFusion(compute);
+            var resources = new FusionResourcePlan(25600000, 100000);
+            var expected = fusion.Fuse(fixture.Project, fixture.Scene, fixture.Maps, fixture.Cloud, resources, default);
+            var actual = fusion.Fuse(fixture.Project, fixture.Scene, fixture.Maps, fixture.Cloud, resources, default, chunks: store);
+            var initialBuilds = builds;
+            var resumed = fusion.Fuse(fixture.Project, fixture.Scene, fixture.Maps, fixture.Cloud, resources, default, chunks: store);
+            Check(actual.Samples.SequenceEqual(expected.Samples) && resumed.Samples.SequenceEqual(expected.Samples),
+                "Pipelining or checkpoint reuse changed the complete volume");
+            Check(initialBuilds > 0 && builds == initialBuilds, "Reused chunks must not invoke integration");
+        });
         tests.Run("Fusion integration budgets adapt to small scenes and select Metal only for large automatic batches", () =>
         {
             var small = FusionIntegrationPlanning.Resolve(8L << 30, 512L << 20, 1000, 8192);
@@ -50,6 +156,9 @@ public sealed class FusionIntegrationTests
             Check(resident.CheckpointCapacity >= resident.BatchCapacity * 8, "Disk checkpoints still track individual GPU batches");
             var tiled = FusionIntegrationPlanning.Resolve(8L << 30, 512L << 20, 31090597514, depths);
             Check(tiled.ResidentDepthCount == 0, "Low-memory sessions must use bounded tiles");
+            const long eagleDepths = 290L * 2048 * 1152;
+            var banked = FusionIntegrationPlanning.Resolve(42L << 30, 10L << 30, 176160768, eagleDepths, 2048 * 1152);
+            Check(banked.ResidentDepthCount == eagleDepths, "A depth set above 2 GiB must use resident banks");
         });
         tests.Run("Fusion progress lists preparation, integration and saving with optional cleanup", () =>
         {
@@ -294,6 +403,33 @@ public sealed class FusionIntegrationTests
             }
         }
 
+        tests.Run("Pipelined Metal fusion retains its session and exact samples across checkpoint worker tasks", () =>
+        {
+            var fixture = Fixture();
+            var grid = new FusionCandidateGrid([new GridSpan(0, 0, 76, 139)], 64, GridAxis.Z);
+            var plan = new FusionIntegrationPlan(16, 64, fixture.Views.Sum(view => view.Map.SampleCount));
+            var expected = new List<VolumeSample>();
+            using (var serial = new FusionChunkIntegrator(() => new FusionBatchIntegrator(fixture.Views, .125, .01,
+                plan, compute, ComputeBackend.Metal, default), grid.OpenReader(), 16, default))
+            {
+                for (var first = 0; first < 64; first += 16)
+                {
+                    expected.AddRange(serial.Integrate(16));
+                }
+            }
+
+            using var batches = new FusionChunkIntegrator(() => new FusionBatchIntegrator(fixture.Views, .125, .01,
+                plan, compute, ComputeBackend.Metal, default), grid.OpenReader(), 16, default, doubleBuffered: true);
+            using var pipeline = new FusionChunkPipeline(new DelegateFusionChunkStore((first, count, build) => build().ToArray()));
+            var actual = new List<VolumeSample>();
+            for (var first = 0; first < 64; first += 16)
+            {
+                actual.AddRange(pipeline.ReadOrBuild(first, 16, () => batches.Integrate(16)));
+            }
+
+            pipeline.Dispose();
+            Check(expected.Count > 0 && actual.SequenceEqual(expected), "Worker-task handoff changed Metal fusion output");
+        });
         tests.Run("Cached Metal fusion skips grid planning and depth uploads", () =>
         {
             var fixture = new FusionFixture();
@@ -380,7 +516,7 @@ public sealed class FusionIntegrationTests
             var before = counts.Sum(value => value.ReadSamples);
             var total = counts.Sum(value => value.Count);
             using var resident = new FusionBatchIntegrator(fixture.Views, .125, .01,
-                new FusionIntegrationPlan(1024, 64, total), compute, ComputeBackend.Metal, default);
+                new FusionIntegrationPlan(1024, 64, total, ResidentBankCapacity: 2 * fixture.Views.Max(view => view.Map.SampleCount)), compute, ComputeBackend.Metal, default);
             Check(counts.Sum(value => value.ReadSamples) - before == total, "Depth maps should load exactly once");
             before = counts.Sum(value => value.ReadSamples);
             cells.CopyTo(resident.Cells, 0);

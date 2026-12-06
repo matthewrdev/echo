@@ -10,7 +10,9 @@ public sealed class TemporaryRecordSet<T> : IDisposable
     private readonly HashSet<TemporaryRecordFile<T>> files = [];
     private readonly object gate = new();
     private int sequence;
+    private int deleting;
     private bool disposed;
+    private bool disposing;
     private readonly bool preferResident;
 
     internal TemporaryRecordSet(string directory, RecordCodec<T> codec, PageCache cache, bool preferResident)
@@ -27,7 +29,7 @@ public sealed class TemporaryRecordSet<T> : IDisposable
         TemporaryRecordFile<T> file;
         lock (gate)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(disposed || disposing, this);
             file = new TemporaryRecordFile<T>(Path.Combine(directory, $"run-{sequence++}.bin"), codec, cache, preferResident);
             files.Add(file);
         }
@@ -40,31 +42,85 @@ public sealed class TemporaryRecordSet<T> : IDisposable
     {
         lock (gate)
         {
-            if (files.Contains(file))
+            if (disposing || !files.Remove(file))
             {
-                file.Delete();
-                files.Remove(file);
+                return;
+            }
+
+            deleting++;
+        }
+
+        try
+        {
+            file.Delete();
+        }
+        catch
+        {
+            lock (gate)
+            {
+                files.Add(file);
+            }
+
+            throw;
+        }
+        finally
+        {
+            lock (gate)
+            {
+                deleting--;
+                Monitor.PulseAll(gate);
             }
         }
     }
 
     public void Dispose()
     {
+        TemporaryRecordFile<T>[] remaining;
         lock (gate)
         {
+            while (disposing)
+            {
+                Monitor.Wait(gate);
+            }
+
             if (disposed)
             {
                 return;
             }
 
-            foreach (var file in files)
+            disposing = true;
+            while (deleting > 0)
+            {
+                Monitor.Wait(gate);
+            }
+
+            remaining = files.ToArray();
+        }
+
+        var completed = false;
+        try
+        {
+            foreach (var file in remaining)
             {
                 file.Delete();
             }
 
-            files.Clear();
             Directory.Delete(directory);
-            disposed = true;
+            completed = true;
+        }
+        finally
+        {
+            lock (gate)
+            {
+                if (completed)
+                {
+                    files.Clear();
+                    disposed = true;
+                }
+
+                disposing = false;
+                Monitor.PulseAll(gate);
+            }
         }
     }
 }

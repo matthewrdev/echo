@@ -51,6 +51,14 @@ public sealed class DepthBackendTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Depth image caching scales with available memory without borrowing worker reservations", () =>
+        {
+            var roomy = new DepthExecutionPlan(8, 2, 1065L << 20, 42L << 30);
+            Check(roomy.DecodedImageCacheBytes == 4L << 30, "Large jobs retain the tiny fixed image cache");
+            var constrained = new DepthExecutionPlan(2, 1, 500L << 20, 1024L << 20);
+            Check(constrained.DecodedImageCacheBytes == 24L << 20, "Cache exceeded unreserved memory");
+            Check(DepthBatchSizing.Rows(2038, 96) > 2, "Fine-resolution Metal batches still contain only two rows");
+        });
         tests.Run("Float cost spans retain double interpolation arithmetic exactly", () =>
         {
             var estimator = new DepthEstimator(images, []);

@@ -1,3 +1,4 @@
+using System.Buffers;
 using Echo.Geometry;
 using Echo.Models;
 using Echo.Storage.Pages;
@@ -64,6 +65,30 @@ public sealed class SurfaceGeometryReader
         Span<SurfaceTriangleVertices> face = stackalloc SurfaceTriangleVertices[1];
         ReadFaces(index, face);
         return face[0];
+    }
+
+    internal IEnumerable<SurfaceTriangleVertices> EnumerateFaces(CancellationToken cancellation)
+    {
+        var buffer = ArrayPool<SurfaceTriangleVertices>.Shared.Rent(4096);
+        try
+        {
+            for (var start = 0; start < surface.Faces.Count;)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var length = Math.Min(buffer.Length, surface.Faces.Count - start);
+                ReadFaces(start, buffer.AsSpan(0, length));
+                for (var index = 0; index < length; index++)
+                {
+                    yield return buffer[index];
+                }
+
+                start += length;
+            }
+        }
+        finally
+        {
+            ArrayPool<SurfaceTriangleVertices>.Shared.Return(buffer);
+        }
     }
 
     internal SurfaceTriangle Triangle(SurfaceTriangleVertices face) => new(Vertex(face.A), Vertex(face.B), Vertex(face.C));

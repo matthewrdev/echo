@@ -36,7 +36,7 @@ public sealed class MeshBuilder : IMeshBuilder
 
         scratch?.Dispose();
         SurfaceHoleRepair.Fill(result, volume.VoxelSize, cancellation, work: work, progress: operationProgress);
-        return SurfaceFragments.RemoveSmall(result, volume.VoxelSize, cancellation, work);
+        return SurfaceFragments.RemoveSmall(result, volume.VoxelSize, cancellation, work, operationProgress);
     }
 
     public Surface AssignCameras(ProjectData project,

@@ -7,5 +7,6 @@ public sealed record DepthExecutionPlan(
     long MemoryBudgetBytes)
 {
     public long DecodedImageCacheBytes =>
-        Math.Clamp(MemoryBudgetBytes - EstimatedBytesPerImage * ConcurrentImages, 0, 256L * 1024 * 1024);
+        Math.Clamp(MemoryBudgetBytes - EstimatedBytesPerImage * ConcurrentImages, 0,
+            Math.Min(4L * 1024 * 1024 * 1024, MemoryBudgetBytes / 8));
 }

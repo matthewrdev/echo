@@ -10,10 +10,12 @@ public sealed class PageCache : IDisposable
 {
     private readonly object gate = new();
     private readonly Dictionary<PageAddress, LinkedListNode<CachedPage>> pages = [];
+    private readonly Dictionary<PageFile, LinkedList<CachedPage>> filePages = [];
     private readonly LinkedList<CachedPage> recent = [];
     private readonly Stack<byte[]> spareBuffers = [];
     private readonly Dictionary<PageFile, LinkedListNode<CachedFileHandle>> handles = [];
     private readonly LinkedList<CachedFileHandle> recentHandles = [];
+    private readonly HashSet<PageFile> growing = [];
     private long handleOpens;
     private readonly long capacity;
     private readonly long diskLimit;
@@ -51,6 +53,17 @@ public sealed class PageCache : IDisposable
         }
     }
 
+    public long AvailableMemoryBytes
+    {
+        get
+        {
+            lock (gate)
+            {
+                return Math.Max(0, capacity - reservedMemory - pageSize);
+            }
+        }
+    }
+
     // Read-only working sets can replace cached pages while staying inside the
     // same resident budget. Leave at least one page for ongoing file access.
     public PageMemoryReservation? TryReserveMemory(long bytes)
@@ -58,31 +71,69 @@ public sealed class PageCache : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytes);
         lock (gate)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            return ReserveMemory(bytes);
+        }
+    }
+
+    private PageMemoryReservation? ReserveMemory(long bytes, int transferred = 0)
+    {
+        // A reused buffer stays charged while reserving the remaining bytes.
+        // That reservation may release the lock to flush other dirty pages.
+        reservedMemory += transferred;
+        var reserved = false;
+        try
+        {
+            reserved = ReserveCapacity(bytes - transferred);
+            return reserved ? new PageMemoryReservation(this, bytes) : null;
+        }
+        finally
+        {
+            if (!reserved)
+            {
+                reservedMemory -= transferred;
+            }
+        }
+    }
+
+    private bool ReserveCapacity(long bytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytes);
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (bytes > capacity - reservedMemory - pageSize)
+        {
+            return false;
+        }
+
+        while ((pages.Count + spareBuffers.Count) * (long)pageSize > capacity - reservedMemory - bytes)
+        {
             if (bytes > capacity - reservedMemory - pageSize)
             {
-                return null;
+                return false;
             }
 
-            while ((pages.Count + spareBuffers.Count) * (long)pageSize > capacity - reservedMemory - bytes)
+            if (spareBuffers.TryPop(out _))
             {
-                if (spareBuffers.TryPop(out _))
-                {
-                    continue;
-                }
-
-                var oldest = recent.Last!;
-                Flush(oldest.Value);
-                pages.Remove(oldest.Value.Address);
-                recent.RemoveLast();
-                evictions++;
+                continue;
             }
 
-            var reservation = new PageMemoryReservation(this, bytes);
-            reservedMemory += bytes;
-            peak = Math.Max(peak, (pages.Count + spareBuffers.Count) * (long)pageSize + reservedMemory);
-            return reservation;
+            var oldest = AvailablePage();
+            if (oldest == null)
+            {
+                continue;
+            }
+
+            Flush(oldest.Value);
+            RemovePage(oldest);
+            evictions++;
+            if (bytes > capacity - reservedMemory - pageSize)
+            {
+                return false;
+            }
         }
+
+        reservedMemory += bytes;
+        peak = Math.Max(peak, (pages.Count + spareBuffers.Count) * (long)pageSize + reservedMemory);
+        return true;
     }
 
     // Transfer cache-owned pages to resident scratch instead of evicting a
@@ -104,16 +155,23 @@ public sealed class PageCache : IDisposable
 
             byte[]? buffer = null;
             var reusePage = capacity == pageSize && !spareBuffers.TryPop(out buffer);
-            if (reusePage && recent.Last is { } oldest)
+            if (reusePage && recent.Count > 0)
             {
-                Flush(oldest.Value);
-                pages.Remove(oldest.Value.Address);
-                recent.RemoveLast();
-                buffer = oldest.Value.Bytes;
-                evictions++;
+                var oldest = AvailablePage();
+                if (oldest != null)
+                {
+                    Flush(oldest.Value);
+                    RemovePage(oldest);
+                    buffer = oldest.Value.Bytes;
+                    evictions++;
+                }
             }
 
-            var reservation = TryReserveMemory(charge)!;
+            var reservation = ReserveMemory(charge, buffer?.Length ?? 0);
+            if (reservation == null)
+            {
+                return null;
+            }
             try
             {
                 return new ResidentScratchBlock(this, buffer ?? new byte[capacity], length, reservation);
@@ -151,7 +209,7 @@ public sealed class PageCache : IDisposable
         lock (gate)
         {
             // Keep paging useful when several typed lists grow concurrently.
-            return bytes <= capacity / 4 * 3 - reservedMemory ? TryReserveMemory(bytes) : null;
+            return bytes <= capacity / 4 * 3 - reservedMemory ? ReserveMemory(bytes) : null;
         }
     }
 
@@ -177,8 +235,8 @@ public sealed class PageCache : IDisposable
         }
     }
 
-    // Only used while the cache lock is held: a handle cannot be evicted during
-    // a read, write or resize. Hundreds of open artifacts still use at most 32.
+    // Handle bookkeeping stays under the cache lock. Disk I/O pins the native
+    // handle before releasing that lock, so eviction cannot close an active fd.
     internal SafeFileHandle Handle(PageFile file)
     {
         if (!Monitor.IsEntered(gate))
@@ -219,6 +277,12 @@ public sealed class PageCache : IDisposable
     private void GrowLocked(PageFile file, long length)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        while (growing.Contains(file))
+        {
+            Monitor.Wait(gate);
+            ObjectDisposedException.ThrowIf(disposed, this);
+        }
+
         if (length <= file.Length)
         {
             return;
@@ -231,10 +295,41 @@ public sealed class PageCache : IDisposable
             throw new EchoException("Paging scratch-disk budget exceeded. Completed checkpoints are retained; increase ProcessingDiskBudgetMb and resume.", 5);
         }
 
-        file.SetLength(length);
+        var handle = Handle(file);
+        var pinned = false;
+        handle.DangerousAddRef(ref pinned);
+        growing.Add(file);
         if (file.Writable)
         {
             scratch += growth;
+        }
+
+        var succeeded = false;
+        Monitor.Exit(gate);
+        try
+        {
+            file.SetLength(handle, length);
+            succeeded = true;
+        }
+        finally
+        {
+            if (pinned)
+            {
+                handle.DangerousRelease();
+            }
+
+            Monitor.Enter(gate);
+            growing.Remove(file);
+            if (succeeded)
+            {
+                file.RecordLength(length);
+            }
+            else if (file.Writable)
+            {
+                scratch -= growth;
+            }
+
+            Monitor.PulseAll(gate);
         }
     }
 
@@ -307,26 +402,32 @@ public sealed class PageCache : IDisposable
     {
         lock (gate)
         {
-            var node = recent.First;
-            while (node != null)
+            while (growing.Contains(file))
             {
-                var next = node.Next;
-                if (node.Value.Address.File == file)
-                {
-                    if (!discard)
-                    {
-                        Flush(node.Value);
-                    }
+                Monitor.Wait(gate);
+            }
 
-                    pages.Remove(node.Value.Address);
-                    recent.Remove(node);
-                    if (file.RetainReleasedBuffers)
-                    {
-                        spareBuffers.Push(node.Value.Bytes);
-                    }
+            // Track ownership separately from LRU order. Restarting an LRU
+            // scan for each removed page is quadratic for interleaved files.
+            while (filePages.TryGetValue(file, out var owned) && owned.First is { } first)
+            {
+                var page = first.Value;
+                if (page.Busy)
+                {
+                    Monitor.Wait(gate);
+                    continue;
                 }
 
-                node = next;
+                if (!discard)
+                {
+                    Flush(page);
+                }
+
+                RemovePage(pages[page.Address]);
+                if (file.RetainReleasedBuffers)
+                {
+                    spareBuffers.Push(page.Bytes);
+                }
             }
 
             if (handles.Remove(file, out var handle))
@@ -346,17 +447,30 @@ public sealed class PageCache : IDisposable
                 return;
             }
 
+            while (growing.Count > 0)
+            {
+                Monitor.Wait(gate);
+            }
+
             try
             {
-                foreach (var page in recent)
+                while (recent.Count > 0)
                 {
-                    Flush(page);
+                    var node = AvailablePage();
+                    if (node == null)
+                    {
+                        continue;
+                    }
+
+                    Flush(node.Value);
+                    RemovePage(node);
                 }
             }
             finally
             {
                 recent.Clear();
                 pages.Clear();
+                filePages.Clear();
                 spareBuffers.Clear();
                 foreach (var handle in recentHandles)
                 {
@@ -374,6 +488,14 @@ public sealed class PageCache : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var address = new PageAddress(file, index);
+        // A page remains charged and unevictable while its disk operation runs.
+        // Waiters retry the lookup because an eviction may remove it on completion.
+        while (pages.TryGetValue(address, out var pending) && pending.Value.Busy)
+        {
+            Monitor.Wait(gate);
+            ObjectDisposedException.ThrowIf(disposed, this);
+        }
+
         if (pages.TryGetValue(address, out var existing))
         {
             hits++;
@@ -391,10 +513,14 @@ public sealed class PageCache : IDisposable
         }
         else if ((pages.Count + 1L) * pageSize > capacity - reservedMemory)
         {
-            var oldest = recent.Last!;
+            var oldest = AvailablePage();
+            if (oldest == null)
+            {
+                return Get(file, index, overwrite);
+            }
+
             Flush(oldest.Value);
-            pages.Remove(oldest.Value.Address);
-            recent.RemoveLast();
+            RemovePage(oldest);
             bytes = oldest.Value.Bytes;
             Array.Clear(bytes);
             evictions++;
@@ -404,18 +530,106 @@ public sealed class PageCache : IDisposable
             bytes = new byte[pageSize];
         }
 
-        var offset = index * pageSize;
-        var count = overwrite ? 0 : (int)Math.Min(pageSize, Math.Max(0, file.MaterializedLength - offset));
-        if (count > 0)
+        // Another reader may have loaded this address while eviction waited on
+        // disk. Return our reclaimed storage before retrying its published page.
+        if (pages.ContainsKey(address))
         {
-            file.Read(offset, bytes.AsSpan(0, count));
-            reads += count;
+            spareBuffers.Push(bytes);
+            return Get(file, index, overwrite);
         }
 
+        var offset = index * pageSize;
+        var count = overwrite ? 0 : (int)Math.Min(pageSize, Math.Max(0, file.MaterializedLength - offset));
         var page = new CachedPage { Address = address, Bytes = bytes };
         pages.Add(address, recent.AddFirst(page));
+        if (!filePages.TryGetValue(file, out var owned))
+        {
+            owned = new LinkedList<CachedPage>();
+            filePages.Add(file, owned);
+        }
+
+        page.FileNode = owned.AddLast(page);
         peak = Math.Max(peak, (pages.Count + spareBuffers.Count) * (long)pageSize + reservedMemory);
+        if (count > 0)
+        {
+            try
+            {
+                Transfer(page, offset, count, write: false);
+                reads += count;
+            }
+            catch
+            {
+                RemovePage(pages[address]);
+                throw;
+            }
+        }
+
         return page;
+    }
+
+    private void RemovePage(LinkedListNode<CachedPage> node)
+    {
+        var page = node.Value;
+        pages.Remove(page.Address);
+        recent.Remove(node);
+        var owned = filePages[page.Address.File];
+        owned.Remove(page.FileNode!);
+        page.FileNode = null;
+        if (owned.Count == 0)
+        {
+            filePages.Remove(page.Address.File);
+        }
+    }
+
+    private LinkedListNode<CachedPage>? AvailablePage()
+    {
+        while (true)
+        {
+            var node = recent.Last;
+            while (node != null && node.Value.Busy)
+            {
+                node = node.Previous;
+            }
+
+            if (node != null || recent.Count == 0)
+            {
+                return node;
+            }
+
+            Monitor.Wait(gate);
+        }
+    }
+
+    private void Transfer(CachedPage page, long offset, int count, bool write)
+    {
+        var file = page.Address.File;
+        var handle = Handle(file);
+        var pinned = false;
+        handle.DangerousAddRef(ref pinned);
+        page.Busy = true;
+        Monitor.Exit(gate);
+        try
+        {
+            if (write)
+            {
+                file.Write(handle, offset, page.Bytes.AsSpan(0, count));
+            }
+            else
+            {
+                file.Read(handle, offset, page.Bytes.AsSpan(0, count));
+            }
+        }
+        finally
+        {
+            if (pinned)
+            {
+                handle.DangerousRelease();
+            }
+
+            Monitor.Enter(gate);
+            page.Busy = false;
+            Monitor.PulseAll(gate);
+        }
     }
 
     private void Flush(CachedPage page)
@@ -427,7 +641,8 @@ public sealed class PageCache : IDisposable
 
         var offset = page.Address.Index * pageSize;
         var count = (int)Math.Min(pageSize, page.Address.File.Length - offset);
-        page.Address.File.Write(offset, page.Bytes.AsSpan(0, count));
+        Transfer(page, offset, count, write: true);
+        page.Address.File.RecordWrite(offset + count);
         writes += count;
         page.Dirty = false;
     }

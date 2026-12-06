@@ -21,6 +21,14 @@ public sealed class MeshQualityTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Regional worker admission respects memory and uses additional CPUs when affordable", () =>
+        {
+            var estimates = Enumerable.Repeat(1048576L, 16).ToArray();
+            Check(CollapseWorkerPlanning.Workers(estimates, 18, 32 * 1048576L) == 16, "An eight-worker cap remains");
+            Check(CollapseWorkerPlanning.Workers(estimates, 18, 8 * 1048576L) == 7, "Worker admission ignored memory headroom");
+            Check(CollapseWorkerPlanning.Workers(estimates, 18, 65536) == 1, "Oversized regions must retain a paged fallback");
+            Check(CollapseWorkerPlanning.Workers(estimates, 3, long.MaxValue) == 3, "The caller's worker limit was exceeded");
+        });
         tests.Run("Parallel collapse joins seams without holes and is deterministic across worker counts", () =>
         {
             var source = DetailSurface();

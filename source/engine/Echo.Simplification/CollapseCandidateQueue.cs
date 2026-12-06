@@ -11,8 +11,9 @@ internal sealed class CollapseCandidateQueue
 {
     private readonly IList<int> buckets;
     private readonly IList<CandidateQueueLink> links;
-    private readonly IList<IndexedCandidate> entries;
-    private readonly IRecordList<IndexedCandidate>? pagedEntries;
+    private readonly IList<Candidate> values;
+    private readonly IList<CandidateHeapEntry> entries;
+    private readonly IRecordList<CandidateHeapEntry>? pagedEntries;
     private int free = -1;
 
     public CollapseCandidateQueue(int expectedEdges, WorkBuffers? work, CancellationToken cancellation)
@@ -25,8 +26,9 @@ internal sealed class CollapseCandidateQueue
 
         buckets = work?.Filled(capacity, -1, new IntRecordCodec(), cancellation) ?? Enumerable.Repeat(-1, capacity).ToArray();
         links = work?.List(new CandidateQueueLinkCodec()) ?? new List<CandidateQueueLink>();
-        entries = work?.List(new IndexedCandidateCodec()) ?? new List<IndexedCandidate>();
-        pagedEntries = entries as IRecordList<IndexedCandidate>;
+        values = work?.List(new CandidateRecordCodec()) ?? new List<Candidate>();
+        entries = work?.List(new CandidateHeapEntryCodec()) ?? new List<CandidateHeapEntry>();
+        pagedEntries = entries as IRecordList<CandidateHeapEntry>;
     }
 
     public int Count => entries.Count;
@@ -44,14 +46,10 @@ internal sealed class CollapseCandidateQueue
             var link = links[handle];
             if (link.A == a && link.B == b)
             {
-                var item = entries[link.Slot];
-                entries[link.Slot] = item with
+                values[handle] = values[handle] with
                 {
-                    Value = item.Value with
-                    {
-                        RevisionA = revisionA,
-                        RevisionB = revisionB
-                    }
+                    RevisionA = revisionA,
+                    RevisionB = revisionB
                 };
                 return true;
             }
@@ -69,13 +67,14 @@ internal sealed class CollapseCandidateQueue
         {
             cancellation.ThrowIfCancellationRequested();
             var item = entries[index];
-            if (predicate(item.Value))
+            var candidate = values[item.Handle];
+            if (predicate(candidate))
             {
                 Write(retained++, item);
                 continue;
             }
 
-            var bucket = Bucket(item.Value.A, item.Value.B);
+            var bucket = Bucket(candidate.A, candidate.B);
             var previous = -1;
             for (var handle = buckets[bucket]; handle >= 0;)
             {
@@ -124,19 +123,17 @@ internal sealed class CollapseCandidateQueue
             var link = links[handle];
             if (link.A == candidate.A && link.B == candidate.B)
             {
-                var updated = new IndexedCandidate(candidate, priority, handle);
+                values[handle] = candidate;
+                var updated = new CandidateHeapEntry(priority, handle);
                 if (entries[link.Slot].Priority.CompareTo(priority) == 0)
                 {
                     // Neighbour topology can change the revision stamps while
                     // leaving this edge's cost untouched. Its heap slot and
                     // handle remain valid, including equal-priority ordering.
-                    entries[link.Slot] = updated;
-                }
-                else
-                {
-                    Replace(link.Slot, updated);
+                    return;
                 }
 
+                Replace(link.Slot, updated);
                 return;
             }
 
@@ -149,15 +146,17 @@ internal sealed class CollapseCandidateQueue
         {
             next = links.Count;
             links.Add(added);
+            values.Add(candidate);
         }
         else
         {
             free = links[next].Next;
             links[next] = added;
+            values[next] = candidate;
         }
 
         buckets[bucket] = next;
-        var item = new IndexedCandidate(candidate, priority, next);
+        var item = new CandidateHeapEntry(priority, next);
         entries.Add(item);
         MoveUp(entries.Count - 1, item);
     }
@@ -212,12 +211,12 @@ internal sealed class CollapseCandidateQueue
             return false;
         }
 
-        candidate = entries[0].Value;
+        candidate = values[entries[0].Handle];
         Remove(candidate.A, candidate.B);
         return true;
     }
 
-    private void Replace(int slot, IndexedCandidate item)
+    private void Replace(int slot, CandidateHeapEntry item)
     {
         if (slot > 0 && item.Priority.CompareTo(entries[(slot - 1) / 4].Priority) < 0)
         {
@@ -229,7 +228,7 @@ internal sealed class CollapseCandidateQueue
         }
     }
 
-    private void MoveUp(int slot, IndexedCandidate item)
+    private void MoveUp(int slot, CandidateHeapEntry item)
     {
         while (slot > 0)
         {
@@ -247,9 +246,12 @@ internal sealed class CollapseCandidateQueue
         Write(slot, item);
     }
 
-    private void MoveDown(int slot, IndexedCandidate item)
+    private void MoveDown(int slot, CandidateHeapEntry item)
     {
-        Span<IndexedCandidate> children = stackalloc IndexedCandidate[4];
+        // Heap movement needs only a priority and stable handle. Keep the
+        // 48-byte candidate payload in its handle slot instead of copying it
+        // through every heap level and fetching it for all four children.
+        Span<CandidateHeapEntry> children = stackalloc CandidateHeapEntry[4];
         while ((long)slot * 4 + 1 < entries.Count)
         {
             var first = slot * 4 + 1;
@@ -289,7 +291,7 @@ internal sealed class CollapseCandidateQueue
         Write(slot, item);
     }
 
-    private void Write(int slot, IndexedCandidate item)
+    private void Write(int slot, CandidateHeapEntry item)
     {
         entries[slot] = item;
         links[item.Handle] = links[item.Handle] with
