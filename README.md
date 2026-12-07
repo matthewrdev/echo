@@ -2,9 +2,23 @@
 
 **Photogrammetry for outdoor spaces, built for macOS and accelerated with Metal.**
 
-Echo turns overlapping photographs of cliffs, crags and other outdoor spaces into textured 3D models. Its native desktop app lets you inspect every step—from photo matching and camera alignment to depth maps, dense clouds, meshes and the finished model.
+Echo is a photogrammetry engine, specialised in turning outdoor spaces into high fidelity, georefernced 3D assets.
 
-Metal accelerates reconstruction on supported Macs. Processing runs locally, interrupted runs can resume, and compatible results are reused when you change settings. Export textured GLBs, point clouds and georeferenced data. Reconstruction quality is experimental; review the result before relying on its geometry or scale.
+It features: 
+
+* A rich command line tool that allows incremental processing of photogrammetry data.
+* A swift based native desktop app lets you inspect every step—from photo matching and camera alignment to depth maps, dense clouds, meshes and the finished model.
+* 
+
+Echo is optimised specifically for Apple Silicon; Metal and Apple Accelerate is heavily used to optimise data processing.
+
+
+Recomended specs:
+
+* Minimum M4 series chip or above with 32gb of unified RAM.
+* Reccomend to have at least a base level M5 chip with 64GB of RAM.
+
+Higher specs should lead to faster processing times.
 
 ![Echo desktop showing a reconstructed cliff](docs/screenshots/desktop-model.jpg)
 
@@ -37,6 +51,14 @@ See `./scripts/package-mac.sh --help` for distribution signing and notarisation.
 | Inspect photo matches | Review processing timings |
 | --- | --- |
 | ![Photo matching in Echo](docs/screenshots/desktop-matching.jpg) | ![Reconstruction timings in Echo](docs/screenshots/desktop-performance.jpg) |
+
+Inspect the reconstructed cliff as a dense point cloud, with camera positions visible around the scene.
+
+![Echo's dense point cloud viewer showing a reconstructed cliff and camera positions](docs/screenshots/desktop-dense-cloud.png)
+
+| Review depth maps over the source photos | Inspect texture atlas coverage and padding |
+| --- | --- |
+| ![Echo's depth map viewer showing a coloured depth overlay on a cliff photograph](docs/screenshots/desktop-depth-maps.png) | ![Echo's texture atlas viewer showing packed surface patches, padding and unused space](docs/screenshots/desktop-texture-atlas.png) |
 
 ## Command line
 
