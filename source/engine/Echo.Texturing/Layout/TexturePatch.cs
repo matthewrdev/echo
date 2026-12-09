@@ -14,6 +14,16 @@ public sealed class TexturePatch
     public int SourceVertex(int vertex) => SourceVertices.Count == 0 ? vertex : SourceVertices[vertex];
 
     public Dictionary<int, double[]> Coordinates { get; } = [];
+    // Allocation classes from the smoothed chart groups; null when the builder
+    // did not separate charts by that class and budgets must inspect faces.
+    public bool? Inferred
+    {
+        get; set;
+    }
+    public bool? Vegetation
+    {
+        get; set;
+    }
     public int QuarterTurns
     {
         get; set;

@@ -31,14 +31,15 @@ internal static class TextureCompletionBudget
         {
             cancellation.ThrowIfCancellationRequested();
             var area = Area(patch);
-            if (patch.Faces.Count > 0 && patch.Faces.All(face => inferredFaces[face]))
+            var inferredChart = patch.Faces.Count > 0 && (patch.Inferred ?? patch.Faces.All(face => inferredFaces[face]));
+            if (inferredChart)
             {
                 inferred.Add(patch);
                 inferredArea += area;
             }
             else
             {
-                photographedArea += Area(patch, inferredFaces);
+                photographedArea += patch.Inferred.HasValue ? area : Area(patch, inferredFaces);
             }
         }
 

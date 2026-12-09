@@ -14,6 +14,10 @@ public sealed record TextureChartReport
     {
         get; init;
     }
+    public int AbsorbedLabelFaces
+    {
+        get; init;
+    }
 
     public int InitialRegions
     {

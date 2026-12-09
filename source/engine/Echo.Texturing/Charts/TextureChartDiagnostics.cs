@@ -26,6 +26,10 @@ internal sealed class TextureChartDiagnostics
     {
         get; set;
     }
+    public int AbsorbedLabelFaces
+    {
+        get; set;
+    }
 
     public int InitialRegions
     {
@@ -90,6 +94,7 @@ internal sealed class TextureChartDiagnostics
             Faces = geometry.Surface.Faces.Count,
             PromotedInferredFaces = PromotedInferredFaces,
             PromotedInferredArea = PromotedInferredArea,
+            AbsorbedLabelFaces = AbsorbedLabelFaces,
             InitialRegions = InitialRegions,
             FinalCharts = patches.Count,
             TinyCharts = patches.Count(patch => patch.Faces.Count <= 4),

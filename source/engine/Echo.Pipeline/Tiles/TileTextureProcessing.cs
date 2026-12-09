@@ -44,6 +44,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
             ["tileTextureVersion"] = 4,
             ["vegetationClassificationVersion"] = 1,
             ["vegetationBudgetVersion"] = 2,
+            ["chartLabelSmoothingVersion"] = 1,
             ["optimiseVegetation"] = settings.OptimiseVegetation,
             ["skySemantics"] = semanticPath,
             ["texturePackingDivisor"] = settings.TexturePackingDivisor,

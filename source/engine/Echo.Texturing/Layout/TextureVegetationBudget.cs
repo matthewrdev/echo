@@ -12,7 +12,7 @@ public static class TextureVegetationBudget
         foreach (var patch in patches)
         {
             var area = (double)patch.Bounds.Width * patch.Bounds.Height;
-            if (patch.Faces.Count > 0 && patch.Faces.All(face => vegetationFaces[face]))
+            if (IsVegetation(patch, vegetationFaces))
             {
                 vegetationArea += area;
             }
@@ -34,6 +34,10 @@ public static class TextureVegetationBudget
         return Math.Min(requestedScale, Math.Sqrt(protectedArea / (9 * vegetationArea)));
     }
 
+    /// <summary>Uses the builder's smoothed chart class when present, otherwise requires every face to be vegetation.</summary>
+    public static bool IsVegetation(TexturePatch patch, IReadOnlyList<bool> vegetationFaces) =>
+        patch.Faces.Count > 0 && (patch.Vegetation ?? patch.Faces.All(face => vegetationFaces[face]));
+
     public static int Apply(IReadOnlyList<TexturePatch> patches, IReadOnlyList<bool>? vegetationFaces, double linearScale)
     {
         if (vegetationFaces == null)
@@ -49,7 +53,7 @@ public static class TextureVegetationBudget
         var count = 0;
         foreach (var patch in patches)
         {
-            if (patch.Faces.Count == 0 || patch.Faces.Any(face => !vegetationFaces[face]))
+            if (!IsVegetation(patch, vegetationFaces))
             {
                 continue;
             }

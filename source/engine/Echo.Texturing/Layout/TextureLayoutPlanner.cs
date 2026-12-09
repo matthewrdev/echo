@@ -108,7 +108,7 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
                 packing?.Measure(candidate.Count);
             }
 
-            var reducedFaces = candidate.Where(patch => patch.Faces.All(face => vegetationFaces[face]))
+            var reducedFaces = candidate.Where(patch => TextureVegetationBudget.IsVegetation(patch, vegetationFaces))
                 .Sum(patch => patch.Faces.Count);
             var improvesCoverage = reducedFaces > bestReducedFaces;
             var improvesDensity = reducedFaces == bestReducedFaces && scale >= best.TexelsPerWorldUnit;
@@ -160,7 +160,7 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
     {
         return patches.Select(patch =>
         {
-            var copy = new TexturePatch { Bounds = patch.Bounds };
+            var copy = new TexturePatch { Bounds = patch.Bounds, Inferred = patch.Inferred, Vegetation = patch.Vegetation };
             copy.Faces.AddRange(patch.Faces);
             copy.Triangles.AddRange(patch.Triangles);
             foreach (var entry in patch.SourceVertices)

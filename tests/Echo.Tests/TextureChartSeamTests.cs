@@ -266,6 +266,51 @@ public sealed class TextureChartSeamTests
             var allocated = builder.Build(Project(), new ReconstructionScene(), mesh, default);
             Check(allocated.Count < strict.Count, "The default chart builder removes unnecessary gap seams");
         });
+        tests.Run("Speckled vegetation labels join neighbouring charts while large regions stay separate", () =>
+        {
+            var mesh = Grid();
+            var vegetation = new bool[mesh.Faces.Count];
+            for (var y = 2; y < 8; y++)
+            {
+                for (var x = 2; x < 8; x++)
+                {
+                    vegetation[2 * (y * 20 + x)] = true;
+                    vegetation[2 * (y * 20 + x) + 1] = true;
+                }
+            }
+
+            var speckles = new[] { 2 * (15 * 20 + 15), 2 * (4 * 20 + 12) + 1 };
+            foreach (var face in speckles)
+            {
+                vegetation[face] = true;
+            }
+
+            var block = Enumerable.Range(0, mesh.Faces.Count).Where(face => vegetation[face] && !speckles.Contains(face)).ToHashSet();
+            var compact = new ProjectData { Settings = new Settings { TextureChartFaces = 2048, TextureSize = 256, ComputeBackend = ComputeBackend.Cpu } };
+            var patches = builder.Build(compact, new ReconstructionScene(), mesh, default, vegetation);
+            foreach (var face in speckles)
+            {
+                var owner = patches.Single(patch => patch.Faces.Contains(face));
+                Check(owner.Vegetation == false && owner.Faces.Count > 1, "A speckled vegetation face joins its rock neighbours' chart");
+            }
+
+            Check(patches.Where(patch => patch.Vegetation == true).SelectMany(patch => patch.Faces).ToHashSet().SetEquals(block),
+                "The large vegetation region keeps its own vegetation charts");
+            Check(TextureVegetationBudget.Apply(patches, vegetation, .5) == patches.Count(patch => patch.Vegetation == true),
+                "The vegetation budget follows the smoothed chart class");
+
+            var detailed = builder.Build(Project(), new ReconstructionScene(), mesh, default, vegetation);
+            Check(speckles.All(face => detailed.Single(patch => patch.Faces.Contains(face)).Vegetation == true),
+                "A larger atlas can afford separate charts for the same speckles");
+
+            var geometry = new TextureChartGeometry(mesh, default);
+            var groups = new int[mesh.Faces.Count];
+            groups[speckles[0]] = 4;
+            groups[speckles[1]] = 2;
+            var absorbed = TextureChartLabelSmoothing.Smooth(geometry, groups, 10, default);
+            Check(absorbed == 1 && groups[speckles[0]] == 4 && groups[speckles[1]] == 0,
+                "Smoothing never crosses painted priority bands");
+        });
         tests.Run("Cut UV layouts round-trip and bake both sides of a seam", () =>
         {
             var directory = Path.Combine(Path.GetTempPath(), "echo-cut-layout-" + Guid.NewGuid().ToString("N"));

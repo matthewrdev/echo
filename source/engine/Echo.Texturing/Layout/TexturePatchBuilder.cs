@@ -55,7 +55,7 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
         }
 
         var groups = ClassifyChartGroups(geometry, vegetationFaces, priorityBands, inferred,
-            boundaryPolicy, diagnostics, cancellation);
+            boundaryPolicy, project.Settings.TextureSize, diagnostics, cancellation);
 
         List<List<int>> regions;
         operationProgress?.Invoke(new OperationProgress("UV charts", "Partitioning connected chart regions…") { Steps = steps, StepIndex = 1 });
@@ -107,13 +107,15 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
             }
         }
 
+        LabelPatches(patches, groups, inferred != null && boundaryPolicy != TextureChartBoundaryPolicy.Geometry,
+            vegetationFaces != null);
         ReportChartDiagnostics(geometry, patches, inferred, groups, diagnostics, cancellation, progress, chartReport);
         return patches.OrderByDescending(patch => patch.Bounds.Height).ToArray();
     }
 
     private int[]? ClassifyChartGroups(TextureChartGeometry geometry, IReadOnlyList<bool>? vegetationFaces,
         IReadOnlyList<int>? priorityBands, bool[]? inferred, TextureChartBoundaryPolicy boundaryPolicy,
-        TextureChartDiagnostics diagnostics, CancellationToken cancellation)
+        int atlasSize, TextureChartDiagnostics diagnostics, CancellationToken cancellation)
     {
         if (!Enum.IsDefined(boundaryPolicy))
         {
@@ -127,9 +129,42 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
         }
 
         var unclassified = vegetationFaces == null && priorityBands == null && sourceGroups == null;
-        return unclassified ? null
-            : Enumerable.Range(0, geometry.Surface.Faces.Count).Select(face =>
-                (priorityBands?[face] ?? 0) * 4 + (vegetationFaces?[face] == true ? 2 : 0) + (sourceGroups?[face] == true ? 1 : 0)).ToArray();
+        if (unclassified)
+        {
+            return null;
+        }
+
+        var groups = Enumerable.Range(0, geometry.Surface.Faces.Count).Select(face =>
+            (priorityBands?[face] ?? 0) * 4 + (vegetationFaces?[face] == true ? 2 : 0) + (sourceGroups?[face] == true ? 1 : 0)).ToArray();
+        if (boundaryPolicy == TextureChartBoundaryPolicy.Allocation)
+        {
+            var minimumArea = TextureChartLabelSmoothing.MinimumArea(geometry, groups, atlasSize);
+            diagnostics.AbsorbedLabelFaces = TextureChartLabelSmoothing.Smooth(geometry, groups, minimumArea, cancellation);
+        }
+
+        return groups;
+    }
+
+    // Budgets follow the groups the charts were built from, so a chart that
+    // absorbed a few speckled faces keeps its neighbours' allocation.
+    private void LabelPatches(List<TexturePatch> patches, int[]? groups, bool labelInferred, bool labelVegetation)
+    {
+        if (groups == null)
+        {
+            return;
+        }
+
+        foreach (var patch in patches)
+        {
+            if (patch.Faces.Count == 0)
+            {
+                continue;
+            }
+
+            var group = groups[patch.Faces[0]];
+            patch.Inferred = labelInferred ? (group & 1) != 0 : null;
+            patch.Vegetation = labelVegetation ? (group & 2) != 0 : null;
+        }
     }
 
     private void ReportChartDiagnostics(TextureChartGeometry geometry, List<TexturePatch> patches,
@@ -138,7 +173,7 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
     {
         var report = diagnostics.Finish(geometry, patches, inferred, groups, cancellation);
         chartReport?.Invoke(report);
-        progress?.Invoke($"UV diagnostics: {report.InitialRegions:N0} regions, {report.RecursiveSplits:N0} recursive splits, {report.FinalCharts:N0} final charts; {report.TopologyRejectedCandidates:N0} topology-blocked growth attempts and {report.FaceLimitedRegions:N0} face-limited regions.");
+        progress?.Invoke($"UV diagnostics: {report.InitialRegions:N0} regions, {report.RecursiveSplits:N0} recursive splits, {report.FinalCharts:N0} final charts, {report.AbsorbedLabelFaces:N0} speckled label faces absorbed; {report.TopologyRejectedCandidates:N0} topology-blocked growth attempts and {report.FaceLimitedRegions:N0} face-limited regions.");
         foreach (var attempt in report.Attempts)
         {
             trace?.Measurement($"UV {attempt.Phase} {attempt.Method} {attempt.Failure}", attempt.Attempts, "attempts");
