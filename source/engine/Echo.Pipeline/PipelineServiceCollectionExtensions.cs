@@ -60,6 +60,7 @@ public static class PipelineServiceCollectionExtensions
         services.AddSingleton<ITerrainRasterSourceResolver, TerrainRasterSourceResolver>();
         services.AddSingleton<ITextureLayoutStore, TextureLayoutStore>();
         services.AddSingleton<ITextureSemanticSource, TextureSemanticSource>();
+        services.AddSingleton<ICloudSemanticGridStore, CloudSemanticGridStore>();
 
         services.AddSingleton<IPipelineStage, FeatureStage>();
         services.AddSingleton<IPipelineStage, MatchingStage>();

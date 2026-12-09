@@ -324,6 +324,12 @@ public sealed class ReferenceCloudBuilder : ICloudBuilder
         }
     }
 
+    public void Stream(string path, DenseCloudReport report, Action<DenseSample[], int> block, CancellationToken cancellation)
+    {
+        var samples = Read(path, report).Samples.ToArray();
+        block(samples, samples.Length);
+    }
+
     public DenseCloudData Read(string path, DenseCloudReport report, BulkDataSession? session = null)
     {
         using var stream = File.OpenRead(path);

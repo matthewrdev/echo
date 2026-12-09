@@ -5,6 +5,7 @@ using Echo.Meshing.Visibility;
 using Echo.Meshing.Volumes;
 using Echo.Meshing;
 using Echo.Models;
+using Echo.Pipeline.Semantics;
 using Echo.Projects;
 using Echo.SceneSemantics;
 using Echo.Simplification;
@@ -22,9 +23,11 @@ public sealed class SemanticQualityTests
     private readonly ICliffDepthRecovery recovery;
     private readonly IProjectStoreFactory stores;
     private readonly IRasterImageService images;
+    private readonly ICloudSemanticGridStore cloudGrids;
 
-    public SemanticQualityTests(IEdgeCollapse simplifier, ICliffDepthRecovery recovery, IProjectStoreFactory stores, IRasterImageService images, ITexturePatchBuilder charts, ITextureLayoutPlanner layouts)
+    public SemanticQualityTests(IEdgeCollapse simplifier, ICliffDepthRecovery recovery, IProjectStoreFactory stores, IRasterImageService images, ITexturePatchBuilder charts, ITextureLayoutPlanner layouts, ICloudSemanticGridStore cloudGrids)
     {
+        this.cloudGrids = cloudGrids;
         this.simplifier = simplifier;
         this.charts = charts;
         this.layouts = layouts;
@@ -141,6 +144,70 @@ public sealed class SemanticQualityTests
             Check(tilePlanes.Rock[0] > .85f, "Whole-photo context restores cliff rock that a close-up tile left uncertain");
             Check(tilePlanes.Rock[1] <= .1f + 1e-6, "Context rock never outweighs fine vegetation evidence");
         });
+        tests.Run("Dense-cloud points carry their source pixel's label into a sparse grid", () =>
+        {
+            Check(CloudSemanticCellKey.TryPack(-3, 7, -1048576, out var key), "Keys address negative cells");
+            CloudSemanticCellKey.Unpack(key, out var x, out var y, out var z);
+            Check(x == -3 && y == 7 && z == -1048576, "Cell keys round-trip");
+            Check(!CloudSemanticCellKey.TryPack(0, 0, 1L << 21, out _), "Out-of-range cells are rejected");
+
+            SemanticMap Map(byte vegetation, byte rock) => new()
+            {
+                ImageId = "image",
+                Width = 4,
+                Height = 4,
+                Vegetation = Enumerable.Repeat(vegetation, 16).ToArray(),
+                Rock = Enumerable.Repeat(rock, 16).ToArray(),
+                Sky = new byte[16]
+            };
+            CloudSemanticSource Source(double centreX, SemanticMap map) => new(
+                new CameraProjector(new Photo { Width = 32, Height = 32, FocalPixels = 32 }, new CameraPose { Centre = [centreX, 0, 0] }),
+                32, 32, map);
+            var sources = new[] { Source(-1, Map(255, 0)), Source(1, Map(230, 0)), Source(0, Map(0, 255)), null };
+            var accumulator = new CloudSemanticAccumulator(1, sources);
+            var samples = new[]
+            {
+                new DenseSample(.2f, .2f, 10.2f, 0, 0, 0, 0, 1),
+                new DenseSample(.3f, .3f, 10.3f, 0, 0, 0, 0, 1),
+                new DenseSample(.4f, .4f, 10.4f, 0, 0, 0, 1, 1),
+                new DenseSample(.5f, .5f, 10.5f, 0, 0, 0, 1, 1),
+                new DenseSample(1.5f, .5f, 10.5f, 0, 0, 0, 0, 1),
+                new DenseSample(1.6f, .5f, 10.5f, 0, 0, 0, 0, 1),
+                new DenseSample(1.7f, .5f, 10.5f, 0, 0, 0, 0, 1),
+                new DenseSample(1.8f, .5f, 10.5f, 0, 0, 0, 0, 1),
+                new DenseSample(.2f, 3.5f, 10.5f, 0, 0, 0, 0, 1),
+                new DenseSample(.3f, 3.5f, 10.5f, 0, 0, 0, 1, 1),
+                new DenseSample(.4f, 3.5f, 10.5f, 0, 0, 0, 2, 1),
+                new DenseSample(.5f, 3.5f, 10.5f, 0, 0, 0, 2, 1),
+                new DenseSample(.5f, .5f, 10.5f, 0, 0, 0, 3, 1)
+            };
+            accumulator.Add(samples, samples.Length, default);
+            Check(accumulator.LabelledPoints == 12, "Points from photographs without labels are skipped");
+            var grid = accumulator.Build();
+            Check(grid.Keys.Length == 3 && grid.Keys.SequenceEqual(grid.Keys.Order()), "Cells are stored sorted");
+            var index = new CloudSemanticIndex(grid);
+            var bush = index.Evidence(new V3(.5, .5, 10.5));
+            Check(bush.IsVegetation && bush.Points == 4 && bush.MultipleViews, "Two photographs agreeing on foliage label vegetation");
+            Check(!index.Evidence(new V3(1.5, .5, 10.5)).IsVegetation, "One photograph alone is not enough");
+            Check(!index.Evidence(new V3(.5, 3.5, 10.5)).IsVegetation, "Rock in the same cell vetoes vegetation");
+            Check(index.Evidence(new V3(40, 40, 40)).Points == 0, "Completed geometry without cloud points stays unknown");
+            var surface = new Surface { Vertices = [[.5, .5, 10.5], [1.5, .5, 10.5], [40, 40, 40]] };
+            Check(index.Label(surface, default).SequenceEqual(new[] { true, false, false }), "Mesh vertices take their cell's label");
+
+            var file = Path.Combine(Path.GetTempPath(), $"echo-cloud-semantics-{Guid.NewGuid():N}.bin");
+            try
+            {
+                cloudGrids.Write(file, grid, default);
+                var copy = cloudGrids.Read(file, default);
+                Check(copy.CellSize == grid.CellSize && copy.Keys.SequenceEqual(grid.Keys) && copy.Vegetation.SequenceEqual(grid.Vegetation)
+                    && copy.Rock.SequenceEqual(grid.Rock) && copy.Counts.SequenceEqual(grid.Counts) && copy.MultipleViews.SequenceEqual(grid.MultipleViews),
+                    "The grid file round-trips");
+            }
+            finally
+            {
+                File.Delete(file);
+            }
+        });
         tests.Run("Vegetation reduction removes polygons while rock and transition vertices remain fixed", () =>
         {
             var mesh = Grid();
@@ -178,6 +245,22 @@ public sealed class SemanticQualityTests
                 "Vegetation-only scenes retain a useful representation");
             Check(TextureVegetationBudget.ResolveScale([plant, rock], [true, false], 1) == 1,
                 "Explicit full quality remains full quality");
+        });
+        tests.Run("Coarse foliage can simplify open edges while rock transitions stay locked", () =>
+        {
+            var mesh = Grid();
+            var labels = mesh.Vertices.Select(point => point[0] > 6).ToArray();
+            var tolerances = SurfaceVegetationClassifier.Tolerances(mesh, labels, 1, preserveOpenBoundaries: false);
+            var protectedFaces = mesh.Faces.Where(face => face.Any(vertex => !labels[vertex])).ToArray();
+            Check(protectedFaces.All(face => face.All(vertex => tolerances[vertex] == 0)),
+                "Every material transition remains locked");
+            var strict = SurfaceVegetationClassifier.Tolerances(mesh, labels, 1);
+            Check(tolerances.Where((value, index) => value > strict[index]).Any(),
+                "Open vegetation edges no longer consume a mandatory ring of triangles");
+            var reduced = simplifier.Reduce(mesh, mesh.Faces.Count, default, vertexTolerances: tolerances);
+            Check(reduced.Faces.Count < mesh.Faces.Count * .8, "Coarse foliage substantially reduces the mesh");
+            Check(protectedFaces.All(face => face.All(vertex => reduced.Vertices.Any(point => point.SequenceEqual(mesh.Vertices[vertex])))),
+                "Protected rock positions survive simplification");
         });
         tests.Run("UV chart growth separates vegetation budgets without merging uncertain rock faces", () =>
         {

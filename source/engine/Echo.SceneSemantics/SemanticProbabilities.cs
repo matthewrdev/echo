@@ -76,6 +76,28 @@ public static class SemanticProbabilities
         return map;
     }
 
+    /// <summary>Bilinearly samples a probability plane; null outside the photograph.</summary>
+    public static double? Sample(SemanticMap map, IReadOnlyList<byte> probabilities, double u, double v)
+    {
+        var inside = double.IsFinite(u) && double.IsFinite(v) && u >= 0 && v >= 0 && u < 1 && v < 1;
+        if (!inside || map.Width <= 0 || map.Height <= 0)
+        {
+            return null;
+        }
+
+        var x = Math.Clamp(u * map.Width - .5, 0, map.Width - 1);
+        var y = Math.Clamp(v * map.Height - .5, 0, map.Height - 1);
+        var left = Math.Min((int)x, Math.Max(0, map.Width - 2));
+        var top = Math.Min((int)y, Math.Max(0, map.Height - 2));
+        var right = Math.Min(left + 1, map.Width - 1);
+        var bottom = Math.Min(top + 1, map.Height - 1);
+        var fx = x - left;
+        var fy = y - top;
+        var upper = probabilities[top * map.Width + left] * (1 - fx) + probabilities[top * map.Width + right] * fx;
+        var lower = probabilities[bottom * map.Width + left] * (1 - fx) + probabilities[bottom * map.Width + right] * fx;
+        return (upper * (1 - fy) + lower * fy) / 255;
+    }
+
     public static double ConservativeSample(SemanticMap map, IReadOnlyList<byte> probabilities, double u, double v)
     {
         var x = (int)Math.Floor(u * map.Width - .5);

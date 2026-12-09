@@ -274,7 +274,7 @@ public static class SurfaceVegetationClassifier
         return result;
     }
 
-    public static IReadOnlyList<double> Tolerances(Surface surface, IReadOnlyList<bool> vegetation, double tolerance, WorkBuffers? work = null, CancellationToken cancellation = default)
+    public static IReadOnlyList<double> Tolerances(Surface surface, IReadOnlyList<bool> vegetation, double tolerance, WorkBuffers? work = null, CancellationToken cancellation = default, bool preserveOpenBoundaries = true)
     {
         if (vegetation.Count != surface.Vertices.Count)
         {
@@ -303,6 +303,11 @@ public static class SurfaceVegetationClassifier
                     result[face[corner]] = 0;
                 }
             }
+        }
+
+        if (!preserveOpenBoundaries)
+        {
+            return (IReadOnlyList<double>)result;
         }
 
         using var scratch = work?.CreateScope();

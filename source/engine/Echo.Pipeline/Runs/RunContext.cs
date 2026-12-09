@@ -356,7 +356,7 @@ public sealed class RunContext : IDisposable
             "fusion-chunk" => "fusion",
             "fusion-grid" => "fusion",
             "texture-layout" => "texture",
-            "mesh-prepared" or "mesh-tile" => "mesh",
+            "mesh-prepared" or "mesh-tile" or "cloud-semantics" => "mesh",
             "texture-tile" => "texture",
             _ => stage
         };
@@ -649,7 +649,7 @@ public sealed class RunContext : IDisposable
                 "fusion-chunk" => "fusion",
                 "fusion-grid" => "fusion",
                 "texture-layout" => "texture",
-                "mesh-prepared" or "mesh-tile" => "mesh",
+                "mesh-prepared" or "mesh-tile" or "cloud-semantics" => "mesh",
                 "texture-tile" => "texture",
                 "depth-image" => "depth",
                 _ => stage

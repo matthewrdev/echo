@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Echo.Storage.Artifacts;
 using Echo.Compute;
+using Echo.DenseCloud;
 using Echo.Infrastructure;
 using Echo.Meshing.Photographs;
 using Echo.Meshing.Repair;
@@ -11,6 +12,7 @@ using Echo.Models;
 using Echo.Pipeline.Exporting;
 using Echo.Pipeline.Artifacts;
 using Echo.Pipeline.Runs;
+using Echo.Pipeline.Semantics;
 using Echo.Pipeline.Tiles;
 using Echo.SceneSemantics;
 using Echo.Simplification;
@@ -32,6 +34,8 @@ public sealed class MeshStage : IPipelineStage
     private readonly ITileMeshProcessing tiles;
     private readonly ICheckpointPayloadCopier payloads;
     private readonly IMeshPhotographRefiner photographs;
+    private readonly ICloudBuilder clouds;
+    private readonly ICloudSemanticGridStore cloudSemantics;
 
     public MeshStage(IFileOperations fileOperations,
         IJsonCodec jsonCodec,
@@ -43,6 +47,8 @@ public sealed class MeshStage : IPipelineStage
         ITileMeshProcessing tiles,
         ICheckpointPayloadCopier payloads,
         IMeshPhotographRefiner photographs,
+        ICloudBuilder clouds,
+        ICloudSemanticGridStore cloudSemantics,
         IComputeService? compute = null)
     {
         this.fileOperations = fileOperations;
@@ -56,6 +62,8 @@ public sealed class MeshStage : IPipelineStage
         this.tiles = tiles;
         this.payloads = payloads;
         this.photographs = photographs;
+        this.clouds = clouds;
+        this.cloudSemantics = cloudSemantics;
     }
 
     public string Name => "mesh";
@@ -89,6 +97,8 @@ public sealed class MeshStage : IPipelineStage
             ["photographSelectionVersion"] = 4,
             ["vegetationVersion"] = 8,
             ["semanticsPath"] = semanticsPath,
+            ["cloudPath"] = project.Settings.OptimiseVegetation ? context.Artifact("cloud") : null,
+            ["cloudSemanticVersion"] = 1,
             ["optimiseVegetation"] = project.Settings.OptimiseVegetation,
             ["vegetationMeshToleranceMultiplier"] = project.Settings.VegetationMeshToleranceMultiplier,
             ["faceLimit"] = project.Settings.FaceLimit,
@@ -154,6 +164,101 @@ public sealed class MeshStage : IPipelineStage
         context.Publish("mesh", meshPath);
     }
 
+    private Surface SimplifyVegetationBeforeBudget(RunContext context, Surface surface, MeshGeometryBuffers buffers,
+        CloudSemanticIndex? cloudLabels, double voxelSize, MeshProgress progress)
+    {
+        var project = context.Run.Snapshot;
+        if (cloudLabels == null)
+        {
+            return surface;
+        }
+
+        context.ReportProgress(Name, "Flattening vegetation before allocating the shared triangle budget…");
+        using var work = context.Work?.CreateScope();
+        var labels = cloudLabels.Label(surface, context.Cancellation, work);
+        var originalFaces = surface.Faces.Count;
+        context.ReportProgress(Name, $"Dense-cloud labels mark {labels.Count(value => value):N0}/{labels.Count:N0} vertices as vegetation before the face-budget cut.");
+        var size = VegetationCanopyScale.Resolve(surface, labels, voxelSize,
+            project.Settings.VegetationMeshToleranceMultiplier, context.Cancellation, project.Settings.FaceLimit);
+        VegetationCanopyResult? canopy = null;
+        surface = buffers.Replace(output =>
+        {
+            canopy = SurfaceVegetationCanopy.Rebuild(surface, labels, size, context.Cancellation, output, progress.Report);
+            return canopy.Surface;
+        });
+        var tolerances = SurfaceVegetationClassifier.Tolerances(surface, canopy!.VegetationVertices, size,
+            work, context.Cancellation, preserveOpenBoundaries: false);
+        surface = buffers.Replace(output => edgeCollapse.Reduce(surface, surface.Faces.Count, context.Cancellation,
+            vertexTolerances: tolerances, work: output, progress: progress.Report));
+        context.ReportProgress(Name, $"Vegetation flattening removed {originalFaces - surface.Faces.Count:N0} triangles before the shared budget was applied.");
+        return surface;
+    }
+
+    /// <summary>
+    /// Builds, or reuses, the dense cloud's semantic grid. Each cloud point takes the label of
+    /// the pixel it was measured from, so the grid is built once per cloud and labelling later
+    /// meshes is a lookup instead of a projection and occlusion pass through every photograph.
+    /// </summary>
+    private CloudSemanticIndex? LoadCloudSemantics(RunContext context, ReconstructionScene scene,
+        IReadOnlyDictionary<string, SemanticMap> semantics, double voxelSize)
+    {
+        var project = context.Run.Snapshot;
+        if (!project.Settings.OptimiseVegetation || semantics.Count == 0)
+        {
+            return null;
+        }
+
+        var cloudPath = context.Artifact("cloud");
+        var semanticsPath = context.Artifact("semantics");
+        var cellSize = voxelSize * 3;
+        var inputs = new Dictionary<string, object?>
+        {
+            ["cloudPath"] = cloudPath,
+            ["semanticsPath"] = semanticsPath,
+            ["alignment"] = context.Artifact("alignment"),
+            ["cellSize"] = cellSize,
+            ["cloudSemanticVersion"] = 1
+        };
+        var artifact = context.Build("cloud-semantics", inputs, directory =>
+        {
+            var report = new DenseCloudReportCodec().Read(context.Store.PathFor(cloudPath + "/cloud.bin"), includePreview: false);
+            var cameras = scene.Cameras.ToDictionary(camera => camera.ImageId);
+            var photos = project.Images.ToDictionary(photo => photo.Id);
+            var sources = report.ImageIds.Select(imageId => CloudSource(photos, cameras, semantics, imageId)).ToArray();
+            var accumulator = new CloudSemanticAccumulator(cellSize, sources);
+            long streamed = 0;
+            clouds.Stream(context.Store.PathFor(cloudPath + "/cloud.ply"), report, (samples, count) =>
+            {
+                accumulator.Add(samples, count, context.Cancellation);
+                streamed += count;
+                context.ReportProgress(Name, $"Labelling dense-cloud points from their source photographs · {streamed:N0}/{report.RetainedSamples:N0}",
+                    (int)streamed, report.RetainedSamples, unit: "points");
+            }, context.Cancellation);
+            var grid = accumulator.Build();
+            cloudSemantics.Write(Path.Combine(directory, "grid.bin"), grid, context.Cancellation);
+            context.ReportProgress(Name, $"Labelled {accumulator.LabelledPoints:N0} of {streamed:N0} dense-cloud points into {grid.Keys.Length:N0} semantic cells.");
+        }, sources: [cloudPath, semanticsPath]);
+        var index = new CloudSemanticIndex(cloudSemantics.Read(context.Store.PathFor(artifact + "/grid.bin"), context.Cancellation));
+        context.ReportProgress(Name, $"Loaded {index.CellCount:N0} dense-cloud semantic cells for vegetation labelling.");
+        return index;
+    }
+
+    private CloudSemanticSource? CloudSource(IReadOnlyDictionary<string, Photo> photos, IReadOnlyDictionary<string, CameraPose> cameras,
+        IReadOnlyDictionary<string, SemanticMap> semantics, string imageId)
+    {
+        CameraPose? camera = null;
+        SemanticMap? map = null;
+        Photo? photo = null;
+        var available = cameras.TryGetValue(imageId, out camera) && semantics.TryGetValue(imageId, out map)
+            && photos.TryGetValue(imageId, out photo);
+        if (!available)
+        {
+            return null;
+        }
+
+        return new CloudSemanticSource(new Echo.Geometry.CameraProjector(photo!, camera!), photo!.Width, photo.Height, map!);
+    }
+
     private void Prepare(RunContext context, string dir, MeshProgress progress)
     {
         using var preparedWork = context.Work?.CreateScope();
@@ -179,6 +284,8 @@ public sealed class MeshStage : IPipelineStage
             message => context.ReportProgress(Name, message), progress.Report, project.Settings.ComputeBackend));
         extracted = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(extracted, depthContext.Crop, cancellation, work));
         var extractedFaces = extracted.Faces.Count;
+        var cloudLabels = LoadCloudSemantics(context, scene, semantics, volume.VoxelSize);
+        extracted = SimplifyVegetationBeforeBudget(context, extracted, geometryBuffers, cloudLabels, volume.VoxelSize, progress);
         var detailTolerance = volume.VoxelSize * .15;
         progress.Begin(MeshPhase.SimplifyGeometry);
         var reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(extracted, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
@@ -187,6 +294,7 @@ public sealed class MeshStage : IPipelineStage
         reduced = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(reduced, depthContext.Crop, cancellation, work));
         if (reduced.Faces.Count > faceLimit)
         {
+            reduced = SimplifyVegetationBeforeBudget(context, reduced, geometryBuffers, cloudLabels, volume.VoxelSize, progress);
             reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
         }
 
@@ -220,6 +328,7 @@ public sealed class MeshStage : IPipelineStage
             reconstructed = completionBuffers.Replace(work => SurfaceExclusionFilter.Filter(reconstructed, depthContext.Crop, cancellation, work));
             progress.Report(new OperationProgress("Restore observed detail", "Restoring observed detail on the completed surface…"));
             reconstructed = completionBuffers.Replace(work => detailRefitter.Refit(reconstructed, observed, volume.VoxelSize * 6.5, cancellation, work));
+            reconstructed = SimplifyVegetationBeforeBudget(context, reconstructed, completionBuffers, cloudLabels, volume.VoxelSize, progress);
             context.ReportProgress(Name, "Adapting the completed surface to its geometric detail…");
             reconstructed = completionBuffers.Replace(work => edgeCollapse.Reduce(reconstructed, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
             reconstructed = completionBuffers.Replace(work =>
@@ -264,16 +373,6 @@ public sealed class MeshStage : IPipelineStage
         }
 
         context.ReportProgress(Name, $"Closed {finalRepair.RepairedHoles:N0} enclosed holes with {finalRepair.AddedFaces:N0} triangles.");
-        if (reduced.Faces.Count > faceLimit)
-        {
-            reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
-        }
-
-        if (tiled)
-        {
-            RequireWorkingMeshBudget(reduced, faceLimit);
-        }
-
         var vegetationRemovedFaces = 0;
         VegetationCanopyResult? canopy = null;
         var canopyCellSize = volume.VoxelSize * project.Settings.VegetationMeshToleranceMultiplier;
@@ -297,7 +396,7 @@ public sealed class MeshStage : IPipelineStage
             context.ReportProgress(Name, $"Closed {vegetationHoleRepair.RepairedHoles:N0} vegetation holes with {vegetationHoleRepair.AddedFaces:N0} inferred triangles.");
             var before = reduced.Faces.Count;
             canopyCellSize = VegetationCanopyScale.Resolve(reduced, labels, volume.VoxelSize,
-                project.Settings.VegetationMeshToleranceMultiplier, cancellation);
+                project.Settings.VegetationMeshToleranceMultiplier, cancellation, faceLimit);
             context.ReportProgress(Name, $"Approximating vegetation canopy on a {canopyCellSize:F3}-unit grid…");
             reduced = geometryBuffers.Replace(work =>
             {
@@ -305,11 +404,21 @@ public sealed class MeshStage : IPipelineStage
                 return canopy.Surface;
             });
             labels = canopy!.VegetationVertices;
-            var tolerances = SurfaceVegetationClassifier.Tolerances(reduced, labels, canopyCellSize, vegetationWork, cancellation);
+            var tolerances = SurfaceVegetationClassifier.Tolerances(reduced, labels, canopyCellSize, vegetationWork, cancellation, preserveOpenBoundaries: false);
             progress.Report(new OperationProgress("Vegetation simplification", "Simplifying vegetation…"));
             reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, reduced.Faces.Count, cancellation, vertexTolerances: tolerances, work: work, progress: progress.Report));
             vegetationRemovedFaces = before - reduced.Faces.Count;
             context.ReportProgress(Name, $"Removed {vegetationRemovedFaces:N0} vegetation triangles; rock and material boundaries remain fixed.");
+        }
+
+        if (reduced.Faces.Count > faceLimit)
+        {
+            reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
+        }
+
+        if (tiled)
+        {
+            RequireWorkingMeshBudget(reduced, faceLimit);
         }
 
         var facesBeforeExclusions = reduced.Faces.Count;

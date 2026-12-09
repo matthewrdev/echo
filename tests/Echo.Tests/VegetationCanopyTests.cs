@@ -22,6 +22,16 @@ public sealed class VegetationCanopyTests
             Check(VegetationCanopyScale.Resolve(mesh, [true, true, true], 3, 2.5, default) == 7.5,
                 "The scan resolution is the lower bound");
         });
+        tests.Run("Canopy spacing grows when vegetation would dominate the shared triangle budget", () =>
+        {
+            var source = Layers();
+            var labels = Enumerable.Repeat(true, source.Vertices.Count).ToArray();
+            var baseline = VegetationCanopyScale.Resolve(source, labels, .01, 1, default);
+            var budgeted = VegetationCanopyScale.Resolve(source, labels, .01, 1, default, 100);
+            Check(budgeted > baseline * 2, "Dense foliage needs a coarser approximation under a small face budget");
+            Check(VegetationCanopyScale.Resolve(source, labels, .01, 1, default, 100000) == baseline,
+                "A generous budget does not increase the normal canopy tolerance");
+        });
         tests.Run("Canopy consolidation merges disconnected foliage layers and reduces their surface area", () =>
         {
             var source = Layers();

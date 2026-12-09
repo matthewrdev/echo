@@ -6,7 +6,7 @@ namespace Echo.Meshing.Repair;
 public static class VegetationCanopyScale
 {
     public static double Resolve(Surface surface, IReadOnlyList<bool> vegetation, double voxelSize,
-        double multiplier, CancellationToken cancellation)
+        double multiplier, CancellationToken cancellation, int faceBudget = 0)
     {
         if (vegetation.Count != surface.Vertices.Count)
         {
@@ -28,6 +28,7 @@ public static class VegetationCanopyScale
         // the canopy control still coarsens an already simplified scan.
         var reader = new SurfaceGeometryReader(surface);
         var samples = new List<double>();
+        double sampledArea = 0;
         var stride = (int)Math.Max(1, ((long)surface.Faces.Count + 4095) / 4096);
         for (var index = 0; index < surface.Faces.Count; index += stride)
         {
@@ -44,11 +45,22 @@ public static class VegetationCanopyScale
             if (double.IsFinite(spacing) && spacing > 0)
             {
                 samples.Add(spacing);
+                sampledArea += spacing * spacing * .5;
             }
         }
 
         samples.Sort();
         var spacingMedian = samples.Count == 0 ? voxelSize : samples[samples.Count / 2];
-        return Math.Max(voxelSize, spacingMedian) * multiplier;
+        var size = Math.Max(voxelSize, spacingMedian) * multiplier;
+        if (faceBudget > 0 && samples.Count > 0)
+        {
+            // Aim for at most a tenth of the shared triangle budget in foliage.
+            // Boundary and topology protection may prevent reaching this target.
+            var vegetationTarget = Math.Max(1, faceBudget / 10.0);
+            var budgetSpacing = Math.Sqrt(2 * sampledArea * stride / vegetationTarget);
+            size = Math.Max(size, budgetSpacing);
+        }
+
+        return size;
     }
 }
