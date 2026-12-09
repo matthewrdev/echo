@@ -51,7 +51,7 @@ public sealed class SemanticQualityTests
                 {
                     var probability = Math.Exp(logits[label * pixels + pixel] - maximum);
                     total += probability;
-                    if (label is 4 or 9 or 17 or 66 or 72)
+                    if (label is 4 or 9 or 17 or 29 or 66 or 72)
                     {
                         vegetation += probability;
                     }
@@ -80,6 +80,66 @@ public sealed class SemanticQualityTests
             Check(map.Sky.SequenceEqual(new byte[] { 0, 0, 255, 0 }), "Sky probabilities are retained separately");
             Check(SemanticProbabilities.ConservativeSample(map, map.Vegetation, .5, .5) == 0, "Mixed boundary stays full detail");
             Check(SemanticProbabilities.ConservativeSample(map, map.Vegetation, -1, .5) == 0, "Outside evidence is unknown");
+        });
+        tests.Run("Semantic tiles keep the photograph aspect ratio and cover every edge", () =>
+        {
+            var size = SemanticTileLayout.Resolve(6000, 4000);
+            Check(size.Width == 1280 && size.Height == 852, "A 3:2 photograph keeps its aspect ratio");
+            var columns = SemanticTileLayout.Origins(size.Width);
+            var rows = SemanticTileLayout.Origins(size.Height);
+            Check(columns.SequenceEqual(new[] { 0, 448, 768 }), "Columns overlap and end at the right edge");
+            Check(rows.SequenceEqual(new[] { 0, 340 }), "Rows overlap and end at the bottom edge");
+            var panorama = SemanticTileLayout.Resolve(8000, 1000);
+            Check(panorama.Height == 512 && panorama.Width % SemanticTileConstants.Alignment == 0, "Narrow photographs still fit a whole tile");
+            Check(SemanticTileLayout.Origins(512).SequenceEqual(new[] { 0 }), "A single tile covers a tile-sized edge");
+        });
+        tests.Run("Overlapping semantic tiles blend without seams or gaps", () =>
+        {
+            var accumulator = new SemanticTileAccumulator(48, 32);
+            SemanticMap Tile(byte vegetation) => new()
+            {
+                ImageId = "image",
+                Width = 32,
+                Height = 32,
+                Vegetation = Enumerable.Repeat(vegetation, 1024).ToArray(),
+                Rock = Enumerable.Repeat((byte)(255 - vegetation), 1024).ToArray(),
+                Sky = new byte[1024]
+            };
+            accumulator.Add(Tile(255), 0, 0);
+            accumulator.Add(Tile(0), 16, 0);
+            var planes = accumulator.Build();
+            Check(planes.Vegetation[0] == 1 && planes.Vegetation[47] == 0, "Image edges keep each tile's evidence");
+            var middle = planes.Vegetation.Skip(16).Take(16).ToArray();
+            Check(middle.Zip(middle.Skip(1)).All(pair => pair.First >= pair.Second), "The overlap fades smoothly between tiles");
+            Check(planes.Vegetation.Zip(planes.Rock).All(pair => Math.Abs(pair.First + pair.Second - 1) < 1e-5), "Blending keeps probabilities normalised");
+        });
+        tests.Run("Photographed green raises vegetation on slopes the scene model calls rock", () =>
+        {
+            var pixels = new SkiaSharp.SKColor[16];
+            for (var index = 0; index < pixels.Length; index++)
+            {
+                pixels[index] = index % 4 < 2 ? new SkiaSharp.SKColor(70, 120, 50) : new SkiaSharp.SKColor(200, 140, 90);
+            }
+
+            var green = VegetationColourIndex.GreenFraction(pixels, 4, 4, 2);
+            Check(green.SequenceEqual(new float[] { 1, 0, 1, 0 }), "Foliage is green while orange sandstone is not");
+            Check(!VegetationColourIndex.IsGreen(new SkiaSharp.SKColor(120, 120, 125)), "Grey rock is not foliage");
+            Check(!VegetationColourIndex.IsGreen(new SkiaSharp.SKColor(5, 15, 5)), "Near-black shadow is not foliage");
+            var planes = new SemanticProbabilityPlanes(4, 1);
+            planes.Rock[0] = .9f;
+            planes.Rock[1] = .9f;
+            planes.Sky[2] = 1;
+            planes.Vegetation[3] = .8f;
+            VegetationColourIndex.Fuse(planes, new float[] { 1, 0, 1, 0 });
+            Check(planes.Vegetation[0] == 1 && planes.Rock[0] == 0, "A green \"mountain\" becomes vegetation");
+            Check(planes.Vegetation[1] == 0 && Math.Abs(planes.Rock[1] - .9f) < 1e-6, "Bare rock keeps its rock evidence");
+            Check(planes.Vegetation[2] == 0 && planes.Sky[2] == 1, "Green never overrides sky");
+            Check(Math.Abs(planes.Vegetation[3] - .8f) < 1e-6, "Model vegetation is never lowered by colour");
+            var tilePlanes = new SemanticProbabilityPlanes(2, 1);
+            tilePlanes.Vegetation[1] = .9f;
+            tilePlanes.MergeContextRock(new SemanticMap { Width = 2, Height = 2, Rock = [230, 230, 230, 230], Vegetation = new byte[4], Sky = new byte[4] });
+            Check(tilePlanes.Rock[0] > .85f, "Whole-photo context restores cliff rock that a close-up tile left uncertain");
+            Check(tilePlanes.Rock[1] <= .1f + 1e-6, "Context rock never outweighs fine vegetation evidence");
         });
         tests.Run("Vegetation reduction removes polygons while rock and transition vertices remain fixed", () =>
         {

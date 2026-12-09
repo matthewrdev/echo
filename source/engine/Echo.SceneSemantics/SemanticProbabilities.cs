@@ -40,7 +40,9 @@ public static class SemanticProbabilities
             for (var label = 0; label < 150; label++)
             {
                 var values = logits.Slice(label * count + first, length);
-                var isVegetation = label is 4 or 9 or 17 or 66 or 72;
+                // Tree, grass, plant, field, flower and palm. "Mountain" stays rock for cliff
+                // recovery; photographed green later removes it from vegetated slopes.
+                var isVegetation = label is 4 or 9 or 17 or 29 or 66 or 72;
                 var isRock = label is 16 or 34;
                 for (var pixel = 0; pixel < length; pixel++)
                 {

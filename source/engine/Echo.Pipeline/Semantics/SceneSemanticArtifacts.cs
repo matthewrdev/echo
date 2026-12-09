@@ -63,7 +63,7 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
                     detected = session.Segment(context.Store.PathFor(photo.Source), photo.Id, context.Cancellation);
                     files.AtomicData(Path.Combine(directory, "semantics.json"), detected, context.Cancellation);
                     reused = false;
-                }, algorithmVersion: "echo-semantic-upernet2-sky");
+                }, algorithmVersion: "echo-semantic-upernet3-tiled-green");
                 return new SemanticArtifactCheckpoint
                 {
                     Unit = unit,

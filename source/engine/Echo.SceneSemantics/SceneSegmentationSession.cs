@@ -36,26 +36,76 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
         session = new InferenceSession(modelPath, options);
     }
 
-    /// <summary>Runs segmentation inference for an image and decodes sky, rock and vegetation probabilities.</summary>
+    /// <summary>
+    /// Runs segmentation over overlapping tiles of an aspect-preserving resize, adds rock from one
+    /// whole-photograph pass for context, then raises vegetation where the photograph is green.
+    /// </summary>
     public SemanticMap Segment(string imagePath, string imageId, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         trace?.Operation(new OperationProgress("Prepare semantic image", "Decoding and normalizing photograph"), PerformanceBackend.Cpu);
         using var bitmap = images.Decode(imagePath);
-        using var resized = bitmap.Resize(new SKImageInfo(512, 512), new SKSamplingOptions(SKFilterMode.Linear));
+        var size = SemanticTileLayout.Resolve(bitmap.Width, bitmap.Height);
+        using var resized = bitmap.Resize(new SKImageInfo(size.Width, size.Height), new SKSamplingOptions(SKFilterMode.Linear));
         if (resized == null)
         {
             throw new EchoException("Unable to resize the semantic input image.", 5);
         }
 
-        var input = new DenseTensor<float>(new[] { 1, 3, 512, 512 });
         var pixels = resized.Pixels;
-        for (var index = 0; index < pixels.Length; index++)
+        SemanticTileAccumulator? accumulator = null;
+        var cellSize = 0;
+        var input = new DenseTensor<float>(new[] { 1, 3, SemanticTileConstants.TileSize, SemanticTileConstants.TileSize });
+        foreach (var top in SemanticTileLayout.Origins(size.Height))
         {
-            var colour = pixels[index];
-            input.Buffer.Span[index] = (colour.Red / 255f - .485f) / .229f;
-            input.Buffer.Span[pixels.Length + index] = (colour.Green / 255f - .456f) / .224f;
-            input.Buffer.Span[2 * pixels.Length + index] = (colour.Blue / 255f - .406f) / .225f;
+            foreach (var left in SemanticTileLayout.Origins(size.Width))
+            {
+                var tile = SegmentTile(pixels, size.Width, left, top, input, imageId, cancellation);
+                if (accumulator == null)
+                {
+                    cellSize = ResolveCellSize(tile);
+                    accumulator = new SemanticTileAccumulator(size.Width / cellSize, size.Height / cellSize);
+                }
+
+                accumulator.Add(tile, left / cellSize, top / cellSize);
+            }
+        }
+
+        var planes = accumulator!.Build();
+        using (var whole = resized.Resize(new SKImageInfo(SemanticTileConstants.TileSize, SemanticTileConstants.TileSize), new SKSamplingOptions(SKFilterMode.Linear)))
+        {
+            if (whole == null)
+            {
+                throw new EchoException("Unable to resize the semantic context image.", 5);
+            }
+
+            planes.MergeContextRock(SegmentTile(whole.Pixels, SemanticTileConstants.TileSize, 0, 0, input, imageId, cancellation));
+        }
+
+        trace?.Operation(new OperationProgress("Measure green foliage", "Combining photographed foliage colour with scene classes"), PerformanceBackend.Cpu);
+        var green = VegetationColourIndex.GreenFraction(pixels, size.Width, size.Height, cellSize);
+        VegetationColourIndex.Fuse(planes, green);
+        return planes.ToMap(imageId);
+    }
+
+    private SemanticMap SegmentTile(SKColor[] pixels, int imageWidth, int left, int top, DenseTensor<float> input,
+        string imageId, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        const int tileSize = SemanticTileConstants.TileSize;
+        const int plane = tileSize * tileSize;
+        var buffer = input.Buffer.Span;
+        for (var y = 0; y < tileSize; y++)
+        {
+            var source = (top + y) * imageWidth + left;
+            for (var x = 0; x < tileSize; x++)
+            {
+                var colour = pixels[source + x];
+                var index = y * tileSize + x;
+                buffer[index] = (colour.Red / 255f - .485f) / .229f;
+                buffer[plane + index] = (colour.Green / 255f - .456f) / .224f;
+                buffer[2 * plane + index] = (colour.Blue / 255f - .406f) / .225f;
+            }
         }
 
         using var runOptions = new RunOptions();
@@ -73,6 +123,20 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
         trace?.Operation(new OperationProgress("Decode semantic probabilities", "Combining semantic classes"), PerformanceBackend.Cpu);
         var values = logits is DenseTensor<float> dense ? dense.Buffer.Span : logits.ToArray();
         return SemanticProbabilities.Decode(imageId, dimensions[3], dimensions[2], values);
+    }
+
+    private int ResolveCellSize(SemanticMap tile)
+    {
+        var square = tile.Width == tile.Height && tile.Width > 0;
+        var cellSize = square ? SemanticTileConstants.TileSize / tile.Width : 0;
+        var aligned = cellSize > 0 && SemanticTileConstants.TileSize % tile.Width == 0
+            && SemanticTileConstants.Alignment % cellSize == 0;
+        if (!aligned)
+        {
+            throw new EchoException($"The scene model produced an unsupported {tile.Width}x{tile.Height} output for {SemanticTileConstants.TileSize}px tiles.", 5);
+        }
+
+        return cellSize;
     }
 
     private IDisposableReadOnlyCollection<DisposableNamedOnnxValue> Run(DenseTensor<float> input, RunOptions options, CancellationToken cancellation)
