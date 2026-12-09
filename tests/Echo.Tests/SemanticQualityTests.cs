@@ -162,6 +162,23 @@ public sealed class SemanticQualityTests
             Check(plant.Bounds.Width * plant.Bounds.Height == 25, "Half linear resolution uses one quarter of the area");
             Check(plant.Coordinate(1, 0).X == 5 && mixed.Bounds.Width == 10, "UV coordinates and bounds scale together; mixed chart unchanged");
         });
+        tests.Run("Vegetation atlas budget caps dominant foliage without shrinking rock charts", () =>
+        {
+            var plant = Patch(0);
+            plant.Bounds = new SkiaSharp.SKRect(0, 0, 1000, 1000);
+            var rock = Patch(1);
+            var scale = TextureVegetationBudget.ResolveScale([plant, rock], [true, false], .25);
+            TextureVegetationBudget.Apply([plant, rock], [true, false], scale);
+            var plantArea = (double)plant.Bounds.Width * plant.Bounds.Height;
+            var rockArea = (double)rock.Bounds.Width * rock.Bounds.Height;
+            Check(Math.Abs(plantArea / (plantArea + rockArea) - .1) < 1e-6,
+                "Dominant vegetation receives ten percent of chart content area");
+            Check(rock.Bounds.Width == 10, "Rock chart resolution is unchanged");
+            Check(TextureVegetationBudget.ResolveScale([plant], [true], .25) == .25,
+                "Vegetation-only scenes retain a useful representation");
+            Check(TextureVegetationBudget.ResolveScale([plant, rock], [true, false], 1) == 1,
+                "Explicit full quality remains full quality");
+        });
         tests.Run("UV chart growth separates vegetation budgets without merging uncertain rock faces", () =>
         {
             var mesh = Grid();

@@ -75,6 +75,7 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
         var patches = baselineLayout.Patches;
         var baseline = baselineLayout.TexelsPerWorldUnit;
         var best = baselineLayout;
+        var bestReducedFaces = 0;
 
         // Cutting many tiny vegetation islands can spend more on gutters than
         // it saves in texels. Measure both layouts against the unchanged layout;
@@ -93,7 +94,8 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
                 TextureCompletionBudget.Apply(candidate, inferred, cancellation);
             }
 
-            var count = TextureVegetationBudget.Apply(candidate, vegetationFaces, project.Settings.VegetationTextureScale);
+            var vegetationScale = TextureVegetationBudget.ResolveScale(candidate, vegetationFaces, project.Settings.VegetationTextureScale);
+            var count = TextureVegetationBudget.Apply(candidate, vegetationFaces, vegetationScale);
             if (count == 0)
             {
                 continue;
@@ -106,16 +108,27 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
                 packing?.Measure(candidate.Count);
             }
 
-            if (scale.HasValue && scale.Value >= best.TexelsPerWorldUnit)
+            var reducedFaces = candidate.Where(patch => patch.Faces.All(face => vegetationFaces[face]))
+                .Sum(patch => patch.Faces.Count);
+            var improvesCoverage = reducedFaces > bestReducedFaces;
+            var improvesDensity = reducedFaces == bestReducedFaces && scale >= best.TexelsPerWorldUnit;
+            var preservesRock = scale.HasValue && scale.Value >= baseline;
+            if (preservesRock && (improvesCoverage || improvesDensity))
             {
+                bestReducedFaces = reducedFaces;
                 best = new TextureLayout
                 {
                     Patches = candidate,
-                    TexelsPerWorldUnit = scale.Value,
+                    TexelsPerWorldUnit = scale!.Value,
                     BaselineTexelsPerWorldUnit = baseline,
                     VegetationChartCount = count
                 };
             }
+        }
+
+        if (best.VegetationChartCount == 0)
+        {
+            progress?.Invoke("Vegetation texture reduction could not be applied without reducing rock detail; mixed charts or padding prevented the requested budget.");
         }
 
         progress?.Invoke($"Vegetation budget: {best.VegetationChartCount:N0} reduced charts; rock texel density {100 * (best.TexelsPerWorldUnit / baseline - 1):F2}% above the unchanged layout.");
