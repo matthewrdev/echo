@@ -90,7 +90,7 @@ public static class SurfaceVegetationClassifier
                             if (projectedVotes[slot + 3] != 0)
                             {
                                 raySlots![count] = slot;
-                                rays![count++] = new SurfaceRay(views[view].Centre, point);
+                                rays![count++] = new SurfaceRay(views[view].Centre, OcclusionEnd(views[view].Centre, point, canopyDepthTolerance));
                             }
                         }
                     }
@@ -137,7 +137,7 @@ public static class SurfaceVegetationClassifier
                             continue;
                         }
 
-                        if (occlusion == null && visibility.HasOccluder(view.Centre, point))
+                        if (occlusion == null && visibility.HasOccluder(view.Centre, OcclusionEnd(view.Centre, point, canopyDepthTolerance)))
                         {
                             continue;
                         }
@@ -185,7 +185,7 @@ public static class SurfaceVegetationClassifier
                     var missingDepth = surface.Faces.Count > 0 && !double.IsFinite(difference);
                     var canopyBackground = canopyDepthTolerance > 0 && difference >= 0 && difference <= canopyDepthTolerance;
                     var supportedDepth = measured || missingDepth || canopyBackground;
-                    if (!supportedDepth || visibility.HasOccluder(view.Centre, point))
+                    if (!supportedDepth || visibility.HasOccluder(view.Centre, OcclusionEnd(view.Centre, point, canopyDepthTolerance)))
                     {
                         continue;
                     }
@@ -201,19 +201,25 @@ public static class SurfaceVegetationClassifier
                 double total = 0;
                 double plant = 0;
                 double stone = 0;
-                var confirmed = 0;
+                var agreeing = 0;
                 foreach (var vote in votes[..count])
                 {
                     total += vote.Weight;
                     plant += vote.Weight * vote.Vegetation;
                     stone += vote.Weight * vote.Rock;
-                    if (vote.Vegetation >= .75)
+                    if (vote.Vegetation >= .5)
                     {
-                        confirmed++;
+                        agreeing++;
                     }
                 }
 
-                var supportedVegetation = confirmed >= 2 && plant >= total * .65 && stone < total * .2;
+                // Weighted agreement from at least two visible photographs. Photo labels are
+                // now fine enough that one view's boundary pixel no longer needs to be
+                // overruled by a near-unanimous threshold; rock still vetoes.
+                var independentSupport = agreeing >= 2;
+                var mostlyVegetation = plant >= total * .6;
+                var littleRock = stone <= total * .25;
+                var supportedVegetation = independentSupport && mostlyVegetation && littleRock;
                 labels[index - start] = supportedVegetation;
             });
                 RecordListOperations.Write(result, start, labels.AsSpan(0, batchCount));
@@ -229,6 +235,23 @@ public static class SurfaceVegetationClassifier
         }
 
         return (IReadOnlyList<bool>)result;
+    }
+
+    /// <summary>
+    /// Ends an occlusion ray short of the classified point by the canopy tolerance. A vertex
+    /// inside a bush is hidden by the bush's own leaves, and the photograph shows those leaves:
+    /// geometry that close to the point belongs to the same canopy, not to a separate occluder.
+    /// </summary>
+    private static V3 OcclusionEnd(V3 camera, V3 point, double canopyDepthTolerance)
+    {
+        var toCamera = camera - point;
+        var length = toCamera.Length;
+        if (canopyDepthTolerance <= 0 || length <= canopyDepthTolerance * 2)
+        {
+            return point;
+        }
+
+        return point + toCamera.Unit * canopyDepthTolerance;
     }
 
     public static bool[] FaceLabels(Surface surface, IReadOnlyList<bool> vertices, CancellationToken cancellation)

@@ -87,7 +87,7 @@ public sealed class MeshStage : IPipelineStage
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Mesh),
             ["photographSelectionVersion"] = 4,
-            ["vegetationVersion"] = 6,
+            ["vegetationVersion"] = 8,
             ["semanticsPath"] = semanticsPath,
             ["optimiseVegetation"] = project.Settings.OptimiseVegetation,
             ["vegetationMeshToleranceMultiplier"] = project.Settings.VegetationMeshToleranceMultiplier,

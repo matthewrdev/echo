@@ -256,6 +256,13 @@ public sealed class SemanticQualityTests
             surface.Faces.Add([3, 4, 5]);
             Check(SurfaceVegetationClassifier.Classify(surface, project, scene, maps, semantics, default).Take(3).All(value => !value),
                 "Occluded vegetation labels cannot simplify the hidden surface");
+            Check(SurfaceVegetationClassifier.Classify(surface, project, scene, maps, semantics, default, canopyDepthTolerance: 1).Take(3).All(value => !value),
+                "A distant occluder still hides the surface from canopy classification");
+            surface.Vertices = [.. surface.Vertices.Take(3), [-5, -5, 9.6], [5, -5, 9.6], [0, 5, 9.6]];
+            Check(SurfaceVegetationClassifier.Classify(surface, project, scene, maps, semantics, default).Take(3).All(value => !value),
+                "Without canopy tolerance, nearby leaves still occlude");
+            Check(SurfaceVegetationClassifier.Classify(surface, project, scene, maps, semantics, default, canopyDepthTolerance: 1).Take(3).All(value => value),
+                "Points inside a canopy take the label of the leaves in front of them");
         });
         tests.Run("Cliff recovery uses fine stereo detail, preserves existing samples and refuses unsupported gaps", VerifyRecovery);
         tests.Run("Texture vegetation follows its baked photograph while geometry boundaries stay protected", () =>
