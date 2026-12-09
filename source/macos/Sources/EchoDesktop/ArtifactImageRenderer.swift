@@ -49,6 +49,47 @@ final class ArtifactImageRenderer {
         return NSImage(cgImage: image, size: NSSize(width: map.width, height: map.height))
     }
 
+    /// Colours semantic labels at the depth map's resolution so the semantic and depth modes
+    /// share one canvas: vegetation green, rock brown, sky blue, mixed amber, unknown grey.
+    func semantics(_ map: SemanticProbabilityMap, width: Int, height: Int) throws -> NSImage {
+        let dimensions = width.multipliedReportingOverflow(by: height)
+        guard map.isValid, width > 0, height > 0, !dimensions.overflow, dimensions.partialValue <= Int.max / 4
+        else {
+            throw CLIError(message: "Semantic image dimensions do not match its samples.")
+        }
+        var bytes = [UInt8](repeating: 0, count: dimensions.partialValue * 4)
+        for y in 0..<height {
+            if y % 256 == 0 { try Task.checkCancellation() }
+            let v = (Double(y) + 0.5) / Double(height)
+            for x in 0..<width {
+                guard let sample = map.sample(u: (Double(x) + 0.5) / Double(width), v: v) else { continue }
+                let colour: (UInt8, UInt8, UInt8)
+                switch sample.label {
+                case .vegetation: colour = (40, 200, 60)
+                case .rock: colour = (170, 120, 80)
+                case .sky: colour = (80, 150, 230)
+                case .mixed: colour = (230, 180, 40)
+                case .unknown: colour = (110, 110, 110)
+                }
+                let index = (y * width + x) * 4
+                bytes[index] = colour.0
+                bytes[index + 1] = colour.1
+                bytes[index + 2] = colour.2
+                bytes[index + 3] = 255
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+            let image = CGImage(
+                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else {
+            throw CLIError(message: "Could not render semantic image.")
+        }
+        return NSImage(cgImage: image, size: NSSize(width: width, height: height))
+    }
+
     private func load(_ url: URL) throws -> CGImage {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
             let image = CGImageSourceCreateImageAtIndex(source, 0, nil)

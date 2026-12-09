@@ -46,7 +46,7 @@ final class ArtifactViewModel: ObservableObject {
     var modes: [String] {
         switch stage {
         case .alignment, .cloud: return []
-        case .depth: return ["Depth", "Confidence"]
+        case .depth: return ["Depth", "Confidence", "Semantics"]
         case .fusion: return FusionViewMode.allCases.map(\.rawValue)
         case .texture:
             let standard = ["Textured model", "Atlas"]

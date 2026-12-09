@@ -38,7 +38,7 @@ final class ArtifactJSONReader {
         } else if T.self == FeatureSet.self || T.self == ImagePair.self || T.self == ImagePairSummary.self {
             value = try MatchingArtifactReader().read(file, metadata: data)
         } else if T.self == Surface.self || T.self == FusedVolume.self || T.self == DepthMap.self
-            || T.self == SkyProbabilityMap.self
+            || T.self == SkyProbabilityMap.self || T.self == SemanticProbabilityMap.self
             || T.self == ReconstructionScene.self || T.self == ReconstructionMetadata.self
         {
             value = try BulkArtifactReader().read(file, metadata: data)

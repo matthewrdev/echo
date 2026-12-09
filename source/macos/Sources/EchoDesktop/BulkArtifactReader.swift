@@ -43,9 +43,22 @@ struct BulkArtifactReader {
                 header.width <= Int.max / header.height,
                 header.width * header.height == sky.count
             else { throw CLIError(message: "Invalid binary sky-mask dimensions") }
-            result = SkyProbabilityMap(
-                imageId: header.imageId, width: header.width, height: header.height,
-                sky: (0..<sky.count).map { sky.byte($0, 0) })
+            if T.self == SemanticProbabilityMap.self {
+                let vegetation = try buffer("vegetation", 1)
+                let rock = try buffer("rock", 1)
+                guard vegetation.count == sky.count, rock.count == sky.count else {
+                    throw CLIError(message: "Invalid binary semantic dimensions")
+                }
+                result = SemanticProbabilityMap(
+                    imageId: header.imageId, width: header.width, height: header.height,
+                    vegetation: (0..<vegetation.count).map { vegetation.byte($0, 0) },
+                    rock: (0..<rock.count).map { rock.byte($0, 0) },
+                    sky: (0..<sky.count).map { sky.byte($0, 0) })
+            } else {
+                result = SkyProbabilityMap(
+                    imageId: header.imageId, width: header.width, height: header.height,
+                    sky: (0..<sky.count).map { sky.byte($0, 0) })
+            }
         case "surface":
             let vertices = try buffer("vertices", 24)
             let faces = try buffer("faces", 12)

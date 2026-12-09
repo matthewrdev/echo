@@ -45,7 +45,17 @@ actor SavedDepthArtifactReader {
         // The maps and source photograph are shared by the two presentations.
         cache.insert(artifact, at: 0)
         if cache.count > 3 { cache.removeLast() }
-        let depth = mode == "Confidence" ? artifact.confidence : artifact.depth
+        let depth: DepthImagePresentation
+        switch mode {
+        case "Confidence": depth = artifact.confidence
+        case "Semantics":
+            guard let semantics = artifact.semantics else {
+                throw CLIError(
+                    message: "No saved semantic labels for this photograph. Run the depth stage to classify it.")
+            }
+            depth = semantics
+        default: depth = artifact.depth
+        }
         let coverage = depth.quality.surfaceCoverage ?? depth.quality.coverage
         let coverageLabel = depth.quality.hasSkyMask ? "surface coverage" : "whole-image coverage"
         return ArtifactPresentation(
@@ -62,14 +72,20 @@ actor SavedDepthArtifactReader {
         let image = NSImage(contentsOf: photograph)
         let metadata: ReconstructionMetadata? = try readOptional(alignment)
         let sky: SkyProbabilityMap? = try readOptional(skyFile)
+        let labels: SemanticProbabilityMap? = try readOptional(skyFile)
         let quality = DepthQualitySummary(map: map, sky: sky)
         let depth = try DepthImagePresentation(
             identity: file.path, overlay: images.depth(map, confidence: false), photograph: image,
-            map: map, isMetric: metadata?.isMetric ?? false, quality: quality)
+            map: map, isMetric: metadata?.isMetric ?? false, quality: quality, semantics: labels)
         let confidence = try DepthImagePresentation(
             identity: file.path, overlay: images.depth(map, confidence: true), photograph: image,
-            map: map, isMetric: depth.isMetric, quality: depth.quality)
-        return CachedDepthArtifact(files: files, depth: depth, confidence: confidence)
+            map: map, isMetric: depth.isMetric, quality: depth.quality, semantics: labels)
+        let semantics = try labels.map {
+            try DepthImagePresentation(
+                identity: file.path + "#semantics", overlay: images.semantics($0, width: map.width, height: map.height),
+                photograph: image, map: map, isMetric: depth.isMetric, quality: depth.quality, semantics: $0)
+        }
+        return CachedDepthArtifact(files: files, depth: depth, confidence: confidence, semantics: semantics)
     }
 
     private func readOptional<T: Decodable>(_ file: URL?) throws -> T? {
