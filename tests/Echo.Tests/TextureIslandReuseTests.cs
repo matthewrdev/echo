@@ -33,6 +33,47 @@ public sealed class TextureIslandReuseTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Photograph cache retains leased pixels and evicts within its byte budget", () =>
+        {
+            var root = Directory.CreateTempSubdirectory("echo-photo-cache-").FullName;
+            try
+            {
+                using var image = new SKBitmap(16, 16);
+                image.Erase(SKColors.Green);
+                var first = Path.Combine(root, "first.png");
+                var second = Path.Combine(root, "second.png");
+                images.Save(image, first, SKEncodedImageFormat.Png);
+                image.Erase(SKColors.Blue);
+                images.Save(image, second, SKEncodedImageFormat.Png);
+                using var cache = new TexturePhotographCache(1024);
+                SKBitmap original;
+                using (var lease = cache.Acquire(first))
+                {
+                    original = lease.Bitmap;
+                    using var overflow = cache.Acquire(second);
+                    Check(lease.Bitmap.GetPixel(0, 0) == SKColors.Green && overflow.Bitmap.GetPixel(0, 0) == SKColors.Blue,
+                        "An active lease must survive another photograph's decode");
+                }
+
+                using (var hit = cache.Acquire(first))
+                {
+                    Check(ReferenceEquals(original, hit.Bitmap), "An unchanged photograph should be reused across passes");
+                }
+
+                using (var replacement = cache.Acquire(second))
+                {
+                    Check(replacement.Bitmap.GetPixel(0, 0) == SKColors.Blue, "Eviction changed source pixels");
+                }
+
+                using var reloaded = cache.Acquire(first);
+                Check(!ReferenceEquals(original, reloaded.Bitmap) && reloaded.Bitmap.GetPixel(0, 0) == SKColors.Green,
+                    "The byte budget must evict the earlier photograph without changing a reload");
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
         tests.Run("Island reuse defaults and tolerances survive JSON, binary snapshots and CLI overrides", Persistence);
         tests.Run("Uniform island matching checks every pixel and enforces colour and variation tolerances", Classification);
         tests.Run("Small texture patterns share rotated matches while retaining detail", Patterns);

@@ -51,9 +51,12 @@ public sealed class TextureBaker : ITextureBaker
         var patches = layout.Patches;
         var cornerOffsets = BuildTexturedMesh(mesh, surface, layout, result, correctionForCorner, cancellation, operationProgress);
 
+        var cacheBytes = Math.Min(64L * 1024 * 1024, work?.AvailableMemoryBytes / 16 ?? 64L * 1024 * 1024);
+        using var cacheReservation = work?.TryReserveMemory(cacheBytes);
+        using var photographs = new TexturePhotographCache(work != null && cacheReservation == null ? 0 : cacheBytes);
         progress?.Invoke("Levelling exposure and colour differences along photographic seams…");
         result.Corrections = cornerOffsets == null
-            ? seamLeveler.Compute(store, project, scene, surface, cancellation, operationProgress, work, semantics)
+            ? seamLeveler.Compute(store, project, scene, surface, cancellation, operationProgress, work, semantics, photographs)
             : new TextureSeamCorrections { CornerOffsets = cornerOffsets };
         result.SeamEdges = result.Corrections.SeamEdges;
         result.MeanSeamDifferenceBefore = result.Corrections.MeanDifferenceBefore;
@@ -61,13 +64,13 @@ public sealed class TextureBaker : ITextureBaker
 
         progress?.Invoke("Baking source photographs into the packed mesh UVs…");
         using var atlas = new SKBitmap(result.Size, result.Size);
-        result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work, semantics);
+        result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work, semantics, photographs);
         if (project.Settings.TextureReuseIslands)
         {
             operationProgress?.Invoke(new OperationProgress("Island reuse", "Comparing texture island colours and patterns…"));
             if (islandReuser.Apply(project.Settings, layout, result, atlas, cancellation, progress))
             {
-                result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work, semantics);
+                result.CoverageFraction = rasterizer.Paint(store, project, scene, surface, result, patches, atlas, cancellation, operationProgress, work, semantics, photographs);
             }
         }
 

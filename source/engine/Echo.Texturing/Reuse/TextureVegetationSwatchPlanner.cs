@@ -61,7 +61,6 @@ internal static class TextureVegetationSwatchPlanner
         var mask = TextureMaskBuilder.Build(patch, scale, 1, 0, patch.QuarterTurns, cancellation);
         var originX = (int)Math.Floor(patch.AtlasBounds.Left);
         var originY = (int)Math.Floor(patch.AtlasBounds.Top);
-        var filled = new bool[mask.Width * mask.Height];
         long red = 0;
         long green = 0;
         long blue = 0;
@@ -87,7 +86,6 @@ internal static class TextureVegetationSwatchPlanner
                 green += pixel.Green;
                 blue += pixel.Blue;
                 samples++;
-                filled[span.Y * mask.Width + column] = true;
             }
         }
 
@@ -96,30 +94,56 @@ internal static class TextureVegetationSwatchPlanner
             return null;
         }
 
-        var square = LargestSquare(filled, mask.Width, mask.Height);
+        var square = LargestSquare(mask, originX, originY, atlas.Width, atlas.Height, cancellation);
         var mean = new SKColor((byte)(red / samples), (byte)(green / samples), (byte)(blue / samples));
         return new TextureVegetationIsland(index, mean, square.Side, originX + square.Left, originY + square.Top);
     }
 
     // Largest axis-aligned square of footprint pixels, inset by one pixel so bilinear samples stay inside.
-    private static TextureVegetationSquare LargestSquare(bool[] filled, int width, int height)
+    private static TextureVegetationSquare LargestSquare(TextureMask mask, int originX, int originY, int atlasWidth,
+        int atlasHeight, CancellationToken cancellation)
     {
         const int maximumSide = 256;
-        var sides = new int[width * height];
+        var width = mask.Width;
+        var height = mask.Height;
+        var sides = new int[width];
+        var filled = new bool[width];
+        var spans = mask.Spans.OrderBy(span => span.Y).ThenBy(span => span.Start).ToArray();
+        var nextSpan = 0;
         var best = new TextureVegetationSquare(0, 0, 0);
         for (var y = 0; y < height; y++)
         {
+            cancellation.ThrowIfCancellationRequested();
+            filled.AsSpan().Clear();
+            while (nextSpan < spans.Length && spans[nextSpan].Y == y)
+            {
+                var span = spans[nextSpan++];
+                if (originY + y >= 0 && originY + y < atlasHeight)
+                {
+                    var first = Math.Max(span.Start, -originX);
+                    var last = Math.Min(span.End, atlasWidth - originX);
+                    if (last > first)
+                    {
+                        filled.AsSpan(first, last - first).Fill(true);
+                    }
+                }
+            }
+
+            var diagonal = 0;
             for (var x = 0; x < width; x++)
             {
-                var index = y * width + x;
-                if (!filled[index])
+                var above = sides[x];
+                if (!filled[x])
                 {
+                    sides[x] = 0;
+                    diagonal = above;
                     continue;
                 }
 
                 var side = x == 0 || y == 0 ? 1
-                    : 1 + Math.Min(sides[index - 1], Math.Min(sides[index - width], sides[index - width - 1]));
-                sides[index] = side;
+                    : 1 + Math.Min(sides[x - 1], Math.Min(above, diagonal));
+                sides[x] = side;
+                diagonal = above;
                 var inset = Math.Min(maximumSide, side - 2);
                 if (inset > best.Side)
                 {

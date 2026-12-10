@@ -32,21 +32,21 @@ public sealed class TextureRasterizer : ITextureRasterizer
     public double Paint(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
         TextureResult texture, IReadOnlyList<TexturePatch> patches, SKBitmap atlas, CancellationToken cancellation,
         Action<OperationProgress>? progress = null, WorkBuffers? work = null,
-        IReadOnlyDictionary<string, SemanticMap>? semantics = null)
+        IReadOnlyDictionary<string, SemanticMap>? semantics = null, TexturePhotographCache? photographs = null)
     {
         try
         {
-            return PaintAtlas(store, project, scene, mesh, texture, atlas, cancellation, progress, work, true, semantics);
+            return PaintAtlas(store, project, scene, mesh, texture, atlas, cancellation, progress, work, true, semantics, photographs);
         }
         catch (ComputeException) when (project.Settings.ComputeBackend == ComputeBackend.Auto)
         {
-            return PaintAtlas(store, project, scene, mesh, texture, atlas, cancellation, progress, work, false, semantics);
+            return PaintAtlas(store, project, scene, mesh, texture, atlas, cancellation, progress, work, false, semantics, photographs);
         }
     }
 
     private double PaintAtlas(IProjectPaths store, ProjectData project, ReconstructionScene scene, Surface mesh,
         TextureResult texture, SKBitmap atlas, CancellationToken cancellation,
-        Action<OperationProgress>? progress, WorkBuffers? work, bool useCompute, IReadOnlyDictionary<string, SemanticMap>? semantics)
+        Action<OperationProgress>? progress, WorkBuffers? work, bool useCompute, IReadOnlyDictionary<string, SemanticMap>? semantics, TexturePhotographCache? photographs)
     {
         var size = texture.Size;
         var geometry = new SurfaceGeometryReader(mesh);
@@ -74,7 +74,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
             ? new TextureCompletionSamples(SurfaceTopologyBuilder.Build(mesh, cancellation, work).WeldedVertices)
             : null;
         var projection = ProjectPhotographs(store, project, scene, mesh, geometry, texture, target, projectionCompute,
-            completion, photographedFaces, cancellation, progress, semantics);
+            completion, photographedFaces, cancellation, progress, semantics, photographs);
         painting?.Dispose();
         progress?.Invoke(new OperationProgress("Texture projection", "Photographic projection complete.", projection.CompletedFaces, photographedFaces, "triangles"));
 
@@ -103,7 +103,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
     private TextureProjectionResult ProjectPhotographs(IProjectPaths store, ProjectData project, ReconstructionScene scene,
         Surface mesh, SurfaceGeometryReader geometry, TextureResult texture, Span<SKColor> target, TextureProjectionCompute? projectionCompute,
         TextureCompletionSamples? completion, int photographedFaces, CancellationToken cancellation,
-        Action<OperationProgress>? progress, IReadOnlyDictionary<string, SemanticMap>? semantics)
+        Action<OperationProgress>? progress, IReadOnlyDictionary<string, SemanticMap>? semantics, TexturePhotographCache? photographs)
     {
         var settings = project.Settings;
         var size = texture.Size;
@@ -126,7 +126,9 @@ public sealed class TextureRasterizer : ITextureRasterizer
             var photo = photos[group.Key];
             var camera = cameras[group.Key];
             var projection = new CameraProjector(photo, camera);
-            using var source = SKBitmap.Decode(store.PathFor(photo.Source));
+            using var uncached = photographs == null ? SKBitmap.Decode(store.PathFor(photo.Source)) : null;
+            using var lease = photographs?.Acquire(store.PathFor(photo.Source));
+            var source = lease?.Bitmap ?? uncached!;
             var pixels = images.BorrowPixels(source, out var swapRedBlue);
             var skyGuard = settings.TextureSuppressSky
                 ? TextureSkyGuardBuilder.Build(pixels, source.Width, source.Height, swapRedBlue, settings.TextureSkyMarginPixels, cancellation, semantics?.GetValueOrDefault(photo.Id))

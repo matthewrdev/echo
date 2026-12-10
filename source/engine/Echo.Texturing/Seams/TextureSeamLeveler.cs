@@ -24,7 +24,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
     /// <summary>Estimates shared exposure and local colour corrections from samples along photographic seams.</summary>
     public TextureSeamCorrections Compute(IProjectPaths store, ProjectData project, ReconstructionScene scene,
         Surface mesh, CancellationToken cancellation, Action<OperationProgress>? progress = null,
-        WorkBuffers? work = null, IReadOnlyDictionary<string, SemanticMap>? semantics = null)
+        WorkBuffers? work = null, IReadOnlyDictionary<string, SemanticMap>? semantics = null, TexturePhotographCache? photographs = null)
     {
         cancellation.ThrowIfCancellationRequested();
         progress?.Invoke(new OperationProgress("Seam indexing", "Building photographic seam topology…"));
@@ -49,7 +49,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         }
 
         progress?.Invoke(new OperationProgress("Seam indexing", "Photographic seams indexed.", mesh.Faces.Count, mesh.Faces.Count, "triangles"));
-        SampleSeamColours(store, project, scene, imageIds, samples, nodes, cancellation, progress, semantics);
+        SampleSeamColours(store, project, scene, imageIds, samples, nodes, cancellation, progress, semantics, photographs);
         progress?.Invoke(new OperationProgress("Seam sampling", "Photographic seam colours sampled.", imageIds.Length, imageIds.Length, "photographs"));
         var boundaries = Enumerable.Range(0, nodes.Count).Where(index => nodes[index].Weight > 0).GroupBy(index => nodes[index].Vertex).ToArray();
         var links = LinkBoundaryNodes(boundaries);
@@ -194,7 +194,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
 
     private void SampleSeamColours(IProjectPaths store, ProjectData project, ReconstructionScene scene, string[] imageIds,
         List<TextureSeamSample>[] samples, List<TextureSeamNode> nodes, CancellationToken cancellation, Action<OperationProgress>? progress,
-        IReadOnlyDictionary<string, SemanticMap>? semantics)
+        IReadOnlyDictionary<string, SemanticMap>? semantics, TexturePhotographCache? photographs)
     {
         var photos = project.Images.ToDictionary(photo => photo.Id);
         var cameras = scene.Cameras.ToDictionary(camera => camera.ImageId);
@@ -209,7 +209,9 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
             progress?.Invoke(new OperationProgress("Seam sampling", $"Sampling seam colours from photograph {image + 1}/{imageIds.Length}…", image, imageIds.Length, "photographs"));
             var photo = photos[imageIds[image]];
             var projection = new CameraProjector(photo, cameras[photo.Id]);
-            using var bitmap = SKBitmap.Decode(store.PathFor(photo.Source));
+            using var uncached = photographs == null ? SKBitmap.Decode(store.PathFor(photo.Source)) : null;
+            using var lease = photographs?.Acquire(store.PathFor(photo.Source));
+            var bitmap = lease?.Bitmap ?? uncached!;
             var pixels = images.BorrowPixels(bitmap, out var swap);
             var skyGuard = project.Settings.TextureSuppressSky
                 ? TextureSkyGuardBuilder.Build(pixels, bitmap.Width, bitmap.Height, swap, project.Settings.TextureSkyMarginPixels, cancellation, semantics?.GetValueOrDefault(photo.Id))

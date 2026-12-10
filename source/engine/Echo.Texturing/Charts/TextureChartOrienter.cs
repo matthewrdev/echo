@@ -43,6 +43,11 @@ public sealed class TextureChartOrienter : ITextureChartOrienter
                 right = Math.Max(right, x);
                 top = Math.Min(top, y);
                 bottom = Math.Max(bottom, y);
+                // Extents only grow: this orientation can no longer beat the incumbent.
+                if ((right - left) * (bottom - top) >= bestArea)
+                {
+                    break;
+                }
             }
 
             var width = right - left;

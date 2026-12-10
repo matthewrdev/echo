@@ -29,6 +29,7 @@ internal static class TextureChartBoundarySmoother
             }
         }
 
+        var overlap = patches.Select(patch => new TextureChartOverlapIndex(patch)).ToArray();
         var changed = new bool[patches.Count];
         var moved = 0;
         for (var pass = 0; pass < passes; pass++)
@@ -49,15 +50,16 @@ internal static class TextureChartBoundarySmoother
                 }
 
                 var compatible = groups == null || groups[face] == groups[patches[target].Faces[0]];
-                var triangle = compatible ? PlaceTriangle(geometry, patches[target], edges[target], face) : null;
+                var triangle = compatible ? PlaceTriangle(geometry, patches[target], edges[target], overlap[target], face) : null;
                 if (triangle == null)
                 {
                     continue;
                 }
 
-                Remove(geometry, patches[source], edges[source], face);
+                Remove(geometry, patches[source], edges[source], overlap[source], face);
                 patches[target].Faces.Add(face);
                 patches[target].Triangles.Add(triangle);
+                overlap[target].Add(triangle);
                 AddEdges(geometry, patches[target], triangle, edges[target]);
                 owner[face] = target;
                 changed[source] = true;
@@ -129,7 +131,7 @@ internal static class TextureChartBoundarySmoother
     }
 
     private static int[]? PlaceTriangle(TextureChartGeometry geometry, TexturePatch target,
-        Dictionary<long, long> edges, int face)
+        Dictionary<long, long> edges, TextureChartOverlapIndex overlap, int face)
     {
         var corners = geometry.Surface.Faces[face];
         var welded = new int[3];
@@ -168,7 +170,7 @@ internal static class TextureChartBoundarySmoother
         var a = target.Coordinates[keys[0]];
         var b = target.Coordinates[keys[1]];
         var c = target.Coordinates[keys[2]];
-        var placed = AcceptableStretch(geometry, corners, a, b, c) && !Overlaps(target, keys, a, b, c);
+        var placed = AcceptableStretch(geometry, corners, a, b, c) && !Overlaps(target, overlap, keys, a, b, c);
         return placed ? keys : null;
     }
 
@@ -201,13 +203,13 @@ internal static class TextureChartBoundarySmoother
 
     // The two shared edges are already the chart's boundary; the new triangle must
     // not contain another chart vertex or cross a boundary edge with its free edge.
-    private static bool Overlaps(TexturePatch target, int[] keys, double[] a, double[] b, double[] c)
+    private static bool Overlaps(TexturePatch target, TextureChartOverlapIndex overlap, int[] keys, double[] a, double[] b, double[] c)
     {
         var minimumX = Math.Min(a[0], Math.Min(b[0], c[0]));
         var maximumX = Math.Max(a[0], Math.Max(b[0], c[0]));
         var minimumY = Math.Min(a[1], Math.Min(b[1], c[1]));
         var maximumY = Math.Max(a[1], Math.Max(b[1], c[1]));
-        foreach (var (key, point) in target.Coordinates)
+        foreach (var (key, point) in overlap.Points(minimumX, maximumX))
         {
             var outside = point[0] < minimumX || point[0] > maximumX || point[1] < minimumY || point[1] > maximumY;
             if (outside || key == keys[0] || key == keys[1] || key == keys[2])
@@ -222,7 +224,7 @@ internal static class TextureChartBoundarySmoother
             }
         }
 
-        foreach (var triangle in target.Triangles)
+        foreach (var triangle in overlap.Triangles(minimumX, maximumX))
         {
             for (var edge = 0; edge < 3; edge++)
             {
@@ -245,10 +247,11 @@ internal static class TextureChartBoundarySmoother
         return false;
     }
 
-    private static void Remove(TextureChartGeometry geometry, TexturePatch patch, Dictionary<long, long> edges, int face)
+    private static void Remove(TextureChartGeometry geometry, TexturePatch patch, Dictionary<long, long> edges, TextureChartOverlapIndex overlap, int face)
     {
         var index = patch.Faces.IndexOf(face);
         var triangle = patch.Triangles[index];
+        overlap.Remove(triangle);
         for (var edge = 0; edge < 3; edge++)
         {
             var from = geometry.WeldedVertices[patch.SourceVertex(triangle[edge])];
