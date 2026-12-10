@@ -56,6 +56,9 @@ internal static class SurfaceHoleRepair
         SurfaceTriangleIndex? index = null;
         var repaired = 0;
         var examined = 0;
+        var unsupported = 0;
+        var untriangulated = 0;
+        var rejected = 0;
         var progressClock = Stopwatch.StartNew();
         var positions = ArrayPool<V3>.Shared.Rent(maximumLoop);
         try
@@ -104,6 +107,7 @@ internal static class SurfaceHoleRepair
                 if (!SupportedLoop(points, boundary.AdjacentNormal, voxelSize, supportsSurface != null, allowCurvedInference, allowIrregularInference, allowLargeInference, maximumRadius,
                     out var patchNormal, out var requiresObservation))
                 {
+                    unsupported++;
                     continue;
                 }
 
@@ -151,11 +155,13 @@ internal static class SurfaceHoleRepair
 
                 if (patch == null)
                 {
+                    untriangulated++;
                     continue;
                 }
 
                 if (verifyObservation && !ObservedPatch(reader, patch, supportsSurface!, cancellation))
                 {
+                    rejected++;
                     continue;
                 }
 
@@ -164,6 +170,7 @@ internal static class SurfaceHoleRepair
                     index ??= new SurfaceTriangleIndex(mesh, cancellation, work);
                     if (!AcceptedPatch(reader, patch, acceptsTriangle, index, cancellation))
                     {
+                        rejected++;
                         continue;
                     }
                 }
@@ -198,7 +205,7 @@ internal static class SurfaceHoleRepair
             ArrayPool<V3>.Shared.Return(positions);
         }
 
-        progress?.Invoke(new OperationProgress("Hole repair", $"Examined {examined:N0} enclosed boundaries; closed {repaired:N0} holes.", examined, examined, "boundaries"));
+        progress?.Invoke(new OperationProgress("Hole repair", $"Examined {examined:N0} enclosed boundaries; closed {repaired:N0} holes; left open {unsupported:N0} unsupported shapes, {untriangulated:N0} without a valid triangulation and {rejected:N0} patches rejected by evidence or intersection.", examined, examined, "boundaries"));
         return repaired;
     }
 
