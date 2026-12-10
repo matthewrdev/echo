@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Numerics;
 using Echo.Models;
 using Echo.Compute;
 
@@ -147,7 +148,22 @@ public static class DescriptorMatcher
         }
         else
         {
-            for (var i = 0; i < leftDescriptor.Length; i++)
+            var index = 0;
+            if (Vector.IsHardwareAccelerated)
+            {
+                for (; index <= leftDescriptor.Length - Vector<float>.Count; index += Vector<float>.Count)
+                {
+                    var difference = new Vector<float>(leftDescriptor.Slice(index)) - new Vector<float>(rightDescriptor.Slice(index));
+                    var squares = difference * difference;
+                    // Keep the original double accumulation order, including threshold ties.
+                    for (var lane = 0; lane < Vector<float>.Count; lane++)
+                    {
+                        distance += squares[lane];
+                    }
+                }
+            }
+
+            for (var i = index; i < leftDescriptor.Length; i++)
             {
                 var difference = leftDescriptor[i] - rightDescriptor[i];
                 distance += difference * difference;

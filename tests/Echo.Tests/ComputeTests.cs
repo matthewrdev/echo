@@ -16,6 +16,26 @@ public sealed class ComputeTests
 
     internal void Run(TestSuite tests, bool requireMetal)
     {
+        tests.Run("SIMD descriptor products preserve scalar distances and tails exactly", () =>
+        {
+            var random = new Random(482);
+            foreach (var length in new[] { 1, 3, 4, 7, 8, 15, 32, 127, 128, 129 })
+            {
+                for (var iteration = 0; iteration < 100; iteration++)
+                {
+                    var left = Enumerable.Range(0, length).Select(_ => (float)(random.NextDouble() * 2 - 1)).ToArray();
+                    var right = Enumerable.Range(0, length).Select(_ => (float)(random.NextDouble() * 2 - 1)).ToArray();
+                    double expected = 0;
+                    for (var index = 0; index < length; index++)
+                    {
+                        var difference = left[index] - right[index];
+                        expected += difference * difference;
+                    }
+
+                    Check(DescriptorMatcher.Distance(left, right, false) == expected, "SIMD changed the ordered scalar sum");
+                }
+            }
+        });
         using (var probe = compute.Open(requireMetal ? ComputeBackend.Metal : ComputeBackend.Auto, default))
         {
             if (probe == null)
