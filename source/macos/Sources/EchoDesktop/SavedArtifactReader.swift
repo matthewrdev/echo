@@ -187,11 +187,13 @@ final class SavedArtifactReader: ArtifactReader {
                 let coverage = try TextureAtlasCoverageRaster.render(
                     surface: surface, artifact: artifact, image: image,
                     gutter: artifact.gutterPixels ?? run.snapshot.settings.textureGutter, metricScale: metricScale())
-                return ArtifactPresentation(
-                    title: stage.title, detail: detail,
-                    atlas: TextureAtlasPresentation(
-                        image: image, coverage: coverage,
-                        triangles: try TextureAtlasWireframe.paths(surface: surface, artifact: artifact)))
+                var atlas = TextureAtlasPresentation(
+                    image: image, coverage: coverage,
+                    triangles: try TextureAtlasWireframe.paths(surface: surface, artifact: artifact))
+                atlas.semantics = try atlasSemantics(
+                    run: run, root: root, meshFolder: root.appendingPathComponent(meshPath), textured: surface,
+                    uvs: artifact.uvs, width: coverage.statistics.width, height: coverage.statistics.height)
+                return ArtifactPresentation(title: stage.title, detail: detail, atlas: atlas)
             }
             let reconstruction = try cameraScene(root: root, run: run)
             let scene = scenes.make(
@@ -275,6 +277,26 @@ final class SavedArtifactReader: ArtifactReader {
                     }
                 points = report.preview.filter { Float(1 - $0.error) >= Float(cloudMinimumSupport) }
                 var displayedCount = points.count
+                if mode == "Semantics", let gridFile = CloudSemanticArtifactLocator().grid(run: run, root: root) {
+                    let grid = try CloudSemanticGridReader().read(gridFile)
+                    let preview = try CloudSemanticGeometryBuilder().make(
+                        grid, limit: cloudDetail.limit(for: grid.keys.count))
+                    let scene = scenes.make(
+                        reconstruction: reconstruction, points: [], photos: photos, root: root,
+                        cloudGeometry: preview.geometry)
+                    let summary = [SemanticLabel.vegetation, .mixed, .rock, .unknown].map { label in
+                        "\(label.colourName) \(label.rawValue.lowercased()) \((preview.labelCounts[label] ?? 0).formatted())"
+                    }.joined(separator: " · ")
+                    return ArtifactPresentation(
+                        title: stage.title,
+                        detail:
+                            "Dense-cloud labels · \(grid.keys.count.formatted()) cells of \(grid.cellSize.formatted(.number.precision(.significantDigits(3)))) units · displaying \(preview.displayed.formatted()) · \(summary)",
+                        scene: scene, sceneIdentity: run.id + stage.rawValue + mode,
+                        cameraInspection: CameraInspectionData(
+                            root: root, cameras: reconstruction?.cameras ?? [], photos: photos),
+                        metricScale: reconstruction?.origin != nil
+                            && !(reconstruction?.frame.contains("arbitrary") ?? true))
+                }
                 if !partial {
                     let preview = try DenseCloudPreviewReader().read(
                         file: folder.appendingPathComponent("cloud.ply"), expectedCount: report.retainedSamples,
@@ -301,6 +323,17 @@ final class SavedArtifactReader: ArtifactReader {
                 detail = "\(savedSurface.faces.count.formatted()) triangles"
                 let report: MeshArtifactReport? = try? read(folder.appendingPathComponent("mesh.report.json"))
                 if let topologyDetail = report?.detail { detail += " · \(topologyDetail)" }
+                if mode == "Semantics" {
+                    if let labels = try meshSemantics(run: run, root: root, meshFolder: folder, mesh: savedSurface) {
+                        let colours = labels.map { SIMD3<Float>($0.colour) / 255 }
+                        cloudGeometry = SurfaceGeometryBuilder().faceColourGeometry(
+                            surface: savedSurface, colours: colours)
+                        surface = nil
+                        detail += " · \(semanticSummary(labels))"
+                    } else {
+                        detail += " · no semantic labels saved (Optimise vegetation was off)"
+                    }
+                }
                 if mode == "Textured", let texturePath = run.artifacts["texture"] {
                     let textureFolder = root.appendingPathComponent(texturePath)
                     let artifact: TextureArtifact = try read(textureFolder.appendingPathComponent("texture.json"))
@@ -391,6 +424,41 @@ final class SavedArtifactReader: ArtifactReader {
         return ReconstructionScene(
             frame: metadata.frame, origin: metadata.origin, cameras: metadata.cameras,
             points: [], unplaced: [], warnings: [])
+    }
+
+    /// Mesh triangle classes from the saved vegetation flags and dense-cloud labels;
+    /// nil when the run saved neither.
+    private func meshSemantics(run: RunData, root: URL, meshFolder: URL, mesh: Surface) throws -> [SemanticLabel]? {
+        let flags = meshFolder.appendingPathComponent("vegetation.bin")
+        let vegetation = FileManager.default.fileExists(atPath: flags.path) ? try FaceFlagsReader().read(flags) : nil
+        let grid = try CloudSemanticArtifactLocator().grid(run: run, root: root).map {
+            try CloudSemanticGridReader().read($0)
+        }
+        guard vegetation != nil || grid != nil else { return nil }
+        return try MeshSemanticLabeller().labels(
+            surface: mesh, lookup: grid.map { CloudSemanticLookup(grid: $0) }, vegetation: vegetation)
+    }
+
+    /// Mesh classes drawn in atlas space; nil when the run saved no labels.
+    private func atlasSemantics(
+        run: RunData, root: URL, meshFolder: URL, textured: Surface, uvs: [[Double]], width: Int, height: Int
+    ) throws -> TextureAtlasSemantics? {
+        let mesh: Surface = try read(meshFolder.appendingPathComponent("mesh.json"))
+        guard let labels = try meshSemantics(run: run, root: root, meshFolder: meshFolder, mesh: mesh),
+            let matches = try TextureFaceMatcher().meshFaces(textured: textured, mesh: mesh)
+        else { return nil }
+        return try TextureAtlasSemanticRaster.render(
+            surface: textured, uvs: uvs, labels: matches.map { labels[$0] }, width: width, height: height)
+    }
+
+    private func semanticSummary(_ labels: [SemanticLabel]) -> String {
+        var counts: [SemanticLabel: Int] = [:]
+        for label in labels { counts[label, default: 0] += 1 }
+        let total = Double(max(1, labels.count))
+        return [SemanticLabel.vegetation, .mixed, .rock, .unknown].map { label in
+            let share = (Double(counts[label] ?? 0) / total).formatted(.percent.precision(.fractionLength(1)))
+            return "\(label.colourName) \(label.rawValue.lowercased()) \(share)"
+        }.joined(separator: " · ")
     }
 
     private func read<T: Decodable>(_ file: URL) throws -> T {

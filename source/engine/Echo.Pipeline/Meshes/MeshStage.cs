@@ -238,6 +238,8 @@ public sealed class MeshStage : IPipelineStage
             cloudSemantics.Write(Path.Combine(directory, "grid.bin"), grid, context.Cancellation);
             context.ReportProgress(Name, $"Labelled {accumulator.LabelledPoints:N0} of {streamed:N0} dense-cloud points into {grid.Keys.Length:N0} semantic cells.");
         }, sources: [cloudPath, semanticsPath]);
+        // Record the grid on the run so viewers can show the dense cloud's labels.
+        context.Publish("cloud-semantics", artifact);
         var index = new CloudSemanticIndex(cloudSemantics.Read(context.Store.PathFor(artifact + "/grid.bin"), context.Cancellation));
         context.ReportProgress(Name, $"Loaded {index.CellCount:N0} dense-cloud semantic cells for vegetation labelling.");
         return index;

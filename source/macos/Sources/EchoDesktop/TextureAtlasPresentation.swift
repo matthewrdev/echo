@@ -6,4 +6,5 @@ struct TextureAtlasPresentation {
     let coverage: TextureAtlasCoverage
     let triangles: [CGPath]
     var coverageIsSampled = false
+    var semantics: TextureAtlasSemantics?
 }

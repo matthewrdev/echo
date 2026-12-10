@@ -63,18 +63,11 @@ final class ArtifactImageRenderer {
             let v = (Double(y) + 0.5) / Double(height)
             for x in 0..<width {
                 guard let sample = map.sample(u: (Double(x) + 0.5) / Double(width), v: v) else { continue }
-                let colour: (UInt8, UInt8, UInt8)
-                switch sample.label {
-                case .vegetation: colour = (40, 200, 60)
-                case .rock: colour = (170, 120, 80)
-                case .sky: colour = (80, 150, 230)
-                case .mixed: colour = (230, 180, 40)
-                case .unknown: colour = (110, 110, 110)
-                }
+                let colour = sample.label.colour
                 let index = (y * width + x) * 4
-                bytes[index] = colour.0
-                bytes[index + 1] = colour.1
-                bytes[index + 2] = colour.2
+                bytes[index] = colour.x
+                bytes[index + 1] = colour.y
+                bytes[index + 2] = colour.z
                 bytes[index + 3] = 255
             }
         }

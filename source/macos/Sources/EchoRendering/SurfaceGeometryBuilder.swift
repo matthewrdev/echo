@@ -32,6 +32,43 @@ package struct SurfaceGeometryBuilder {
         return geometry
     }
 
+    /// Flat per-face colours with fixed directional shading, so labels stay readable
+    /// while the surface keeps its form under SceneKit's constant lighting.
+    package func faceColourGeometry(surface: Surface, colours: [SIMD3<Float>]) -> SCNGeometry {
+        let light = simd_normalize(SIMD3<Double>(0.35, 0.55, 0.75))
+        var vertices: [SCNVector3] = []
+        var shaded: [SIMD4<Float>] = []
+        vertices.reserveCapacity(surface.faces.count * 3)
+        shaded.reserveCapacity(surface.faces.count * 3)
+        for (index, face) in surface.faces.enumerated() {
+            let a = position(surface.vertices[face[0]])
+            let b = position(surface.vertices[face[1]])
+            let c = position(surface.vertices[face[2]])
+            let cross = simd_cross(b - a, c - a)
+            let length = simd_length(cross)
+            let facing = length.isFinite && length > 0 ? abs(simd_dot(cross / length, light)) : 0.5
+            let base = index < colours.count ? colours[index] : SIMD3<Float>(repeating: 0.72)
+            let colour = base * Float(0.45 + 0.55 * facing)
+            for vertex in [a, b, c] {
+                vertices.append(SCNVector3(vertex.x, vertex.y, vertex.z))
+                shaded.append(SIMD4(colour, 1))
+            }
+        }
+        let colorSource = SCNGeometrySource(
+            data: shaded.withUnsafeBufferPointer { Data(buffer: $0) },
+            semantic: .color, vectorCount: shaded.count, usesFloatComponents: true,
+            componentsPerVector: 4, bytesPerComponent: MemoryLayout<Float>.size,
+            dataOffset: 0, dataStride: MemoryLayout<SIMD4<Float>>.stride)
+        let element = SCNGeometryElement(indices: Array(0..<UInt32(vertices.count)), primitiveType: .triangles)
+        let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices), colorSource], elements: [element])
+        let material = SCNMaterial()
+        material.diffuse.contents = NSColor.white
+        material.isDoubleSided = true
+        material.lightingModel = .constant
+        geometry.materials = [material]
+        return geometry
+    }
+
     private func normalGeometry(_ surface: Surface) -> SCNGeometry {
         var vertices: [SCNVector3] = []
         var colors: [SIMD4<Float>] = []

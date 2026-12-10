@@ -21,6 +21,11 @@ final class TextureAtlasCanvasRenderer: CanvasRenderer {
         image.draw(
             in: CGRect(origin: .zero, size: size), from: .zero,
             operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        if mode == .semantics, let semantics = data.semantics {
+            semantics.overlay.draw(
+                in: CGRect(origin: .zero, size: size), from: .zero,
+                operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
         guard mode == .uvs || mode == .coverageUVs else { return }
         context.saveGState()
         context.clip(to: CGRect(origin: .zero, size: size))
