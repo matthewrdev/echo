@@ -6,6 +6,7 @@ using Echo.Pipeline.Runs;
 using Echo.Pipeline;
 using Echo.Projects;
 using Echo.Storage.Records;
+using Echo.Storage.Artifacts;
 using Echo.Storage.Resources;
 using Echo.Storage;
 
@@ -34,6 +35,29 @@ public sealed class RunRecoveryTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Concurrent paging initialization shares one session and scratch lifetime", () => WithProject(store =>
+        {
+            store.Edit(project => project.Settings.ProcessingMemoryMode = ProcessingMemoryMode.Paged);
+            using var context = contexts.Create(store, SaveRun(store), default, null);
+            var sessions = new BulkDataSession[64];
+            var buffers = new WorkBuffers?[64];
+            var directories = new string[64];
+            for (var stage = 0; stage < 4; stage++)
+            {
+                context.PrepareStageResources(stage % 2 == 0 ? "matching" : "mesh");
+                Parallel.For(0, sessions.Length, index =>
+                {
+                    sessions[index] = context.Data;
+                    buffers[index] = context.Work;
+                    directories[index] = context.ScratchDirectory;
+                });
+                Check(sessions.All(session => ReferenceEquals(session, sessions[0])), "Workers opened competing page sessions");
+                Check(buffers[0] != null && buffers.All(buffer => ReferenceEquals(buffer, buffers[0])), "Workers created competing scratch owners");
+                Check(directories.Distinct().Count() == 1, "Workers created different scratch directories");
+                context.ReleaseStageResources();
+                Check(!Directory.Exists(directories[0]), "Stage release leaked its scratch directory");
+            }
+        }));
         tests.Run("Progress appends events without rewriting the project snapshot and final state absorbs the sidecar", () => WithProject(store =>
         {
             using var context = contexts.Create(store, SaveRun(store), default, null);

@@ -2,6 +2,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Echo.Tests" />
     <ProjectReference Include="../Echo.Simplification/Echo.Simplification.csproj" />
+    <ProjectReference Include="../Echo.Meshing/Echo.Meshing.csproj" />
     <ProjectReference Include="../Echo.Geometry/Echo.Geometry.csproj" />
     <ProjectReference Include="../Echo.Models/Echo.Models.csproj" />
   </ItemGroup>

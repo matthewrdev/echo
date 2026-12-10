@@ -21,6 +21,7 @@ public sealed class RunContext : IDisposable
     private readonly RunEventRecordCodec eventCodec = new();
     private readonly RunProgressCodec progressCodec = new();
     private readonly object reportGate = new();
+    private readonly object resourceGate = new();
     private readonly object traceSaveGate = new();
     private readonly OperationProgressFilter progressFilter = new();
     private readonly Stopwatch progressClock = Stopwatch.StartNew();
@@ -151,20 +152,42 @@ public sealed class RunContext : IDisposable
     }
     public long WorkingMemoryBytes => Resources.MemoryBytes - Resources.HeadroomBytes - Resources.CacheBytes;
     public bool Paged => Resources.Mode == ProcessingMemoryMode.Paged;
-    public BulkDataSession Data => data ??= bulk.OpenSession(Resources.CacheBytes, Resources.DiskBytes);
-    public WorkBuffers? Work => Paged ? work ??= new WorkBuffers(Data, ScratchDirectory) : null;
+    public BulkDataSession Data
+    {
+        get
+        {
+            lock (resourceGate)
+            {
+                return data ??= bulk.OpenSession(Resources.CacheBytes, Resources.DiskBytes);
+            }
+        }
+    }
+
+    public WorkBuffers? Work
+    {
+        get
+        {
+            lock (resourceGate)
+            {
+                return Paged ? work ??= new WorkBuffers(Data, ScratchDirectory) : null;
+            }
+        }
+    }
 
     public string ScratchDirectory
     {
         get
         {
-            if (scratchDirectory == null)
+            lock (resourceGate)
             {
-                scratchDirectory = Store.PathFor($"work/paging-{Run.Id}-{Guid.NewGuid():N}");
-                Directory.CreateDirectory(scratchDirectory);
-            }
+                if (scratchDirectory == null)
+                {
+                    scratchDirectory = Store.PathFor($"work/paging-{Run.Id}-{Guid.NewGuid():N}");
+                    Directory.CreateDirectory(scratchDirectory);
+                }
 
-            return scratchDirectory;
+                return scratchDirectory;
+            }
         }
     }
 
@@ -184,7 +207,10 @@ public sealed class RunContext : IDisposable
     {
         lock (reportGate)
         {
-            ReleaseBuffers();
+            lock (resourceGate)
+            {
+                ReleaseBuffers();
+            }
         }
     }
 
@@ -192,8 +218,11 @@ public sealed class RunContext : IDisposable
     {
         lock (reportGate)
         {
-            ReleaseBuffers();
-            Resources = resourcePlanner.PlanStage(runResources, stage);
+            lock (resourceGate)
+            {
+                ReleaseBuffers();
+                Resources = resourcePlanner.PlanStage(runResources, stage);
+            }
         }
     }
 

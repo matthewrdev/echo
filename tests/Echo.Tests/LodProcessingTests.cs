@@ -130,10 +130,10 @@ public sealed class LodProcessingTests
         var progress = new TileTextureProgress(root, new Settings(), updates.Add);
         progress.Shared(new OperationProgress("Seam sampling", "Sampling", 2, 5, "seams"));
         Check(updates[^1].StageStepIndex == 0 && updates[^1].Total == 5, "Shared exposure must retain its phase and counters");
-        progress.Begin(root, 0);
-        progress.Report(new OperationProgress("Atlas packing", "Packing charts", 5, 10, "charts"));
+        var rootProgress = progress.Begin(root, 0);
+        rootProgress.Report(new OperationProgress("Atlas packing", "Packing charts", 5, 10, "charts"));
         var packing = updates[^1];
-        Check(packing.Message.Contains("Tile 1 of 2") && packing.Message.Contains("Level 0") && packing.Message.Contains("0 saved"),
+        Check(packing.Message.Contains("root") && packing.Message.Contains("Level 0") && packing.Message.Contains("0 of 2 saved"),
             "A tile operation must identify the tile, level and saved count");
         Check(packing.StageStepIndex == 1 && packing.Steps![packing.StepIndex!.Value] == "Atlas packing" && packing.Completed == 5,
             "Tile counters must describe the current phase rather than overall progress");
@@ -142,7 +142,7 @@ public sealed class LodProcessingTests
         progress.Saved();
         Check(updates[^1].Completed == 1 && updates[^1].Total == 2 && updates[^1].Unit == "tiles", "Saved count must advance after persistence");
         progress.Begin(child, 1);
-        Check(updates[^1].Message.Contains("Tile 2 of 2") && updates[^1].Message.Contains("Level 1") && updates[^1].Message.Contains("1 saved"),
+        Check(updates[^1].Message.Contains("root-0") && updates[^1].Message.Contains("Level 1") && updates[^1].Message.Contains("1 of 2 saved"),
             "The next tile must report progress across the hierarchy");
         progress.Saved();
         progress.SaveHierarchy();

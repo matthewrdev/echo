@@ -1,4 +1,5 @@
 using Echo.Models;
+using Echo.Meshing.Geometry;
 using Echo.Simplification;
 using Echo.Storage.Resources;
 using System.Buffers;
@@ -57,7 +58,7 @@ public sealed class TileBuilder : ITileBuilder
             faces.Add(face);
         }
 
-        var root = Plan(source, faces, region, "root", 0, levels, cancellation);
+        var root = Plan(new SurfaceGeometryReader(source), faces, region, "root", 0, levels, cancellation);
         // Allocate from fine to coarse. A parent cannot consume more than its
         // children's combined allowance, so mixed viewer cuts remain bounded too.
         for (var level = levels.Length - 1; level >= 0; level--)
@@ -202,7 +203,7 @@ public sealed class TileBuilder : ITileBuilder
         }
     }
 
-    private TilePlan Plan(Surface source, List<int> faces, TileRegion region, string id, int level,
+    private TilePlan Plan(SurfaceGeometryReader source, List<int> faces, TileRegion region, string id, int level,
         IReadOnlyList<List<TilePlan>> levels, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();

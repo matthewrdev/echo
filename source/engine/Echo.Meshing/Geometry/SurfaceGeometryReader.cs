@@ -67,7 +67,7 @@ public sealed class SurfaceGeometryReader
         return face[0];
     }
 
-    internal IEnumerable<SurfaceTriangleVertices> EnumerateFaces(CancellationToken cancellation)
+    public IEnumerable<SurfaceTriangleVertices> EnumerateFaces(CancellationToken cancellation)
     {
         var buffer = ArrayPool<SurfaceTriangleVertices>.Shared.Rent(4096);
         try

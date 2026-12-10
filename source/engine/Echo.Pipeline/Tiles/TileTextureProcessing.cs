@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Echo.Geometry;
 using Echo.Pipeline.Texture;
 using Echo.Infrastructure;
@@ -97,7 +98,37 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         var corrections = seamLeveler.Compute(context.Store, project, scene, surface, context.Cancellation, progress.Shared, work: context.Work, semantics: semanticMaps);
         // A source photograph receives the same exposure correction at every tile and level.
         var colours = TileColourCorrections.Average(surface, corrections.CornerOffsets, context.Cancellation);
-        var root = BakeNode(context, project, scene, meshDirectory, directory, manifest.Root, 0, colours, inputs, progress, semanticMaps);
+        var jobs = new List<TileTextureJob>();
+        Schedule(manifest.Root, 0);
+        var saved = new ConcurrentDictionary<string, TileNode>(StringComparer.Ordinal);
+        var workGate = new object();
+        var maximumPhoto = project.Images.Select(photo => (long)photo.Width * photo.Height).DefaultIfEmpty(0).Max();
+        var atlasSize = Math.Min(project.Settings.LodTextureSize, 4096);
+        var largestTile = jobs.Max(job => (long)job.Tile.Triangles);
+        var workerBytes = 256L * 1024 * 1024 + (long)atlasSize * atlasSize * 32 + maximumPhoto * 8 + largestTile * 512;
+        var workers = (int)Math.Clamp(context.WorkingMemoryBytes / Math.Max(1, workerBytes), 1, Math.Min(4, Environment.ProcessorCount));
+        Parallel.ForEach(jobs, new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = context.Cancellation }, job =>
+        {
+            var workerProject = json.Clone(project);
+            var result = BakeNode(context, workerProject, scene, meshDirectory, directory, job.Tile, job.Level,
+                colours, inputs, progress, semanticMaps, workGate);
+            saved[job.Tile.Id] = result;
+        });
+        var root = RestoreHierarchy(manifest.Root);
+
+        void Schedule(TileNode tile, int level)
+        {
+            jobs.Add(new TileTextureJob(tile, level));
+            foreach (var child in tile.Children)
+            {
+                Schedule(child, level + 1);
+            }
+        }
+
+        TileNode RestoreHierarchy(TileNode tile) => saved[tile.Id] with
+        {
+            Children = tile.Children.Select(RestoreHierarchy).ToArray()
+        };
         progress.SaveHierarchy();
         files.AtomicJson(Path.Combine(directory, "tiles.json"), manifest with
         {
@@ -106,10 +137,17 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
     }
 
     private TileNode BakeNode(RunContext context, ProjectData project, ReconstructionScene scene, string meshDirectory,
-        string directory, TileNode tile, int level, IReadOnlyDictionary<string, V3> colours, object inputs, TileTextureProgress progress, IReadOnlyDictionary<string, SemanticMap> semanticMaps)
+        string directory, TileNode tile, int level, IReadOnlyDictionary<string, V3> colours, object inputs, TileTextureProgress progress, IReadOnlyDictionary<string, SemanticMap> semanticMaps, object workGate)
     {
         context.Cancellation.ThrowIfCancellationRequested();
-        progress.Begin(tile, level);
+        var tileProgress = progress.Begin(tile, level);
+        var operation = "Load inputs";
+        void Report(OperationProgress update)
+        {
+            operation = update.Operation;
+            tileProgress.Report(update);
+        }
+
         var tileInputs = new Dictionary<string, object?>
         {
             ["inputs"] = inputs,
@@ -120,9 +158,15 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         {
             var mesh = context.ReadData<Surface>(Path.Combine(meshDirectory, "tiles", tile.Id, "mesh.json"));
             project.Settings.TextureSize = Math.Min(context.Run.Snapshot.Settings.LodTextureSize, level == 0 ? 1024 : 4096);
-            using var work = context.Work?.CreateScope();
+            Echo.Storage.Resources.WorkBuffers? tileWork;
+            lock (workGate)
+            {
+                tileWork = context.Work?.CreateScope();
+            }
+
+            using var work = tileWork;
             var result = baker.Bake(context.Store, project, scene, mesh, Path.Combine(folder, "atlas.jpg"), context.Cancellation,
-                progress: progress.Message, operationProgress: progress.Report, work: work,
+                progress: message => Report(new OperationProgress(operation, message)), operationProgress: Report, work: work,
                 correctionForCorner: corner => colours.GetValueOrDefault(mesh.SourceImages[corner / 3]), writeAtlasVariants: false, semantics: semanticMaps);
             if (tile.TriangleBudget is int budget && result.Surface!.Faces.Count > budget)
             {
@@ -131,11 +175,11 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
 
             result.MeshFile = "mesh.json";
             result.UvsFile = "uvs.json";
-            progress.Report(new OperationProgress("Save texture", "Saving textured geometry…", 0, 3, "files"));
+            Report(new OperationProgress("Save texture", "Saving textured geometry…", 0, 3, "files"));
             files.AtomicData(Path.Combine(folder, result.MeshFile), result.Surface!, context.Cancellation);
-            progress.Report(new OperationProgress("Save texture", "Saving UV coordinates…", 1, 3, "files"));
+            Report(new OperationProgress("Save texture", "Saving UV coordinates…", 1, 3, "files"));
             files.AtomicData(Path.Combine(folder, result.UvsFile), new TextureCoordinates { Values = result.Uvs }, context.Cancellation);
-            progress.Report(new OperationProgress("Save texture", "Saving texture metadata…", 2, 3, "files"));
+            Report(new OperationProgress("Save texture", "Saving texture metadata…", 2, 3, "files"));
             files.AtomicJson(Path.Combine(folder, "texture.json"), result);
             var baked = tile with
             {
@@ -150,16 +194,6 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         var saved = json.Read<TileNode>(Path.Combine(path, "tile.texture.json"));
         progress.Saved();
 
-        var children = new TileNode[tile.Children.Count];
-        for (var index = 0; index < children.Length; index++)
-        {
-            children[index] = BakeNode(context, project, scene, meshDirectory, directory,
-                tile.Children[index], level + 1, colours, inputs, progress, semanticMaps);
-        }
-
-        return saved with
-        {
-            Children = children
-        };
+        return saved;
     }
 }

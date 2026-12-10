@@ -1,7 +1,9 @@
 using Echo.Geometry;
+using Echo.Meshing.Geometry;
 using Echo.Models;
 using Echo.Storage.Resources;
 using System.Runtime.InteropServices;
+using System.Buffers;
 
 namespace Echo.Tiling;
 
@@ -9,9 +11,13 @@ public static class TileGeometry
 {
     public static bool BelongsTo(Surface surface, int face, TileRegion region, IEnumerable<int> steps)
     {
+        var geometry = new SurfaceGeometryReader(surface);
+        V3? sum = null;
         foreach (var step in steps)
         {
-            if (Quadrant(surface, face, region) != step)
+            sum ??= SumVertices(geometry, face);
+            var centre = sum.Value;
+            if (region.Quadrant(centre.X / 3, centre.Y / 3) != step)
             {
                 return false;
             }
@@ -22,13 +28,22 @@ public static class TileGeometry
         return true;
     }
 
-    public static int Quadrant(Surface surface, int face, TileRegion region)
+    public static int Quadrant(Surface surface, int face, TileRegion region) =>
+        Quadrant(new SurfaceGeometryReader(surface), face, region);
+
+    internal static int Quadrant(SurfaceGeometryReader geometry, int face, TileRegion region)
     {
-        var triangle = surface.Faces[face];
-        var a = surface.Vertices[triangle[0]];
-        var b = surface.Vertices[triangle[1]];
-        var c = surface.Vertices[triangle[2]];
-        return region.Quadrant((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3);
+        var centre = SumVertices(geometry, face);
+        return region.Quadrant(centre.X / 3, centre.Y / 3);
+    }
+
+    private static V3 SumVertices(SurfaceGeometryReader geometry, int face)
+    {
+        var triangle = geometry.Face(face);
+        var a = geometry.Vertex(triangle.A);
+        var b = geometry.Vertex(triangle.B);
+        var c = geometry.Vertex(triangle.C);
+        return a + b + c;
     }
 
     public static Surface Extract(Surface source, IEnumerable<int> faces, IList<double[]>? uvs = null,
@@ -40,13 +55,14 @@ public static class TileGeometry
             tile.Faces = new List<int[]>(collection.Count);
         }
 
+        var geometry = new SurfaceGeometryReader(source);
         using var vertices = new TileVertexMap(source.Vertices.Count, work);
         var assignedPhotos = source.SourceImages.Count == source.Faces.Count;
         foreach (var face in faces)
         {
             cancellation.ThrowIfCancellationRequested();
             var triangle = new int[3];
-            var sourceTriangle = source.Faces[face];
+            var sourceTriangle = geometry.Face(face);
             for (var corner = 0; corner < triangle.Length; corner++)
             {
                 var original = sourceTriangle[corner];
@@ -90,7 +106,8 @@ public static class TileGeometry
         var edges = new Dictionary<TileEdge, int>(surface.Faces.Count);
         var processed = 0;
         progress?.Invoke(new OperationProgress("Count tile edges", "Counting shared edges…", 0, surface.Faces.Count, "triangles"));
-        foreach (var triangle in surface.Faces)
+        var geometry = new SurfaceGeometryReader(surface);
+        foreach (var triangle in geometry.EnumerateFaces(cancellation))
         {
             cancellation.ThrowIfCancellationRequested();
             for (var corner = 0; corner < 3; corner++)
@@ -133,13 +150,12 @@ public static class TileGeometry
 
     public static List<List<int>> ReductionGroups(Surface surface, int faceLimit, CancellationToken cancellation)
     {
+        var geometry = new SurfaceGeometryReader(surface);
         var centres = new V3[surface.Faces.Count];
         for (var index = 0; index < centres.Length; index++)
         {
             cancellation.ThrowIfCancellationRequested();
-            var face = surface.Faces[index];
-            centres[index] = (new V3(surface.Vertices[face[0]]) + new V3(surface.Vertices[face[1]]) +
-                new V3(surface.Vertices[face[2]])) / 3;
+            centres[index] = SumVertices(geometry, index) / 3;
         }
 
         var groups = new List<List<int>>();
@@ -205,13 +221,29 @@ public static class TileGeometry
     {
         var minimum = (double[])surface.Vertices[0].Clone();
         var maximum = (double[])minimum.Clone();
-        foreach (var vertex in surface.Vertices)
+        var geometry = new SurfaceGeometryReader(surface);
+        var buffer = ArrayPool<V3>.Shared.Rent(4096);
+        try
         {
-            for (var axis = 0; axis < 3; axis++)
+            for (var start = 0; start < surface.Vertices.Count; start += buffer.Length)
             {
-                minimum[axis] = Math.Min(minimum[axis], vertex[axis]);
-                maximum[axis] = Math.Max(maximum[axis], vertex[axis]);
+                var length = Math.Min(buffer.Length, surface.Vertices.Count - start);
+                geometry.ReadVertices(start, buffer.AsSpan(0, length));
+                for (var index = 0; index < length; index++)
+                {
+                    var vertex = buffer[index];
+                    minimum[0] = Math.Min(minimum[0], vertex.X);
+                    minimum[1] = Math.Min(minimum[1], vertex.Y);
+                    minimum[2] = Math.Min(minimum[2], vertex.Z);
+                    maximum[0] = Math.Max(maximum[0], vertex.X);
+                    maximum[1] = Math.Max(maximum[1], vertex.Y);
+                    maximum[2] = Math.Max(maximum[2], vertex.Z);
+                }
             }
+        }
+        finally
+        {
+            ArrayPool<V3>.Shared.Return(buffer);
         }
 
         return [minimum, maximum];

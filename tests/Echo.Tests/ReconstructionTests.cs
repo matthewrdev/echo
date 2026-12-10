@@ -765,7 +765,7 @@ public sealed class ReconstructionTests
                             reusedTextureTiles++;
                         }
                     });
-                    Check(reusedTextureTiles == 2, "Resume must skip both completed texture tiles");
+                    Check(reusedTextureTiles == textureTiles && reusedTextureTiles >= 2, "Resume must skip every texture tile committed before workers stopped");
                     Check(tiled.Artifacts["fusion"] == original.Artifacts["fusion"], "Output kind must reuse fusion.");
                     Check(tiled.Artifacts["mesh"] != original.Artifacts["mesh"], "Output kind must rebuild mesh.");
                     Check(File.Exists(store.PathFor(tiled.Artifacts["mesh"] + "/tiles.json")), "Mesh must save the tile hierarchy before texture.");
