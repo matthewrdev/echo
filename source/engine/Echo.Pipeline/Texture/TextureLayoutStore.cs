@@ -9,6 +9,7 @@ namespace Echo.Pipeline.Texture;
 
 public sealed class TextureLayoutStore : ITextureLayoutStore
 {
+    private const int LayoutV3 = 0x33594c54;
     private const int LayoutV2 = 0x32594c54;
     private const int LayoutV1 = 0x31594c54;
     private readonly IFileOperations files;
@@ -23,7 +24,7 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
         files.AtomicWrite(path, stream =>
         {
             using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
-            writer.Write(LayoutV2);
+            writer.Write(LayoutV3);
             writer.Write(layout.MinimumAtlasSize);
             writer.Write(layout.GutterPixels);
             writer.Write(layout.VegetationChartCount);
@@ -34,6 +35,8 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
             {
                 cancellation.ThrowIfCancellationRequested();
                 writer.Write(patch.QuarterTurns);
+                writer.Write(EncodeClass(patch.Vegetation));
+                writer.Write(EncodeClass(patch.Inferred));
                 WriteRect(writer, patch.Bounds);
                 WriteRect(writer, patch.AtlasBounds);
                 writer.Write(patch.Faces.Count);
@@ -63,7 +66,7 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
         using var stream = File.OpenRead(path);
         using var reader = new BinaryReader(stream);
         var version = reader.ReadInt32();
-        if (version is not (LayoutV1 or LayoutV2))
+        if (version is not (LayoutV1 or LayoutV2 or LayoutV3))
         {
             throw new InvalidDataException("Unsupported texture layout checkpoint.");
         }
@@ -84,6 +87,8 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
             var patch = new TexturePatch
             {
                 QuarterTurns = reader.ReadInt32(),
+                Vegetation = version == LayoutV3 ? ReadClass(reader) : null,
+                Inferred = version == LayoutV3 ? ReadClass(reader) : null,
                 Bounds = ReadRect(reader),
                 AtlasBounds = ReadRect(reader)
             };
@@ -110,7 +115,7 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
             for (var entry = 0; entry < vertices; entry++)
             {
                 var vertex = ReadCount(reader, version == LayoutV1 ? mesh.Vertices.Count - 1 : int.MaxValue);
-                if (version == LayoutV2)
+                if (version != LayoutV1)
                 {
                     if (!patch.SourceVertices.TryAdd(vertex, ReadCount(reader, mesh.Vertices.Count - 1)))
                     {
@@ -164,6 +169,16 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
             Patches = patches
         };
     }
+
+    private byte EncodeClass(bool? value) => value.HasValue ? (byte)(value.Value ? 2 : 1) : (byte)0;
+
+    private bool? ReadClass(BinaryReader reader) => reader.ReadByte() switch
+    {
+        0 => null,
+        1 => false,
+        2 => true,
+        _ => throw new InvalidDataException("Invalid texture layout allocation class.")
+    };
 
     private int ReadCount(BinaryReader reader, int maximum)
     {

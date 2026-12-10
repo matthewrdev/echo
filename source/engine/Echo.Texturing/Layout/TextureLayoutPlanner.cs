@@ -40,6 +40,14 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
         }
 
         var patches = builder.Build(project, scene, mesh, cancellation, progress: progress, work: work, priorityBands: priorities, operationProgress: operationProgress);
+        if (vegetationFaces != null)
+        {
+            foreach (var patch in patches)
+            {
+                patch.Vegetation ??= TextureVegetationBudget.IsVegetation(patch, vegetationFaces);
+            }
+        }
+
         TexturePriorityBudget.Apply(patches, priorities);
         var inferred = TextureCompletionBudget.Classify(mesh);
         var completionCharts = TextureCompletionBudget.Apply(patches, inferred, cancellation);

@@ -379,6 +379,15 @@ public sealed class TextureChartSeamTests
                 Expect<OperationCanceledException>(() => layouts.Read(path, mesh, cancelled));
                 Expect<OperationCanceledException>(() => layouts.Write(path, layout, cancelled));
                 Check(layouts.Read(path, mesh, default).Patches.Count == patches.Count, "Cancelled writes preserve the previous checkpoint");
+                foreach (var label in new bool?[] { null, false, true })
+                {
+                    patches[0].Vegetation = label;
+                    patches[0].Inferred = label;
+                    layouts.Write(path, layout, default);
+                    var restored = layouts.Read(path, mesh, default).Patches[0];
+                    Check(restored.Vegetation == label && restored.Inferred == label, "Allocation labels round-trip including unknown");
+                }
+
                 var original = patches[0].Triangles[0][0];
                 patches[0].Triangles[0][0] = int.MaxValue;
                 layouts.Write(path, layout, default);
