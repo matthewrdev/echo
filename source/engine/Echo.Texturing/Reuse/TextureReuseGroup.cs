@@ -22,6 +22,12 @@ internal sealed class TextureReuseGroup
     }
     public Dictionary<int, int> Rotations { get; } = [];
 
+    /// <summary>Vegetation islands sharing an approximate photographed swatch rather than a matching appearance.</summary>
+    public bool Vegetation
+    {
+        get; init;
+    }
+
     public SKColor Colour
     {
         get;

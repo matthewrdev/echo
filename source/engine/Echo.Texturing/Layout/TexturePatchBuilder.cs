@@ -96,6 +96,8 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
                 patches = TextureChartJointMerger.Merge(geometry, patches, groups, cancellation, diagnostics,
                     compactAtlas, progress, compute, project.Settings.ComputeBackend, trace);
             }
+
+            patches = TextureChartBoundarySmoother.Smooth(geometry, patches, groups, cancellation, diagnostics);
         }
 
         operationProgress?.Invoke(new OperationProgress("UV charts", "Orienting UV charts…") { Steps = steps, StepIndex = 4 });
@@ -105,6 +107,9 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
             {
                 orienter.Orient(patch);
             }
+
+            patches = TextureChartExtentSplitter.Split(geometry, patches, project.Settings.TextureSize, orienter,
+                cancellation, diagnostics);
         }
 
         LabelPatches(patches, groups, inferred != null && boundaryPolicy != TextureChartBoundaryPolicy.Geometry,
@@ -173,7 +178,7 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
     {
         var report = diagnostics.Finish(geometry, patches, inferred, groups, cancellation);
         chartReport?.Invoke(report);
-        progress?.Invoke($"UV diagnostics: {report.InitialRegions:N0} regions, {report.RecursiveSplits:N0} recursive splits, {report.FinalCharts:N0} final charts, {report.AbsorbedLabelFaces:N0} speckled label faces absorbed; {report.TopologyRejectedCandidates:N0} topology-blocked growth attempts and {report.FaceLimitedRegions:N0} face-limited regions.");
+        progress?.Invoke($"UV diagnostics: {report.InitialRegions:N0} regions, {report.RecursiveSplits:N0} recursive splits, {report.FinalCharts:N0} final charts, {report.AbsorbedLabelFaces:N0} speckled label faces absorbed, {report.SmoothedBoundaryFaces:N0} notch triangles moved to smooth seams, {report.ExtentSplitCharts:N0} long sparse charts cut; {report.TopologyRejectedCandidates:N0} topology-blocked growth attempts and {report.FaceLimitedRegions:N0} face-limited regions.");
         foreach (var attempt in report.Attempts)
         {
             trace?.Measurement($"UV {attempt.Phase} {attempt.Method} {attempt.Failure}", attempt.Attempts, "attempts");

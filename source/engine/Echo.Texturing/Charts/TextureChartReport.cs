@@ -18,6 +18,14 @@ public sealed record TextureChartReport
     {
         get; init;
     }
+    public int SmoothedBoundaryFaces
+    {
+        get; init;
+    }
+    public int ExtentSplitCharts
+    {
+        get; init;
+    }
 
     public int InitialRegions
     {

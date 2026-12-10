@@ -30,6 +30,14 @@ internal sealed class TextureChartDiagnostics
     {
         get; set;
     }
+    public int SmoothedBoundaryFaces
+    {
+        get; set;
+    }
+    public int ExtentSplitCharts
+    {
+        get; set;
+    }
 
     public int InitialRegions
     {
@@ -95,6 +103,8 @@ internal sealed class TextureChartDiagnostics
             PromotedInferredFaces = PromotedInferredFaces,
             PromotedInferredArea = PromotedInferredArea,
             AbsorbedLabelFaces = AbsorbedLabelFaces,
+            SmoothedBoundaryFaces = SmoothedBoundaryFaces,
+            ExtentSplitCharts = ExtentSplitCharts,
             InitialRegions = InitialRegions,
             FinalCharts = patches.Count,
             TinyCharts = patches.Count(patch => patch.Faces.Count <= 4),

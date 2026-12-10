@@ -85,7 +85,9 @@ public sealed class TextureIslandReuser : ITextureIslandReuser
         texture.SharedPatternCount = groups.Count(group => group.Pattern != null);
         texture.ChartCount = packed.Length;
         texture.TexelsPerWorldUnit = scale.Value * resolution.Scale;
-        progress?.Invoke($"Reusing {shared.Count:N0} islands in {groups.Count:N0} shared patches, including {texture.ReusedPatternIslandCount:N0} textured islands in {texture.SharedPatternCount:N0} patterns; rebaking photographs at higher resolution…");
+        var vegetationIslands = groups.Where(group => group.Vegetation).Sum(group => group.Islands.Count);
+        var vegetationSwatches = groups.Count(group => group.Vegetation);
+        progress?.Invoke($"Reusing {shared.Count:N0} islands in {groups.Count:N0} shared patches, including {texture.ReusedPatternIslandCount:N0} textured islands in {texture.SharedPatternCount:N0} patterns and {vegetationIslands:N0} vegetation islands in {vegetationSwatches:N0} vegetation swatches; rebaking photographs at higher resolution…");
         return true;
     }
 
@@ -93,18 +95,36 @@ public sealed class TextureIslandReuser : ITextureIslandReuser
         SKBitmap atlas, CancellationToken cancellation)
     {
         var priorities = TexturePriorityBudget.Classify(texture.Surface!, settings.TexturePriority, cancellation);
+        var excluded = new HashSet<int>();
+        var faceOffset = 0;
+        for (var index = 0; index < layout.Patches.Count; index++)
+        {
+            var count = layout.Patches[index].Faces.Count;
+            if (priorities != null && Enumerable.Range(faceOffset, count).Any(face => priorities[face] > 0))
+            {
+                excluded.Add(index);
+            }
+
+            faceOffset += count;
+        }
+
+        var vegetation = settings.OptimiseVegetation
+            ? TextureVegetationSwatchPlanner.Group(atlas, layout, excluded, cancellation)
+            : [];
+        foreach (var group in vegetation)
+        {
+            excluded.UnionWith(group.Islands);
+        }
+
         var buckets = new Dictionary<int, List<TextureReuseGroup>>();
         var groups = new List<TextureReuseGroup>();
         var patterns = new List<TexturePatternCandidate>();
-        var faceOffset = 0;
         var step = Math.Max(1, settings.TextureReuseColourTolerance);
         for (var index = 0; index < layout.Patches.Count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
             var patch = layout.Patches[index];
-            var priority = priorities != null && Enumerable.Range(faceOffset, patch.Faces.Count).Any(face => priorities[face] > 0);
-            faceOffset += patch.Faces.Count;
-            if (priority)
+            if (excluded.Contains(index))
             {
                 continue;
             }
@@ -156,6 +176,7 @@ public sealed class TextureIslandReuser : ITextureIslandReuser
 
         var reusable = groups.Where(group => group.Islands.Count > 1).ToList();
         reusable.AddRange(TexturePatternMatcher.Group(patterns, settings, cancellation));
+        reusable.AddRange(vegetation);
         return reusable;
     }
 
