@@ -221,6 +221,7 @@ struct StageSettingsEditor: View {
                     "Searches small rock gaps using finer photographs and additional views. Requires two independent depth confirmations; existing samples stay fixed. Uses the same optional Hugging Face model as sky exclusion."
                 )
                 .font(.caption).foregroundStyle(.secondary)
+                SemanticResolutionSettings(settings: $settings)
                 ModelDependencyNotice()
                 Picker("Subject distance limit", selection: $settings.subjectDistanceMode) {
                     Text("Automatic").tag(SubjectDistanceMode.auto)

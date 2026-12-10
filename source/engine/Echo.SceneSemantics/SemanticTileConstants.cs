@@ -9,7 +9,7 @@ public sealed class SemanticTileConstants
     /// <summary>Tile step, leaving 64 input pixels of overlap to blend.</summary>
     public const int TileStride = 448;
 
-    /// <summary>Long edge of the aspect-preserving resize segmented in tiles.</summary>
+    /// <summary>Legacy long edge of the aspect-preserving resize, used when no segmentation ratio is set.</summary>
     public const int TargetLongEdge = 1280;
 
     /// <summary>Resized edges and tile origins align to the model's output cells.</summary>

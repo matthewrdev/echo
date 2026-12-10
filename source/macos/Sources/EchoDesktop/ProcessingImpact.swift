@@ -13,6 +13,7 @@ struct ProcessingImpact {
         let matching =
             old.pairWindow != new.pairWindow || old.matchAllPairs != new.matchAllPairs
             || old.excludeVegetationFromMatching != new.excludeVegetationFromMatching
+            || (new.excludeVegetationFromMatching && old.semanticResolutionDivisor != new.semanticResolutionDivisor)
             || old.gpsPairNeighbours != new.gpsPairNeighbours || old.matchRatioThreshold != new.matchRatioThreshold
             || old.matchDistanceThreshold != new.matchDistanceThreshold
             || old.frustumPairNeighbours != new.frustumPairNeighbours
@@ -25,6 +26,7 @@ struct ProcessingImpact {
         let newDirectMetal = new.depthBackend == "auto" || new.depthBackend == "metal"
         let depth =
             old.depthSuppressSky != new.depthSuppressSky || old.recoverCliffDepth != new.recoverCliffDepth
+            || old.semanticResolutionDivisor != new.semanticResolutionDivisor
             || oldDirectMetal != newDirectMetal || old.depthWidth != new.depthWidth
             || old.depthPlanes != new.depthPlanes
             || old.depthRefinementSamples != new.depthRefinementSamples || old.depthNeighbours != new.depthNeighbours

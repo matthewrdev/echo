@@ -26,6 +26,7 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
         var units = new Dictionary<string, string>();
         var classified = 0;
         var backend = context.Run.Snapshot.Settings.ComputeBackend;
+        var resolutionDivisor = context.Run.Snapshot.Settings.SemanticResolutionDivisor;
         var implementation = segmenter.GetImplementation(backend);
         ReportPurpose(context, progressStage);
         ISceneSegmentationSession? session = null;
@@ -40,14 +41,21 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
                 context.Cancellation.ThrowIfCancellationRequested();
                 var reused = true;
                 SemanticMap? detected = null;
-                var unit = context.Build("semantic-image", new Dictionary<string, object?>
+                var inputs = new Dictionary<string, object?>
                 {
                     ["id"] = photo.Id,
                     ["hash"] = photo.Hash,
                     ["sourceHash"] = photo.SourceHash,
                     ["fingerprint"] = modelProvider.Fingerprint,
                     ["implementation"] = implementation
-                }, directory =>
+                };
+                if (resolutionDivisor != 0)
+                {
+                    // Legacy fixed-size results keep their original fingerprint and stay reusable.
+                    inputs["resolutionDivisor"] = resolutionDivisor;
+                }
+
+                var unit = context.Build("semantic-image", inputs, directory =>
                 {
                     lock (sessionGate)
                     {
@@ -60,7 +68,8 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
                     }
 
                     context.ReportProgress(progressStage, $"Detecting sky, vegetation and rock locally · {photo.Name}");
-                    detected = session.Segment(context.Store.PathFor(photo.Source), photo.Id, context.Cancellation);
+                    detected = session.Segment(context.Store.PathFor(photo.Source), photo.Id, resolutionDivisor,
+                        context.Cancellation);
                     files.AtomicData(Path.Combine(directory, "semantics.json"), detected, context.Cancellation);
                     reused = false;
                 }, algorithmVersion: "echo-semantic-upernet3-tiled-green");

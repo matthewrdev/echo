@@ -15,7 +15,8 @@ final class PhotoMapCoordinatorTests: XCTestCase {
                     {"latitude":-33.001,"longitude":150}
                 ]}]}
                 """.utf8))
-        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: ProcessingSettings(), to: settings), .fusion)
+        let saved = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: saved, to: settings), .fusion)
         let coordinator = PhotoMapCoordinator(selection: { _ in })
         let map = MKMapView()
         coordinator.updateGpsPolygons(map: map, polygons: settings.gpsPolygons, draft: nil)

@@ -73,7 +73,11 @@ public sealed class ProjectCatalogTests
     {
         InProject(store =>
         {
-            store.Edit(project => project.Settings.TextureJointSolve = false);
+            store.Edit(project =>
+            {
+                project.Settings.TextureJointSolve = false;
+                project.Settings.SemanticResolutionDivisor = 0;
+            });
             var original = File.ReadAllBytes(store.ProjectFile);
             Check(BitConverter.ToUInt32(original) == 0x38525045, "Default catalogue should retain EPR8 compatibility");
             var loaded = store.Load();
@@ -90,9 +94,13 @@ public sealed class ProjectCatalogTests
         {
             Check(new Settings().TextureJointSolve && store.Load().Settings.TextureJointSolve,
                 "New settings and new projects enable joint solving");
-            Check(BitConverter.ToUInt32(File.ReadAllBytes(store.ProjectFile)) == 0x41525045,
-                "Enabled joint solving uses the versioned snapshot extension");
-            store.Edit(project => project.Settings.TextureJointSolve = false);
+            Check(BitConverter.ToUInt32(File.ReadAllBytes(store.ProjectFile)) == 0x43525045,
+                "New projects use the latest versioned snapshot extension");
+            store.Edit(project =>
+            {
+                project.Settings.TextureJointSolve = false;
+                project.Settings.SemanticResolutionDivisor = 0;
+            });
             var legacy = store.Load();
             Check(!legacy.Settings.TextureJointSolve, "Old-format project settings preserve disabled joint solving");
             var run = new RunData { Id = Guid.NewGuid().ToString("N"), Snapshot = legacy, Target = "texture", Status = "completed" };

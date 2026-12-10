@@ -40,12 +40,12 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
     /// Runs segmentation over overlapping tiles of an aspect-preserving resize, adds rock from one
     /// whole-photograph pass for context, then raises vegetation where the photograph is green.
     /// </summary>
-    public SemanticMap Segment(string imagePath, string imageId, CancellationToken cancellation)
+    public SemanticMap Segment(string imagePath, string imageId, int resolutionDivisor, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         trace?.Operation(new OperationProgress("Prepare semantic image", "Decoding and normalizing photograph"), PerformanceBackend.Cpu);
         using var bitmap = images.Decode(imagePath);
-        var size = SemanticTileLayout.Resolve(bitmap.Width, bitmap.Height);
+        var size = SemanticTileLayout.Resolve(bitmap.Width, bitmap.Height, resolutionDivisor);
         using var resized = bitmap.Resize(new SKImageInfo(size.Width, size.Height), new SKSamplingOptions(SKFilterMode.Linear));
         if (resized == null)
         {

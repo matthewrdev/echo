@@ -35,7 +35,7 @@ public sealed class TestSceneClassifier : ISemanticModelProvider, ISceneSegmente
 
     public ISceneSegmentationSession Open(string modelPath, ComputeBackend backend = ComputeBackend.Auto) => this;
 
-    public SemanticMap Segment(string imagePath, string imageId, CancellationToken cancellation)
+    public SemanticMap Segment(string imagePath, string imageId, int resolutionDivisor, CancellationToken cancellation)
     {
         Interlocked.Increment(ref classifications);
         if (VegetationProbability > 0)

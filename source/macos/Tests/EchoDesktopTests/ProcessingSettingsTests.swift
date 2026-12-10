@@ -34,6 +34,24 @@ final class ProcessingSettingsTests: XCTestCase {
         }
     }
 
+    func testSemanticResolutionRoundTripAndInvalidatesClassification() throws {
+        let saved = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(saved.semanticResolutionDivisor, 0)
+        XCTAssertEqual(ProcessingSettings().semanticResolutionDivisor, 2)
+        for divisor in [1, 2, 4] {
+            var changed = saved
+            changed.semanticResolutionDivisor = divisor
+            let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(changed))
+            XCTAssertEqual(restored.semanticResolutionDivisor, divisor)
+            XCTAssertEqual(ProcessingImpact().firstChangedStage(from: saved, to: restored), .depth)
+            var matching = restored
+            matching.excludeVegetationFromMatching = true
+            var previous = saved
+            previous.excludeVegetationFromMatching = true
+            XCTAssertEqual(ProcessingImpact().firstChangedStage(from: previous, to: matching), .matching)
+        }
+    }
+
     func testNewProjectsBudgetVegetationTextureAndPreserveSavedSettings() throws {
         let decoder = JSONDecoder()
         let defaults = try decoder.decode(ProcessingSettings.self, from: Data("{}".utf8))

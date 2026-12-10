@@ -4,17 +4,25 @@ namespace Echo.SceneSemantics;
 public static class SemanticTileLayout
 {
     /// <summary>
-    /// Returns the segmentation size for a photograph. The aspect ratio is kept, the long edge
-    /// targets <see cref="SemanticTileConstants.TargetLongEdge"/>, and both edges fit at least one whole tile.
+    /// Returns the segmentation size for a photograph. The aspect ratio is kept and both edges fit
+    /// at least one whole tile. A divisor of N segments at 1:N of the photograph; 0 targets the
+    /// legacy <see cref="SemanticTileConstants.TargetLongEdge"/>.
     /// </summary>
-    public static SemanticImageSize Resolve(int width, int height)
+    public static SemanticImageSize Resolve(int width, int height, int divisor = 0)
     {
         if (width <= 0 || height <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(width), "Photograph dimensions must be positive.");
         }
 
-        var scale = (double)SemanticTileConstants.TargetLongEdge / Math.Max(width, height);
+        if (divisor < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(divisor), "The segmentation divisor must be 0 or positive.");
+        }
+
+        var scale = divisor == 0
+            ? (double)SemanticTileConstants.TargetLongEdge / Math.Max(width, height)
+            : 1d / divisor;
         scale = Math.Max(scale, (double)SemanticTileConstants.TileSize / Math.Min(width, height));
         var scaledWidth = Align(Math.Max(SemanticTileConstants.TileSize, width * scale));
         var scaledHeight = Align(Math.Max(SemanticTileConstants.TileSize, height * scale));

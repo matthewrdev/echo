@@ -416,10 +416,10 @@ public sealed class LodProcessingTests
         {
             foreach (var settings in new[]
             {
-                new Settings { TextureJointSolve = false, TexturePackingDivisor = 0 },
-                new Settings { TextureJointSolve = false, TexturePackingDivisor = 0, ProcessingKind = ProcessingKind.Lod, LodDepth = 3, LodTextureSize = 4096 },
-                new Settings { TextureJointSolve = false, TexturePackingDivisor = 0, ProcessingKind = ProcessingKind.Model, LodDepth = 4, LodTextureSize = 1024 },
-                new Settings { TextureJointSolve = false, TexturePackingDivisor = 0, ProcessingKind = ProcessingKind.Lod, FaceLimit = 1000, LodTriangleBudgets = [100, 400, 1000] }
+                new Settings { TextureJointSolve = false, TexturePackingDivisor = 0, SemanticResolutionDivisor = 0 },
+                new Settings { TextureJointSolve = false, TexturePackingDivisor = 0, SemanticResolutionDivisor = 0, ProcessingKind = ProcessingKind.Lod, LodDepth = 3, LodTextureSize = 4096 },
+                new Settings { TextureJointSolve = false, TexturePackingDivisor = 0, SemanticResolutionDivisor = 0, ProcessingKind = ProcessingKind.Model, LodDepth = 4, LodTextureSize = 1024 },
+                new Settings { TextureJointSolve = false, TexturePackingDivisor = 0, SemanticResolutionDivisor = 0, ProcessingKind = ProcessingKind.Lod, FaceLimit = 1000, LodTriangleBudgets = [100, 400, 1000] }
             })
             {
                 using (var stream = File.Create(path))

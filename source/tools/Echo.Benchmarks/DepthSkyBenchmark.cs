@@ -51,7 +51,7 @@ public sealed class DepthSkyBenchmark
         };
         var model = models.EnsureAvailable(store.PathFor("models"), default);
         using var session = segmenter.Open(model);
-        var semantics = session.Segment(store.PathFor(photo.Source), photo.Id, default);
+        var semantics = session.Segment(store.PathFor(photo.Source), photo.Id, run.Snapshot.Settings.SemanticResolutionDivisor, default);
         var acceptedBefore = originalMap.Depth.Count(value => value > 0);
         var candidateAccepted = map.Depth.Count(value => value > 0);
         var removed = DepthSkyFilter.Apply(map, semantics, default);

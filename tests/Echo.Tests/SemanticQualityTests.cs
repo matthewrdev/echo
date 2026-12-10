@@ -96,6 +96,38 @@ public sealed class SemanticQualityTests
             Check(panorama.Height == 512 && panorama.Width % SemanticTileConstants.Alignment == 0, "Narrow photographs still fit a whole tile");
             Check(SemanticTileLayout.Origins(512).SequenceEqual(new[] { 0 }), "A single tile covers a tile-sized edge");
         });
+        tests.Run("Semantic segmentation follows the photograph ratio", () =>
+        {
+            var half = SemanticTileLayout.Resolve(4032, 3024, 2);
+            Check(half.Width == 2016 && half.Height == 1512, "1:2 segments a 12 MP photograph at half size");
+            var full = SemanticTileLayout.Resolve(4032, 3024, 1);
+            Check(full.Width == 4032 && full.Height == 3024, "1:1 segments every photograph pixel");
+            var quarter = SemanticTileLayout.Resolve(4032, 3024, 4);
+            Check(quarter.Width == 1008 && quarter.Height == 756, "1:4 segments at quarter size");
+            var legacy = SemanticTileLayout.Resolve(4032, 3024, 0);
+            Check(legacy.Width == 1280 && legacy.Height == 960, "0 keeps the legacy fixed long edge");
+            var small = SemanticTileLayout.Resolve(1600, 1200, 4);
+            Check(small.Height == SemanticTileConstants.TileSize, "Small ratios still fit one whole tile");
+            Expect<ArgumentOutOfRangeException>(() => SemanticTileLayout.Resolve(4032, 3024, -1));
+            Check(new Settings().SemanticResolutionDivisor == 2, "New projects segment at half resolution");
+            Expect<EchoException>(new Settings { SemanticResolutionDivisor = 3 }.Validate);
+
+            var directory = Path.Combine(Path.GetTempPath(), "echo-semantic-ratio-" + Guid.NewGuid().ToString("N"));
+            var store = stores.Open(directory);
+            store.Init("Semantic ratio");
+            try
+            {
+                foreach (var divisor in new[] { 0, 1, 2, 4 })
+                {
+                    store.Edit(project => project.Settings.SemanticResolutionDivisor = divisor);
+                    Check(store.Load().Settings.SemanticResolutionDivisor == divisor, "Segmentation ratio survives the binary snapshot");
+                }
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
+            }
+        });
         tests.Run("Overlapping semantic tiles blend without seams or gaps", () =>
         {
             var accumulator = new SemanticTileAccumulator(48, 32);
@@ -534,6 +566,20 @@ public sealed class SemanticQualityTests
         patch.Coordinates.Add(0, [0, 0]);
         patch.Coordinates.Add(1, [10, 10]);
         return patch;
+    }
+
+    private void Expect<T>(Action action) where T : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (T)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException($"Expected {typeof(T).Name}");
     }
 
     private void Check(bool condition, string message)

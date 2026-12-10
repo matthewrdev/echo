@@ -42,6 +42,8 @@ struct ProcessingSettings: Codable {
     var vegetationTextureScale: Double = 0.25
     var recoverCliffDepth: Bool = false
     var depthSuppressSky: Bool = true
+    /// Photo segmentation scale as 1:N of each photograph; 0 keeps the legacy fixed 1,280 px long edge.
+    var semanticResolutionDivisor = 2
     var scaleInvariantFeatures: Bool = true
     var guidedAlignmentPass: Bool = true
     var detectLines: Bool = true
@@ -131,6 +133,8 @@ struct ProcessingSettings: Codable {
         vegetationTextureScale = try values.decodeIfPresent(Double.self, forKey: .vegetationTextureScale) ?? 1
         recoverCliffDepth = try values.decodeIfPresent(Bool.self, forKey: .recoverCliffDepth) ?? false
         depthSuppressSky = try values.decodeIfPresent(Bool.self, forKey: .depthSuppressSky) ?? true
+        // Settings saved before the ratio existed keep their fixed-size photo classification.
+        semanticResolutionDivisor = try values.decodeIfPresent(Int.self, forKey: .semanticResolutionDivisor) ?? 0
         scaleInvariantFeatures = try values.decodeIfPresent(Bool.self, forKey: .scaleInvariantFeatures) ?? true
         guidedAlignmentPass = try values.decodeIfPresent(Bool.self, forKey: .guidedAlignmentPass) ?? true
         detectLines = try values.decodeIfPresent(Bool.self, forKey: .detectLines) ?? true
@@ -236,6 +240,7 @@ struct ProcessingSettings: Codable {
         try values.encode(vegetationTextureScale, forKey: .vegetationTextureScale)
         try values.encode(recoverCliffDepth, forKey: .recoverCliffDepth)
         try values.encode(depthSuppressSky, forKey: .depthSuppressSky)
+        try values.encode(semanticResolutionDivisor, forKey: .semanticResolutionDivisor)
         try values.encode(scaleInvariantFeatures, forKey: .scaleInvariantFeatures)
         try values.encode(guidedAlignmentPass, forKey: .guidedAlignmentPass)
         try values.encode(detectLines, forKey: .detectLines)

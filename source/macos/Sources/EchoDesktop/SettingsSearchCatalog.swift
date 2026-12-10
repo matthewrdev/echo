@@ -154,6 +154,11 @@ struct SettingsSearchCatalog {
                 key: .depthSuppressSky, stage: .depth, title: "Exclude sky from depth",
                 concepts: "sky clouds remove mask segmentation skyline background noise"),
             SettingsSearchItem(
+                key: .semanticResolutionDivisor, stage: .depth, title: "Photo classification resolution",
+                concepts:
+                    "semantic segmentation classification vegetation shrubs bushes trees rock sky resolution ratio detail slow processing time"
+            ),
+            SettingsSearchItem(
                 key: .recoverCliffDepth, stage: .depth, title: "Recover missing cliff detail",
                 concepts:
                     "rock rocks cliff holes gaps fill missing detail recover fine resolution sharper slow processing time"

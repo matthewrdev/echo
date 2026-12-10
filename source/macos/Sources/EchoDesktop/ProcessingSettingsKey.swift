@@ -5,7 +5,7 @@ enum ProcessingSettingsKey: String, CodingKey {
     case processingKind, lodDepth, lodTextureSize, lodTriangleBudgets
     case processingMemoryMode, processingMemoryBudgetMb, processingDiskBudgetMb
     case optimiseVegetation, vegetationMeshToleranceMultiplier, vegetationTextureScale, recoverCliffDepth
-    case computeBackend, depthBackend, depthSuppressSky
+    case computeBackend, depthBackend, depthSuppressSky, semanticResolutionDivisor
     case scaleInvariantFeatures, guidedAlignmentPass
     case frustumPairNeighbours, pairSearchDistance
     case detectLines, lineLimit, lineMinimumLength, lineGradientThreshold, lineSplitRegions

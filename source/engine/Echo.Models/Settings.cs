@@ -93,6 +93,12 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     public double VegetationTextureScale { get; set; } = .25;
     public bool RecoverCliffDepth { get; set; } = false;
     public bool DepthSuppressSky { get; set; } = true;
+
+    /// <summary>
+    /// Photo segmentation scale as a 1:N ratio of each photograph: 1 full, 2 half, 4 quarter.
+    /// 0 keeps the legacy fixed 1,280 px long edge used before the ratio existed.
+    /// </summary>
+    public int SemanticResolutionDivisor { get; set; } = 2;
     public bool ScaleInvariantFeatures { get; set; } = true;
     public bool GuidedAlignmentPass { get; set; } = true;
     public bool DetectLines { get; set; } = true;
@@ -178,6 +184,7 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
         // Newly constructed projects use the current defaults.
         TextureJointSolve = false;
         VegetationTextureScale = 1;
+        SemanticResolutionDivisor = 0;
     }
 
     public void Validate()
@@ -297,7 +304,8 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
         var invalidSemanticSettings = !double.IsFinite(VegetationMeshToleranceMultiplier)
             || VegetationMeshToleranceMultiplier is < 1 or > 4
             || !double.IsFinite(VegetationTextureScale)
-            || VegetationTextureScale is < .25 or > 1;
+            || VegetationTextureScale is < .25 or > 1
+            || SemanticResolutionDivisor is not (0 or 1 or 2 or 4);
         var invalidSettings = invalidProcessing || invalidSemanticSettings || invalidAlignmentSettings
             || invalidLines
             || invalidLineThreshold
