@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 
 namespace Echo.Storage;
@@ -9,13 +10,33 @@ public sealed class ChecksummedWriteStream : Stream
     private readonly Stream output;
     private readonly IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
     private bool sequential = true;
+    private byte[]? hashBuffer;
+    private int bufferedBytes;
 
     public ChecksummedWriteStream(Stream output)
     {
         this.output = output;
     }
 
-    public string? CompleteChecksum() => sequential ? Convert.ToHexStringLower(hash.GetHashAndReset()) : null;
+    public string? CompleteChecksum()
+    {
+        if (!sequential)
+        {
+            return null;
+        }
+
+        FlushHash();
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    private void FlushHash()
+    {
+        if (bufferedBytes > 0)
+        {
+            hash.AppendData(hashBuffer.AsSpan(0, bufferedBytes));
+            bufferedBytes = 0;
+        }
+    }
     public override bool CanRead => false;
     public override bool CanSeek => output.CanSeek;
     public override bool CanWrite => output.CanWrite;
@@ -35,7 +56,23 @@ public sealed class ChecksummedWriteStream : Stream
         output.Write(buffer);
         if (sequential)
         {
-            hash.AppendData(buffer);
+            const int blockSize = 65536;
+            if (buffer.Length >= blockSize)
+            {
+                FlushHash();
+                hash.AppendData(buffer);
+            }
+            else if (!buffer.IsEmpty)
+            {
+                hashBuffer ??= ArrayPool<byte>.Shared.Rent(blockSize);
+                if (bufferedBytes + buffer.Length > blockSize)
+                {
+                    FlushHash();
+                }
+
+                buffer.CopyTo(hashBuffer.AsSpan(bufferedBytes));
+                bufferedBytes += buffer.Length;
+            }
         }
     }
 
@@ -66,6 +103,11 @@ public sealed class ChecksummedWriteStream : Stream
         if (disposing)
         {
             hash.Dispose();
+            if (hashBuffer != null)
+            {
+                ArrayPool<byte>.Shared.Return(hashBuffer);
+                hashBuffer = null;
+            }
         }
 
         base.Dispose(disposing);

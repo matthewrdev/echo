@@ -52,7 +52,7 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             throw new EchoException("Unable to resize the semantic input image.", 5);
         }
 
-        var pixels = resized.Pixels;
+        var pixels = images.BorrowPixels(resized, out var swapRedBlue);
         SemanticTileAccumulator? accumulator = null;
         var cellSize = 0;
         var input = new DenseTensor<float>(new[] { 1, 3, SemanticTileConstants.TileSize, SemanticTileConstants.TileSize });
@@ -60,7 +60,7 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
         {
             foreach (var left in SemanticTileLayout.Origins(size.Width))
             {
-                var tile = SegmentTile(pixels, size.Width, left, top, input, imageId, cancellation);
+                var tile = SegmentTile(pixels, size.Width, left, top, input, imageId, cancellation, swapRedBlue);
                 if (accumulator == null)
                 {
                     cellSize = ResolveCellSize(tile);
@@ -79,17 +79,20 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
                 throw new EchoException("Unable to resize the semantic context image.", 5);
             }
 
-            planes.MergeContextRock(SegmentTile(whole.Pixels, SemanticTileConstants.TileSize, 0, 0, input, imageId, cancellation));
+            var contextPixels = images.BorrowPixels(whole, out var contextSwap);
+            planes.MergeContextRock(SegmentTile(contextPixels, SemanticTileConstants.TileSize, 0, 0, input, imageId, cancellation, contextSwap));
+            GC.KeepAlive(whole);
         }
 
         trace?.Operation(new OperationProgress("Measure green foliage", "Combining photographed foliage colour with scene classes"), PerformanceBackend.Cpu);
         var green = VegetationColourIndex.GreenFraction(pixels, size.Width, size.Height, cellSize);
+        GC.KeepAlive(resized);
         VegetationColourIndex.Fuse(planes, green);
         return planes.ToMap(imageId);
     }
 
-    private SemanticMap SegmentTile(SKColor[] pixels, int imageWidth, int left, int top, DenseTensor<float> input,
-        string imageId, CancellationToken cancellation)
+    private SemanticMap SegmentTile(ReadOnlySpan<SKColor> pixels, int imageWidth, int left, int top, DenseTensor<float> input,
+        string imageId, CancellationToken cancellation, bool swapRedBlue)
     {
         cancellation.ThrowIfCancellationRequested();
         const int tileSize = SemanticTileConstants.TileSize;
@@ -102,9 +105,9 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             {
                 var colour = pixels[source + x];
                 var index = y * tileSize + x;
-                buffer[index] = (colour.Red / 255f - .485f) / .229f;
+                buffer[index] = ((swapRedBlue ? colour.Blue : colour.Red) / 255f - .485f) / .229f;
                 buffer[plane + index] = (colour.Green / 255f - .456f) / .224f;
-                buffer[2 * plane + index] = (colour.Blue / 255f - .406f) / .225f;
+                buffer[2 * plane + index] = ((swapRedBlue ? colour.Red : colour.Blue) / 255f - .406f) / .225f;
             }
         }
 

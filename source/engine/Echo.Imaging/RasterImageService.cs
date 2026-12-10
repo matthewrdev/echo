@@ -118,6 +118,10 @@ public sealed class RasterImageService : IRasterImageService
         {
             var swapped = orientation >= 5;
             var output = new SKBitmap(swapped ? raw.Height : raw.Width, swapped ? raw.Width : raw.Height);
+            var copyPacked = raw.ColorType == SKColorType.Bgra8888 && raw.AlphaType == SKAlphaType.Opaque
+                && output.ColorType == SKColorType.Bgra8888;
+            var sourceBytes = raw.GetPixelSpan();
+            var destinationBytes = output.GetPixelSpan();
             for (var y = 0; y < raw.Height; y++)
             {
                 for (var x = 0; x < raw.Width; x++)
@@ -154,10 +158,20 @@ public sealed class RasterImageService : IRasterImageService
                             break;
                     }
 
-                    output.SetPixel(dx, dy, raw.GetPixel(x, y));
+                    if (copyPacked)
+                    {
+                        sourceBytes.Slice(y * raw.RowBytes + x * 4, 4)
+                            .CopyTo(destinationBytes.Slice(dy * output.RowBytes + dx * 4, 4));
+                        destinationBytes[dy * output.RowBytes + dx * 4 + 3] = 255;
+                    }
+                    else
+                    {
+                        output.SetPixel(dx, dy, raw.GetPixel(x, y));
+                    }
                 }
             }
 
+            output.NotifyPixelsChanged();
             return output;
         }
     }

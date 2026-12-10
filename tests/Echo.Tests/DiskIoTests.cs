@@ -33,6 +33,26 @@ public sealed class DiskIoTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Incremental hashing preserves bytes across small writes and direct blocks", () =>
+        {
+            var bytes = Enumerable.Range(0, 262145).Select(index => (byte)(index * 79)).ToArray();
+            foreach (var size in new[] { 1, 32, 65535, 65536, 65537 })
+            {
+                using var output = new MemoryStream();
+                using var hashing = new ChecksummedWriteStream(output);
+                for (var offset = 0; offset < bytes.Length; offset += size)
+                {
+                    hashing.Write(bytes.AsSpan(offset, Math.Min(size, bytes.Length - offset)));
+                }
+
+                var expected = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+                Check(hashing.CompleteChecksum() == expected, "Buffered hashing changed SHA-256");
+                Check(output.ToArray().SequenceEqual(bytes), "Hash buffering changed output bytes");
+                hashing.Position = 0;
+                hashing.WriteByte(42);
+                Check(hashing.CompleteChecksum() == null, "Seeking must invalidate the sequential checksum");
+            }
+        });
         tests.Run("Block file hashing preserves SHA-256 for empty files and partial buffer tails", () => InDirectory(directory =>
         {
             var bytes = Enumerable.Range(0, 262145).Select(index => (byte)(index * 79)).ToArray();

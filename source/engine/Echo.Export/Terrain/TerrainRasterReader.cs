@@ -48,13 +48,18 @@ internal sealed class TerrainRasterReader
             throw new EchoException("GDAL did not write little-endian floating-point elevations.", 2);
         }
 
-        var bytes = File.ReadAllBytes(raw);
-        if (bytes.Length != checked(columns * rows * sizeof(float)))
+        float[] heights;
+        using (var raster = File.OpenRead(raw))
         {
-            throw new EchoException("The elevation raster size does not agree with its grid.", 2);
+            if (raster.Length != checked(columns * rows * sizeof(float)))
+            {
+                throw new EchoException("The elevation raster size does not agree with its grid.", 2);
+            }
+
+            heights = new float[checked(columns * rows)];
+            raster.ReadExactly(MemoryMarshal.AsBytes(heights.AsSpan()));
         }
 
-        var heights = MemoryMarshal.Cast<byte, float>(bytes).ToArray();
         var window = Trim(heights, columns, rows);
         var longitudeStep = (east - west) / columns;
         var latitudeStep = (north - south) / rows;
@@ -63,8 +68,9 @@ internal sealed class TerrainRasterReader
         west += window.Left * longitudeStep;
         north -= window.Top * latitudeStep;
 
-        var cropped = new float[window.Width * window.Height];
-        for (var row = 0; row < window.Height; row++)
+        var cropped = window.Width == columns && window.Height == rows
+            ? heights : new float[window.Width * window.Height];
+        for (var row = 0; !ReferenceEquals(cropped, heights) && row < window.Height; row++)
         {
             Array.Copy(heights, (window.Top + row) * columns + window.Left, cropped, row * window.Width, window.Width);
         }

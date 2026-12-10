@@ -1,4 +1,5 @@
 using Echo.Metadata;
+using Echo.Imaging;
 using Echo.Projects;
 using SkiaSharp;
 
@@ -8,15 +9,47 @@ public sealed class HeifImportTests
 {
     private readonly IProjectStoreFactory storeFactory;
     private readonly IMetadataReader metadataReader;
+    private readonly IRasterImageService images;
 
-    public HeifImportTests(IProjectStoreFactory storeFactory, IMetadataReader metadataReader)
+    public HeifImportTests(IProjectStoreFactory storeFactory, IMetadataReader metadataReader, IRasterImageService images)
     {
         this.storeFactory = storeFactory;
         this.metadataReader = metadataReader;
+        this.images = images;
     }
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Packed image orientation preserves every decoded pixel for all EXIF transforms", () =>
+        {
+            var root = Directory.CreateTempSubdirectory("echo-orient-").FullName;
+            try
+            {
+                using var bitmap = new SKBitmap(3, 2);
+                bitmap.Pixels = [SKColors.Red, SKColors.Green, SKColors.Blue, SKColors.Cyan, SKColors.Magenta, SKColors.Yellow];
+                using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 100);
+                var bytes = encoded.ToArray();
+                int[][] orders = [[0, 1, 2, 3, 4, 5], [2, 1, 0, 5, 4, 3], [5, 4, 3, 2, 1, 0], [3, 4, 5, 0, 1, 2],
+                    [0, 3, 1, 4, 2, 5], [3, 0, 4, 1, 5, 2], [5, 2, 4, 1, 3, 0], [2, 5, 1, 4, 0, 3]];
+                for (var orientation = 1; orientation <= 8; orientation++)
+                {
+                    byte[] exif = [255, 225, 0, 34, 69, 120, 105, 102, 0, 0, 73, 73, 42, 0, 8, 0, 0, 0,
+                        1, 0, 18, 1, 3, 0, 1, 0, 0, 0, (byte)orientation, 0, 0, 0, 0, 0, 0, 0];
+                    var path = Path.Combine(root, "photo.jpg");
+                    File.WriteAllBytes(path, [.. bytes.AsSpan(0, 2), .. exif, .. bytes.AsSpan(2)]);
+                    using var codec = SKCodec.Create(path);
+                    Check((int)codec.EncodedOrigin == orientation, "The fixture must carry the requested orientation");
+                    using var raw = SKBitmap.Decode(codec);
+                    using var actual = images.Decode(path);
+                    Check(actual.Width == (orientation >= 5 ? 2 : 3) && actual.Height == (orientation >= 5 ? 3 : 2), "Orientation changed dimensions");
+                    Check(actual.Pixels.SequenceEqual(orders[orientation - 1].Select(index => raw.Pixels[index])), "Orientation changed pixel values or placement");
+                }
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
         if (!OperatingSystem.IsMacOS())
         {
             return;
