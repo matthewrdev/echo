@@ -190,9 +190,23 @@ final class SavedArtifactReader: ArtifactReader {
                 var atlas = TextureAtlasPresentation(
                     image: image, coverage: coverage,
                     triangles: try TextureAtlasWireframe.paths(surface: surface, artifact: artifact))
-                atlas.semantics = try atlasSemantics(
-                    run: run, root: root, meshFolder: root.appendingPathComponent(meshPath), textured: surface,
-                    uvs: artifact.uvs, width: coverage.statistics.width, height: coverage.statistics.height)
+                let meshFolder = root.appendingPathComponent(meshPath)
+                let hasLabels =
+                    FileManager.default.fileExists(atPath: meshFolder.appendingPathComponent("vegetation.bin").path)
+                    || (try CloudSemanticArtifactLocator().grid(run: run, root: root)) != nil
+                if hasLabels {
+                    let width = coverage.statistics.width
+                    let height = coverage.statistics.height
+                    let textureFile = folder.appendingPathComponent("texture.json")
+                    atlas.semanticSource = TextureAtlasSemanticSource {
+                        // Use the bounded artifact cache without pinning large geometry in the view.
+                        let textured: Surface = try self.read(surfaceFile)
+                        let texture: TextureArtifact = try self.read(textureFile)
+                        return try self.atlasSemantics(
+                            run: run, root: root, meshFolder: meshFolder, textured: textured,
+                            uvs: texture.uvs, width: width, height: height)
+                    }
+                }
                 return ArtifactPresentation(title: stage.title, detail: detail, atlas: atlas)
             }
             let reconstruction = try cameraScene(root: root, run: run)

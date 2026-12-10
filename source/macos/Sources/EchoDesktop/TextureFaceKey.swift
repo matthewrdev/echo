@@ -1,8 +1,8 @@
 import Foundation
 
-/// Quantised face centroid used to match textured faces to mesh faces.
+/// Canonical vertex positions; centroid collisions must never transfer a face label.
 struct TextureFaceKey: Hashable {
-    let x: Int64
-    let y: Int64
-    let z: Int64
+    let first: SIMD3<Double>
+    let second: SIMD3<Double>
+    let third: SIMD3<Double>
 }

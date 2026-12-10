@@ -6,6 +6,20 @@ import XCTest
 @testable import EchoDesktop
 
 final class SemanticStageViewerTests: XCTestCase {
+    func testSemanticSourceLoadsOnceAndCachesAbsentEvidence() async throws {
+        var reads = 0
+        let source = TextureAtlasSemanticSource {
+            reads += 1
+            return nil
+        }
+        XCTAssertEqual(reads, 0)
+        let first = try await source.load()
+        let second = try await source.load()
+        XCTAssertNil(first)
+        XCTAssertNil(second)
+        XCTAssertEqual(reads, 1)
+    }
+
     func testFaceFlagsDecodeLeastSignificantBitFirst() throws {
         var data = Data()
         append(&data, UInt32(0x3146_4645))
@@ -61,6 +75,18 @@ final class SemanticStageViewerTests: XCTestCase {
         XCTAssertEqual(try TextureFaceMatcher().meshFaces(textured: textured, mesh: mesh), [1, 0])
         let other = Surface(vertices: textured.vertices, faces: [[0, 1, 2]], sourceImages: [])
         XCTAssertNil(try TextureFaceMatcher().meshFaces(textured: other, mesh: mesh))
+    }
+
+    func testFaceMatchingDoesNotAliasSmallFacesOrReuseDuplicates() throws {
+        let mesh = Surface(
+            vertices: [[0, 0, 0], [0.00001, 0, 0], [0, 0.00001, 0], [0.00001, 0.00001, 0]],
+            faces: [[0, 1, 2], [1, 3, 2]], sourceImages: [])
+        XCTAssertEqual(try TextureFaceMatcher().meshFaces(textured: mesh, mesh: mesh), [0, 1])
+        let duplicates = Surface(vertices: mesh.vertices, faces: [[0, 1, 2], [2, 1, 0]], sourceImages: [])
+        XCTAssertEqual(try TextureFaceMatcher().meshFaces(textured: duplicates, mesh: duplicates), [0, 1])
+        XCTAssertNil(try TextureFaceMatcher().meshFaces(textured: duplicates, mesh: mesh))
+        let invalid = Surface(vertices: [[Double.infinity, 0, 0]], faces: [[0, 0, 0]], sourceImages: [])
+        XCTAssertNil(try TextureFaceMatcher().meshFaces(textured: invalid, mesh: invalid))
     }
 
     func testAtlasSemanticOverlayReportsEveryClassShare() throws {
