@@ -6,6 +6,13 @@ import UniformTypeIdentifiers
 public final class DJIPhotoDownloader: QuickTransferDownloading {
     public init() {}
 
+    public func location(_ photo: QuickTransferPhoto) async throws -> QuickTransferPhotoLocation? {
+        let count = min(photo.byteCount, 262_144)
+        guard count > 0 else { return nil }
+        let data = try await DJIHTTPDownload(limit: count, range: true).fetch(path: photo.originalPath, prefix: count)
+        return QuickTransferPhotoLocation.read(data)
+    }
+
     public func original(_ photo: QuickTransferPhoto) async throws -> Data {
         guard photo.byteCount > 0, photo.byteCount <= 40 * 1024 * 1024 else {
             throw QuickTransferError("\(photo.name) exceeds Echo's 40 MB photo limit.")
