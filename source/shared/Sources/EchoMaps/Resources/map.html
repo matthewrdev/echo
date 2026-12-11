@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://api.mapbox.com; style-src 'unsafe-inline' https://api.mapbox.com; img-src data: blob: https://*.mapbox.com; connect-src https://*.mapbox.com; worker-src blob:; font-src https://*.mapbox.com;">
+<link href="https://api.mapbox.com/mapbox-gl-js/v3.36.0/mapbox-gl.css" rel="stylesheet">
+<style>html,body,#map{margin:0;width:100%;height:100%;overflow:hidden}#box{position:absolute;border:2px solid #1686ff;background:#1686ff22;pointer-events:none;display:none;z-index:2}#status{position:absolute;left:12px;top:12px;background:#fff;color:#222;padding:8px;border-radius:6px;font:13px system-ui;z-index:1}</style>
+</head><body><div id="map" role="application" aria-label="Mapbox photo map"></div><div id="box"></div><div id="status">Loading map…</div>
+<script>
+const post = body => window.webkit.messageHandlers.echoMap.postMessage(body);
+let styleReady = false;
+let map, scene, appliedIdentity, appliedStyle, appliedToken, start, imageSignature;
+let timeout = setTimeout(() => post({kind:'failed'}),30000);
+const coord = p => [p.longitude,p.latitude];
+const feature = (geometry,properties={}) => ({type:'Feature',geometry,properties});
+const collection = features => ({type:'FeatureCollection',features});
+function coordinatesNear(points) {
+ if (!points.length) return [];
+ const reference=points[0].longitude;
+ return points.map(p=>[reference+((p.longitude-reference+540)%360)-180,p.latitude]);
+}
+function render() {
+ if (!map || !styleReady || !scene) return;
+ const markers=collection(scene.markers.map(p=>feature({type:'Point',coordinates:coord(p.coordinate)},{id:p.id,color:p.color,selected:p.selected,opacity:p.opacity})));
+ const polygons=[],lines=[];
+ for(const shape of scene.shapes) {
+  if(shape.coordinates.length<2) continue;
+  const points=coordinatesNear(shape.coordinates);
+  if(shape.closed && points.length>=3) { points.push(points[0]); polygons.push(feature({type:'Polygon',coordinates:[points]},shape)); }
+  lines.push(feature({type:'LineString',coordinates:points},shape));
+ }
+ const sources={markers,polygons:collection(polygons),lines:collection(lines)};
+ for(const [name,data] of Object.entries(sources)) {
+  if(map.getSource(name)) map.getSource(name).setData(data);
+  else map.addSource(name,{type:'geojson',data});
+ }
+ if(!map.getLayer('polygons')) {
+  map.addLayer({id:'polygons',type:'fill',source:'polygons',paint:{'fill-color':['get','color'],'fill-opacity':['get','opacity']}});
+  map.addLayer({id:'lines',type:'line',source:'lines',paint:{'line-color':['get','color'],'line-width':2}});
+  map.addLayer({id:'markers',type:'circle',source:'markers',paint:{'circle-color':['get','color'],'circle-opacity':['get','opacity'],'circle-radius':['case',['get','selected'],8,5],'circle-stroke-color':'white','circle-stroke-width':['case',['get','selected'],3,1]}});
+ }
+ const signature=JSON.stringify(scene.image);
+ if(signature!==imageSignature) {
+  imageSignature=signature;
+  if(map.getLayer('model')) map.removeLayer('model');
+  if(map.getSource('model')) map.removeSource('model');
+  if(scene.image && scene.image.corners.length===4) {
+   map.addSource('model',{type:'image',url:scene.image.dataURL,coordinates:coordinatesNear(scene.image.corners)});
+   map.addLayer({id:'model',type:'raster',source:'model',paint:{'raster-opacity':scene.image.opacity,'raster-fade-duration':0}},'polygons');
+  }
+ }
+ if(appliedIdentity!==scene.identity) {
+  const points=scene.focus.length ? scene.focus : [...scene.markers.map(p=>p.coordinate),...scene.shapes.flatMap(p=>p.coordinates),...(scene.image?.corners||[])];
+  const valid=points.filter(p=>Number.isFinite(p.longitude)&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=85);
+  if(valid.length) {
+   const bounds=new mapboxgl.LngLatBounds(); coordinatesNear(valid).forEach(p=>bounds.extend(p));
+   map.fitBounds(bounds,{padding:Math.min(48,Math.min(map.getContainer().clientWidth,map.getContainer().clientHeight)/5),maxZoom:scene.fitMaxZoom||18,duration:0});
+   appliedIdentity=scene.identity;
+  }
+ }
+ map.getCanvas().style.cursor=scene.picking?'crosshair':'';
+}
+window.updateEchoMap=(token,next)=>{
+ scene=next;
+ if(map && appliedToken!==token) { map.remove(); map=null; }
+ if(!map) {
+  styleReady=false; appliedToken=token; appliedIdentity=null; appliedStyle=scene.style; imageSignature=null;
+  mapboxgl.accessToken=token;
+  map=new mapboxgl.Map({container:'map',style:'mapbox://styles/mapbox/'+scene.style,center:[0,0],zoom:1,projection:'mercator',interactive:scene.interactive,boxZoom:false,attributionControl:true});
+  if(scene.interactive) map.addControl(new mapboxgl.NavigationControl(),'top-right'); map.addControl(new mapboxgl.ScaleControl());
+  map.on('load',()=>{clearTimeout(timeout);document.getElementById('status').hidden=true;render();post({kind:'loaded'});});
+  map.on('style.load',()=>{styleReady=true;imageSignature=null;render();});
+  map.on('error',e=>{if([401,403].includes(e.error?.status)) post({kind:'failed'});});
+  map.on('moveend',()=>{const p=map.getCenter();post({kind:'center',coordinate:{latitude:p.lat,longitude:p.lng}});});
+  map.on('click',e=>{
+   if(e.originalEvent.shiftKey) return;
+   if(scene.picking) post({kind:'pick',coordinate:{latitude:e.lngLat.lat,longitude:e.lngLat.lng}});
+   else {const points=map.queryRenderedFeatures(e.point,{layers:['markers']});post({kind:'select',ids:points.length?[points[0].properties.id]:[]});}
+  });
+  const canvas=map.getCanvasContainer();
+  canvas.addEventListener('mousedown',e=>{
+   if(!scene.boxSelection||!e.shiftKey||e.button!==0)return;
+   e.preventDefault();map.dragPan.disable();const r=canvas.getBoundingClientRect();start=[e.clientX-r.left,e.clientY-r.top];
+  },true);
+  window.addEventListener('mousemove',e=>{
+   if(!start)return;const r=canvas.getBoundingClientRect(),p=[e.clientX-r.left,e.clientY-r.top],box=document.getElementById('box');
+   Object.assign(box.style,{display:'block',left:Math.min(start[0],p[0])+'px',top:Math.min(start[1],p[1])+'px',width:Math.abs(start[0]-p[0])+'px',height:Math.abs(start[1]-p[1])+'px'});
+  });
+  window.addEventListener('mouseup',e=>{
+   if(!start)return;const r=canvas.getBoundingClientRect(),end=[e.clientX-r.left,e.clientY-r.top];
+   const ids=scene.markers.filter(m=>{const p=map.project(coord(m.coordinate));return p.x>=Math.min(start[0],end[0])&&p.x<=Math.max(start[0],end[0])&&p.y>=Math.min(start[1],end[1])&&p.y<=Math.max(start[1],end[1]);}).map(m=>m.id);
+   start=null;document.getElementById('box').style.display='none';map.dragPan.enable();post({kind:'box',ids});
+  });
+  new ResizeObserver(()=>map?.resize()).observe(document.getElementById('map'));
+ } else if(appliedStyle!==scene.style) {
+  styleReady=false;appliedStyle=scene.style;map.setStyle('mapbox://styles/mapbox/'+scene.style);
+ } else render();
+};
+</script>
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.36.0/mapbox-gl.js" onload="post({kind:'ready'})" onerror="post({kind:'failed'})"></script>
+</body></html>

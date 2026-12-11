@@ -47,4 +47,5 @@ final class ScriptedWirelessDrone: QuickTransferBluetooth, QuickTransferWiFiConn
     }
 
     func thumbnail(_ photo: QuickTransferPhoto) async throws -> Data? { nil }
+    func location(_ photo: QuickTransferPhoto) async throws -> QuickTransferPhotoLocation? { nil }
 }

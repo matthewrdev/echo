@@ -1,9 +1,12 @@
+import EchoMaps
 import EchoRendering
 import SwiftUI
 
 struct GeoreferenceView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @Binding var expanded: Bool
+    @EnvironmentObject private var maps: MapboxSettings
+    @EnvironmentObject private var imagery: MapboxStaticImages
     @StateObject private var model = GeoreferenceViewModel()
     @StateObject private var probe = GeographicProbeViewModel()
     @StateObject private var controller = SceneViewportController()
@@ -130,17 +133,17 @@ struct GeoreferenceView: View {
                 Spacer()
                 if model.mapLoading { ProgressView().controlSize(.small) }
                 if model.mapError != nil {
-                    Button("Retry imagery") { Task { await model.loadMap() } }
+                    Button("Retry imagery") { Task { await model.loadMap(imagery: imagery, token: maps.token) } }
                 }
             }.font(.caption)
             if let error = model.mapError { Text(error).font(.caption).foregroundStyle(.orange) }
             Artifact3DViewer(
                 presentation: artifact.presentation, openFeatures: { _ in }, controller: controller,
                 showGround: $showGround)
-            Text("Apple Maps · Flat imagery")
+            Text("Mapbox · Flat imagery")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .task(id: artifact.presentation.id) { await model.loadMap() }
+        .task(id: artifact.presentation.id) { await model.loadMap(imagery: imagery, token: maps.token) }
     }
 
     private func export() {

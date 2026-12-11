@@ -1,3 +1,4 @@
+import EchoMaps
 import MapKit
 import SwiftUI
 
@@ -12,7 +13,6 @@ final class GeoreferenceViewModel: ObservableObject {
     @Published var exporting = false
     @Published var exportMessage: String?
     private var loadTask: Task<GeoreferenceArtifact, Error>?
-    private var snapshotter: MKMapSnapshotter?
     private var generation = UUID()
 
     func load(root: String, run: RunData?) async {
@@ -49,7 +49,7 @@ final class GeoreferenceViewModel: ObservableObject {
         if request == generation { loading = false }
     }
 
-    func loadMap() async {
+    func loadMap(imagery: MapboxStaticImages, token: String) async {
         guard let artifact, let origin = artifact.reconstruction.origin, let scene = artifact.presentation.scene,
             scene.rootNode.childNode(withName: "geographic-map", recursively: false) == nil, !mapLoading
         else { return }
@@ -65,37 +65,32 @@ final class GeoreferenceViewModel: ObservableObject {
         guard !rect.isNull else { return }
         let span = max(100 / MKMetersPerMapPointAtLatitude(origin.latitude), max(rect.width, rect.height) * 1.6)
         rect = MKMapRect(x: rect.midX - span / 2, y: rect.midY - span / 2, width: span, height: span)
-        let options = MKMapSnapshotter.Options()
-        options.mapRect = rect
-        options.size = CGSize(width: 1024, height: 1024)
-        options.mapType = .satellite
-        options.showsBuildings = false
-        options.pointOfInterestFilter = .excludingAll
-        let snapshotter = MKMapSnapshotter(options: options)
-        self.snapshotter = snapshotter
+        // Static Images uses a 512-pixel Web Mercator world at zoom zero and rounds zoom to two decimals.
+        let zoom = min(22, max(0, floor(log2(MKMapRect.world.width * 2 / span) * 100) / 100))
+        let imageSpan = MKMapRect.world.width * 2 / pow(2, zoom)
+        rect = MKMapRect(
+            x: rect.midX - imageSpan / 2, y: rect.midY - imageSpan / 2, width: imageSpan, height: imageSpan)
+        let center = MKMapPoint(x: rect.midX, y: rect.midY).coordinate
         mapLoading = true
         mapError = nil
         defer {
             if request == generation {
                 mapLoading = false
-                self.snapshotter = nil
             }
         }
         do {
-            let snapshot = try await withTaskCancellationHandler {
-                try await snapshotter.start()
-            } onCancel: {
-                snapshotter.cancel()
-            }
+            let data = try await imagery.load(
+                center: MapCoordinate(latitude: center.latitude, longitude: center.longitude), zoom: zoom, token: token)
+            guard let image = NSImage(data: data) else { throw URLError(.cannotDecodeContentData) }
             guard request == generation, !Task.isCancelled else { return }
             let height = artifact.bounds.minimum.y - max(1, artifact.bounds.span * 0.01)
             scene.rootNode.addChildNode(
-                GeographicMapSurface().make(snapshot: snapshot, rect: rect, origin: origin, height: height))
+                GeographicMapSurface().make(image: image, rect: rect, origin: origin, height: height))
             updateMapHeight()
         } catch {
             guard request == generation, !Task.isCancelled else { return }
             mapError =
-                "Apple Maps imagery could not be loaded. The model is still available. \(error.localizedDescription)"
+                "Mapbox imagery could not be loaded. Check your connection and map token in Settings. The model is still available."
         }
     }
 
@@ -113,8 +108,6 @@ final class GeoreferenceViewModel: ObservableObject {
         generation = UUID()
         loadTask?.cancel()
         loadTask = nil
-        snapshotter?.cancel()
-        snapshotter = nil
         loading = false
         mapLoading = false
     }

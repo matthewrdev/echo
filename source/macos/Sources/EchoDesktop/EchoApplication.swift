@@ -2,6 +2,7 @@ import CoreLocation
 import CoreWLAN
 import EchoDiagnostics
 import EchoDrone
+import EchoMaps
 import EchoQuickTransfer
 import EchoRendering
 import SwiftUI
@@ -27,6 +28,9 @@ struct EchoApplication: App {
     @State private var showsAttribution = false
     private let modelWindows: StandaloneModelWindows
 
+    @StateObject private var mapImages: MapboxStaticImages
+    @StateObject private var maps: MapboxSettings
+
     init() {
         let options = LaunchOptions(arguments: CommandLine.arguments, bundle: .main)
         let modelWindows = StandaloneModelWindows(
@@ -40,7 +44,10 @@ struct EchoApplication: App {
             service: DroneImportService(cli: cli, reader: DroneSourceReader(), grouping: DroneImportGrouping()))
         _droneImport = StateObject(wrappedValue: droneImport)
         let logger = ConsoleEchoLogger(subsystem: "dev.matthewr.echo")
+        _mapImages = StateObject(wrappedValue: MapboxStaticImages(session: URLSession(configuration: .default)))
         let defaults = UserDefaults.standard
+        _maps = StateObject(
+            wrappedValue: MapboxSettings(defaults: defaults, environment: ProcessInfo.processInfo.environment))
         _terrainSources = StateObject(
             wrappedValue: TerrainSourceLibrary(store: UserDefaultsTerrainSourceStore(defaults: defaults)))
         let droneIdentity = defaults.string(forKey: "echo.dji.installIdentity") ?? UUID().uuidString.lowercased()
@@ -106,6 +113,7 @@ struct EchoApplication: App {
                 showMobileReceiver: { showsMobileReceiver = true }
             )
             .disclosureGroupStyle(ClickableDisclosureStyle())
+            .environmentObject(maps).environmentObject(mapImages)
             .onAppear { appDelegate.showProjects = { openWindow(id: "echo") } }
             .sheet(isPresented: $showsRuntimeInfo) { RuntimeInfoView(model: runtimeInfo) }
             .sheet(isPresented: $showsWirelessDroneImport, onDismiss: wirelessDroneImport.reset) {
@@ -129,7 +137,7 @@ struct EchoApplication: App {
             }
         }
         Settings {
-            ApplicationSettingsView(workspace: workspace)
+            ApplicationSettingsView(workspace: workspace).environmentObject(maps).environmentObject(mapImages)
         }
     }
 

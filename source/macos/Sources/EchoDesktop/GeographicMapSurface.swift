@@ -3,7 +3,7 @@ import MapKit
 import SceneKit
 
 struct GeographicMapSurface {
-    func make(snapshot: MKMapSnapshotter.Snapshot, rect: MKMapRect, origin: GeoPosition, height: Double) -> SCNNode {
+    func make(image: NSImage, rect: MKMapRect, origin: GeoPosition, height: Double) -> SCNNode {
         let transform = GeographicTransform(origin: origin)
         var positions: [SCNVector3] = []
         var uvs: [CGPoint] = []
@@ -20,9 +20,7 @@ struct GeographicMapSurface {
                         latitude: coordinate.latitude, longitude: coordinate.longitude, altitude: origin.altitude,
                         altitudeDatum: origin.altitudeDatum))
                 positions.append(SCNVector3(local.x, height, local.z))
-                let pixel = snapshot.point(for: coordinate)
-                // MapKit's macOS snapshot points use AppKit's bottom-left image coordinates.
-                uvs.append(CGPoint(x: pixel.x / snapshot.image.size.width, y: 1 - pixel.y / snapshot.image.size.height))
+                uvs.append(CGPoint(x: Double(column) / Double(count), y: Double(row) / Double(count)))
                 if row < count, column < count {
                     let a = UInt32(row * (count + 1) + column)
                     let b = a + UInt32(count + 1)
@@ -34,7 +32,7 @@ struct GeographicMapSurface {
             sources: [SCNGeometrySource(vertices: positions), SCNGeometrySource(textureCoordinates: uvs)],
             elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
         let material = SCNMaterial()
-        material.diffuse.contents = snapshot.image
+        material.diffuse.contents = image
         material.lightingModel = .constant
         material.isDoubleSided = true
         geometry.materials = [material]

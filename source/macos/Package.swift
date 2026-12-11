@@ -10,7 +10,8 @@ let ansightEnabled = ProcessInfo.processInfo.environment["ECHO_ANSIGHT"] == "1"
 let ansightDependencies: [Package.Dependency] = [
     .package(url: "https://github.com/ansight-ai/ansight-sdk.git", from: "1.11.0")
 ]
-let ansightProducts: [Target.Dependency] = ansightEnabled
+let ansightProducts: [Target.Dependency] =
+    ansightEnabled
     ? [.product(name: "Ansight", package: "ansight-sdk")] : []
 
 let package = Package(
@@ -29,7 +30,8 @@ let package = Package(
         .executableTarget(
             name: "EchoDesktop",
             dependencies: [
-                "EchoDrone", "EchoRendering", .product(name: "EchoMobile", package: "shared"),
+                "EchoDrone", "EchoRendering", .product(name: "EchoMaps", package: "shared"),
+                .product(name: "EchoMobile", package: "shared"),
                 .product(name: "EchoQuickTransfer", package: "shared"),
                 .product(name: "EchoDiagnostics", package: "shared"),
             ] + ansightProducts,

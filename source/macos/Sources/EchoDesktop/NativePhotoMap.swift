@@ -1,8 +1,9 @@
+import EchoMaps
 import EchoRendering
 import MapKit
 import SwiftUI
 
-struct NativePhotoMap: NSViewRepresentable {
+struct NativePhotoMap: View {
     let cameras: [MapCamera]
     let identity: String
     let satellite: Bool
@@ -20,51 +21,74 @@ struct NativePhotoMap: NSViewRepresentable {
     var focusVertices: [GpsPolygonVertex] = []
     var focusIdentity = ""
 
-    func makeCoordinator() -> PhotoMapCoordinator {
-        PhotoMapCoordinator(selection: singleSelection ?? { selected = $0 })
-    }
-
-    func makeNSView(context: Context) -> ScrollablePhotoMap {
-        let map = ScrollablePhotoMap()
-        map.isZoomEnabled = true
-        map.isScrollEnabled = true
-        map.isRotateEnabled = false
-        map.isPitchEnabled = false
-        map.showsCompass = true
-        map.showsScale = true
-        map.delegate = context.coordinator
-        let gesture = NSClickGestureRecognizer(
-            target: context.coordinator, action: #selector(PhotoMapCoordinator.pickTestLocation(_:)))
-        gesture.isEnabled = pickLocation != nil
-        context.coordinator.locationGesture = gesture
-        map.addGestureRecognizer(gesture)
-        return map
-    }
-
-    func updateNSView(_ map: ScrollablePhotoMap, context: Context) {
-        map.mapType = satellite ? .satellite : .standard
-        context.coordinator.pickLocation = pickLocation
-        context.coordinator.locationGesture?.isEnabled = pickLocation != nil
-        context.coordinator.selection = singleSelection ?? { selected = $0 }
-        map.boxSelection = boxSelection.map { select in
-            { [weak map] rect in
-                guard let map else { return }
-                let ids = cameras.compactMap { camera -> String? in
-                    let coordinate = CLLocationCoordinate2D(
-                        latitude: camera.position.latitude, longitude: camera.position.longitude)
-                    return rect.contains(map.convert(coordinate, toPointTo: map)) ? camera.id : nil
+    var body: some View {
+        MapboxMap(scene: scene) { event in
+            switch event.kind {
+            case "pick":
+                if let location = event.coordinate {
+                    pickLocation?(CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude))
                 }
-                select(Set(ids))
+            case "select": (singleSelection ?? { selected = $0 })(event.ids?.first)
+            case "box": boxSelection?(Set(event.ids ?? []))
+            default: break
             }
         }
-        context.coordinator.updateModel(map: map, model: modelOverlay, opacity: modelOpacity)
-        context.coordinator.updateGpsPolygons(map: map, polygons: gpsPolygons, draft: gpsDraft)
-        context.coordinator.update(map: map, cameras: cameras, identity: identity, selected: selected, boxed: boxed)
-        context.coordinator.updateFocus(map: map, vertices: focusVertices, identity: focusIdentity)
-        context.coordinator.updateProbe(map: map, position: testLocation, accuracy: testAccuracy)
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: ScrollablePhotoMap, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 600, height: proposal.height ?? 400)
+    private var scene: MapScene {
+        let palette = CameraTiltPalette()
+        var markers: [EchoMaps.MapMarker] = []
+        var shapes: [MapShape] = []
+        for camera in cameras {
+            let active = camera.id == selected || boxed.contains(camera.id)
+            let color = MapColor().hex(Color(nsColor: palette.color(pitch: camera.pitchDegrees)))
+            let position = coordinate(camera.position)
+            markers.append(EchoMaps.MapMarker(id: camera.id, coordinate: position, color: color, selected: active))
+            let corners = camera.displayCorners(selected: active).map(coordinate)
+            if !corners.isEmpty {
+                shapes.append(MapShape(coordinates: corners, color: color, opacity: active ? 0.22 : 0.07))
+                for corner in corners {
+                    shapes.append(MapShape(coordinates: [position, corner], color: color, closed: false))
+                }
+            }
+        }
+        for polygon in gpsPolygons + (gpsDraft.map { [$0] } ?? []) {
+            let points = polygon.vertices.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) }
+            let color = polygon.mode == .include ? "#30b050" : "#ff453a"
+            shapes.append(MapShape(coordinates: points, color: color))
+            if polygon.id == gpsDraft?.id {
+                for (index, point) in points.enumerated() {
+                    markers.append(EchoMaps.MapMarker(id: "polygon-\(index)", coordinate: point, color: color))
+                }
+            }
+        }
+        if let testLocation {
+            let center = coordinate(testLocation)
+            markers.append(EchoMaps.MapMarker(id: "probe", coordinate: center, color: "#ff9500"))
+            if testAccuracy > 0 { shapes.append(MapShape(coordinates: center.circle(radius: testAccuracy))) }
+        }
+        return MapScene(
+            identity: identity + focusIdentity, style: satellite ? "satellite-v9" : "streets-v12",
+            markers: markers, shapes: shapes,
+            focus: focusVertices.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) },
+            image: imageOverlay, picking: pickLocation != nil, boxSelection: boxSelection != nil)
+    }
+
+    private func coordinate(_ value: GeoPosition) -> MapCoordinate {
+        MapCoordinate(latitude: value.latitude, longitude: value.longitude)
+    }
+
+    private var imageOverlay: MapImageOverlay? {
+        guard let modelOverlay, let tiff = modelOverlay.image.tiffRepresentation,
+            let bitmap = NSBitmapImageRep(data: tiff), let png = bitmap.representation(using: .png, properties: [:])
+        else { return nil }
+        let rect = modelOverlay.boundingMapRect
+        let corners = [
+            MKMapPoint(x: rect.minX, y: rect.minY), MKMapPoint(x: rect.maxX, y: rect.minY),
+            MKMapPoint(x: rect.maxX, y: rect.maxY), MKMapPoint(x: rect.minX, y: rect.maxY),
+        ]
+        .map { MapCoordinate(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) }
+        return MapImageOverlay(
+            dataURL: "data:image/png;base64," + png.base64EncodedString(), corners: corners, opacity: modelOpacity)
     }
 }

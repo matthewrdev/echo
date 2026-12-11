@@ -1,3 +1,4 @@
+import EchoMaps
 import SwiftUI
 
 struct ApplicationSettingsView: View {
@@ -31,9 +32,11 @@ struct ApplicationSettingsView: View {
             .formStyle(.grouped)
             .tabItem { Label("Processing", systemImage: "gearshape.2") }
 
+            MapboxSettingsView().tabItem { Label("Maps", systemImage: "map") }
+
             AlphaFeaturesView()
                 .tabItem { Label("Alpha features", systemImage: "flask") }
         }
-        .frame(width: 560, height: 300)
+        .frame(width: 560, height: 360)
     }
 }
