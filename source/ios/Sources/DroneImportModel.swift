@@ -25,6 +25,80 @@ final class DroneImportModel: ObservableObject {
     @Published var connected = false
     @Published var hasMore = false
     @Published var imported = 0
+    @Published var filter = QuickTransferPhotoFilter() {
+        didSet {
+            if filter != oldValue { selected = [] }
+        }
+    }
+    @Published private(set) var locations: [UInt32: QuickTransferPhotoLocation] = [:]
+    @Published private(set) var locationChecks: Set<UInt32> = []
+    @Published private(set) var locationFailures: Set<UInt32> = []
+
+    var visiblePhotos: [QuickTransferPhoto] {
+        photos.filter { filter.includes($0, location: locations[$0.id]) }
+    }
+
+    var selectedBytes: Int64 {
+        photos.filter { selected.contains($0.id) }.reduce(0) { $0 + Int64($1.byteCount) }
+    }
+
+    func toggle(_ photo: QuickTransferPhoto) {
+        guard !busy, photo.byteCount > 0, photo.byteCount <= 40 * 1024 * 1024 else { return }
+        if !selected.insert(photo.id).inserted { selected.remove(photo.id) }
+    }
+
+    func selectAll() {
+        run("selectAll") {
+            try await self.loadAllPages()
+            if self.filter.center != nil { try await self.readLocations() }
+            self.selected = Set(
+                self.visiblePhotos.filter { $0.byteCount > 0 && $0.byteCount <= 40 * 1024 * 1024 }.map(\.id))
+            self.status = "Selected \(self.selected.count) matching photos."
+        }
+    }
+
+    func prepareLocations() {
+        run("locations") {
+            try await self.loadAllPages()
+            try await self.readLocations()
+            self.status = "Locations available for \(self.locations.count) of \(self.photos.count) photos."
+        }
+    }
+
+    func applyFilter(_ value: QuickTransferPhotoFilter) {
+        filter = value
+        guard value.isActive else { return }
+        run("filter") {
+            try await self.loadAllPages()
+            if value.center != nil { try await self.readLocations() }
+            self.status = "\(self.visiblePhotos.count) photos match the filters."
+        }
+    }
+
+    private func loadAllPages() async throws {
+        while hasMore {
+            try Task.checkCancellation()
+            try await loadPage()
+        }
+    }
+
+    private func readLocations() async throws {
+        for photo in photos where !locationChecks.contains(photo.id) {
+            try Task.checkCancellation()
+            try session.checkConnection()
+            status = "Reading photo locations: \(locationChecks.count + 1) of \(photos.count)…"
+            do {
+                if let location = try await downloader.location(photo) { locations[photo.id] = location }
+                locationChecks.insert(photo.id)
+                locationFailures.remove(photo.id)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                locationFailures.insert(photo.id)
+                logger.failure("drone.location", error: error, fields: ["photoId": String(photo.id)])
+            }
+        }
+    }
 
     init(
         bluetooth: QuickTransferBluetooth, wifi: QuickTransferWiFiConnecting, session: QuickTransferPhotoSession,
@@ -127,7 +201,8 @@ final class DroneImportModel: ObservableObject {
     private func loadPage() async throws {
         status = "Loading photos…"
         let page = try await session.nextPage()
-        photos += page
+        let known = Set(photos.map(\.id))
+        photos += page.filter { !known.contains($0.id) }
         hasMore = session.hasMore
         status = "\(photos.count) photos found. Select an overlapping group to preview."
     }
@@ -170,5 +245,9 @@ final class DroneImportModel: ObservableObject {
         photos = []
         thumbnails = [:]
         selected = []
+        locations = [:]
+        locationChecks = []
+        locationFailures = []
+        filter = QuickTransferPhotoFilter()
     }
 }
