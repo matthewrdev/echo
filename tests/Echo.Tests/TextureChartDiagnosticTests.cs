@@ -215,6 +215,49 @@ public sealed class TextureChartDiagnosticTests
                 Directory.Delete(directory, true);
             }
         });
+        tests.Run("Resident chart scratch preserves maps and releases its budget between layouts", () =>
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "echo-resident-charts-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                using var session = new BulkDataSession(16 * 1024 * 1024, 0);
+                using var work = new WorkBuffers(session, directory);
+                var mesh = Grid(20);
+                foreach (var point in mesh.Vertices)
+                {
+                    point[2] = Math.Sin(point[0] * .5) + Math.Cos(point[1] * .3);
+                }
+
+                var project = new ProjectData { Settings = new Settings { TextureChartFaces = 64, ComputeBackend = ComputeBackend.Cpu } };
+                var chartBuilder = new TexturePatchBuilder(new TextureChartOrienter(), workers: new FixedTextureChartWorkerPlanner(4));
+                var reference = chartBuilder.Build(project, new ReconstructionScene(), mesh, default);
+                var available = work.AvailableMemoryBytes;
+                for (var candidate = 0; candidate < 2; candidate++)
+                {
+                    var resident = chartBuilder.Build(project, new ReconstructionScene(), mesh, default, work: work);
+                    Check(work.AvailableMemoryBytes == available, "Each chart build releases its resident reservations");
+                    Check(reference.Count == resident.Count, "Resident storage retains all charts");
+                    for (var chart = 0; chart < reference.Count; chart++)
+                    {
+                        Check(reference[chart].Faces.SequenceEqual(resident[chart].Faces), "Resident storage retains face order");
+                        Check(reference[chart].SourceVertices.SequenceEqual(resident[chart].SourceVertices), "Resident storage retains source mappings");
+                        Check(reference[chart].Triangles.SelectMany(face => face).SequenceEqual(resident[chart].Triangles.SelectMany(face => face)),
+                            "Resident storage retains seam topology");
+                        foreach (var coordinate in reference[chart].Coordinates)
+                        {
+                            Check(coordinate.Value.SequenceEqual(resident[chart].Coordinates[coordinate.Key]),
+                                "Returned UV maps remain exact after scratch disposal");
+                        }
+                    }
+                }
+
+                Check(session.Statistics.PeakResidentBytes <= 16 * 1024 * 1024, "Resident scratch honours the shared budget");
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
+            }
+        });
         tests.Run("Chart worker admission respects region count and processing memory headroom", () =>
         {
             var planner = new TextureChartWorkerPlanner(new ProcessingResourcePlanner());

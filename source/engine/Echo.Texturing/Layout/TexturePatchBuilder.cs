@@ -47,10 +47,14 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
         string[] steps = ["Chart geometry", "Partition regions", "Parameterize charts", "Merge charts", "Orient charts"];
         operationProgress?.Invoke(new OperationProgress("UV charts", "Building texture chart geometry…") { Steps = steps, StepIndex = 0 });
         var inferred = TextureCompletionBudget.Classify(mesh);
+        // Chart searches repeatedly revisit topology and geometric records. Keep
+        // these typed buffers resident when the shared budget permits, and release
+        // them before the next layout candidate rather than at the end of baking.
+        using var chartWork = work?.CreateScope(preferResident: true);
         TextureChartGeometry geometry;
         using (var building = trace?.Begin("Build texture chart geometry", PerformanceSpanKind.Operation))
         {
-            geometry = new TextureChartGeometry(mesh, cancellation, work);
+            geometry = new TextureChartGeometry(mesh, cancellation, chartWork);
             building?.Measure(mesh.Faces.Count);
         }
 
