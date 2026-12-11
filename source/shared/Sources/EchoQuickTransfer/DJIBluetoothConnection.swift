@@ -8,12 +8,12 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
 {
     private let logger: any EchoLogging
     private let identity: String
+    private let mediaIdentity: String
     private var central: CBCentralManager?
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var devices: [UUID: QuickTransferDevice] = [:]
     private var peripheral: CBPeripheral?
     private var writer: CBCharacteristic?
-    private var pairing: CBCharacteristic?
     private var notifying: Set<String> = []
     private var failure: Error?
     private var streams: [String: DUMLStream] = [:]
@@ -23,9 +23,10 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
     private var password: String?
     private var sequence: UInt16 = 0xa000
 
-    public init(identity: String, logger: any EchoLogging) {
+    public init(identity: String, logger: any EchoLogging, mediaIdentity: String? = nil) {
         self.logger = logger
-        self.identity = identity.replacingOccurrences(of: "-", with: "")
+        self.identity = identity
+        self.mediaIdentity = mediaIdentity ?? identity
         super.init()
     }
 
@@ -59,11 +60,14 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
         do {
             logger.info("drone.bluetooth.connecting")
             status("Connecting over Bluetooth…")
-            try await wait(seconds: 12) { self.writer != nil && self.pairing != nil && self.notifying.count == 2 }
-            guard let pairing else { throw QuickTransferError("The drone's pairing service is unavailable.") }
-            found.writeValue(Data([1, 0]), for: pairing, type: .withResponse)
-            try await Task.sleep(for: .milliseconds(250))
-            try write(command: 0x45, payload: DJIBytes.string(identity) + DJIBytes.string("DJI FLY"))
+            try await wait(seconds: 12) { self.writer != nil && self.notifying.contains("FFF4") }
+            // Mini 3 Pro DJI Fly subscribes FFF4's CCCD, then announces its
+            // software identity on FFF5. It does not write FFF4's value.
+            try await writeWhenReady(
+                command: 0x93, payload: DJIBluetoothHandshake.deviceInformation(identity: mediaIdentity))
+            try await writeWhenReady(
+                command: 0x45,
+                payload: DJIBytes.string(identity.replacingOccurrences(of: "-", with: "")) + DJIBytes.string("DJI FLY"))
             let deadline = ContinuousClock.now + .seconds(45)
             var announced = false
             while !paired {
@@ -82,9 +86,9 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
             logger.info("drone.bluetooth.paired")
             status("Reading the drone's Wi-Fi connection…")
             for _ in 0..<8 {
-                if ssid == nil { try write(command: 7) }
+                if ssid == nil { try await writeWhenReady(command: 7) }
                 try await Task.sleep(for: .milliseconds(250))
-                if password == nil { try write(command: 0x0e) }
+                if password == nil { try await writeWhenReady(command: 0x0e) }
                 try await Task.sleep(for: .milliseconds(350))
                 try check()
                 if ssid != nil && password != nil { break }
@@ -94,8 +98,8 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
                     "The drone paired but did not provide usable Wi-Fi credentials. This firmware may need a different handshake."
                 )
             }
-            try write(command: 0x47, payload: DJIBytes.string(ssid) + DJIBytes.string(password))
-            try await Task.sleep(for: .milliseconds(500))
+            // The aircraft already advertises its AP. The captured Fly handover
+            // joins it directly, without the Osmo ConnectToWiFi (07/47) command.
             logger.info("drone.bluetooth.credentialsReceived")
             return QuickTransferCredentials(ssid: ssid, password: password)
         } catch {
@@ -113,7 +117,6 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
         }
         peripheral = nil
         writer = nil
-        pairing = nil
         notifying = []
         streams = [:]
         failure = nil
@@ -179,11 +182,13 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
         }
         for characteristic in service.characteristics ?? [] {
             switch characteristic.uuid.uuidString {
-            case "FFF4": pairing = characteristic
+            case "FFF4": break
             case "FFF5": writer = characteristic
             default: continue
             }
-            peripheral.setNotifyValue(true, for: characteristic)
+            if characteristic.uuid == CBUUID(string: "FFF4") {
+                peripheral.setNotifyValue(true, for: characteristic)
+            }
         }
     }
 
@@ -235,6 +240,15 @@ public final class DJIBluetoothConnection: NSObject, QuickTransferBluetooth, @pr
             default: break
             }
         }
+    }
+
+    private func writeWhenReady(command: UInt8, payload: [UInt8] = []) async throws {
+        try await wait(seconds: 5) {
+            guard let peripheral = self.peripheral else { return false }
+            return peripheral.canSendWriteWithoutResponse
+                && peripheral.maximumWriteValueLength(for: .withoutResponse) >= payload.count + 13
+        }
+        try write(command: command, payload: payload)
     }
 
     private func write(command: UInt8, payload: [UInt8] = [], flags: UInt8 = 0x40, id: UInt16? = nil) throws {
