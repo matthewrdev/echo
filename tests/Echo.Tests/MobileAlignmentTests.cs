@@ -357,6 +357,7 @@ public sealed class MobileAlignmentTests
             Wait(job);
             Check(job.Status().State == "completed", job.Status().Message);
             var result = JsonSerializer.Deserialize(File.ReadAllText(request.OutputPath), MobileJsonContext.Default.MobilePreview)!;
+            Check(!Directory.EnumerateDirectories(request.InputDirectory, "paging-*").Any(), "Completed model leaked paging scratch.");
             Check(result.TriangleCount > 0 && result.TriangleCount <= 25000, "Expected a bounded surface mesh.");
             Check(result.CompletedStages.Count == 9, "The pipeline did not reach export.");
             ValidateTrace(request, result);

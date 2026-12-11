@@ -15,6 +15,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<MobileAlignmentFixture>();
         services.AddSingleton<Echo.Mobile.MobileEngineComposition>();
         services.AddSingleton<MobileAlignmentTests>();
+        services.AddSingleton<MobilePagingTests>();
         services.AddSingleton<AlignmentVerificationTests>();
         services.AddSingleton<FundamentalMatrixEstimatorTests>();
         services.AddSingleton<CameraRegistrationTests>();
