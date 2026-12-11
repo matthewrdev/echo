@@ -18,6 +18,7 @@ HELP
 fi
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
+source "$repo_dir/scripts/xcode-environment.sh"
 app="${1:-$repo_dir/dist/Echo.app}"
 profile="${NOTARYTOOL_PROFILE:-}"
 if [[ $# -gt 1 || "$(uname -s)" != 'Darwin' ]]; then

@@ -4,6 +4,7 @@ repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 source "$repo_dir/scripts/dotnet-environment.sh"
 cli_executable="$repo_dir/source/engine/Echo.Cli/bin/Release/net11.0/echo"
 if [[ ! -x "$cli_executable" ]]; then
+  source "$repo_dir/scripts/xcode-environment.sh"
   dotnet build "$repo_dir/source/engine/Echo.Cli/Echo.Cli.csproj" -c Release --nologo -m:1 >&2
 fi
 if [[ "$(uname -s)" == "Darwin" && -z "${ECHO_RENDERER:-}" ]]; then
@@ -20,8 +21,9 @@ if [[ "$(uname -s)" == "Darwin" && -z "${ECHO_RENDERER:-}" ]]; then
     esac
     if [[ "$argument" =~ ^(render|export-gis|export-map|geo-probe|drone)$ ]] ||
       { $preview_action && [[ "$argument" =~ ^(mesh|texture|export)$ ]]; }; then
-      swift build --package-path "$repo_dir/source/macos" -c release --product EchoRender >&2
-      native_bin="$(swift build --package-path "$repo_dir/source/macos" -c release --show-bin-path)"
+      source "$repo_dir/scripts/xcode-environment.sh"
+      xcrun swift build --package-path "$repo_dir/source/macos" -c release --product EchoRender >&2
+      native_bin="$(xcrun swift build --package-path "$repo_dir/source/macos" -c release --show-bin-path)"
       export ECHO_RENDERER="$native_bin/EchoRender"
       break
     fi

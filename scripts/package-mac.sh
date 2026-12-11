@@ -17,6 +17,7 @@ fi
 
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo_dir"
+source "$repo_dir/scripts/xcode-environment.sh"
 source "$repo_dir/scripts/dotnet-environment.sh"
 runtime="${1:-osx-arm64}"
 case "$runtime" in osx-arm64|osx-x64) ;; *) echo 'Use osx-arm64 or osx-x64' >&2; exit 2 ;; esac
@@ -71,8 +72,8 @@ fi
 
 architecture="arm64"
 if [[ "$runtime" == "osx-x64" ]]; then architecture="x86_64"; fi
-swift build --package-path source/macos -c release --arch "$architecture"
-native_bin="$(swift build --package-path source/macos -c release --arch "$architecture" --show-bin-path)"
+xcrun swift build --package-path source/macos -c release --arch "$architecture"
+native_bin="$(xcrun swift build --package-path source/macos -c release --arch "$architecture" --show-bin-path)"
 bash scripts/build-icon.sh
 staging_dir="$(mktemp -d)"
 trap 'rm -rf "$staging_dir"' EXIT

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/xcode-environment.sh"
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 if ! command -v xcodegen >/dev/null; then
     echo 'Install XcodeGen (brew install xcodegen) before building Echo iOS.' >&2

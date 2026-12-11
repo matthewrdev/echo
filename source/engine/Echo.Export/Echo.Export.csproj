@@ -6,7 +6,7 @@
     <DracoSource Include="Native/**/*.h;Native/**/*.cc;Native/EchoDraco.cpp;Native/Draco/sources.txt" />
     <Content Include="obj/$(Configuration)/native/libecho-draco.dylib" Link="libecho-draco.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
   </ItemGroup>
-  <Target Name="BuildDraco" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::IsOSPlatform('OSX'))" Inputs="@(DracoSource);../../../scripts/build-draco.sh" Outputs="obj/$(Configuration)/native/libecho-draco.dylib">
+  <Target Name="BuildDraco" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::IsOSPlatform('OSX'))" Inputs="@(DracoSource);../../../scripts/build-draco.sh;../../../scripts/xcode-environment.sh" Outputs="obj/$(Configuration)/native/libecho-draco.dylib">
     <Exec Command="bash ../../../scripts/build-draco.sh &quot;obj/$(Configuration)/native&quot;" />
   </Target>
   <ItemGroup>

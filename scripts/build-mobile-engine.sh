@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/xcode-environment.sh"
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 project="$repo_dir/source/engine/Echo.Mobile.Native/Echo.Mobile.Native.csproj"
 work="$repo_dir/source/ios/Build/Engine"

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/xcode-environment.sh"
 repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
 source "$repo_dir/scripts/dotnet-environment.sh"
 echo "Using .NET SDK $sdk_version ($DOTNET_ROOT)" >&2
 (cd "$repo_dir" && "$dotnet_executable" build source/engine/Echo.Cli/Echo.Cli.csproj -c Release --nologo -m:1) >&2
-swift build --package-path "$repo_dir/source/macos" -c release >&2
-native_bin="$(swift build --package-path "$repo_dir/source/macos" -c release --show-bin-path)"
+xcrun swift build --package-path "$repo_dir/source/macos" -c release >&2
+native_bin="$(xcrun swift build --package-path "$repo_dir/source/macos" -c release --show-bin-path)"
 app_dir="$repo_dir/source/macos/.build/Echo.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 cp "$native_bin/EchoDesktop" "$app_dir/Contents/MacOS/EchoDesktop"

@@ -4,7 +4,7 @@
     <ProjectReference Include="../Echo.Optimization/Echo.Optimization.csproj" />
     <Content Include="obj/$(Configuration)/native/libEchoAccelerate.dylib" Link="libEchoAccelerate.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="$([MSBuild]::IsOSPlatform('OSX')) and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))" />
   </ItemGroup>
-  <Target Name="BuildAccelerateBridge" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::IsOSPlatform('OSX')) and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))" Inputs="Native/AccelerateBridge.c;../../../scripts/build-accelerate.sh" Outputs="obj/$(Configuration)/native/libEchoAccelerate.dylib">
+  <Target Name="BuildAccelerateBridge" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::IsOSPlatform('OSX')) and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))" Inputs="Native/AccelerateBridge.c;../../../scripts/build-accelerate.sh;../../../scripts/xcode-environment.sh" Outputs="obj/$(Configuration)/native/libEchoAccelerate.dylib">
     <Exec Command="bash ../../../scripts/build-accelerate.sh &quot;obj/$(Configuration)/native&quot;" />
   </Target>
 </Project>

@@ -6,7 +6,7 @@
     <Content Include="obj/$(Configuration)/native/echo-poisson" Link="echo-poisson" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="$([MSBuild]::IsOSPlatform('OSX')) and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))" />
     <Content Include="obj/$(Configuration)/native/libEchoPoisson.dylib" Link="libEchoPoisson.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="$([MSBuild]::IsOSPlatform('OSX')) and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))" />
   </ItemGroup>
-  <Target Name="BuildPoissonHelper" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::IsOSPlatform('OSX')) and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))" Inputs="@(NativeSource);../../../scripts/build-poisson.sh" Outputs="obj/$(Configuration)/native/echo-poisson;obj/$(Configuration)/native/libEchoPoisson.dylib">
+  <Target Name="BuildPoissonHelper" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::IsOSPlatform('OSX')) and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))" Inputs="@(NativeSource);../../../scripts/build-poisson.sh;../../../scripts/xcode-environment.sh" Outputs="obj/$(Configuration)/native/echo-poisson;obj/$(Configuration)/native/libEchoPoisson.dylib">
     <Exec Command="bash ../../../scripts/build-poisson.sh &quot;obj/$(Configuration)/native&quot;" />
   </Target>
 </Project>
