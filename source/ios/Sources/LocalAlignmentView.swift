@@ -8,6 +8,7 @@ struct LocalAlignmentView: View {
     let client: DesktopReviewClient
     let reviewLibrary: FileReviewLibrary
     let library: CaptureLibrary
+    let sampler: any PhotoSubsetSampling
     @State private var completedResult: SavedDesktopReview?
     @State private var openedRunID: String?
     @State private var selected: Set<URL> = []
@@ -57,6 +58,10 @@ struct LocalAlignmentView: View {
                     }.pickerStyle(.segmented).disabled(engine.working)
                     Button("Select photos (\(selected.count) of \(photos.count))") { selecting = true }
                         .disabled(engine.working).accessibilityIdentifier("select-processing-photos")
+                    Text(
+                        "Subset sampling: \(configuration.subset.method.rawValue) · up to \(min(configuration.subset.targetCount, configuration.settings.photoLimit)) photos. Open Select photos to preview and apply."
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
                     if let selectionError { Text(selectionError).foregroundStyle(.red) }
                 }
                 PhoneProcessingSections(settings: processingSettings, includesQuality: false).disabled(engine.working)
@@ -118,7 +123,9 @@ struct LocalAlignmentView: View {
                 }
             }
         ) {
-            ProcessingPhotoSelectionView(photos: photos, selected: $selected, limit: configuration.settings.photoLimit)
+            ProcessingPhotoSelectionView(
+                photos: photos, selected: $selected, settings: subsetSettings, limit: configuration.settings.photoLimit,
+                sampler: sampler)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             engine.cancel(reason: "Processing stopped after an iOS memory-pressure warning.")
@@ -128,6 +135,19 @@ struct LocalAlignmentView: View {
                 engine.cancel(reason: "Processing stopped because Echo moved to the background.")
             }
         }
+    }
+
+    private var subsetSettings: Binding<PhotoSubsetSettings> {
+        Binding(
+            get: { configuration.subset },
+            set: { subset in
+                do {
+                    var current = try library.processingConfiguration(in: project)
+                    current.subset = subset
+                    try library.saveProcessingConfiguration(current, in: project)
+                    configuration = current
+                } catch { selectionError = error.localizedDescription }
+            })
     }
 
     private var processingSettings: Binding<PhoneProcessingSettings> {

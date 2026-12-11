@@ -14,17 +14,32 @@ public sealed class PhotoDeduplicator : IPhotoDeduplicator
 
     public PhotoDeduplicationPlan Plan(IProjectStore store, PhotoTrimmingOptions? options = null)
     {
+        return Plan(store.Load(), photo =>
+        {
+            var preview = store.PathFor(photo.Preview);
+            return File.Exists(preview) ? preview : store.PathFor(photo.Source);
+        }, options, CancellationToken.None);
+    }
+
+    public PhotoDeduplicationPlan Plan(IReadOnlyList<Photo> photos, PhotoTrimmingOptions? options = null,
+        CancellationToken cancellation = default)
+    {
+        return Plan(new ProjectData { Id = "", Images = photos.ToList() }, photo => photo.Source, options, cancellation);
+    }
+
+    private PhotoDeduplicationPlan Plan(ProjectData project, Func<Photo, string> source,
+        PhotoTrimmingOptions? options, CancellationToken cancellation)
+    {
         options ??= new PhotoTrimmingOptions();
         options.Validate();
-        var project = store.Load();
         var scale = PhotoCaptureCoverage.EstimateScale(project.Images);
         var protectedIds = project.Hints.Where(hint => hint.Enabled)
             .SelectMany(hint => new[] { hint.ImageId, hint.OtherImageId }).ToHashSet();
         var samples = new List<PhotoSimilaritySample>();
         foreach (var photo in project.Images.Where(photo => photo.Enabled))
         {
-            var preview = store.PathFor(photo.Preview);
-            using var bitmap = images.Decode(File.Exists(preview) ? preview : store.PathFor(photo.Source));
+            cancellation.ThrowIfCancellationRequested();
+            using var bitmap = images.Decode(source(photo));
             var gray = images.ResizeGray(bitmap, 320);
             samples.Add(new PhotoSimilaritySample(photo, gray, images.ResizeGray(bitmap, 80), PhotoSimilarity.Sharpness(gray), protectedIds.Contains(photo.Id) || photo.KeepWhenTrimming));
         }
@@ -38,6 +53,7 @@ public sealed class PhotoDeduplicator : IPhotoDeduplicator
         var groups = new List<PhotoDuplicateGroup>();
         foreach (var keeper in ordered)
         {
+            cancellation.ThrowIfCancellationRequested();
             if (excluded.Contains(keeper.Photo.Id) || keeper.Photo.KeepWhenTrimming)
             {
                 continue;
@@ -46,6 +62,7 @@ public sealed class PhotoDeduplicator : IPhotoDeduplicator
             var duplicates = new List<Photo>();
             foreach (var candidate in ordered)
             {
+                cancellation.ThrowIfCancellationRequested();
                 var unavailable = candidate.Protected || candidate.Photo.Id == keeper.Photo.Id
                     || excluded.Contains(candidate.Photo.Id);
                 if (unavailable || !Matches(keeper, candidate, scale, options))

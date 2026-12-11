@@ -9,6 +9,8 @@ namespace Echo.Mobile;
 [JsonSerializable(typeof(MobileJobStatus))]
 [JsonSerializable(typeof(MobilePreview))]
 [JsonSerializable(typeof(MobileGuidanceResult))]
+[JsonSerializable(typeof(MobilePhotoSubsetRequest))]
+[JsonSerializable(typeof(MobilePhotoSubsetResult))]
 public partial class MobileJsonContext : JsonSerializerContext
 {
 }

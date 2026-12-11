@@ -85,7 +85,7 @@ struct CaptureDetailView: View {
             LocalAlignmentView(
                 engine: model.engine, project: currentProject, photos: photos, client: model.reviews,
                 reviewLibrary: model.reviewLibrary,
-                library: model.library)
+                library: model.library, sampler: model.photoSampler)
         }
     }
 

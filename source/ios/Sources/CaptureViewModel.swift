@@ -15,6 +15,7 @@ final class CaptureViewModel: ObservableObject {
     let reviewLibrary: FileReviewLibrary
     let location: CaptureLocationService
     let engine: NativeAlignmentEngine
+    let photoSampler: any PhotoSubsetSampling
     let droneImport: DroneImportModel
     let storage: CaptureStorageService
     @Published var projects: [CaptureProject] = []
@@ -25,7 +26,8 @@ final class CaptureViewModel: ObservableObject {
     init(
         library: CaptureLibrary, transfer: DesktopTransferClient, reviews: DesktopReviewClient,
         reviewLibrary: FileReviewLibrary, engine: NativeAlignmentEngine, location: CaptureLocationService,
-        droneImport: DroneImportModel, storage: CaptureStorageService, logger: any EchoLogging
+        droneImport: DroneImportModel, photoSampler: any PhotoSubsetSampling, storage: CaptureStorageService,
+        logger: any EchoLogging
     ) {
         self.logger = logger
         self.library = library
@@ -34,6 +36,7 @@ final class CaptureViewModel: ObservableObject {
         self.reviewLibrary = reviewLibrary
         self.engine = engine
         self.location = location
+        self.photoSampler = photoSampler
         self.droneImport = droneImport
         self.storage = storage
         reload()

@@ -72,7 +72,7 @@ struct EchoMobileApplication: App {
                     preparer: NativePhotoPreparer(), library: reviewLibrary, captures: library, logger: logger),
                 location: CaptureLocationService(
                     manager: CLLocationManager(), motion: CMMotionManager(), logger: logger),
-                droneImport: droneImport,
+                droneImport: droneImport, photoSampler: NativePhotoSubsetSampler(),
                 storage: CaptureStorageService(captures: library, reviews: reviewLibrary, files: files), logger: logger)
         )
     }

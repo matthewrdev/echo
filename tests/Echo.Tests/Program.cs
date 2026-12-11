@@ -209,6 +209,7 @@ Run(provider.GetRequiredService<MetadataTests>().Run);
 Run(provider.GetRequiredService<HeifImportTests>().Run);
 Run(provider.GetRequiredService<JsonDecodingTests>().Run);
 Run(provider.GetRequiredService<TextureRunOptionsTests>().Run, "--texture");
+Run(provider.GetRequiredService<MobilePhotoSubsetTests>().Run, "--photo-trimming");
 Run(provider.GetRequiredService<PhotoDeduplicationTests>().Run, "--photo-trimming");
 Run(provider.GetRequiredService<ScaleSpaceFeatureTests>().Run);
 Run(provider.GetRequiredService<GuidedMatchingTests>().Run);

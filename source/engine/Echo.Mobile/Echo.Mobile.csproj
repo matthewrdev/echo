@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="../Echo.Projects/Echo.Projects.csproj" />
     <ProjectReference Include="../Echo.SurfaceCompletion/Echo.SurfaceCompletion.csproj" />
     <ProjectReference Include="../Echo.Compute.Metal/Echo.Compute.Metal.csproj" />
     <ProjectReference Include="../Echo.Depth.Metal/Echo.Depth.Metal.csproj" />

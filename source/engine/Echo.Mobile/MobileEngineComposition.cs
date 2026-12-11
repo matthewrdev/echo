@@ -30,6 +30,12 @@ namespace Echo.Mobile;
 
 public sealed class MobileEngineComposition
 {
+    public IMobilePhotoSubsetPlanner CreatePhotoSubsetPlanner()
+    {
+        var images = new RasterImageService(new AtomicFileWriter(new ArtifactWriteObserver()));
+        return new MobilePhotoSubsetPlanner(new Echo.Metadata.MetadataReader(), images, new Echo.Projects.PhotoDeduplicator(images));
+    }
+
     public MobileCaptureGuidance CreateGuidance()
     {
         var images = new RasterImageService(new AtomicFileWriter(new ArtifactWriteObserver()));
