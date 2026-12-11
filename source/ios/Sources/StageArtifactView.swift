@@ -38,7 +38,7 @@ struct StageArtifactView: View {
                 List {
                     Text(
                         stage == .matching
-                            ? "Candidate correspondences · up to 200 displayed per pair"
+                            ? "Select a photo pair to inspect its correspondences."
                             : stage == .depth
                                 ? "Relative depth: green is nearer, purple is farther; black has no supported depth."
                                 : "Detected feature points on each prepared photograph."
@@ -46,7 +46,13 @@ struct StageArtifactView: View {
                     .font(.caption).foregroundStyle(.secondary)
                     ForEach(Array(images.enumerated()), id: \.element) { index, image in
                         NavigationLink {
-                            PhotoDetailView(url: image)
+                            if stage == .matching {
+                                MatchInspectionView(preview: image, saved: saved)
+                            } else if stage == .depth {
+                                DepthInspectionView(depthURL: image, saved: saved)
+                            } else {
+                                PhotoDetailView(url: image)
+                            }
                         } label: {
                             HStack {
                                 CaptureThumbnail(url: image).frame(width: 100, height: 72).clipped()
@@ -73,11 +79,24 @@ struct StageArtifactView: View {
                 }
             }
         }.navigationTitle(stage.title).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if [.alignment, .cloud, .fusion, .mesh].contains(stage) {
+                    NavigationLink {
+                        CoverageInspectionView(saved: saved, stage: stage)
+                    } label: {
+                        Label("Coverage", systemImage: "square.grid.3x3")
+                    }
+                }
+            }
             .task {
                 do {
                     let path = Self.path(stage, in: saved)
                     if [.features, .matching, .depth].contains(stage) {
                         images = try FileManager.default.contentsOfDirectory(at: path, includingPropertiesForKeys: nil)
+                            .filter {
+                                ["jpg", "jpeg", "png"].contains($0.pathExtension.lowercased())
+                                    && !$0.lastPathComponent.hasSuffix(".base.jpg")
+                            }
                             .sorted { $0.lastPathComponent < $1.lastPathComponent }
                     } else if [.alignment, .cloud, .fusion, .mesh].contains(stage) {
                         let run = saved
@@ -100,6 +119,15 @@ struct StageArtifactView: View {
 
     private func imageName(_ url: URL, index: Int) -> String {
         let id = url.deletingPathExtension().lastPathComponent
+        if stage == .matching {
+            let parts = id.split(separator: "-", maxSplits: 1).map(String.init)
+            if parts.count == 2,
+                let left = saved.review.photos.first(where: { $0.id == parts[0] }),
+                let right = saved.review.photos.first(where: { $0.id == parts[1] })
+            {
+                return left.name + " ↔ " + right.name
+            }
+        }
         return saved.review.photos.first { $0.id == id }?.name ?? "Image pair \(index + 1)"
     }
 }

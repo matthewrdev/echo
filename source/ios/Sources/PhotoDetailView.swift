@@ -13,33 +13,31 @@ struct PhotoDetailView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            ScrollView {
-                VStack(spacing: 0) {
-                    if let image {
-                        let aspect = image.size.width / image.size.height
-                        let height = min(geometry.size.height * 0.6, geometry.size.width / aspect)
-                        ScrollView([.horizontal, .vertical]) {
-                            Image(uiImage: image).resizable().scaledToFit()
-                                .frame(width: height * aspect * scale, height: height * scale)
-                                .frame(minWidth: geometry.size.width)
-                                .onTapGesture(count: 2) { scale = scale == 1 ? 2.5 : 1 }
-                                .accessibilityLabel("Photograph. Double tap to zoom.")
-                                .contextMenu {
-                                    if onDelete != nil {
-                                        Button("Delete photo", systemImage: "trash", role: .destructive) {
-                                            deleting = true
-                                        }
+            VStack(spacing: 0) {
+                if let image {
+                    let aspect = image.size.width / image.size.height
+                    let height = min(geometry.size.height * 0.38, geometry.size.width / aspect)
+                    ScrollView([.horizontal, .vertical]) {
+                        Image(uiImage: image).resizable().scaledToFit()
+                            .frame(width: height * aspect * scale, height: height * scale)
+                            .frame(minWidth: geometry.size.width)
+                            .onTapGesture(count: 2) { scale = scale == 1 ? 2.5 : 1 }
+                            .accessibilityLabel("Photograph. Double tap to zoom.")
+                            .contextMenu {
+                                if onDelete != nil {
+                                    Button("Delete photo", systemImage: "trash", role: .destructive) {
+                                        deleting = true
                                     }
                                 }
-                        }.frame(height: height).background(.black)
-                            .scrollDisabled(scale == 1).scrollIndicators(.hidden)
-                    } else if failed {
-                        Text("Photo unavailable").padding()
-                    } else {
-                        ProgressView().frame(height: 180)
-                    }
-                    PhotoMetadataView(url: url)
+                            }
+                    }.frame(height: height).background(.black)
+                        .scrollDisabled(scale == 1).scrollIndicators(.hidden)
+                } else if failed {
+                    Text("Photo unavailable").padding()
+                } else {
+                    ProgressView().frame(height: 180)
                 }
+                PhotoMetadataView(url: url)
             }
         }
         .toolbar {

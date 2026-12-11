@@ -1,3 +1,4 @@
+import EchoMaps
 import EchoMobile
 import EchoMobileEngine
 import SwiftUI
@@ -22,10 +23,44 @@ struct EchoAboutView: View {
                         Image("EchoMark").resizable().scaledToFit().frame(width: 64, height: 64)
                         VStack(alignment: .leading) {
                             Text("Echo").font(.title2.bold())
-                            Text("Capture and reconstruct on iPhone").font(.subheadline)
+                            Text("Turn photos into 3D models").font(.subheadline)
                             Text("Version \(version) · Build \(build)").font(.caption).foregroundStyle(.secondary)
                         }
                     }.padding(.vertical, 8)
+                }
+                Section {
+                    Text(
+                        "Echo builds a 3D model by matching details in photos taken from different angles. This is called photogrammetry. Take photos with your phone, import them from a drone, then build and explore your model."
+                    )
+                }
+                Section("Maps") {
+                    NavigationLink("Map provider settings") { MapboxSettingsView() }
+                }
+                Section("On this device") {
+                    LabeledContent("Captures", value: "\(model.projects.count)")
+                    LabeledContent("Saved runs", value: "\(runs)")
+                    if let freeSpace { LabeledContent("Available storage", value: freeSpace) }
+                    LabeledContent("Device", value: UIDevice.current.model)
+                    LabeledContent(
+                        "Memory",
+                        value: ByteCountFormatter.string(
+                            fromByteCount: Int64(ProcessInfo.processInfo.physicalMemory), countStyle: .memory))
+                    LabeledContent("System", value: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
+                }
+                Section("App details") {
+                    LabeledContent("Version", value: version)
+                    LabeledContent("Build", value: build)
+                    LabeledContent("App", value: Bundle.main.bundleIdentifier ?? "Echo")
+                    ShareLink("Share app details", item: appDetails)
+                    Text("© Alpha Outdoors").font(.caption).foregroundStyle(.secondary)
+                }
+                Section("Privacy") {
+                    Text(
+                        "Your photos and models stay on this device unless you choose to share them. Maps load imagery from Mapbox."
+                    )
+                    Button("Camera and location permissions", systemImage: "gear") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
                 }
                 #if DEBUG
                     Section("Developer tools") {
@@ -41,35 +76,6 @@ struct EchoAboutView: View {
                         if let connectionMessage { Text(connectionMessage) }
                     }
                 #endif
-                Section("On this device") {
-                    LabeledContent("Captures", value: "\(model.projects.count)")
-                    LabeledContent("Saved runs", value: "\(runs)")
-                    if let freeSpace { LabeledContent("Available storage", value: freeSpace) }
-                    LabeledContent("System", value: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
-                }
-                Section("Processing") {
-                    Text(
-                        "Echo’s embedded .NET engine processes photographs locally. The full pipeline includes features, matching, alignment, depth, dense cloud, fusion, mesh, texture and GLB export."
-                    )
-                    Text(
-                        "Photo budgets: Low 40 · Medium 75 · High 110 · Ultra 150. Original captures are unlimited by these budgets. Each processing run and its outputs are saved separately."
-                    )
-                    LabeledContent("Native engine interface", value: "\(echo_mobile_version())")
-                }
-                Section("Capture and privacy") {
-                    Text(
-                        "Original photographs and metadata are stored on this device. Location access is optional. You choose when to hand a capture to Echo desktop over the local network."
-                    )
-                    Text(
-                        "Capture guidance uses reduced camera frames locally. The mini-map uses Apple Maps; uncached map imagery needs a connection."
-                    )
-                    #if DEBUG
-                        Text("This development build includes Ansight diagnostics for connected debugging sessions.")
-                    #endif
-                    Button("Camera and location permissions", systemImage: "gear") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    }
-                }
                 Section("Licenses") {
                     NavigationLink("Osmosis font") {
                         ScrollView {
@@ -90,6 +96,19 @@ struct EchoAboutView: View {
                 }
             }
         }
+    }
+
+    private var appDetails: String {
+        """
+        Echo \(version) (\(build))
+        App: \(Bundle.main.bundleIdentifier ?? "Echo")
+        Device: \(UIDevice.current.model)
+        System: \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)
+        Memory: \(ByteCountFormatter.string(fromByteCount: Int64(ProcessInfo.processInfo.physicalMemory), countStyle: .memory))
+        Available storage: \(freeSpace ?? "Unknown")
+        Captures: \(model.projects.count)
+        Saved runs: \(runs)
+        """
     }
 
     private var version: String {

@@ -4,8 +4,11 @@ import VisionKit
 
 struct TransferView: View {
     let client: DesktopTransferClient
+    let reviews: DesktopReviewClient
+    let reviewLibrary: FileReviewLibrary
     let project: CaptureProject
     let photos: [URL]
+    let pairings: any DesktopPairingStore
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
     @State private var pairing: DesktopPairing?
@@ -25,8 +28,12 @@ struct TransferView: View {
                     if let pairing {
                         Label(pairing.projectName, systemImage: "laptopcomputer").font(.headline)
                         Text("\(photos.count) photos will be added to this desktop project as a new capture set.")
+                        NavigationLink("Process on Mac & get result") {
+                            DesktopProcessingView(pairing: pairing, client: reviews, library: reviewLibrary)
+                        }.disabled(working)
                         Button("Send photos") { send(pairing) }.disabled(working)
                         Button("Pair a different project") {
+                            try? pairings.remove()
                             self.pairing = nil
                             code = ""
                         }.disabled(working)
@@ -51,7 +58,7 @@ struct TransferView: View {
                 if let message { Section { Text(message).textSelection(.enabled) } }
                 Section {
                     Text(
-                        "Originals remain on this device. If Wi-Fi drops, send again: desktop skips photographs it already imported. Use Echo desktop to process the project."
+                        "Originals remain on this device. If Wi-Fi drops, send again: desktop skips photographs it already imported. Choose Process on Mac after transferring to start and monitor reconstruction."
                     )
                     .foregroundStyle(.secondary)
                 }
@@ -69,6 +76,14 @@ struct TransferView: View {
                     .toolbar { Button("Cancel") { scanning = false } }
                 }
             }
+            .onAppear {
+                if code.isEmpty, pairing == nil, let remembered = try? pairings.load() {
+                    code = (try? remembered.encoded()) ?? ""
+                    message =
+                        "Saved connection to " + remembered.projectName
+                        + ". Connect to verify it, or scan a new code if the Mac receiver restarted."
+                }
+            }
             .onDisappear { operation?.cancel() }
         }
     }
@@ -83,6 +98,7 @@ struct TransferView: View {
                 _ = try candidate.validatedURL()
                 _ = try await client.project(pairing: candidate)
                 try Task.checkCancellation()
+                try pairings.save(candidate)
                 pairing = candidate
                 code = ""
             } catch {

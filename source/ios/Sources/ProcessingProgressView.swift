@@ -4,7 +4,10 @@ struct ProcessingProgressView: View {
     @ObservedObject var engine: NativeAlignmentEngine
     let target: String
     private var stages: [MobilePipelineStage] {
-        target == "alignment" ? [.features, .matching, .alignment] : MobilePipelineStage.allCases
+        Array(
+            MobilePipelineStage.allCases.prefix(
+                through: MobilePipelineStage.allCases.firstIndex { $0.rawValue == target }
+                    ?? (MobilePipelineStage.allCases.count - 1)))
     }
 
     var body: some View {

@@ -10,6 +10,7 @@ final class NativeAlignmentEngine: ObservableObject {
     private let preparer: NativePhotoPreparer
     private let library: FileReviewLibrary
     private let captures: CaptureLibrary
+    let jobs: any ProcessingJobStore
     private var operation: Task<Void, Never>?
     @Published private(set) var working = false
     @Published private(set) var captureId: UUID?
@@ -30,11 +31,15 @@ final class NativeAlignmentEngine: ObservableObject {
     private var cancellationReason = "Processing cancelled."
     @Published private(set) var saved: SavedDesktopReview?
 
-    init(preparer: NativePhotoPreparer, library: FileReviewLibrary, captures: CaptureLibrary, logger: any EchoLogging) {
+    init(
+        preparer: NativePhotoPreparer, library: FileReviewLibrary, captures: CaptureLibrary,
+        jobs: any ProcessingJobStore, logger: any EchoLogging
+    ) {
         self.logger = logger
         self.preparer = preparer
         self.library = library
         self.captures = captures
+        self.jobs = jobs
     }
 
     func start(
@@ -59,6 +64,15 @@ final class NativeAlignmentEngine: ObservableObject {
         else {
             logger.record("processing.rejected", level: .warning, fields: ["reason": "thermalState"])
             message = "Let your phone cool before starting a preview."
+            return
+        }
+        do {
+            try jobs.save(
+                PendingProcessingJob(
+                    projectID: project.id, photos: photos, target: target,
+                    settings: settings, polygon: polygon, finalRefinement: finalRefinement), project: project)
+        } catch {
+            message = "Could not save the processing job: " + error.localizedDescription
             return
         }
         captureId = project.id
@@ -155,14 +169,17 @@ final class NativeAlignmentEngine: ObservableObject {
                 try? JSONEncoder().encode(activity).write(
                     to: result.directory.appendingPathComponent("activity.json"), options: .atomic)
                 saved = result
+                try jobs.remove(project)
                 trace.complete(fields: ["modelBytes": String(review.modelBytes), "runId": review.runId])
                 message =
                     review.modelBytes > 0
                     ? "Textured model saved."
-                    : "Sparse preview saved."
+                    : "\(result.title) saved."
             } catch is CancellationError {
                 trace.fail(CancellationError(), fields: ["stage": stage])
-                message = cancellationReason + " Your originals and previous results are saved."
+                message =
+                    cancellationReason
+                    + " Your originals and previous results are saved. Continue this job to reuse completed cache work."
             } catch {
                 trace.fail(error, fields: ["stage": stage])
                 message = error.localizedDescription

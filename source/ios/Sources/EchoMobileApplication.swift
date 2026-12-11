@@ -1,8 +1,10 @@
 import CoreLocation
 import CoreMotion
 import EchoDiagnostics
+import EchoMaps
 import EchoMobile
 import EchoQuickTransfer
+import MapboxMaps
 import NetworkExtension
 import SwiftUI
 
@@ -14,6 +16,9 @@ import SwiftUI
 struct EchoMobileApplication: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model: CaptureViewModel
+
+    @StateObject private var maps: MapboxSettings
+    @StateObject private var offlineMaps: OfflineFieldMapModel
 
     init() {
         #if DEBUG
@@ -46,6 +51,15 @@ struct EchoMobileApplication: App {
         let library = FileCaptureLibrary(root: documents.appendingPathComponent("Captures"), files: files)
         let reviewLibrary = FileReviewLibrary(root: documents.appendingPathComponent("DesktopReviews"), files: files)
         let defaults = UserDefaults.standard
+        _maps = StateObject(
+            wrappedValue: MapboxSettings(defaults: defaults, environment: ProcessInfo.processInfo.environment))
+        _offlineMaps = StateObject(
+            wrappedValue: OfflineFieldMapModel(
+                makeManager: { token in
+                    MapboxOptions.accessToken = token
+                    MapboxMapsOptions.tileStore = .default
+                    return OfflineManager()
+                }, tileStore: .default))
         let droneIdentity = defaults.string(forKey: "echo.dji.installIdentity") ?? UUID().uuidString.lowercased()
         defaults.set(droneIdentity, forKey: "echo.dji.installIdentity")
         #if DEBUG
@@ -69,17 +83,21 @@ struct EchoMobileApplication: App {
                 reviews: HTTPSDesktopReviewClient(logger: logger),
                 reviewLibrary: reviewLibrary,
                 engine: NativeAlignmentEngine(
-                    preparer: NativePhotoPreparer(), library: reviewLibrary, captures: library, logger: logger),
+                    preparer: NativePhotoPreparer(), library: reviewLibrary, captures: library,
+                    jobs: FileProcessingJobStore(captures: library, files: files), logger: logger),
                 location: CaptureLocationService(
                     manager: CLLocationManager(), motion: CMMotionManager(), logger: logger),
                 droneImport: droneImport, photoSampler: NativePhotoSubsetSampler(),
-                storage: CaptureStorageService(captures: library, reviews: reviewLibrary, files: files), logger: logger)
+                storage: CaptureStorageService(captures: library, reviews: reviewLibrary, files: files), logger: logger,
+                pairings: KeychainDesktopPairingStore())
         )
     }
 
     var body: some Scene {
         WindowGroup {
             CaptureLibraryView(model: model)
+                .environmentObject(maps)
+                .environmentObject(offlineMaps)
                 .onChange(of: scenePhase) { _, phase in
                     model.logger.info("app.lifecycle", fields: ["phase": String(describing: phase)])
                 }

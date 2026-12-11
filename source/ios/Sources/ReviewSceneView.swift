@@ -8,11 +8,18 @@ struct ReviewSceneView: UIViewRepresentable {
     let reset: Int
     let onSelect: (String) -> Void
     var profiler: ModelRenderingProfiler?
+    var display = ReviewDisplayOptions()
+    var snapshotRequest = 0
+    var onSnapshot: (UIImage) -> Void = { _ in }
+
+    var onMeasurePoint: ((SCNVector3) -> Void)?
+    var onCropDrag: ((String, SCNVector3) -> Void)?
 
     func makeCoordinator() -> ReviewSceneController { ReviewSceneController(onSelect: onSelect) }
 
     func makeUIView(context: Context) -> SCNView {
-        let view = SCNView()
+        let view = ReviewSceneSurface()
+        view.didResize = { [weak controller = context.coordinator] in controller?.updateFraming() }
         view.allowsCameraControl = false
         view.autoenablesDefaultLighting = true
         view.antialiasingMode = .multisampling4X
@@ -26,6 +33,10 @@ struct ReviewSceneView: UIViewRepresentable {
         view.showsStatistics = profiler?.showStatistics ?? false
         view.rendersContinuously = (profiler?.recording ?? false) || (profiler?.showStatistics ?? false)
         context.coordinator.display(scene, angle: angle, zoom: zoom, reset: reset)
+        context.coordinator.apply(display)
+        context.coordinator.snapshot(snapshotRequest, completion: onSnapshot)
         context.coordinator.onSelect = onSelect
+        context.coordinator.onCropDrag = onCropDrag
+        context.coordinator.onMeasurePoint = onMeasurePoint
     }
 }

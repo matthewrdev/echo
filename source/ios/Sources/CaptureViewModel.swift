@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 final class CaptureViewModel: ObservableObject {
     let logger: any EchoLogging
     let library: CaptureLibrary
+    let pairings: any DesktopPairingStore
     let transfer: DesktopTransferClient
     let reviews: DesktopReviewClient
     let reviewLibrary: FileReviewLibrary
@@ -27,9 +28,10 @@ final class CaptureViewModel: ObservableObject {
         library: CaptureLibrary, transfer: DesktopTransferClient, reviews: DesktopReviewClient,
         reviewLibrary: FileReviewLibrary, engine: NativeAlignmentEngine, location: CaptureLocationService,
         droneImport: DroneImportModel, photoSampler: any PhotoSubsetSampling, storage: CaptureStorageService,
-        logger: any EchoLogging
+        logger: any EchoLogging, pairings: any DesktopPairingStore
     ) {
         self.logger = logger
+        self.pairings = pairings
         self.library = library
         self.transfer = transfer
         self.reviews = reviews

@@ -1,9 +1,13 @@
 name: EchoMobile
 options:
+  xcodeVersion: "27.0"
   bundleIdPrefix: com.alphaoutdoors.echo
   deploymentTarget:
     iOS: "17.0"
 packages:
+  MapboxMaps:
+    url: https://github.com/mapbox/mapbox-maps-ios.git
+    exactVersion: 11.17.0
   AnsightSDK:
     url: https://github.com/ansight-ai/ansight-sdk.git
     from: 1.11.0
@@ -26,12 +30,16 @@ targets:
       - path: ../../licenses/Osmosis.txt
         buildPhase: resources
     dependencies:
+      - package: MapboxMaps
+        product: MapboxMaps
       - package: EchoMobile
         product: EchoMobile
       - package: EchoMobile
         product: EchoQuickTransfer
       - package: EchoMobile
         product: EchoDiagnostics
+      - package: EchoMobile
+        product: EchoMaps
       - package: AnsightSDK
         product: Ansight
       - framework: Frameworks/EchoMobileEngine.xcframework

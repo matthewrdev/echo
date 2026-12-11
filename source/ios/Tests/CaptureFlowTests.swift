@@ -18,7 +18,10 @@ final class CaptureFlowTests: XCTestCase {
         app.buttons["Reconstruct model"].tap()
         XCTAssertTrue(app.buttons["Run information"].waitForExistence(timeout: 330))
         app.buttons["Run information"].tap()
-        app.buttons["reconstruction-performance"].tap()
+        for _ in 0..<8 {
+            if app.descendants(matching: .any)["reconstruction-elapsed"].exists { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(app.descendants(matching: .any)["reconstruction-elapsed"].waitForExistence(timeout: 10))
         for stage in ["features", "matching", "alignment", "depth", "cloud", "fusion", "mesh", "texture", "export"] {
             let row = app.buttons["trace-stage-" + stage]
@@ -42,7 +45,10 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
         app.buttons["Run information"].tap()
-        app.buttons["reconstruction-performance"].tap()
+        for _ in 0..<8 {
+            if app.descendants(matching: .any)["reconstruction-elapsed"].exists { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(app.buttons["trace-stage-features"].waitForExistence(timeout: 10))
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "Persisted reconstruction performance trace after relaunch"

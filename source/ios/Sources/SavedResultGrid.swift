@@ -113,7 +113,7 @@ struct SavedResultGrid: View {
         }
         .fullScreenCover(item: $selected) { run in
             NavigationStack {
-                DesktopReviewDetailView(saved: run, client: client, reviewLibrary: reviewLibrary, pairing: nil)
+                SavedRunDestination(saved: run, client: client, reviewLibrary: reviewLibrary)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
                             Button("Done") { selected = nil }.accessibilityIdentifier("close-saved-result")

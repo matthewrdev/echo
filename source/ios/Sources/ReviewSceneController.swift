@@ -4,6 +4,9 @@ import UIKit
 
 final class ReviewSceneController: NSObject {
     var onSelect: (String) -> Void
+    var onMeasurePoint: ((SCNVector3) -> Void)?
+    var onCropDrag: ((String, SCNVector3) -> Void)?
+    private var cropDrag: CropHandleDrag?
     private weak var view: SCNView?
     private var target = SIMD3<Float>(repeating: 0)
     private var initialDistance: Float = 1
@@ -11,6 +14,9 @@ final class ReviewSceneController: NSObject {
     private var lastReset = 0
     private var initialTarget = SIMD3<Float>(repeating: 0)
     private var angle = ReviewViewAngle.perspective
+    private var texture: Any?
+    private var lastSnapshot = 0
+    private var needsInitialFit = true
 
     init(onSelect: @escaping (String) -> Void) { self.onSelect = onSelect }
 
@@ -34,6 +40,9 @@ final class ReviewSceneController: NSObject {
         guard let view else { return }
         if view.scene !== scene {
             view.scene = scene
+            texture =
+                scene.rootNode.childNode(withName: "review-artifact", recursively: false)?.geometry?.firstMaterial?
+                .diffuse.contents
             view.pointOfView = scene.rootNode.childNode(withName: "review-camera", recursively: false)
             target =
                 scene.rootNode.childNode(withName: "review-orbit-target", recursively: false)?.simdPosition ?? .zero
@@ -43,6 +52,8 @@ final class ReviewSceneController: NSObject {
             angle = .perspective
             lastZoom = zoom
             lastReset = reset
+            needsInitialFit = true
+            updateFraming()
         }
         if lastReset != reset {
             target = initialTarget
@@ -70,8 +81,80 @@ final class ReviewSceneController: NSObject {
         }
     }
 
+    func updateFraming() {
+        guard let view, view.bounds.width > 0, view.bounds.height > 0,
+            let scene = view.scene as? ReviewScene, let camera = view.pointOfView,
+            let lens = camera.camera
+        else { return }
+        let offset = camera.simdPosition - target
+        let length = simd_length(offset)
+        guard length > 0 else { return }
+        let zoomRatio = needsInitialFit ? 1 : length / initialDistance
+        initialDistance = Float(
+            ReviewCameraFraming.distance(
+                radius: scene.framingRadius,
+                aspectRatio: Double(view.bounds.width / view.bounds.height), verticalFieldOfView: lens.fieldOfView))
+        camera.simdPosition = target + offset / length * initialDistance * zoomRatio
+        lens.zFar = max(lens.zFar, Double(initialDistance) * 20)
+        needsInitialFit = false
+    }
+
+    func snapshot(_ request: Int, completion: @escaping (UIImage) -> Void) {
+        guard request != lastSnapshot, let view else { return }
+        lastSnapshot = request
+        let image = view.snapshot()
+        DispatchQueue.main.async { completion(image) }
+    }
+
+    func apply(_ options: ReviewDisplayOptions) {
+        guard let root = view?.scene?.rootNode else { return }
+        let model = root.childNode(withName: "review-artifact", recursively: false)
+        model?.isHidden = !options.modelVisible
+        if let material = model?.geometry?.firstMaterial {
+            material.diffuse.contents = options.mode == .textured ? texture : UIColor.lightGray
+            material.lightingModel = options.mode == .solid ? .lambert : .constant
+            material.fillMode = options.mode == .wireframe ? .lines : .fill
+        }
+        let points = root.childNode(withName: "review-points", recursively: false)
+        points?.isHidden = !options.pointsVisible
+        for element in points?.geometry?.elements ?? [] {
+            element.pointSize = CGFloat(options.pointSize)
+            element.minimumPointScreenSpaceRadius = CGFloat(options.pointSize / 2)
+            element.maximumPointScreenSpaceRadius = CGFloat(options.pointSize)
+        }
+        let cameras = root.childNode(withName: "review-cameras", recursively: false)
+        cameras?.isHidden = !options.camerasVisible
+        cameras?.opacity = CGFloat(options.cameraOpacity)
+    }
+
     @objc private func drag(_ gesture: UIPanGestureRecognizer) {
         guard let view, let camera = view.pointOfView else { return }
+        if gesture.state == .began {
+            cropDrag = nil
+            if onCropDrag != nil,
+                let handles = view.scene?.rootNode.childNode(withName: "crop-handles", recursively: false),
+                let handle = cropHandle(in: handles, gesture: gesture, view: view),
+                let name = handle.name,
+                let index = Int(name.replacingOccurrences(of: "crop-handle-", with: "")), (0..<6).contains(index)
+            {
+                var axis = SIMD3<Float>(repeating: 0)
+                axis[index / 2] = 1
+                let origin = handle.simdWorldPosition
+                let span = max(0.001, initialDistance * 0.1)
+                let start = view.projectPoint(SCNVector3(origin))
+                let end = view.projectPoint(SCNVector3(origin + axis * span))
+                let screenAxis = SIMD2(end.x - start.x, end.y - start.y)
+                if simd_length_squared(screenAxis) > 1 {
+                    cropDrag = CropHandleDrag(
+                        name: name, origin: origin, axis: axis, screenAxis: screenAxis, span: span)
+                }
+            }
+        }
+        if let cropDrag {
+            onCropDrag?(cropDrag.name, cropDrag.position(translation: gesture.translation(in: view)))
+            if gesture.state == .ended || gesture.state == .cancelled { self.cropDrag = nil }
+            return
+        }
         if gesture.state == .began,
             let artifact = view.scene?.rootNode.childNode(withName: "review-artifact", recursively: false),
             let hit = view.hitTest(
@@ -85,6 +168,24 @@ final class ReviewSceneController: NSObject {
         camera.simdWorldTransform = TurntableOrbit.rotate(
             transform: camera.simdWorldTransform, pivot: target, delta: SIMD2(Float(delta.x), -Float(delta.y)))
         gesture.setTranslation(.zero, in: view)
+    }
+
+    private func cropHandle(in handles: SCNNode, gesture: UIPanGestureRecognizer, view: SCNView) -> SCNNode? {
+        let location = gesture.location(in: view)
+        let translation = gesture.translation(in: view)
+        let start = SIMD2(Float(location.x - translation.x), Float(location.y - translation.y))
+        var nearest: SCNNode?
+        var distance: Float = 22
+        for handle in handles.childNodes {
+            let screen = view.projectPoint(handle.worldPosition)
+            guard screen.z >= 0, screen.z <= 1 else { continue }
+            let separation = simd_length(SIMD2(screen.x, screen.y) - start)
+            if separation < distance {
+                nearest = handle
+                distance = separation
+            }
+        }
+        return nearest
     }
 
     @objc private func pan(_ gesture: UIPanGestureRecognizer) {
@@ -105,6 +206,14 @@ final class ReviewSceneController: NSObject {
 
     @objc private func select(_ gesture: UITapGestureRecognizer) {
         guard let view else { return }
+        if let onMeasurePoint,
+            let artifact = view.scene?.rootNode.childNode(withName: "review-artifact", recursively: false),
+            let hit = view.hitTest(gesture.location(in: view), options: [.rootNode: artifact, .backFaceCulling: false])
+                .first
+        {
+            onMeasurePoint(hit.worldCoordinates)
+            return
+        }
         for hit in view.hitTest(gesture.location(in: view), options: [.searchMode: SCNHitTestSearchMode.all.rawValue]) {
             if let name = hit.node.name, name != "review-artifact" {
                 onSelect(name)

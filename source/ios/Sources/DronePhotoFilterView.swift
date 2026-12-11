@@ -1,17 +1,20 @@
+import CoreLocation
+import EchoMaps
 import EchoQuickTransfer
-import MapKit
 import SwiftUI
 
 struct DronePhotoFilterView: View {
     @ObservedObject var model: DroneImportModel
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("echo.mobile.mapStyle") private var mapStyle = MobileMapStyle.terrain
     @State private var useDates: Bool
     @State private var start: Date
     @State private var end: Date
     @State private var center: QuickTransferPhotoLocation?
     @State private var radius: Double
     @State private var mapCenter: QuickTransferPhotoLocation?
-    @State private var position: MapCameraPosition = .automatic
+    @State private var focus: [MapCoordinate] = []
+    @State private var fitIdentity = UUID().uuidString
 
     init(model: DroneImportModel) {
         self.model = model
@@ -63,11 +66,9 @@ struct DronePhotoFilterView: View {
                                     guard let location = model.locations[photo.id] else { return }
                                     center = location
                                     mapCenter = location
-                                    position = .region(
-                                        MKCoordinateRegion(
-                                            center: CLLocationCoordinate2D(
-                                                latitude: location.latitude, longitude: location.longitude),
-                                            latitudinalMeters: radius * 4, longitudinalMeters: radius * 4))
+                                    focus = MapCoordinate(latitude: location.latitude, longitude: location.longitude)
+                                        .circle(radius: radius * 2)
+                                    fitIdentity = UUID().uuidString
                                 }
                             }
                         }
@@ -118,28 +119,36 @@ struct DronePhotoFilterView: View {
     }
 
     private var locationMap: some View {
-        Map(position: $position) {
-            ForEach(model.photos.filter { model.locations[$0.id] != nil }) { photo in
-                if let location = model.locations[photo.id] {
-                    Marker(
-                        photo.name,
-                        coordinate: CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude))
-                }
-            }
-            if let center {
-                MapCircle(
-                    center: CLLocationCoordinate2D(latitude: center.latitude, longitude: center.longitude),
-                    radius: radius
-                )
-                .foregroundStyle(.blue.opacity(0.15)).stroke(.blue, lineWidth: 2)
+        MapboxMap(
+            scene: MapScene(
+                identity: fitIdentity, style: mapStyle.style, markers: markers, shapes: filterShapes, focus: focus)
+        ) {
+            event in
+            if event.kind == "center", let coordinate = event.coordinate {
+                mapCenter = QuickTransferPhotoLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
             }
         }
         .frame(height: 240)
+        .overlay(alignment: .bottomLeading) { MapStyleButton(style: $mapStyle).padding(10).padding(.bottom, 30) }
         .overlay { Image(systemName: "plus").font(.title).foregroundStyle(.primary).allowsHitTesting(false) }
-        .onMapCameraChange(frequency: .onEnd) { context in
-            mapCenter = QuickTransferPhotoLocation(
-                latitude: context.region.center.latitude, longitude: context.region.center.longitude)
-        }
         .accessibilityLabel("Photo locations. Move the map to choose a filter center.")
+    }
+
+    private var markers: [MapMarker] {
+        model.photos.compactMap { photo in
+            guard let location = model.locations[photo.id] else { return nil }
+            return MapMarker(
+                id: String(describing: photo.id),
+                coordinate: MapCoordinate(latitude: location.latitude, longitude: location.longitude))
+        }
+    }
+
+    private var filterShapes: [MapShape] {
+        guard let center else { return [] }
+        return [
+            MapShape(
+                coordinates: MapCoordinate(latitude: center.latitude, longitude: center.longitude).circle(
+                    radius: radius), color: "#3285f5")
+        ]
     }
 }

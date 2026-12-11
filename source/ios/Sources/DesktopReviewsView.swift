@@ -29,7 +29,8 @@ struct DesktopReviewsView: View {
         .onAppear { reload() }
         .onChange(of: model.revision) { _, _ in reload() }
         .sheet(isPresented: $connect, onDismiss: reload) {
-            DesktopDownloadsView(transfer: model.transfer, client: model.reviews, library: model.reviewLibrary)
+            DesktopDownloadsView(
+                transfer: model.transfer, client: model.reviews, library: model.reviewLibrary, pairings: model.pairings)
         }
     }
 

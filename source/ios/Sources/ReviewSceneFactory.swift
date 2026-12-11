@@ -5,7 +5,7 @@ import UIKit
 
 struct ReviewSceneFactory {
     func make(review: DesktopReview, mesh: MobileMesh?, camerasVisible: Bool) throws -> SCNScene {
-        let scene = SCNScene()
+        let scene = ReviewScene()
         if let mesh {
             let positions = SCNGeometrySource(
                 data: mesh.positions, semantic: .vertex, vectorCount: mesh.vertexCount,
@@ -16,7 +16,11 @@ struct ReviewSceneFactory {
             let elements = SCNGeometryElement(
                 data: mesh.indices, primitiveType: .triangles,
                 primitiveCount: mesh.triangleCount, bytesPerIndex: 4)
-            let geometry = SCNGeometry(sources: [positions, uvs], elements: [elements])
+            let normals = SCNGeometrySource(
+                data: MobileMeshEditing.normals(mesh), semantic: .normal,
+                vectorCount: mesh.vertexCount, usesFloatComponents: true, componentsPerVector: 3,
+                bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
+            let geometry = SCNGeometry(sources: [positions, uvs, normals], elements: [elements])
             geometry.materials = [SCNMaterial()]
             guard let source = CGImageSourceCreateWithData(mesh.texture as CFData, nil),
                 let image = CGImageSourceCreateThumbnailAtIndex(
@@ -32,7 +36,8 @@ struct ReviewSceneFactory {
             let artifact = SCNNode(geometry: geometry)
             artifact.name = "review-artifact"
             scene.rootNode.addChildNode(artifact)
-        } else if !review.points.isEmpty {
+        }
+        if !review.points.isEmpty {
             let source = SCNGeometrySource(vertices: review.points.map { SCNVector3($0[0], $0[1], $0[2]) })
             let element = SCNGeometryElement(indices: Array(0..<Int32(review.points.count)), primitiveType: .point)
             element.pointSize = 3
@@ -43,10 +48,13 @@ struct ReviewSceneFactory {
             geometry.firstMaterial?.diffuse.contents = UIColor.systemTeal
             geometry.firstMaterial?.lightingModel = .constant
             let artifact = SCNNode(geometry: geometry)
-            artifact.name = "review-artifact"
+            artifact.name = "review-points"
+            artifact.isHidden = mesh != nil
             scene.rootNode.addChildNode(artifact)
         }
-        let bounds = scene.rootNode.boundingBox
+        let bounds =
+            scene.rootNode.childNode(withName: "review-artifact", recursively: false)?.boundingBox
+            ?? scene.rootNode.boundingBox
         let framing =
             mesh == nil
             ? ReviewFraming(points: review.points, cameraCentres: review.cameras.map(\.centre))
@@ -56,11 +64,14 @@ struct ReviewSceneFactory {
                     [Double(bounds.max.x), Double(bounds.max.y), Double(bounds.max.z)],
                 ], cameraCentres: [])
         let extent = Float(framing.extent)
-        if camerasVisible {
-            for camera in review.cameras {
-                let node = cameraNode(camera, size: CGFloat(extent) * 0.012)
-                scene.rootNode.addChildNode(node)
-            }
+        scene.framingRadius = framing.extent * sqrt(3) / 2
+        let cameras = SCNNode()
+        cameras.name = "review-cameras"
+        cameras.isHidden = !camerasVisible
+        scene.rootNode.addChildNode(cameras)
+        for camera in review.cameras {
+            let node = cameraNode(camera, size: CGFloat(extent) * 0.012)
+            cameras.addChildNode(node)
         }
         let centre = SCNVector3(framing.centre[0], framing.centre[1], framing.centre[2])
         let target = SCNNode()
@@ -70,6 +81,7 @@ struct ReviewSceneFactory {
         let viewpoint = SCNNode()
         viewpoint.name = "review-camera"
         viewpoint.camera = SCNCamera()
+        viewpoint.camera?.projectionDirection = .vertical
         viewpoint.camera?.zNear = Double(extent) / 10000
         viewpoint.camera?.zFar = Double(extent) * 20
         viewpoint.position = SCNVector3(centre.x + extent * 0.65, centre.y + extent * 0.4, centre.z + extent * 1.1)

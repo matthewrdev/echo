@@ -9,6 +9,7 @@ struct LocalAlignmentView: View {
     let reviewLibrary: FileReviewLibrary
     let library: CaptureLibrary
     let sampler: any PhotoSubsetSampling
+    @State private var pending: PendingProcessingJob?
     @State private var completedResult: SavedDesktopReview?
     @State private var openedRunID: String?
     @State private var selected: Set<URL> = []
@@ -23,11 +24,36 @@ struct LocalAlignmentView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let pending, !engine.working {
+                    Section("Interrupted processing") {
+                        Text(
+                            "Continue with the saved photos and settings. Compatible features, matches, alignment and depth maps are reused; incomplete stages restart."
+                        )
+                        .font(.caption)
+                        Button("Continue processing") {
+                            do {
+                                let photos = try pending.resolve(photos: photos, projectID: project.id)
+                                target = pending.target
+                                engine.start(
+                                    project: project, photos: photos, target: pending.target,
+                                    settings: pending.settings, polygon: pending.polygon,
+                                    finalRefinement: pending.finalRefinement)
+                            } catch { selectionError = error.localizedDescription }
+                        }.accessibilityIdentifier("continue-processing")
+                        Button("Discard interrupted job", role: .destructive) {
+                            do {
+                                try engine.jobs.remove(project)
+                                self.pending = nil
+                            } catch { selectionError = error.localizedDescription }
+                        }
+                    }
+                }
+
                 if let saved = engine.saved, saved.review.projectId == "mobile-" + project.id.uuidString {
                     Section {
-                        NavigationLink(saved.review.modelBytes > 0 ? "View textured model" : "View sparse preview") {
-                            DesktopReviewDetailView(
-                                saved: saved, client: client, reviewLibrary: reviewLibrary, pairing: nil)
+                        NavigationLink("View " + saved.title.lowercased()) {
+                            SavedRunDestination(
+                                saved: saved, client: client, reviewLibrary: reviewLibrary)
                         }
                     }
                 }
@@ -55,7 +81,14 @@ struct LocalAlignmentView: View {
                     Picker("Output", selection: $target) {
                         Text("Textured model").tag("model")
                         Text("Sparse preview").tag("alignment")
-                    }.pickerStyle(.segmented).disabled(engine.working)
+                        ForEach(
+                            MobilePipelineStage.allCases.filter {
+                                ![.features, .matching, .alignment, .export].contains($0)
+                            }
+                        ) { stage in
+                            Text("Through " + stage.shortTitle).tag(stage.rawValue)
+                        }
+                    }.disabled(engine.working)
                     Button("Select photos (\(selected.count) of \(photos.count))") { selecting = true }
                         .disabled(engine.working).accessibilityIdentifier("select-processing-photos")
                     Text(
@@ -75,7 +108,11 @@ struct LocalAlignmentView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if !engine.working {
-                    Button(target == "model" ? "Reconstruct model" : "Build Echo preview") {
+                    Button(
+                        target == "model"
+                            ? "Reconstruct model"
+                            : "Process through " + (MobilePipelineStage(rawValue: target)?.shortTitle ?? target)
+                    ) {
                         do {
                             let current = try library.processingConfiguration(in: project)
                             engine.start(
@@ -91,13 +128,14 @@ struct LocalAlignmentView: View {
                 }
             }
             .navigationDestination(item: $completedResult) { saved in
-                DesktopReviewDetailView(saved: saved, client: client, reviewLibrary: reviewLibrary, pairing: nil)
+                SavedRunDestination(saved: saved, client: client, reviewLibrary: reviewLibrary)
                     .toolbar { Button("Done") { dismiss() } }
             }
             .navigationTitle("Process on iPhone").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
         .onChange(of: engine.working) { wasWorking, isWorking in
+            if !isWorking { pending = try? engine.jobs.load(project) }
             guard wasWorking, !isWorking, engine.captureId == project.id,
                 let saved = engine.saved, saved.id != openedRunID
             else { return }
@@ -111,6 +149,7 @@ struct LocalAlignmentView: View {
             do {
                 selected = Set(try library.previewSelection(in: project))
                 configuration = try library.processingConfiguration(in: project)
+                pending = try engine.jobs.load(project)
             } catch {
                 selectionError = error.localizedDescription
             }

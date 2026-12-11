@@ -16,6 +16,7 @@ struct CaptureDetailView: View {
     @State private var transfer = false
     @State private var alignment = false
     @State private var drone = false
+    @State private var macImport = false
     @State private var runs: [SavedDesktopReview] = []
     @State private var activeRunID = ""
     @State private var lastProcessedRunID: String?
@@ -77,7 +78,14 @@ struct CaptureDetailView: View {
                     .toolbar { Button("Done") { storage = false } }
             }
         }
-        .sheet(isPresented: $transfer) { TransferView(client: model.transfer, project: currentProject, photos: photos) }
+        .sheet(isPresented: $transfer) {
+            TransferView(
+                client: model.transfer, reviews: model.reviews, reviewLibrary: model.reviewLibrary,
+                project: currentProject, photos: photos, pairings: model.pairings)
+        }
+        .sheet(isPresented: $macImport, onDismiss: reload) {
+            DesktopPhotoImportView(model: model, project: project)
+        }
         .sheet(isPresented: $drone, onDismiss: reload) {
             DroneImportView(model: model.droneImport, project: project)
         }
@@ -102,6 +110,8 @@ struct CaptureDetailView: View {
                 ) {
                     Label("Import photos", systemImage: "photo.badge.plus")
                 }.accessibilityLabel("Import photos")
+                Button("Import from Mac", systemImage: "laptopcomputer") { macImport = true }
+                    .accessibilityIdentifier("import-from-mac")
                 Button("Import from DJI", systemImage: "antenna.radiowaves.left.and.right") { drone = true }
                     .accessibilityIdentifier("import-from-dji")
             }
@@ -112,6 +122,28 @@ struct CaptureDetailView: View {
 
     private var workflow: some View {
         List {
+            Section {
+                NavigationLink {
+                    CaptureQualityView(photos: photos, review: activeRun?.review)
+                } label: {
+                    Label("Check capture quality", systemImage: "checkmark.viewfinder")
+                }
+            }
+            Section("Add images") {
+                Button("Camera", systemImage: "camera") { camera = true }
+                    .accessibilityIdentifier("workflow-add-camera")
+                PhotosPicker(
+                    selection: $selected, selectionBehavior: .ordered, matching: .images,
+                    preferredItemEncoding: .current
+                ) {
+                    Label("Photo library", systemImage: "photo.on.rectangle")
+                }.accessibilityIdentifier("workflow-add-library")
+                Button("Import from drone", systemImage: "antenna.radiowaves.left.and.right") { drone = true }
+                    .accessibilityIdentifier("workflow-add-drone")
+                Button("Import from Mac", systemImage: "laptopcomputer") { macImport = true }
+                    .accessibilityIdentifier("workflow-add-mac")
+                if model.importing { ProgressView("Importing photographs…") }
+            }.disabled(!model.canManageProjects)
             Section("Process") {
                 Button("Process on iPhone", systemImage: "play.fill") { alignment = true }
                     .disabled(model.importing)

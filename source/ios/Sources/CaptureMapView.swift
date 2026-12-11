@@ -1,5 +1,6 @@
+import CoreLocation
+import EchoMaps
 import EchoMobile
-import MapKit
 import SwiftUI
 
 struct CaptureMapView: View {
@@ -8,113 +9,44 @@ struct CaptureMapView: View {
     let library: CaptureLibrary
     @State private var located: [LocatedPhoto] = []
     @State private var selected: URL?
-    @State private var mapMode = "Satellite"
+    @AppStorage("echo.mobile.mapStyle") private var mapStyle = MobileMapStyle.terrain
+    @State private var frustumSettings = false
     @State private var showFrustums = true
     @State private var distance = 20.0
     @State private var loading = true
-    @State private var position: MapCameraPosition = .automatic
+    @State private var fitIdentity = UUID().uuidString
     @State private var polygon: ProcessingPolygon?
     @State private var draft: ProcessingPolygon?
     @State private var error: String?
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Map style", selection: $mapMode) {
-                ForEach(["Road", "Satellite", "Hybrid"], id: \.self) { Text($0).tag($0) }
-            }.pickerStyle(.segmented).padding(.horizontal).padding(.vertical, 6)
-                .accessibilityIdentifier("capture-map-style")
-            HStack(spacing: 12) {
-                ForEach([-90, -45, 0, 45, 90], id: \.self) { angle in
-                    HStack(spacing: 3) {
-                        Circle().fill(CameraTiltPalette().color(pitch: Double(angle))).frame(width: 9, height: 9)
-                        Text("\(angle)°").font(.caption2)
-                    }
-                }
-            }
-            Text("Down ← tilt → Up · Gray = unknown tilt").font(.caption2).foregroundStyle(.secondary)
-            HStack {
-                Toggle("Frustums", isOn: $showFrustums).toggleStyle(.button)
-                Slider(value: $distance, in: 5...100).accessibilityLabel("Frustum distance")
-                Text("\(Int(distance)) m").font(.caption).monospacedDigit()
-                Button("Fit capture", systemImage: "arrow.up.left.and.arrow.down.right") { frameLocations() }
-                    .labelStyle(.iconOnly)
-            }.padding(.horizontal).padding(.vertical, 6)
-            polygonControls
             if loading {
                 ProgressView("Reading photo locations…")
             } else if located.isEmpty {
                 ContentUnavailableView(
                     "No photo locations", systemImage: "map",
                     description: Text(
-                        "Capture with location enabled or import GPS-tagged photos. All originals remain available in Workflow → Photographs."
+                        "Capture with location enabled or import GPS-tagged photos. Your originals are available in Photos."
                     ))
             } else {
-                MapReader { proxy in
-                    Map(position: $position, interactionModes: [.pan, .zoom, .rotate, .pitch], selection: $selected) {
-                        ForEach(located) { photo in
-                            let color = CameraTiltPalette().color(pitch: photo.location.pitch)
-                            let corners = PhotoMapFrustum().corners(location: photo.location, distance: distance)
-                            if showFrustums, !corners.isEmpty {
-                                MapPolygon(coordinates: corners).foregroundStyle(
-                                    color.opacity(selected == photo.id ? 0.22 : 0.07)
-                                )
-                                .stroke(
-                                    color.opacity(selected == nil || selected == photo.id ? 0.9 : 0.25),
-                                    lineWidth: selected == photo.id ? 2 : 1)
-                                ForEach(corners.indices, id: \.self) { index in
-                                    MapPolyline(coordinates: [photo.coordinate, corners[index]])
-                                        .stroke(
-                                            color.opacity(selected == nil || selected == photo.id ? 0.6 : 0.18),
-                                            lineWidth: 1)
-                                }
-                            }
-                            Annotation("", coordinate: photo.coordinate) {
-                                Circle().fill(color).frame(
-                                    width: selected == photo.id ? 14 : 9, height: selected == photo.id ? 14 : 9
-                                )
-                                .overlay { Circle().stroke(.white, lineWidth: selected == photo.id ? 2 : 0.5) }
-                                .padding(5).accessibilityLabel("Photo location")
-                            }.tag(photo.id)
-                        }
-                        if let outline = draft ?? polygon {
-                            if outline.vertices.count >= 3 {
-                                MapPolygon(coordinates: coordinates(outline)).foregroundStyle(.orange.opacity(0.12))
-                                    .stroke(.orange, lineWidth: 2)
-                            } else {
-                                MapPolyline(coordinates: coordinates(outline)).stroke(.orange, lineWidth: 2)
-                            }
-                            ForEach(outline.vertices.indices, id: \.self) { index in
-                                Annotation("Corner \(index + 1)", coordinate: coordinates(outline)[index]) {
-                                    Circle().fill(.orange).frame(width: 10, height: 10)
-                                }
-                            }
-                        }
-                    }
-                    .mapStyle(
-                        mapMode == "Road"
-                            ? .standard(elevation: .realistic)
-                            : mapMode == "Hybrid" ? .hybrid(elevation: .realistic) : .imagery(elevation: .realistic)
-                    )
-                    .mapControls {
-                        MapScaleView()
-                        MapCompass()
-                        MapPitchToggle()
-                    }
-                    .onTapGesture { point in
-                        guard draft != nil, let coordinate = proxy.convert(point, from: .local),
-                            abs(coordinate.latitude) <= 85
-                        else { return }
-                        if draft!.vertices.count < 100 {
-                            draft!.vertices.append(
-                                ProcessingCoordinate(latitude: coordinate.latitude, longitude: coordinate.longitude))
-                        }
+                MapboxMap(scene: mapScene) { event in
+                    if event.kind == "select", draft == nil {
+                        selected = located.first { $0.id.absoluteString == event.ids?.first }?.id
+                    } else if event.kind == "pick", let coordinate = event.coordinate,
+                        abs(coordinate.latitude) <= 85, let count = draft?.vertices.count, count < 100
+                    {
+                        draft?.vertices.append(
+                            ProcessingCoordinate(latitude: coordinate.latitude, longitude: coordinate.longitude))
                     }
                 }
+                .overlay(alignment: .topLeading) {
+                    if draft != nil { polygonControls.padding(10) }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    MapStyleButton(style: $mapStyle).padding(10).padding(.bottom, 30)
+                }
                 Text("\(located.count) located · \(photos.count - located.count) without GPS").font(.caption).padding(5)
-                Text(
-                    "\(located.filter { $0.location.heading != nil && $0.location.pitch != nil }.count) view frustums · projected at \(Int(distance)) m"
-                )
-                .font(.caption2).foregroundStyle(.secondary).accessibilityIdentifier("map-frustum-count")
                 if draft == nil, let photo = located.first(where: { $0.id == selected }) {
                     NavigationLink {
                         PhotoDetailView(url: photo.url)
@@ -139,6 +71,55 @@ struct CaptureMapView: View {
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red).padding(6) }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if draft == nil {
+                VStack(spacing: 10) {
+                    NavigationLink {
+                        OfflineFieldMapView(scene: mapScene, regionID: "capture-" + project.id.uuidString)
+                    } label: {
+                        Label("Offline field map", systemImage: "arrow.down.circle")
+                    }
+                    Button("Camera frustums", systemImage: "viewfinder") { frustumSettings = true }
+                        .accessibilityIdentifier("map-frustum-settings")
+                    Button("Fit capture", systemImage: "arrow.up.left.and.arrow.down.right") { frameLocations() }
+                    Button(
+                        polygon == nil ? "Draw processing polygon" : "Edit processing polygon", systemImage: "pencil"
+                    ) {
+                        selected = nil
+                        draft = polygon ?? ProcessingPolygon()
+                    }.accessibilityIdentifier("map-edit-polygon")
+                }
+                .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle)
+                .controlSize(.large).background(.regularMaterial, in: Capsule()).padding(.trailing, 12).padding(
+                    .bottom, 34
+                )
+                .disabled(located.isEmpty)
+            }
+        }
+        .sheet(isPresented: $frustumSettings) {
+            NavigationStack {
+                Form {
+                    Toggle("Show camera frustums", isOn: $showFrustums)
+                    Section("Projection distance") {
+                        Slider(value: $distance, in: 5...100).accessibilityLabel("Frustum distance")
+                        Text("\(Int(distance)) metres")
+                    }
+                    Section("Camera tilt") {
+                        HStack {
+                            ForEach([-90, -45, 0, 45, 90], id: \.self) { angle in
+                                VStack {
+                                    Circle().fill(CameraTiltPalette().color(pitch: Double(angle))).frame(
+                                        width: 12, height: 12)
+                                    Text("\(angle)°").font(.caption)
+                                }.frame(maxWidth: .infinity)
+                            }
+                        }
+                        Text("Down ← tilt → Up · Gray = unknown tilt").font(.caption)
+                    }
+                }.navigationTitle("Camera frustums").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { Button("Done") { frustumSettings = false } }
+            }.presentationDetents([.medium])
+        }
         .task(id: photos) {
             do { polygon = try library.processingConfiguration(in: project).polygon } catch {
                 self.error = error.localizedDescription
@@ -153,43 +134,31 @@ struct CaptureMapView: View {
     }
 
     private var polygonControls: some View {
-        VStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
             if let draft {
-                Text("Tap map corners · \(draft.vertices.count) vertices").font(.caption)
-                HStack {
-                    Picker(
-                        "Crop mode", selection: Binding(get: { self.draft?.mode ?? 1 }, set: { self.draft?.mode = $0 })
-                    ) {
-                        Text("Include").tag(1)
-                        Text("Exclude").tag(0)
-                    }.pickerStyle(.segmented)
-                    Button("Undo", systemImage: "arrow.uturn.backward") { _ = self.draft?.vertices.popLast() }
-                        .labelStyle(.iconOnly)
-                    Button("Cancel") { self.draft = nil }
-                    Button("Save") { savePolygon(draft) }.disabled(draft.vertices.count < 3)
-                }
-            } else {
-                HStack {
-                    Button(
-                        polygon == nil ? "Draw processing polygon" : "Edit processing polygon", systemImage: "pentagon"
-                    ) {
-                        selected = nil
-                        draft = polygon ?? ProcessingPolygon()
+                HStack(spacing: 0) {
+                    Button("Cancel polygon", systemImage: "xmark") { self.draft = nil }
+                        .accessibilityIdentifier("map-polygon-cancel")
+                    Button("Save polygon", systemImage: "checkmark") { savePolygon(draft) }
+                        .disabled(draft.vertices.count < 3)
+                        .accessibilityIdentifier("map-polygon-save")
+                    Button("Undo vertex", systemImage: "arrow.uturn.backward") {
+                        _ = self.draft?.vertices.popLast()
+                    }.disabled(draft.vertices.isEmpty)
+                    if polygon != nil {
+                        Button("Remove polygon", systemImage: "trash", role: .destructive) { savePolygon(nil) }
                     }
-                    if polygon != nil { Button("Remove", role: .destructive) { savePolygon(nil) } }
                 }
-                if polygon != nil {
-                    Text(
-                        "\(polygon?.mode == 1 ? "Include" : "Exclude") this area in fusion and meshing. Photos outside it still support alignment."
-                    )
-                    .font(.caption2).foregroundStyle(.secondary)
-                }
+                .labelStyle(.iconOnly).buttonStyle(.bordered).controlSize(.large)
+                Picker(
+                    "Crop mode", selection: Binding(get: { self.draft?.mode ?? 1 }, set: { self.draft?.mode = $0 })
+                ) {
+                    Text("Include").tag(1)
+                    Text("Exclude").tag(0)
+                }.pickerStyle(.segmented).frame(width: 180)
+                Text("Tap map corners · \(draft.vertices.count) vertices").font(.caption)
             }
-        }.padding(.horizontal).padding(.bottom, 6)
-    }
-
-    private func coordinates(_ polygon: ProcessingPolygon) -> [CLLocationCoordinate2D] {
-        polygon.vertices.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+        }.padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func savePolygon(_ value: ProcessingPolygon?) {
@@ -204,23 +173,37 @@ struct CaptureMapView: View {
         } catch { self.error = error.localizedDescription }
     }
 
-    private func frameLocations() {
-        guard let first = located.first else { return }
-        let latitudes = located.map { $0.location.latitude }
-        let reference = first.location.longitude
-        let longitudes = located.map {
-            reference + ($0.location.longitude - reference + 540).truncatingRemainder(dividingBy: 360) - 180
+    private var mapScene: MapScene {
+        var markers: [MapMarker] = []
+        var shapes: [MapShape] = []
+        for photo in located {
+            let color = MapColor().hex(CameraTiltPalette().color(pitch: photo.location.pitch))
+            let position = MapCoordinate(latitude: photo.location.latitude, longitude: photo.location.longitude)
+            markers.append(
+                MapMarker(
+                    id: photo.id.absoluteString, coordinate: position, color: color, selected: selected == photo.id))
+            if showFrustums {
+                let corners = PhotoMapFrustum().corners(location: photo.location, distance: distance)
+                    .map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) }
+                shapes.append(MapShape(coordinates: corners, color: color, opacity: selected == photo.id ? 0.22 : 0.07))
+                for corner in corners {
+                    shapes.append(MapShape(coordinates: [position, corner], color: color, closed: false))
+                }
+            }
         }
-        let south = latitudes.min() ?? 0
-        let north = latitudes.max() ?? 0
-        let west = longitudes.min() ?? 0
-        let east = longitudes.max() ?? 0
-        position = .region(
-            MKCoordinateRegion(
-                center: CLLocationCoordinate2D(
-                    latitude: (south + north) / 2,
-                    longitude: ((west + east) / 2 + 540).truncatingRemainder(dividingBy: 360) - 180),
-                span: MKCoordinateSpan(
-                    latitudeDelta: max(0.002, (north - south) * 1.5), longitudeDelta: max(0.002, (east - west) * 1.5))))
+        if let polygon = draft ?? polygon {
+            let corners = polygon.vertices.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) }
+            let color = polygon.mode == 1 ? "#30b050" : "#ff453a"
+            shapes.append(MapShape(coordinates: corners, color: color))
+            for (index, corner) in corners.enumerated() {
+                markers.append(MapMarker(id: "corner-\(index)", coordinate: corner, color: color))
+            }
+        }
+        return MapScene(
+            identity: fitIdentity,
+            style: mapStyle.style,
+            markers: markers, shapes: shapes, picking: draft != nil)
     }
+
+    private func frameLocations() { fitIdentity = UUID().uuidString }
 }

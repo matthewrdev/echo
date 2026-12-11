@@ -6,6 +6,7 @@ struct DesktopDownloadsView: View {
     let transfer: DesktopTransferClient
     let client: DesktopReviewClient
     let library: FileReviewLibrary
+    let pairings: any DesktopPairingStore
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
     @State private var pairing: DesktopPairing?
@@ -23,8 +24,12 @@ struct DesktopDownloadsView: View {
                     Text("Open the project on your Mac and choose File → Receive from iPhone. Use the same Wi-Fi.")
                     if let pairing {
                         Label(pairing.projectName, systemImage: "laptopcomputer").font(.headline)
+                        NavigationLink("Process on Mac") {
+                            DesktopProcessingView(pairing: pairing, client: client, library: library)
+                        }
                         Button("Refresh completed runs") { refresh(pairing) }.disabled(working)
                         Button("Pair another project") {
+                            try? pairings.remove()
                             self.pairing = nil
                             runs = []
                             code = ""
@@ -79,6 +84,14 @@ struct DesktopDownloadsView: View {
             .navigationDestination(item: $selected) { item in
                 DesktopReviewDetailView(saved: item, client: client, reviewLibrary: library, pairing: pairing)
             }
+            .onAppear {
+                if code.isEmpty, pairing == nil, let remembered = try? pairings.load() {
+                    code = (try? remembered.encoded()) ?? ""
+                    message =
+                        "Saved connection to " + remembered.projectName
+                        + ". Connect to verify it, or scan a new code if the Mac receiver restarted."
+                }
+            }
             .onDisappear { operation?.cancel() }
         }
     }
@@ -93,6 +106,7 @@ struct DesktopDownloadsView: View {
                 _ = try await transfer.project(pairing: candidate)
                 let available = try await client.runs(pairing: candidate)
                 try Task.checkCancellation()
+                try pairings.save(candidate)
                 pairing = candidate
                 runs = available
                 code = ""

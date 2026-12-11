@@ -1,6 +1,6 @@
 import CoreLocation
+import EchoMaps
 import EchoMobile
-import MapKit
 import SwiftUI
 
 struct CaptureMiniMap<Handle: View>: View {
@@ -8,11 +8,11 @@ struct CaptureMiniMap<Handle: View>: View {
     let photos: [URL]
     let hide: () -> Void
     @ViewBuilder let handle: () -> Handle
-    @AppStorage("capture-mini-map-satellite") private var satellite = true
+    @AppStorage("echo.mobile.mapStyle") private var mapStyle = MobileMapStyle.terrain
     @State private var located: [LocatedPhoto] = []
     @State private var loaded: Set<URL> = []
     @State private var current: PhotoLocation?
-    @State private var position: MapCameraPosition = .automatic
+    @State private var fitIdentity = UUID().uuidString
     @State private var center: CLLocationCoordinate2D?
     @State private var radius = 60.0
 
@@ -32,29 +32,10 @@ struct CaptureMiniMap<Handle: View>: View {
                 Button(action: hide) { Image(systemName: "xmark").frame(width: 34, height: 34) }
                     .accessibilityLabel("Hide capture map").accessibilityIdentifier("hide-capture-mini-map")
             }.font(.caption).padding(.leading, 9)
-            Map(position: $position, interactionModes: []) {
-                ForEach(nearby) { photo in
-                    frustum(photo.location, current: false)
-                    Annotation("Saved photograph", coordinate: photo.coordinate) {
-                        Circle().fill(CameraTiltPalette().color(pitch: photo.location.pitch))
-                            .frame(width: 5, height: 5).overlay { Circle().stroke(.white, lineWidth: 0.5) }
-                    }
+            MapboxMap(scene: mapScene)
+                .overlay(alignment: .topLeading) {
+                    Text("N ↑").font(.caption2.bold()).padding(3).background(.regularMaterial)
                 }
-                if let current {
-                    frustum(current, current: true)
-                    Annotation("Current camera", coordinate: coordinate(current)) {
-                        Circle().fill(CameraTiltPalette().color(pitch: current.pitch))
-                            .frame(width: 10, height: 10)
-                            .overlay { Circle().stroke(.white, lineWidth: 2) }
-                            .padding(3).background(.blue, in: Circle())
-                    }
-                }
-            }
-            .mapStyle(satellite ? .hybrid(elevation: .flat) : .standard(elevation: .flat))
-            .mapControlVisibility(.hidden)
-            .overlay(alignment: .topLeading) {
-                Text("N ↑").font(.caption2.bold()).padding(3).background(.regularMaterial)
-            }
             HStack(spacing: 3) {
                 Text(
                     current == nil
@@ -75,13 +56,7 @@ struct CaptureMiniMap<Handle: View>: View {
                 } label: {
                     Image(systemName: "plus").frame(width: 26, height: 30)
                 }.accessibilityLabel("Zoom capture map in")
-                Button {
-                    satellite.toggle()
-                } label: {
-                    Image(systemName: satellite ? "map" : "globe.americas.fill")
-                }
-                .accessibilityLabel(satellite ? "Use road map" : "Use satellite map")
-                .frame(width: 30, height: 30)
+                MapStyleButton(style: $mapStyle)
             }.font(.caption).buttonStyle(.plain).padding(.leading, 5)
         }
         .task(id: photos) {
@@ -117,26 +92,33 @@ struct CaptureMiniMap<Handle: View>: View {
         }
     }
 
-    @MapContentBuilder private func frustum(_ pose: PhotoLocation, current: Bool) -> some MapContent {
-        let corners = PhotoMapFrustum().corners(location: pose, distance: 20)
-        let color = CameraTiltPalette().color(pitch: pose.pitch)
-        if !corners.isEmpty {
-            MapPolygon(coordinates: corners).foregroundStyle(color.opacity(current ? 0.22 : 0.05))
-                .stroke(color.opacity(current ? 1 : 0.35), lineWidth: current ? 2 : 0.5)
-            ForEach(corners.indices, id: \.self) { index in
-                MapPolyline(coordinates: [coordinate(pose), corners[index]])
-                    .stroke(color.opacity(current ? 0.9 : 0.2), lineWidth: current ? 1.5 : 0.5)
+    private var mapScene: MapScene {
+        var markers: [MapMarker] = []
+        var shapes: [MapShape] = []
+        let poses = nearby.map(\.location) + (current.map { [$0] } ?? [])
+        for (index, pose) in poses.enumerated() {
+            let active = current != nil && index == poses.count - 1
+            let position = MapCoordinate(latitude: pose.latitude, longitude: pose.longitude)
+            let color = MapColor().hex(CameraTiltPalette().color(pitch: pose.pitch))
+            markers.append(MapMarker(id: "pose-\(index)", coordinate: position, color: color, selected: active))
+            let corners = PhotoMapFrustum().corners(location: pose, distance: 20).map {
+                MapCoordinate(latitude: $0.latitude, longitude: $0.longitude)
+            }
+            shapes.append(MapShape(coordinates: corners, color: color, opacity: active ? 0.22 : 0.05))
+            for corner in corners {
+                shapes.append(MapShape(coordinates: [position, corner], color: color, closed: false))
             }
         }
+        return MapScene(
+            identity: fitIdentity, style: mapStyle.style,
+            markers: markers, shapes: shapes,
+            focus: center.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude).circle(radius: radius) }
+                ?? [], interactive: false)
     }
 
     private func coordinate(_ pose: PhotoLocation) -> CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: pose.latitude, longitude: pose.longitude)
     }
 
-    private func recenter() {
-        guard let center else { return }
-        position = .region(
-            MKCoordinateRegion(center: center, latitudinalMeters: radius * 2, longitudinalMeters: radius * 2))
-    }
+    private func recenter() { fitIdentity = UUID().uuidString }
 }

@@ -40,23 +40,34 @@ struct DesktopReviewDetailView: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Menu {
-                    Toggle("Cameras", isOn: $camerasVisible)
-                    if modelAvailable { Toggle("Model", isOn: $showModel) }
-                    if !modelAvailable, saved.review.modelSha256 != nil, let pairing {
-                        Button("Download model") { downloadModel(pairing) }.disabled(working)
-                    }
-                } label: {
-                    Image(systemName: "square.3.layers.3d")
+                if !modelAvailable, saved.review.modelSha256 != nil, let pairing {
+                    Button("Download model") { downloadModel(pairing) }.disabled(working)
                 }
-                .accessibilityLabel("Visible layers")
                 Button {
                     information = true
                 } label: {
                     Image(systemName: "info.circle")
                 }
                 .accessibilityLabel("Run information")
+                NavigationLink {
+                    MobileQualityReportView(saved: saved)
+                } label: {
+                    Image(systemName: "doc.text.magnifyingglass")
+                }
+                .accessibilityLabel("Quality report")
+                NavigationLink {
+                    CoverageInspectionView(saved: saved)
+                } label: {
+                    Image(systemName: "square.grid.3x3")
+                }
+                .accessibilityLabel("Coverage")
                 if modelAvailable {
+                    NavigationLink {
+                        ModelEditingView(saved: saved, library: reviewLibrary)
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                    }
+                    .accessibilityLabel("Edit and measure model")
                     ShareLink(item: saved.modelURL) { Image(systemName: "square.and.arrow.up") }
                         .accessibilityLabel("Share GLB model")
                 }
@@ -81,6 +92,14 @@ struct DesktopReviewDetailView: View {
                 }
                 .tint(.red).padding().background(.regularMaterial, in: Circle()).padding()
                 .accessibilityLabel("Stop rendering trace")
+            } else if saved.review.georeferenced {
+                NavigationLink {
+                    ReviewMapView(saved: saved)
+                } label: {
+                    Image(systemName: "map").frame(width: 44, height: 44)
+                }
+                .background(.regularMaterial, in: Circle()).padding()
+                .accessibilityLabel("Model on map")
             }
         }
         .overlay(alignment: .top) {

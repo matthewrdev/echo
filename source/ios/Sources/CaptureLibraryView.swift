@@ -16,16 +16,11 @@ struct CaptureLibraryView: View {
             List {
                 Section("Captures on this device") {
                     if model.projects.isEmpty {
-                        ContentUnavailableView {
-                            Label("Your first capture", systemImage: "camera")
-                        } description: {
-                            Text("Photograph your subject from overlapping angles.")
-                        } actions: {
-                            Button("Add a capture", systemImage: "plus") {
-                                name = ""
-                                creating = true
-                            }.buttonStyle(.borderedProminent).accessibilityIdentifier("add-first-capture")
+                        CaptureEmptyStateView {
+                            name = ""
+                            creating = true
                         }
+                        .disabled(!model.canManageProjects)
                     }
                     ForEach(model.projects) { project in
                         NavigationLink {
