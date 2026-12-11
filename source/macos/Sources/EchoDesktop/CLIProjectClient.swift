@@ -1,3 +1,4 @@
+import EchoMobile
 import Foundation
 
 final class CLIProjectClient: ProjectClient {
@@ -79,6 +80,13 @@ final class CLIProjectClient: ProjectClient {
         let arguments = ["--project", root, "storage", "plan"] + selection.arguments
         let bytes = try await cli.execute(arguments, progress: { _ in })
         return try JSONDecoder().decode(ArtifactDeletionPlan.self, from: bytes)
+    }
+
+    func qualityReport(root: String, run: String) async throws -> DesktopReview {
+        let bytes = try await cli.executeUnlogged(["--project", root, "quality-report", "--run", run])
+        let report = try JSONDecoder().decode(DesktopReview.self, from: bytes)
+        try report.validate()
+        return report
     }
 
     func inspect(root: String, run: String) async throws -> Inspection {

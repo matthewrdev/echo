@@ -9,7 +9,7 @@ struct MobileReceiverView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Receive from iPhone").font(.title2.bold())
+            Text("Connect to iPhone").font(.title2.bold())
             if let pairing = model.pairing {
                 Text("Connect to \(pairing.projectName)").font(.headline)
                 if pairing.addresses.isEmpty {
@@ -27,7 +27,7 @@ struct MobileReceiverView: View {
                         }
                     }
                     Text(
-                        "On your iPhone, choose Send to Mac to upload photographs, or Desktop results → Get desktop results to download completed runs. Scan this code and keep both devices on the same Wi-Fi."
+                        "On your iPhone, choose Import from Mac to copy original photos, Send to Mac to upload photos, or Get desktop results for completed runs. Scan this code on the same Wi-Fi."
                     )
                     Text(
                         "Close this window before processing. Received photos appear in this project's image list. This pairing expires when the receiver closes."

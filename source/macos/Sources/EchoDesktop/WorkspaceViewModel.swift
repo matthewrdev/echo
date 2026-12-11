@@ -1,4 +1,5 @@
 import AppKit
+import EchoMobile
 import SwiftUI
 
 @MainActor
@@ -19,6 +20,13 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     private let previewControl: LivePreviewControl
+    @Published var qualityReportRun: String?
+
+    func loadQualityReport() async throws -> DesktopReview {
+        let run = qualityReportRun ?? displayedRun?.id ?? selectedRun
+        return try await client.qualityReport(root: root, run: run)
+    }
+
     private let client: ProjectClient
     private let clipboard: TextClipboard
     private let recentProjectStore: RecentProjectStore

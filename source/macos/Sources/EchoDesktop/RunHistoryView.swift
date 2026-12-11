@@ -17,6 +17,10 @@ struct RunHistoryView: View {
                     }
                     Spacer()
                     Text(run.status.capitalized)
+                    Button("Quality report") {
+                        workspace.qualityReportRun = run.id
+                        workspace.sheet = .qualityReport
+                    }
                     Button("Performance") {
                         workspace.performance.selected = ""
                         workspace.sheet = .performance

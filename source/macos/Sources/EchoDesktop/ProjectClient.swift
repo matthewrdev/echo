@@ -1,6 +1,8 @@
+import EchoMobile
 import Foundation
 
 protocol ProjectClient {
+    func qualityReport(root: String, run: String) async throws -> DesktopReview
     func depthRange(root: String, run: String, settings: ProcessingSettings) async throws -> DepthRangePreview
     func photoTrimming(root: String, options: PhotoTrimmingOptions, applyRevision: Int?) async throws
         -> PhotoTrimmingResponse
@@ -25,6 +27,10 @@ protocol ProjectClient {
 }
 
 extension ProjectClient {
+    func qualityReport(root: String, run: String) async throws -> DesktopReview {
+        throw CocoaError(.featureUnsupported)
+    }
+
     func depthRange(root: String, run: String, settings: ProcessingSettings) async throws -> DepthRangePreview {
         throw CocoaError(.featureUnsupported)
     }

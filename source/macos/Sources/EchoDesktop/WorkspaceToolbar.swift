@@ -34,6 +34,10 @@ struct WorkspaceToolbar: ToolbarContent {
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            Button("Quality report", systemImage: "doc.text.magnifyingglass") {
+                workspace.qualityReportRun = workspace.displayedRun?.id
+                workspace.sheet = .qualityReport
+            }.disabled(workspace.displayedRun == nil)
             Button("Runtime information", systemImage: "info.circle", action: showRuntimeInfo)
                 .help("About Echo and runtime information")
             Button("Open project", systemImage: "folder.badge.plus") { workspace.openProject() }
