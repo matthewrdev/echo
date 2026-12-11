@@ -72,7 +72,17 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
             }).ToList()
         };
         progress(new MobileJobStatus("running", "Aligning cameras and sparse points", Stage: "alignment"));
-        return timing.Run("alignment", () => AlignCapture(request, project, pairs, featureKeys, reuse, progress, cancellation));
+        var capture = timing.Run("alignment", () => AlignCapture(request, project, pairs, featureKeys, reuse, progress, cancellation));
+        if (capture.Preview.Quality != null)
+        {
+            var counts = features.ToDictionary(set => set.ImageId, set => set.Features.Count);
+            foreach (var photo in capture.Preview.Quality.Photos)
+            {
+                photo.DetectedFeatures = counts.GetValueOrDefault(photo.Id);
+            }
+            capture.Preview.Quality.SettingsJson = System.Text.Json.JsonSerializer.Serialize(request.Settings, MobileJsonContext.Default.MobileProcessingSettings);
+        }
+        return capture;
     }
 
     private MobileAlignedCapture AlignCapture(MobileAlignmentRequest request, ProjectData project, List<ImagePair> pairs,
@@ -85,6 +95,7 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
             throw new EchoException("Not enough overlap for a sparse preview. Add more angles or process this capture on the Mac.", 2);
         }
 
+        stages.Matches(request.InputDirectory, pairs, cancellation);
         var preview = Preview(project, scene);
         preview.Reuse = reuse;
         if (request.Settings.LocalReconstruction)
@@ -179,10 +190,12 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
         var placed = scene.Cameras.Select(camera => camera.ImageId).ToHashSet(StringComparer.Ordinal);
         var result = new MobilePreview
         {
+            Quality = Echo.Projects.ReconstructionQualityAnalyzer.Analyze(project, scene),
             ProjectId = project.Id,
             ProjectName = project.Name + " · on-device",
             RunId = Guid.NewGuid().ToString("N"),
             Frame = scene.Frame,
+            Origin = scene.Origin,
             Cameras = scene.Cameras,
             Photos = project.Images.Select(photo => new MobilePreviewPhoto
             {
@@ -193,10 +206,13 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
             }).ToList(),
             Warnings = ["Phone preview: reduced images, estimated calibration, arbitrary scale. Use desktop processing for final results.", .. scene.Warnings]
         };
+        result.PointPhotos = [];
         var count = Math.Min(20000, scene.Points.Count);
         for (var index = 0; index < count; index++)
         {
-            result.Points.Add(scene.Points[(int)((long)index * scene.Points.Count / count)].Position);
+            var point = scene.Points[(int)((long)index * scene.Points.Count / count)];
+            result.Points.Add(point.Position);
+            result.PointPhotos.Add(new[] { point.ImageA, point.ImageB }.Where(placed.Contains).Distinct().ToArray());
         }
 
         return result;

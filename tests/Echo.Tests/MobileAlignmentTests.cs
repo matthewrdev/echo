@@ -125,6 +125,9 @@ public sealed class MobileAlignmentTests
             Wait(job);
             Check(job.Status().State == "completed", job.Status().Message);
             var result = JsonSerializer.Deserialize(File.ReadAllText(request.OutputPath), MobileJsonContext.Default.MobilePreview)!;
+            Check(result.Quality != null && result.Quality.SparsePoints >= result.Points.Count, "Full sparse statistics are retained with the preview");
+            Check(result.Quality!.Photos.All(photo => photo.DetectedFeatures > 0), "Detected feature counts survive mobile processing");
+            Check(result.Quality.ProcessingSeconds > 0 && result.Quality.StageSeconds.Count >= 3, "Measured processing and stage times are reportable");
             ValidateTrace(request, result);
             return result;
         }
@@ -328,6 +331,8 @@ public sealed class MobileAlignmentTests
             Wait(job);
             Check(job.Status().State == "completed", job.Status().Message);
             var result = JsonSerializer.Deserialize(File.ReadAllText(request.OutputPath), MobileJsonContext.Default.MobilePreview)!;
+            Check(result.PointPhotos?.Count == result.Points.Count && result.PointPhotos.All(ids => ids.Length == 2), "Recorded observation pairs are retained for support inspection.");
+            Check(Directory.GetFiles(Path.Combine(directory, "stages", "matching"), "*.json").Length > 0, "Interactive match data is saved.");
             Check(result.Cameras.Count >= 3 && result.Points.Count >= 20, "Too few cameras or points in the preview.");
             Check(result.Photos.Count == 5 && result.ModelBytes == 0 && !result.Georeferenced, "Unexpected preview contract.");
             ValidateTrace(request, result);
@@ -383,6 +388,14 @@ public sealed class MobileAlignmentTests
             var repeat = RunPreview(request);
             Check(repeat.Reuse.DepthMaps == result.Cameras.Count && repeat.Reuse.Alignment == "reused", "Unchanged geometry must reuse every depth map.");
             Check(repeat.DepthExecutions.Count == 0, "Reused maps must not be reported as fresh GPU work.");
+            request.Target = "depth";
+            var depthOnly = RunPreview(request);
+            Check(depthOnly.CompletedStages.SequenceEqual(["features", "matching", "alignment", "depth"]), "Depth target ran later stages.");
+            Check(depthOnly.ModelBytes == 0 && depthOnly.Reuse.DepthMaps == result.Cameras.Count, "Depth-only run must reuse cached maps without claiming a model.");
+            request.Target = "mesh";
+            var meshOnly = RunPreview(request);
+            Check(meshOnly.CompletedStages.Last() == "mesh" && meshOnly.ModelBytes == 0, "Mesh target must stop before texture and export.");
+            request.Target = "model";
             request.Settings.DepthPlanes += 16;
             var changed = RunPreview(request);
             Check(changed.Reuse.Alignment == "reused" && changed.Reuse.DepthMaps == 0, "Depth settings must rebuild depth without discarding alignment.");

@@ -11,6 +11,10 @@ public sealed class MobilePreview
         get; set;
     }
     public int Version { get; set; } = 1;
+    public Echo.Models.QualityStatistics? Quality
+    {
+        get; set;
+    }
     public int AlgorithmVersion { get; set; } = 8;
     public List<string> GpuOperations { get; set; } = [];
     public List<string> GpuDevices { get; set; } = [];
@@ -22,6 +26,10 @@ public sealed class MobilePreview
     public string ProjectId { get; set; } = "";
     public string ProjectName { get; set; } = "";
     public string RunId { get; set; } = "";
+    public Echo.Models.GeoPosition? Origin
+    {
+        get; set;
+    }
     public string Frame { get; set; } = "";
     public bool Georeferenced
     {
@@ -29,6 +37,10 @@ public sealed class MobilePreview
     }
     public List<CameraPose> Cameras { get; set; } = [];
     public List<double[]> Points { get; set; } = [];
+    public List<string[]>? PointPhotos
+    {
+        get; set;
+    }
     public List<MobilePreviewPhoto> Photos { get; set; } = [];
     public List<string> Warnings { get; set; } = [];
     public long ModelBytes

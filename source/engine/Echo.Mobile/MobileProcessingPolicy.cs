@@ -38,9 +38,9 @@ public sealed class MobileProcessingPolicy
         }
         GpsPolygonValidation.ValidateAll(request.Polygon == null ? [] : [request.Polygon]);
         var photos = request.Photos ?? throw new EchoException("Photographs are required.", 2);
-        if (request.Target is not ("alignment" or "model"))
+        if (request.Target is not ("alignment" or "depth" or "cloud" or "fusion" or "mesh" or "texture" or "export" or "model"))
         {
-            throw new EchoException("Choose a sparse preview or a textured model.", 2);
+            throw new EchoException("Choose alignment, depth, cloud, fusion, mesh, texture or a textured model.", 2);
         }
         var invalidRequest = request.Version != 1 || (photos.Count < 3 || photos.Count > options.PhotoLimit);
         if (invalidRequest)

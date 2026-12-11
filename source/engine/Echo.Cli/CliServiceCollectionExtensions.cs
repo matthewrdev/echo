@@ -40,6 +40,7 @@ public static class CliServiceCollectionExtensions
         services.AddSingleton<ICliCommand, MeasureCommand>();
         services.AddSingleton<ICliCommand, MobileCommand>();
         services.AddSingleton<ICliCommand, InspectCommand>();
+        services.AddSingleton<ICliCommand, QualityReportCommand>();
         services.AddSingleton<ICliCommand, MappingCommand>();
         services.AddSingleton<ICliCommand, MappingMosaicCommand>();
         services.AddSingleton<ICliCommand, PipelineCommand>();

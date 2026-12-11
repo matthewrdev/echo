@@ -17,12 +17,16 @@ public sealed class HandoffServer : IHandoffServer
     private readonly IProjectStoreFactory stores;
     private readonly IHandoffImporter importer;
     private readonly IHandoffReviews reviews;
+    private readonly IHandoffProcessing processing;
+    private readonly IHandoffPhotos photos;
 
-    public HandoffServer(IProjectStoreFactory stores, IHandoffImporter importer, IHandoffReviews reviews)
+    public HandoffServer(IProjectStoreFactory stores, IHandoffImporter importer, IHandoffReviews reviews, IHandoffProcessing processing, IHandoffPhotos photos)
     {
         this.stores = stores;
         this.importer = importer;
         this.reviews = reviews;
+        this.processing = processing;
+        this.photos = photos;
     }
 
     public async Task RunAsync(string project, Action<HandoffPairing> ready, CancellationToken cancellation)
@@ -80,6 +84,14 @@ public sealed class HandoffServer : IHandoffServer
 
             return Results.Json(new HandoffProject { Id = current.Id, Name = current.Name });
         });
+        app.MapGet("/v1/processing", () => Results.Json(processing.Status(data.Id)));
+        app.MapPost("/v1/processing", (string jobId) => Results.Json(processing.Start(project, data.Id, jobId, cancellation)));
+        app.MapDelete("/v1/processing", (string jobId) => Results.Json(processing.Cancel(data.Id, jobId)));
+        app.MapGet("/v1/photos/{imageId}/thumbnail", (string imageId) => Results.File(
+            photos.Thumbnail(project, data.Id, imageId), "image/jpeg"));
+        app.MapGet("/v1/photos", () => Results.Json(photos.Catalog(project, data.Id)));
+        app.MapGet("/v1/photos/{imageId}/original", (string imageId) => Results.File(
+            photos.Original(project, data.Id, imageId), "application/octet-stream"));
         app.MapGet("/v1/runs", () => Results.Json(reviews.Runs(project, data.Id)));
         app.MapGet("/v1/runs/{runId}/review", (string runId) => Results.Json(reviews.Review(project, data.Id, runId)));
         app.MapGet("/v1/runs/{runId}/model", (string runId) => Results.File(
@@ -133,6 +145,7 @@ public sealed class HandoffServer : IHandoffServer
         }
         finally
         {
+            await processing.StopAsync();
             await app.StopAsync(CancellationToken.None);
         }
     }

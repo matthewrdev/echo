@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using Echo.Handoff;
+using Echo.Models;
 using Echo.Projects;
 using SkiaSharp;
 
@@ -26,7 +27,37 @@ public sealed class HandoffTests
     internal void Run(TestSuite tests)
     {
         tests.Run("Mobile HTTPS handoff authenticates, verifies, imports and safely retries photographs", () => VerifyAsync().GetAwaiter().GetResult());
+        tests.Run("Quality statistics recompute final residuals and count disconnected cameras", VerifyQualityStatistics);
         tests.Run("Mobile reviews bound sparse points and isolate saved project artifacts", VerifyReview);
+    }
+
+    private void VerifyQualityStatistics()
+    {
+        var project = new ProjectData
+        {
+            Images = new[] { "a", "b", "c", "d" }.Select(id => new Photo
+            {
+                Id = id,
+                Name = id + ".jpg",
+                Width = 1000,
+                Height = 1000,
+                FocalPixels = 1000
+            }).ToList()
+        };
+        var scene = new ReconstructionScene
+        {
+            Cameras = [new CameraPose { ImageId = "a", FocalPixels = 1000 },
+                new CameraPose { ImageId = "b", Centre = [1, 0, 0], FocalPixels = 1000 },
+                new CameraPose { ImageId = "d", Centre = [2, 0, 0], FocalPixels = 1000 }],
+            Points = [new CloudPoint { Position = [0, 0, 10], ImageA = "a", ImageB = "b", PixelA = [502, 500], PixelB = [404, 500], Error = 999 }]
+        };
+        var quality = ReconstructionQualityAnalyzer.Analyze(project, scene);
+        Check(quality.EvaluatedObservations == 2 && quality.ErrorHistogram.Sum() == 2, "Only valid recorded observations enter the histogram");
+        Check(Math.Abs(quality.MedianReprojectionError!.Value - 3) < 0.00001, "Residuals are recomputed from final geometry, not stale triangulation errors");
+        Check(Math.Abs(quality.P95ReprojectionError!.Value - 3.9) < 0.00001, "Percentiles interpolate correctly");
+        Check(quality.ConnectedComponents == 2 && quality.ConnectionCount == 1, "Isolated registered cameras are separate components");
+        Check(quality.Photos.Single(photo => photo.Id == "c").Registered == false, "Unregistered photos remain reportable");
+        Check(quality.Photos.Single(photo => photo.Id == "d").MedianError == null, "Missing observations are not reported as zero error");
     }
 
     private async Task VerifyAsync()
@@ -54,9 +85,19 @@ public sealed class HandoffTests
             using var client = new HttpClient(handler) { BaseAddress = address };
             using var denied = await client.GetAsync("v1/project");
             Check(denied.StatusCode == HttpStatusCode.Unauthorized, "Unpaired requests are rejected");
+            using var deniedStart = await client.PostAsync("v1/processing?jobId=" + Guid.NewGuid(), null);
+            Check(deniedStart.StatusCode == HttpStatusCode.Unauthorized, "Unpaired processing requests are rejected");
+            using var deniedPhotos = await client.GetAsync("v1/photos");
+            Check(deniedPhotos.StatusCode == HttpStatusCode.Unauthorized, "Unpaired photo listing is rejected");
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pairing.Token);
             var remote = await client.GetFromJsonAsync<HandoffProject>("v1/project");
             Check(remote?.Id == store.Load().Id, "Pairing identifies the selected project");
+            var idle = await client.GetFromJsonAsync<HandoffProcessingStatus>("v1/processing");
+            Check(idle?.State == "idle" && idle.ProjectId == remote!.Id, "Processing status identifies the paired project");
+            using var invalidJob = await client.PostAsync("v1/processing?jobId=invalid", null);
+            Check(invalidJob.StatusCode == HttpStatusCode.BadRequest, "Invalid job identifiers cannot start work");
+            using var staleCancel = await client.DeleteAsync("v1/processing?jobId=" + Guid.NewGuid());
+            Check(staleCancel.StatusCode == HttpStatusCode.Conflict, "Stale cancellation cannot affect another job");
             using var bitmap = new SKBitmap(32, 32);
             bitmap.Erase(SKColors.Coral);
             using var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
@@ -77,6 +118,47 @@ public sealed class HandoffTests
             using var retry = await UploadAsync(client, bytes, hash);
             Check(retry.IsSuccessStatusCode && store.Load().Images.Count == 1, "Lost-response retries do not duplicate photos");
             Check(store.Load().Images[0].Sets.Contains("Mobile Field test"), "Capture grouping survives import");
+            var catalog = await client.GetFromJsonAsync<HandoffPhotoCatalog>("v1/photos");
+            Check(catalog?.ProjectId == store.Load().Id && catalog.Photos.Count == 1, "Photo catalogue works before processing");
+            var originalPhoto = catalog!.Photos[0];
+            Check(originalPhoto.Sha256 == hash && originalPhoto.Bytes == bytes.Length
+                && originalPhoto.Sets.Contains("Mobile Field test"), "Original metadata and capture groups are preserved");
+            var thumbnail = await client.GetByteArrayAsync("v1/photos/" + originalPhoto.Id + "/thumbnail");
+            Check(thumbnail.Length > 0, "Import catalogue exposes a thumbnail");
+            var downloaded = await client.GetByteArrayAsync("v1/photos/" + originalPhoto.Id + "/original");
+            Check(downloaded.SequenceEqual(bytes), "Desktop-to-mobile original is byte-for-byte identical");
+            using var unknownPhoto = await client.GetAsync("v1/photos/missing/original");
+            Check(unknownPhoto.StatusCode == HttpStatusCode.BadRequest, "Unlisted original identifiers are rejected");
+            var originalPath = store.PathFor("sources/" + originalPhoto.Id + ".original.png");
+            var savedOriginal = originalPath + ".backup";
+            File.Move(originalPath, savedOriginal);
+            var missingCatalog = await client.GetFromJsonAsync<HandoffPhotoCatalog>("v1/photos");
+            Check(missingCatalog!.Photos[0].UnavailableReason != null, "Missing originals are reported, not replaced by previews");
+            File.CreateSymbolicLink(originalPath, savedOriginal);
+            using var linkedPhoto = await client.GetAsync("v1/photos/" + originalPhoto.Id + "/original");
+            Check(linkedPhoto.StatusCode == HttpStatusCode.BadRequest, "Symlinked originals cannot escape the transfer boundary");
+            File.Delete(originalPath);
+            File.Move(savedOriginal, originalPath);
+            var jobId = Guid.NewGuid().ToString();
+            using (var runLease = store.Lock("run"))
+            {
+                using var start = await client.PostAsync("v1/processing?jobId=" + jobId, null);
+                Check(start.IsSuccessStatusCode, "Authenticated processing request is accepted");
+                HandoffProcessingStatus? status = null;
+                for (var attempt = 0; attempt < 100; attempt++)
+                {
+                    status = await client.GetFromJsonAsync<HandoffProcessingStatus>("v1/processing");
+                    if (status?.State != "running")
+                    {
+                        break;
+                    }
+                    await Task.Delay(20);
+                }
+                Check(status?.State == "failed", "An existing project lock prevents remote processing");
+                using var duplicate = await client.PostAsync("v1/processing?jobId=" + jobId, null);
+                var duplicateStatus = await duplicate.Content.ReadFromJsonAsync<HandoffProcessingStatus>();
+                Check(duplicateStatus?.JobId == jobId && duplicateStatus.State == "failed", "A repeated request must not launch another run");
+            }
             using var badExtension = await UploadAsync(client, bytes, hash, "../png");
             Check(badExtension.StatusCode == HttpStatusCode.BadRequest, "Filename traversal is rejected");
             store.Edit(project => project.Id = "replacement-project");
@@ -103,6 +185,7 @@ public sealed class HandoffTests
             var run = fixture.Create(directory.FullName);
             var projectId = run.Snapshot.Id;
             var review = reviews.Review(directory.FullName, projectId, run.Id);
+            Check(review.PointPhotos?.Count == review.Points.Count, "Photo provenance stays aligned with sampled points");
             Check(review.Points.Count == 20000, "Sparse previews have a bounded point count");
             Check(review.Cameras.Count == 1 && review.Photos.Count == 2, "Camera poses and snapshot photographs survive");
             Check(review.Photos.Count(photo => !photo.Placed) == 1, "Unregistered photographs remain visible");

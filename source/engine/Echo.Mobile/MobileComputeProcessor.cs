@@ -40,6 +40,10 @@ public sealed class MobileComputeProcessor : IMobileProcessor, IDisposable
         var document = timing.Snapshot();
         document.Summary.RunId = preview.RunId;
         traces.Write(request.InputDirectory, document);
+        if (preview.Quality != null)
+        {
+            Echo.Projects.QualityTraceStatistics.Apply(preview.Quality, document);
+        }
         preview.GpuOperations = scope.Executions.Select(execution => execution.Operation.ToString()).Distinct().Order().ToList();
         preview.GpuDevices = scope.Devices.ToList();
         foreach (var execution in preview.DepthExecutions.Where(execution => execution.AcceleratedSearches > 0))

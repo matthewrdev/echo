@@ -65,7 +65,7 @@ public sealed class MobileEngineComposition
         var traces = new MobilePerformanceTraceWriter(files, traceMetadata);
         var incremental = new MobileIncrementalAlignment(cache, reconstruction, visual);
         var processor = new MobileAlignmentProcessor(policy, new FeatureMatcher(compute, trace), incremental, cache, stages, timing, compute);
-        if (request.Target == "model")
+        if (request.Target != "alignment")
         {
             var depth = new DepthEstimator(images, [depthAcceleration], compute, trace);
             var clouds = new CloudBuilder(images, new CloudExecutionPlanner(), writes, compute);

@@ -49,6 +49,23 @@ public sealed class MobileStageWriter
             canvas.Clear(SKColors.Black);
             canvas.DrawBitmap(a, 0, 0);
             canvas.DrawBitmap(b, a.Width, 0);
+            using (var baseImage = images.Resize(combined, 1440))
+            {
+                images.Save(baseImage, Path.Combine(path, pair.A + "-" + pair.B + ".base.jpg"), SKEncodedImageFormat.Jpeg);
+            }
+
+            var inspection = new MobileMatchInspection
+            {
+                A = pair.A,
+                B = pair.B,
+                WidthA = a.Width,
+                WidthB = b.Width,
+                Height = combined.Height,
+                Total = pair.Matches.Count,
+                Matches = pair.Matches.Take(2000).ToList()
+            };
+            File.WriteAllText(Path.Combine(path, pair.A + "-" + pair.B + ".json"),
+                JsonSerializer.Serialize(inspection, MobileJsonContext.Default.MobileMatchInspection));
             foreach (var match in pair.Matches.Take(200))
             {
                 canvas.DrawLine((float)match.A[0], (float)match.A[1], a.Width + (float)match.B[0], (float)match.B[1], paint);
@@ -77,6 +94,8 @@ public sealed class MobileStageWriter
     public void Fusion(string directory, MobilePreview preview, FusedVolume volume, CancellationToken cancellation)
     {
         var original = preview.Points;
+        var originalPhotos = preview.PointPhotos;
+        preview.PointPhotos = null;
         preview.Points = [];
         var count = Math.Min(20000, volume.Samples.Count);
         for (var i = 0; i < count; i++)
@@ -92,6 +111,7 @@ public sealed class MobileStageWriter
         finally
         {
             preview.Points = original;
+            preview.PointPhotos = originalPhotos;
         }
     }
 
@@ -110,6 +130,8 @@ public sealed class MobileStageWriter
         var valid = Enumerable.Range(0, map.SampleCount).Select(map.DepthAt).Where(value => float.IsFinite(value) && value > 0).Order().ToArray();
         var near = valid.Length == 0 ? 0 : valid[(int)(valid.Length * 0.02)];
         var far = valid.Length == 0 ? 1 : valid[Math.Min(valid.Length - 1, (int)(valid.Length * 0.98))];
+        var summary = new MobileDepthSummary(map.Width, map.Height, valid.Length, map.SampleCount, near, far);
+        File.WriteAllText(Path.Combine(path, map.ImageId + ".json"), JsonSerializer.Serialize(summary, MobileJsonContext.Default.MobileDepthSummary));
         var range = Math.Max(1e-6f, far - near);
         using var bitmap = new SKBitmap(map.Width, map.Height);
         var colors = new SKColor[map.Width * map.Height];
@@ -132,6 +154,8 @@ public sealed class MobileStageWriter
             ProjectName = alignment.ProjectName,
             RunId = alignment.RunId,
             Frame = alignment.Frame,
+            Origin = alignment.Origin,
+            Georeferenced = alignment.Georeferenced,
             Cameras = alignment.Cameras,
             Photos = alignment.Photos,
             Warnings = alignment.Warnings,

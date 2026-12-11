@@ -7,7 +7,9 @@ public static class HandoffServiceCollectionExtensions
     public static IServiceCollection AddHandoff(this IServiceCollection services)
     {
         services.AddSingleton<IHandoffImporter, HandoffImporter>();
+        services.AddSingleton<IHandoffPhotos, HandoffPhotos>();
         services.AddSingleton<IHandoffReviews, HandoffReviews>();
+        services.AddSingleton<IHandoffProcessing, HandoffProcessing>();
         services.AddSingleton<IHandoffServer, HandoffServer>();
         return services;
     }

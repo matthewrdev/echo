@@ -65,10 +65,28 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
         progress(new MobileJobStatus("running", "Disk-backed processing enabled · 64 MB shared page cache", Stage: "depth"));
         var paths = new MobileImagePaths(request.InputDirectory);
         var maps = timing.Run("depth", () => EstimateDepth(request, capture, paths, progress, cancellation, pages));
+        capture.Preview.CompletedStages.Add("depth");
+        if (request.Target == "depth")
+        {
+            return capture.Preview;
+        }
+
         using var cloudWork = work.CreateScope();
         var cloud = timing.Run("cloud", () => BuildCloud(request, capture, paths, maps, progress, cancellation, cloudWork));
+        capture.Preview.CompletedStages.Add("cloud");
+        if (request.Target == "cloud")
+        {
+            return capture.Preview;
+        }
+
         using var volumeWork = work.CreateScope();
         var volume = timing.Run("fusion", () => Fuse(request, capture, maps, cloud, progress, cancellation, volumeWork));
+        capture.Preview.CompletedStages.Add("fusion");
+        if (request.Target == "fusion")
+        {
+            return capture.Preview;
+        }
+
         cloudWork.Dispose();
         var mesh = timing.Run("mesh", () =>
         {
@@ -77,6 +95,12 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
             return result;
         });
         volumeWork.Dispose();
+        capture.Preview.CompletedStages.Add("mesh");
+        if (request.Target == "mesh")
+        {
+            return capture.Preview;
+        }
+
         var texturePath = Path.Combine(request.InputDirectory, "texture.jpg");
         var texture = timing.Run("texture", () =>
         {
@@ -88,6 +112,13 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
             cancellation.ThrowIfCancellationRequested();
             return result;
         });
+
+        capture.Preview.CompletedStages.Add("texture");
+        if (request.Target == "texture")
+        {
+            return capture.Preview;
+        }
+
         return timing.Run("export", () => Export(request, capture, texture, texturePath, progress, cancellation));
     }
 
