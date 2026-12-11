@@ -37,6 +37,7 @@ struct CapturePhotosView: View {
         }
         .onAppear { photos = model.photos(project) }
         .onChange(of: model.revision) { _, _ in photos = model.photos(project) }
+        .onReceive(model.droneImport.$imported) { _ in photos = model.photos(project) }
         .alert("Delete photo?", isPresented: $confirmingDeletion, presenting: deleting) { photo in
             Button("Delete photo", role: .destructive) {
                 error = model.removePhoto(photo, from: project)
