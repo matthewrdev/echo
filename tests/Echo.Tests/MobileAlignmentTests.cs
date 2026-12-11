@@ -374,6 +374,11 @@ public sealed class MobileAlignmentTests
             Check(File.Exists(Path.Combine(directory, "stages", "alignment.json")), "Missing alignment stage.");
             Check(File.Exists(Path.Combine(directory, "stages", "cloud.json")), "Missing dense cloud stage.");
             Check(File.Exists(Path.Combine(directory, "stages", "texture.jpg")), "Missing texture stage.");
+            using var packing = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "stages", "texture.json")));
+            Check(packing.RootElement.GetProperty("chartCount").GetInt32() > 0, "Missing packed island metrics.");
+            Check(packing.RootElement.GetProperty("gutterPixels").GetInt32() > 0, "Missing packing gutter.");
+            Check(packing.RootElement.GetProperty("texelsPerWorldUnit").GetDouble() > 0, "Missing texel density.");
+            Check(!packing.RootElement.TryGetProperty("uvs", out _), "Atlas metadata must not duplicate mesh UVs.");
             Check(Directory.GetFiles(Path.Combine(directory, "stages", "depth"), "*.png").Length == result.Cameras.Count, "Missing depth maps.");
             var repeat = RunPreview(request);
             Check(repeat.Reuse.DepthMaps == result.Cameras.Count && repeat.Reuse.Alignment == "reused", "Unchanged geometry must reuse every depth map.");

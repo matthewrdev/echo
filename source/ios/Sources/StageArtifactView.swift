@@ -33,7 +33,7 @@ struct StageArtifactView: View {
             if stage == .export {
                 DesktopReviewDetailView(saved: saved, client: client, reviewLibrary: reviewLibrary, pairing: nil)
             } else if stage == .texture {
-                PhotoDetailView(url: Self.path(stage, in: saved))
+                MobileAtlasView(saved: saved)
             } else if [.features, .matching, .depth].contains(stage) {
                 List {
                     Text(

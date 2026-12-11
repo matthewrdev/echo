@@ -59,6 +59,12 @@ public sealed class MobileStageWriter
         }
     }
 
+    public void Texture(string directory, Echo.Texturing.TextureResult texture)
+    {
+        using var output = File.Create(Path.Combine(directory, "stages", "texture.json"));
+        JsonSerializer.Serialize(output, texture, MobileJsonContext.Default.TextureResult);
+    }
+
     public void Mesh(string directory, Surface mesh)
     {
         using var bitmap = new SKBitmap(1, 1);

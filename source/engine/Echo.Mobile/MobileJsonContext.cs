@@ -8,6 +8,7 @@ namespace Echo.Mobile;
 [JsonSerializable(typeof(Echo.Models.ReconstructionScene))]
 [JsonSerializable(typeof(MobileJobStatus))]
 [JsonSerializable(typeof(MobilePreview))]
+[JsonSerializable(typeof(Echo.Texturing.TextureResult))]
 [JsonSerializable(typeof(MobileGuidanceResult))]
 [JsonSerializable(typeof(MobilePhotoSubsetRequest))]
 [JsonSerializable(typeof(MobilePhotoSubsetResult))]

@@ -84,6 +84,7 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
             var result = textures.Bake(paths, capture.Project, capture.Scene, mesh, texturePath, cancellation,
                 operationProgress: update => progress(new MobileJobStatus("texture", update)), writeAtlasVariants: false, work: work);
             File.Copy(texturePath, Path.Combine(request.InputDirectory, "stages", "texture.jpg"));
+            stages.Texture(request.InputDirectory, result);
             cancellation.ThrowIfCancellationRequested();
             return result;
         });
