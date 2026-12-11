@@ -5,6 +5,31 @@ import XCTest
 
 final class QuickTransferSessionTests: XCTestCase {
     @MainActor
+    func testMini3ProExtendedOpenFromFullFlyCapture() async throws {
+        let transport = ScriptedDJIDatagrams()
+        transport.requiredOpenPayload = DJIBytes.hex("05ff040000000201010000")
+        transport.requiredConfirmationLength = 51
+        transport.requireZeroHandshakeSequence = true
+        transport.requireAcknowledgedWindow = true
+        let session = DJIPhotoSession(
+            transport: transport, identity: UUID().uuidString, logger: ProtocolRecordingLogger())
+        defer { session.close() }
+        try await session.open()
+        let photos = try await session.nextPage()
+        XCTAssertFalse(photos.isEmpty)
+        XCTAssertEqual(transport.openRequests, 1)
+        let capturedRequest = DJIBytes.hex("55180420eee9100040510205ff0400000002010100004a3b")
+        XCTAssertTrue(
+            transport.acceptedCommands.contains { packet in
+                guard let envelope = DUMLFrame.decode(Array(packet.dropFirst(20))),
+                    envelope.set == 0x51, envelope.command == 1
+                else { return false }
+                return Array(envelope.payload.prefix(capturedRequest.count)) == capturedRequest
+            })
+        XCTAssertEqual(transport.confirmationPayloads.first?.suffix(4), [0, 0, 0, 0])
+    }
+
+    @MainActor
     func testLostFirstCommandsAreRetransmittedWithoutChangingTheirSequenceOrContents() async throws {
         let transport = ScriptedDJIDatagrams()
         transport.requireAcknowledgedWindow = true
@@ -34,10 +59,20 @@ final class QuickTransferSessionTests: XCTestCase {
         try await session.open()
         let photos = try await session.nextPage()
         XCTAssertFalse(photos.isEmpty)
-        XCTAssertEqual(transport.openRequests, 1)
+        XCTAssertEqual(transport.openRequests, 3)
         XCTAssertEqual(transport.confirmationPayloads.first?.suffix(4), [0, 0, 0, 0])
         XCTAssertNotNil(logger.records["drone.mediaSession.endpointLearned"])
         XCTAssertNil(logger.records["drone.mediaSession.probingCatalogue"])
+        // Exact inner request from the successful Mini 3 Pro DJI Fly capture.
+        let capturedRequest = DJIBytes.hex("551204c7eee9100040510205ff040100736b")
+        let requestPacket = try XCTUnwrap(
+            transport.acceptedCommands.first { packet in
+                guard let envelope = DUMLFrame.decode(Array(packet.dropFirst(20))),
+                    envelope.set == 0x51, envelope.command == 1, envelope.payload.count >= 18
+                else { return false }
+                return Array(envelope.payload.prefix(18)) == capturedRequest
+            })
+        XCTAssertEqual(Array(requestPacket[18..<20]), [0, 0], "Use the captured command transport flags")
     }
 
     @MainActor
@@ -96,8 +131,8 @@ final class QuickTransferSessionTests: XCTestCase {
         XCTAssertEqual(transport.firstCommandSequence, transport.commandBase &+ 8)
         XCTAssertEqual(window["baseMatched"], "true")
         XCTAssertEqual(window["firstCommandSequence"], transport.firstCommandSequence.map(String.init))
-        XCTAssertEqual(
-            transport.identityPayloads.count, 1, "Do not interleave identity beacons into session negotiation")
+        XCTAssertGreaterThan(
+            transport.identityPayloads.count, 1, "Continue announcing identity while retrying the media open")
     }
 
     @MainActor
@@ -127,7 +162,8 @@ final class QuickTransferSessionTests: XCTestCase {
         // The captured 0x51/0x13 DUML frame is 68 bytes: 13 bytes framing plus 55 bytes payload.
         XCTAssertEqual(beacon.count, 55)
         XCTAssertEqual(Array(beacon[4..<23]), Array("12345678-1234-5678-".utf8))
-        XCTAssertEqual(Array(beacon[23..<39]), DJIBytes.hex("00040104000000000000010000010101"))
+        XCTAssertEqual(Array(beacon.prefix(4)), DJIBytes.hex("05040200"))
+        XCTAssertEqual(Array(beacon[23..<39]), DJIBytes.hex("00010101000000000000010000010101"))
         XCTAssertEqual(Array(beacon[39..<43]), [1, 0, 0, 0])
         XCTAssertEqual(Array(beacon[43..<47]), [0xf4, 1, 0, 0])
         XCTAssertEqual(Array(beacon[47..<55]), DJIBytes.hex("0000e00c00000000"))

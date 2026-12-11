@@ -6,6 +6,7 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
     private let logger: any EchoLogging
     private let transport: QuickTransferDatagrams
     private let identity: String
+    private let localRoutingID: UInt32?
     private var diagnostics: DJIProtocolDiagnostics
     private var openingStage = "transport"
     private var session: UInt16 = 0
@@ -14,7 +15,6 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
     private var commandSequence: UInt16 = 0xa000
     private var commandCount: UInt8 = 0
     private var commandWindow = DJICommandWindow()
-    private var tunnelSequence: UInt16 = 0
     private var mediaRouting = DJIMediaRouting(localID: 0)
     private var videoCursor: UInt16 = 0
     private var downloadCursor: UInt16 = 0
@@ -32,6 +32,7 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
     private var failure: Error?
     private var lastPacket = ContinuousClock.now
     private var identityCounter: UInt32 = 0
+    private var announcingIdentity = false
     private var lastIdentity = ContinuousClock.now
     private var lastAck = ContinuousClock.now
     private var active = false
@@ -39,10 +40,13 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
     private var prefetchedPage: [QuickTransferPhoto]?
     public private(set) var hasMore = false
 
-    public init(transport: QuickTransferDatagrams, identity: String, logger: any EchoLogging) {
+    public init(
+        transport: QuickTransferDatagrams, identity: String, logger: any EchoLogging, localRoutingID: UInt32? = nil
+    ) {
         self.logger = logger
         self.transport = transport
         self.identity = identity
+        self.localRoutingID = localRoutingID
         diagnostics = DJIProtocolDiagnostics(logger: logger)
     }
 
@@ -51,7 +55,7 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         session = UInt16.random(in: 0x1000...0xfffe)
         base = UInt16.random(in: 0x1000...0xefff) & 0xfff8
         sequence = base
-        mediaRouting = DJIMediaRouting(localID: UInt32.random(in: 1..<UInt32.max))
+        mediaRouting = DJIMediaRouting(localID: localRoutingID ?? UInt32.random(in: 1..<UInt32.max))
         do {
             try await transport.open()
             logger.info("drone.handshake.started")
@@ -173,7 +177,6 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         commandSequence = 0xa000
         commandCount = 0
         commandWindow = DJICommandWindow()
-        tunnelSequence = 0
         mediaRouting = DJIMediaRouting(localID: 0)
         videoCursor = 0
         downloadCursor = 0
@@ -181,6 +184,7 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         videoWindowStart = 0
         pendingPackets = []
         identityCounter = 0
+        announcingIdentity = false
         lastPacket = .now
         lastAck = .now
         lastIdentity = .now
@@ -193,7 +197,9 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         payload.replaceSubrange(0..<2, with: DJIBytes.littleEndian(base))
         for _ in 0..<20 {
             try Task.checkCancellation()
-            try raw(type: 0, payload: payload)
+            // The command-window seed belongs in the body. DJI Fly's transport
+            // handshake (including retries) always uses header sequence zero.
+            try transport.send(DJIDatagram.encode(type: 0, session: session, sequence: 0, payload: payload))
             let deadline = ContinuousClock.now + .milliseconds(350)
             while ContinuousClock.now < deadline {
                 let packets = try transport.drain()
@@ -241,14 +247,25 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
 
     private func openMediaSession() async throws {
         openingStage = "mediaChallenge"
+        // Fly announces the same software identity across BLE and Wi-Fi, then
+        // registers the media client directly before opening the routed session.
+        try commandPacket(
+            DUMLFrame(
+                receiver: 7, set: 7, command: 0x93,
+                payload: DJIBluetoothHandshake.deviceInformation(identity: identity)))
+        try commandPacket(
+            DUMLFrame(
+                sender: 0xee, receiver: 0xe9, set: 0x51, command: 0x34,
+                payload: [0, 4, 2, 0, 0] + identityBytes + Array(repeating: 0, count: 14)))
         try sendIdentity()
+        announcingIdentity = true
         try await pump(for: .milliseconds(400))
         var selectedProfile: DJIMediaProfile?
         for profile in DJIMediaProfile.allCases {
             for attempt in 1...2 {
                 logger.info(
                     "drone.mediaSession.variant", fields: ["variant": profile.rawValue, "attempt": String(attempt)])
-                try tunnel(command: 2, flags: 0x40, id: 0x7c, payload: DJIBytes.hex(profile.rawValue))
+                try tunnel(command: 2, flags: 0x40, id: 0x10, payload: DJIBytes.hex(profile.rawValue))
                 let deadline = ContinuousClock.now + .milliseconds(1500)
                 while challenge == nil && ContinuousClock.now < deadline {
                     try pump()
@@ -367,9 +384,8 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         if !retries.isEmpty {
             logger.info("drone.protocol.commandsRetried", fields: ["count": String(retries.count)])
         }
-        if active, ContinuousClock.now - lastIdentity >= .milliseconds(500) {
+        if announcingIdentity, ContinuousClock.now - lastIdentity >= .milliseconds(200) {
             try sendIdentity()
-            lastIdentity = .now
         }
     }
 
@@ -381,11 +397,12 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
 
     private func sendIdentity() throws {
         identityCounter &+= 1
-        var payload = DJIBytes.hex("00040200") + identityBytes
-        payload += DJIBytes.hex("000401040000000000000100000101018d01000084dc22000000e00c00000000")
+        var payload = DJIBytes.hex("05040200") + identityBytes
+        payload += DJIBytes.hex("000101010000000000000100000101018d01000084dc22000000e00c00000000")
         payload.replaceSubrange(39..<43, with: DJIBytes.littleEndian(identityCounter))
         payload.replaceSubrange(43..<47, with: DJIBytes.littleEndian(identityCounter &* 500))
         try tunnel(command: 0x13, flags: 0, id: 0x7c, payload: payload)
+        lastIdentity = .now
     }
 
     private var identityBytes: [UInt8] {
@@ -395,15 +412,15 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
     }
 
     private func tunnel(command: UInt8, flags: UInt8, id: UInt16, payload: [UInt8]) throws {
-        tunnelSequence &+= 1
         let inner = DUMLFrame(
             sender: 0xee, receiver: 0xe9, sequence: id,
             flags: flags, set: 0x51, command: command, payload: payload
         ).encoded()
         let trailer = mediaRouting.trailer(broadcast: command == 0x13)
+        // Identity broadcasts have their own counter; the envelope must match the routing trailer.
         try commandPacket(
             DUMLFrame(
-                sender: 0x3b, receiver: 0xe9, sequence: tunnelSequence,
+                sender: 0x3b, receiver: 0xe9, sequence: DJIBytes.word(trailer, 5),
                 flags: 0, set: 0x51, command: 1, payload: inner + trailer))
     }
 
@@ -416,16 +433,11 @@ public final class DJIPhotoSession: QuickTransferPhotoSession {
         commandCount &+= 1
         let routing =
             DJIBytes.littleEndian(sequence &- 8) + DJIBytes.littleEndian(sequence)
-            + [0, 0, 0, 0, commandCount, 1, 0x60, 0]
+            + [0, 0, 0, 0, commandCount, 1, 0, 0]
         let packet = DJIDatagram.encode(
             type: 5, session: session, sequence: sequence, payload: routing + frame.encoded())
         try commandWindow.enqueue(sequence: sequence, bytes: packet, now: .now)
         try transport.send(packet)
-        sequence &+= 8
-    }
-
-    private func raw(type: UInt8, payload: [UInt8]) throws {
-        try transport.send(DJIDatagram.encode(type: type, session: session, sequence: sequence, payload: payload))
         sequence &+= 8
     }
 

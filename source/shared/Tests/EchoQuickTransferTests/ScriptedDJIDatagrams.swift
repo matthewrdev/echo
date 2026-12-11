@@ -13,6 +13,7 @@ final class ScriptedDJIDatagrams: QuickTransferDatagrams {
     var catalogueAvailableWithoutHandshake = false
     var requiredOpenPayload: [UInt8]?
     var requiredConfirmationLength: Int?
+    var requireZeroHandshakeSequence = false
     var dropCommandPackets = 0
     private(set) var droppedCommands: [[UInt8]] = []
     private(set) var acceptedCommands: [[UInt8]] = []
@@ -56,6 +57,7 @@ final class ScriptedDJIDatagrams: QuickTransferDatagrams {
         guard !closed else { throw QuickTransferError("Closed test connection") }
         let session = DJIBytes.word(data, 2)
         if data[6] == 0 {
+            if requireZeroHandshakeSequence, DJIBytes.word(data, 4) != 0 { return }
             commandBase = DJIBytes.word(data, 8)
             acceptedCommand = commandBase
             videoStart = commandBase &+ peerVideoWindowOffset
@@ -88,10 +90,12 @@ final class ScriptedDJIDatagrams: QuickTransferDatagrams {
         acceptedCommand = DJIBytes.word(data, 4)
         acceptedCommands.append(data)
         incoming.append(DJIDatagram.encode(type: 1, session: session, sequence: 0, payload: status([])))
-        if let outer = DUMLFrame.decode(Array(data.dropFirst(20))), outer.set == 0x51 {
+        if let outer = DUMLFrame.decode(Array(data.dropFirst(20))), outer.set == 0x51, outer.command == 1 {
             let length = Int(DJIBytes.word(outer.payload, 1) & 0x3ff)
             guard outer.payload.count == length + 22 else { return }
             let tail = Array(outer.payload.dropFirst(length))
+            // DJI Fly repeats the routing sequence in the outer DUML envelope.
+            guard outer.sequence == DJIBytes.word(tail, 5) else { return }
             let sender = DJIBytes.integer(tail, 0)
             let destination = DJIBytes.integer(tail, 9)
             if outer.payload[10] == 0x13 {

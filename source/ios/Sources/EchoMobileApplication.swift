@@ -48,11 +48,20 @@ struct EchoMobileApplication: App {
         let defaults = UserDefaults.standard
         let droneIdentity = defaults.string(forKey: "echo.dji.installIdentity") ?? UUID().uuidString.lowercased()
         defaults.set(droneIdentity, forKey: "echo.dji.installIdentity")
+        #if DEBUG
+            // Local capture-replay diagnostics. Never persist or ship captured client identities.
+            let mediaIdentity = ProcessInfo.processInfo.environment["ECHO_DJI_MEDIA_IDENTITY"] ?? droneIdentity
+            let routingID = ProcessInfo.processInfo.environment["ECHO_DJI_ROUTING_ID"].flatMap(UInt32.init)
+        #else
+            let mediaIdentity = droneIdentity
+            let routingID: UInt32? = nil
+        #endif
         let droneImport = DroneImportModel(
-            bluetooth: DJIBluetoothConnection(identity: droneIdentity, logger: logger),
+            bluetooth: DJIBluetoothConnection(identity: droneIdentity, logger: logger, mediaIdentity: mediaIdentity),
             wifi: QuickTransferWiFiConnection(network: DroneWiFiNetwork(manager: .shared), logger: logger),
             session: DJIPhotoSession(
-                transport: DJIUDPConnection(logger: logger), identity: droneIdentity, logger: logger),
+                transport: DJIUDPConnection(logger: logger), identity: mediaIdentity, logger: logger,
+                localRoutingID: routingID),
             downloader: DJIPhotoDownloader(), library: library, logger: logger)
         _model = StateObject(
             wrappedValue: CaptureViewModel(
