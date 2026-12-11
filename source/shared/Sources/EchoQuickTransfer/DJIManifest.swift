@@ -43,11 +43,15 @@ struct DJIManifest {
     func decode() throws -> DJIManifestPage {
         guard complete, let count, let total, let finalIndex else { throw invalid() }
         let bytes = (0...finalIndex).flatMap { chunks[$0]! }
-        guard bytes.count == total - 8 else { throw invalid() }
         if count == 0 {
-            guard bytes.isEmpty else { throw invalid() }
+            // Mini 3 Pro repeats the empty list header in its final zero-record reply.
+            let emptyHeader = DJIBytes.hex("0000000008000000")
+            guard total == 8, bytes.isEmpty || (finalIndex == 0 && bytes == emptyHeader) else {
+                throw invalid()
+            }
             return DJIManifestPage(photos: [], oldestIndex: nil, recordCount: 0)
         }
+        guard bytes.count == total - 8 else { throw invalid() }
         guard bytes.count.isMultiple(of: count) else { throw invalid() }
         let recordSize = bytes.count / count
         // These layouts have capture evidence. Unknown firmware must not silently invent records.

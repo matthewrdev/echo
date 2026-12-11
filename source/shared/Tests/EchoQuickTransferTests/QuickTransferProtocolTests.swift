@@ -131,6 +131,24 @@ final class QuickTransferProtocolTests: XCTestCase {
         XCTAssertThrowsError(try manifest.decode())
     }
 
+    func testCapturedMini3ProEmptyCatalogueAndMalformedTrailers() throws {
+        let captured = DJIBytes.hex("4a011a100c000000000000000000080000000000000008000000")
+        var manifest = DJIManifest(sequence: 12)
+        try manifest.accept(captured)
+        let page = try manifest.decode()
+        XCTAssertEqual(page.recordCount, 0)
+        XCTAssertTrue(page.photos.isEmpty)
+        XCTAssertNil(page.oldestIndex)
+
+        for offset in [14, 18, 22] {
+            var corrupt = captured
+            corrupt[offset] ^= 1
+            var invalid = DJIManifest(sequence: 12)
+            try invalid.accept(corrupt)
+            XCTAssertThrowsError(try invalid.decode())
+        }
+    }
+
     func testVideoOnlyPageStillAdvancesCursor() throws {
         var body = record(stride: 67, id: 0x0064_0001)
         body[12] = 8
