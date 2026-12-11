@@ -7,6 +7,41 @@ public struct HTTPSDesktopReviewClient: DesktopReviewClient {
 
     public init(logger: any EchoLogging) { self.logger = logger }
 
+    public func processing(pairing: DesktopPairing, method: String, jobID: String?) async throws
+        -> DesktopProcessingStatus
+    {
+        guard ["GET", "POST", "DELETE"].contains(method) else { throw MobileError("Invalid processing operation.") }
+        let bytes = try await data(
+            path: ["v1", "processing"], pairing: pairing, limit: 65536, method: method, jobID: jobID)
+        let status = try JSONDecoder().decode(DesktopProcessingStatus.self, from: bytes)
+        guard status.projectId == pairing.projectId else {
+            throw MobileError("The desktop project changed. Pair again.")
+        }
+        return status
+    }
+
+    public func photoThumbnail(photo: String, pairing: DesktopPairing) async throws -> Data {
+        try await data(path: ["v1", "photos", photo, "thumbnail"], pairing: pairing, limit: 2 * 1024 * 1024)
+    }
+
+    public func photos(pairing: DesktopPairing) async throws -> DesktopPhotoCatalog {
+        let bytes = try await data(path: ["v1", "photos"], pairing: pairing, limit: 8 * 1024 * 1024)
+        let catalog = try JSONDecoder().decode(DesktopPhotoCatalog.self, from: bytes)
+        guard catalog.projectId == pairing.projectId, catalog.photos.count <= 10000,
+            Set(catalog.photos.map(\.id)).count == catalog.photos.count
+        else { throw MobileError("The desktop photo list changed or is invalid. Pair again.") }
+        return catalog
+    }
+
+    public func original(photo: DesktopOriginalPhoto, pairing: DesktopPairing) async throws -> Data {
+        guard photo.available else { throw MobileError(photo.unavailableReason ?? "This photo cannot be imported.") }
+        let bytes = try await data(
+            path: ["v1", "photos", photo.id, "original"], pairing: pairing, limit: photo.bytes)
+        try photo.verify(bytes)
+        try Task.checkCancellation()
+        return bytes
+    }
+
     public func runs(pairing: DesktopPairing) async throws -> [DesktopRun] {
         let operation = EchoLogOperation("desktop.runs", logger: logger)
         return try await operation.performAsync {
@@ -54,7 +89,9 @@ public struct HTTPSDesktopReviewClient: DesktopReviewClient {
         }
     }
 
-    private func data(path: [String], pairing: DesktopPairing, limit: Int) async throws -> Data {
+    private func data(path: [String], pairing: DesktopPairing, limit: Int, method: String = "GET", jobID: String? = nil)
+        async throws -> Data
+    {
         var url = try pairing.validatedURL()
         for component in path {
             guard !component.isEmpty, component != ".", component != "..",
@@ -64,6 +101,11 @@ public struct HTTPSDesktopReviewClient: DesktopReviewClient {
             }
             url.appendPathComponent(component)
         }
+        if let jobID {
+            var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+            components.queryItems = [URLQueryItem(name: "jobId", value: jobID)]
+            url = components.url!
+        }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 60
         configuration.timeoutIntervalForResource = 300
@@ -71,6 +113,7 @@ public struct HTTPSDesktopReviewClient: DesktopReviewClient {
         let session = URLSession(configuration: configuration, delegate: pin, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url: url)
+        request.httpMethod = method
         request.setValue("Bearer " + pairing.token, forHTTPHeaderField: "Authorization")
         let (stream, response) = try await session.bytes(for: request, delegate: pin)
         logger.info("desktop.response", fields: ["status": String((response as? HTTPURLResponse)?.statusCode ?? 0)])

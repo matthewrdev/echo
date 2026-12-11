@@ -6,7 +6,12 @@ public struct SavedDesktopReview: Identifiable, Hashable {
     public let directory: URL
     public let customName: String?
     public let isProjectBanner: Bool
-    public var title: String { customName ?? (review.modelBytes > 0 ? "Textured model" : "Sparse reconstruction") }
+    public var title: String {
+        if let customName { return customName }
+        if review.modelBytes > 0 { return "Textured model" }
+        let stage = review.completedStages?.last ?? "alignment"
+        return stage == "alignment" ? "Sparse reconstruction" : stage.capitalized + " result"
+    }
 
     init(review: DesktopReview, directory: URL, customName: String? = nil, isProjectBanner: Bool = false) {
         self.review = review

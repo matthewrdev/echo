@@ -45,6 +45,38 @@ public final class FileReviewLibrary {
         return saved
     }
 
+    public func saveEditedModel(_ mesh: MobileMesh, source: SavedDesktopReview, textureMimeType: String) throws
+        -> SavedDesktopReview
+    {
+        try validateSavedReview(source)
+        var review = source.review
+        review.runId = UUID().uuidString.lowercased()
+        review.createdUtc = ISO8601DateFormatter().string(from: Date())
+        review.triangleCount = mesh.triangleCount
+        review.completedStages = ["export"]
+        review.warnings =
+            (review.warnings ?? []) + [
+                "Edited copy of run " + source.review.runId
+                    + ". Crops retain whole triangles and leave open boundaries."
+            ]
+        let sourceBytes = try Data(contentsOf: source.modelURL, options: .mappedIfSafe)
+        let bytes = try MobileMeshEncoder().encode(mesh, sourceBytes: sourceBytes, textureMimeType: textureMimeType)
+        review.modelBytes = bytes.count
+        review.modelSha256 = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let result = try save(review)
+        do {
+            try bytes.write(to: result.modelURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+            for photo in review.photos where files.fileExists(atPath: source.photoURL(photo).path) {
+                try files.copyItem(at: source.photoURL(photo), to: result.photoURL(photo))
+            }
+            try rename(result, to: String(source.title.prefix(70)) + " · edited")
+            return result
+        } catch {
+            try? remove(result)
+            throw error
+        }
+    }
+
     public func performanceTrace(_ saved: SavedDesktopReview) throws -> ReconstructionTrace? {
         try validateSavedReview(saved)
         guard files.fileExists(atPath: saved.performanceTraceURL.path) else { return nil }
