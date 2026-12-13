@@ -6,7 +6,7 @@ struct SceneOrientationControls: View {
     @State private var showFrame = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        VStack(spacing: 4) {
             Menu {
                 Button(metricScale ? "Top · north up" : "Top · −Z up") { controller.orient(.top) }
                 Button(metricScale ? "Look north · level" : "Front · Y up") { controller.orient(.north) }

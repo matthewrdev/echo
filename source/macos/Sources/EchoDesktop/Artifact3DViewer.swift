@@ -22,6 +22,8 @@ struct Artifact3DViewer: View {
     var restorationModel: TextureRestorationEditorModel?
     var colourGrade: ColourGrade?
     @AppStorage("viewerShowBackFaces") private var showBackFaces = true
+    @State private var showTileSettings = false
+    @State private var showSourceCamera = false
     @State private var selected: SparseSelection?
     @State private var observationIndex = 0.0
 
@@ -44,38 +46,35 @@ struct Artifact3DViewer: View {
                     restorationModel: restorationModel,
                     colourGrade: colourGrade
                 )
-                .overlay(alignment: .bottomLeading) {
-                    if let data = presentation.cameraInspection, let scene = presentation.scene,
-                        case .camera(let imageID) = selected
-                    {
-                        SourceCameraComparison(
-                            data: data, imageID: imageID, scene: scene, move: controller.moveCamera,
-                            cameraKey: controller.handleCameraKey, clear: { selected = nil },
-                            restore: restoreFromPhoto.map { action in
-                                {
-                                    action(imageID)
-                                    selected = nil
-                                }
-                            }
-                        )
-                        .frame(maxWidth: 520).padding(10).padding(.bottom, 42)
-                    }
-                }
-                .overlay(alignment: .topTrailing) {
-                    VStack(spacing: 0) {
-                        SceneOrientationView(orientation: controller.orientation, metricScale: presentation.metricScale)
-                        SceneOrientationControls(controller: controller, metricScale: presentation.metricScale)
-                            .padding(.bottom, 5)
-                    }
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).padding(10)
-                }
-                .overlay(alignment: .topLeading) {
-                    if let lod = presentation.lod {
-                        TileControls(lod: lod).padding(10)
-                    }
-                }
                 .overlay(alignment: .bottomTrailing) {
                     VStack(alignment: .trailing, spacing: 10) {
+                        SceneOrientationView(orientation: controller.orientation, metricScale: presentation.metricScale)
+                        SceneOrientationControls(controller: controller, metricScale: presentation.metricScale)
+                        if let lod = presentation.lod {
+                            Button("Tile settings", systemImage: "square.stack.3d.up") { showTileSettings = true }
+                                .labelStyle(ViewerIconLabelStyle()).buttonStyle(.plain)
+                                .popover(isPresented: $showTileSettings) { TileControls(lod: lod) }
+                        }
+                        if let data = presentation.cameraInspection, let scene = presentation.scene,
+                            case .camera(let imageID) = selected
+                        {
+                            Button("Source camera", systemImage: "camera") { showSourceCamera = true }
+                                .labelStyle(ViewerIconLabelStyle()).buttonStyle(.plain)
+                                .popover(isPresented: $showSourceCamera) {
+                                    SourceCameraComparison(
+                                        data: data, imageID: imageID, scene: scene, move: controller.moveCamera,
+                                        cameraKey: controller.handleCameraKey, clear: { selected = nil },
+                                        restore: restoreFromPhoto.map { action in
+                                            {
+                                                action(imageID)
+                                                selected = nil
+                                            }
+                                        }
+                                    )
+                                    .frame(width: 520).padding(10)
+                                }
+                        }
+
                         SceneViewControls(
                             controller: controller, showGround: $showGround, showBackFaces: $showBackFaces,
                             metricScale: presentation.metricScale

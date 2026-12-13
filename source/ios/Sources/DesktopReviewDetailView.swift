@@ -23,8 +23,9 @@ struct DesktopReviewDetailView: View {
         ZStack {
             if let scene {
                 ReviewViewport(
-                    scene: scene, onSelect: { id in selected = saved.review.photos.first { $0.id == id } },
-                    profiler: profiler)
+                    scene: scene,
+                    onSelect: { id in selected = selected?.id == id ? nil : saved.review.photos.first { $0.id == id } },
+                    additionalControls: AnyView(viewerActions), profiler: profiler)
             } else {
                 ProgressView("Loading 3D review…")
             }
@@ -68,8 +69,12 @@ struct DesktopReviewDetailView: View {
                         Image(systemName: "slider.horizontal.3")
                     }
                     .accessibilityLabel("Edit and measure model")
-                    ShareLink(item: saved.modelURL) { Image(systemName: "square.and.arrow.up") }
-                        .accessibilityLabel("Share GLB model")
+                    NavigationLink {
+                        ModelExportView(saved: saved, library: reviewLibrary)
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share GLB model")
                 }
             }
         }
@@ -81,26 +86,6 @@ struct DesktopReviewDetailView: View {
                     information = false
                     profiler.start()
                 })
-        }
-        .overlay(alignment: .bottomLeading) {
-            if profiler.recording {
-                Button {
-                    profiler.stop()
-                    information = true
-                } label: {
-                    Image(systemName: "stop.circle.fill").font(.title)
-                }
-                .tint(.red).padding().background(.regularMaterial, in: Circle()).padding()
-                .accessibilityLabel("Stop rendering trace")
-            } else if saved.review.georeferenced {
-                NavigationLink {
-                    ReviewMapView(saved: saved)
-                } label: {
-                    Image(systemName: "map").frame(width: 44, height: 44)
-                }
-                .background(.regularMaterial, in: Circle()).padding()
-                .accessibilityLabel("Model on map")
-            }
         }
         .overlay(alignment: .top) {
             if let message { Text(message).font(.caption).padding().background(.regularMaterial) }
@@ -114,13 +99,50 @@ struct DesktopReviewDetailView: View {
         }
         .onChange(of: camerasVisible) { _, _ in rebuild() }
         .onChange(of: showModel) { _, _ in rebuild() }
-        .sheet(item: $selected) { photo in
-            ReviewPhotoView(saved: saved, photo: photo, client: client, pairing: pairing)
+        .overlay(alignment: .bottomLeading) {
+            if let selected, let scene {
+                ReviewCameraComparison(saved: saved, photo: selected, scene: scene, client: client, pairing: pairing) {
+                    self.selected = nil
+                }.frame(maxWidth: 480).padding(.leading, 12).padding(.trailing, 82).padding(.bottom, 12)
+            }
+        }
+        .onChange(of: selected?.id) { _, _ in
+            guard let cameras = scene?.rootNode.childNode(withName: "review-cameras", recursively: false) else {
+                return
+            }
+            for node in cameras.childNodes {
+                let color = node.name == selected?.id ? UIColor.systemCyan : UIColor.systemOrange
+                node.geometry?.firstMaterial?.diffuse.contents = color
+                node.scale = node.name == selected?.id ? SCNVector3(2, 2, 2) : SCNVector3(1, 1, 1)
+                for child in node.childNodes { child.geometry?.firstMaterial?.diffuse.contents = color }
+            }
         }
         .onDisappear {
             profiler.stop()
             operation?.cancel()
             sceneOperation?.cancel()
+        }
+    }
+
+    @ViewBuilder
+    private var viewerActions: some View {
+        if profiler.recording {
+            Button {
+                profiler.stop()
+                information = true
+            } label: {
+                Image(systemName: "stop.circle.fill").font(.title)
+            }
+            .tint(.red)
+            .accessibilityLabel("Stop rendering trace")
+        } else if saved.review.georeferenced {
+            NavigationLink {
+                ReviewMapView(saved: saved)
+            } label: {
+                Image(systemName: "map").frame(width: 44, height: 44)
+            }
+
+            .accessibilityLabel("Model on map")
         }
     }
 
