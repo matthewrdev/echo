@@ -13,7 +13,8 @@ public struct DesktopReview: Codable, Sendable {
     public let frame: String
     public let georeferenced: Bool
     public let cameras: [DesktopCamera]
-    public let points: [[Double]]
+    public var points: [[Double]]
+    public var pointConfidence: [Double?]? = nil
     public var pointPhotos: [[String]]? = nil
     public let photos: [DesktopPhoto]
     public var modelBytes: Int
@@ -42,6 +43,11 @@ public struct DesktopReview: Codable, Sendable {
                 origin.altitude?.isFinite != false,
                 origin.uncertaintyMetres.isFinite, origin.uncertaintyMetres > 0
             else { throw MobileError("Invalid geographic origin.") }
+        }
+        if let pointConfidence {
+            guard pointConfidence.count == points.count,
+                pointConfidence.allSatisfy({ $0 == nil || $0!.isFinite && $0! >= 0 && $0! <= 1 })
+            else { throw MobileError("Invalid saved point confidence.") }
         }
         if let pointPhotos {
             let cameraIDs = Set(cameras.map(\.id))

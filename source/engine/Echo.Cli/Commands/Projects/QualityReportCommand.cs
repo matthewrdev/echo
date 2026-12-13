@@ -94,10 +94,14 @@ public sealed class QualityReportCommand : ICliCommand
             Photos = run.Snapshot.Images.Where(photo => photo.Enabled && !photo.Discarded).Take(5000)
                 .Select(photo => new HandoffPhoto { Id = photo.Id, Name = photo.Name, Hash = photo.Hash, Placed = placed.Contains(photo.Id) }).ToList()
         };
+        result.PointPhotos = [];
+        var retainedCameraIds = result.Cameras.Select(camera => camera.ImageId).ToHashSet();
         var count = Math.Min(20000, scene.Points.Count);
         for (var index = 0; index < count; index++)
         {
-            result.Points.Add(scene.Points[(int)((long)index * scene.Points.Count / count)].Position);
+            var point = scene.Points[(int)((long)index * scene.Points.Count / count)];
+            result.Points.Add(point.Position);
+            result.PointPhotos.Add(new[] { point.ImageA, point.ImageB }.Where(retainedCameraIds.Contains).Distinct().ToArray());
         }
 
         if (scene.Cameras.Count > 2000)

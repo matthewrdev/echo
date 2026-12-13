@@ -37,6 +37,10 @@ public sealed class MobilePreview
     }
     public List<CameraPose> Cameras { get; set; } = [];
     public List<double[]> Points { get; set; } = [];
+    public List<double?>? PointConfidence
+    {
+        get; set;
+    }
     public List<string[]>? PointPhotos
     {
         get; set;

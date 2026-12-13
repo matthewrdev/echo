@@ -95,6 +95,8 @@ public sealed class MobileStageWriter
     {
         var original = preview.Points;
         var originalPhotos = preview.PointPhotos;
+        var originalConfidence = preview.PointConfidence;
+        preview.PointConfidence = null;
         preview.PointPhotos = null;
         preview.Points = [];
         var count = Math.Min(20000, volume.Samples.Count);
@@ -112,6 +114,7 @@ public sealed class MobileStageWriter
         {
             preview.Points = original;
             preview.PointPhotos = originalPhotos;
+            preview.PointConfidence = originalConfidence;
         }
     }
 
@@ -162,11 +165,14 @@ public sealed class MobileStageWriter
             ProcessingSettings = alignment.ProcessingSettings,
             CompletedStages = ["features", "matching", "alignment", "depth", "cloud"]
         };
+        preview.PointConfidence = [];
         var count = Math.Min(20000, cloud.Samples.Count);
         for (var i = 0; i < count; i++)
         {
             var point = cloud.Samples[(int)((long)i * cloud.Samples.Count / count)];
             preview.Points.Add([point.X, point.Y, point.Z]);
+            preview.PointConfidence.Add(float.IsFinite(point.Confidence) && point.Confidence >= 0 && point.Confidence <= 1
+                ? point.Confidence : null);
         }
 
         Review(directory, "cloud", preview, cancellation);

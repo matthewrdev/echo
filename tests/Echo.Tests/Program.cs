@@ -135,6 +135,8 @@ string[] groupOptions =
     "--matching-storage",
     "--mesh",
     "--mobile",
+    "--mobile",
+    "--coverage",
     "--mesh-collisions",
     "--model-cache",
     "--paging",
@@ -171,6 +173,7 @@ Run(provider.GetRequiredService<CloudOverlapTests>().Run, "--cloud-overlap");
 Run(provider.GetRequiredService<EpipolarReductionTests>().Run, "--alignment-performance");
 Run(provider.GetRequiredService<BundleLinearSolverTests>().Run, "--alignment-performance", "--bundle-solver");
 Run(provider.GetRequiredService<MobilePagingTests>().Run, "--mobile");
+Run(provider.GetRequiredService<MobileCoverageTests>().Run, "--coverage", "--mobile");
 Run(provider.GetRequiredService<MobileAlignmentTests>().Run, "--mobile");
 Run(provider.GetRequiredService<HandoffTests>().Run, "--handoff");
 Run(provider.GetRequiredService<CommandHelpTests>().Run);
