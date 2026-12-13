@@ -23,6 +23,12 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     private let previewControl: LivePreviewControl
     @Published var qualityReportRun: String?
 
+    func savedRun(id: String) -> RunData? { savedRuns.first { $0.id == id } }
+
+    func qualityReport(runID: String) async throws -> DesktopReview {
+        try await client.qualityReport(root: root, run: runID)
+    }
+
     func loadQualityReport() async throws -> DesktopReview {
         let run = qualityReportRun ?? displayedRun?.id ?? selectedRun
         return try await client.qualityReport(root: root, run: run)

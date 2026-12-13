@@ -26,6 +26,13 @@ struct SavedResultGrid: View {
 
     var body: some View {
         ScrollView {
+            if runs.count > 1 {
+                NavigationLink {
+                    SavedRunComparisonView(runs: runs)
+                } label: {
+                    Label("Compare saved runs", systemImage: "rectangle.split.2x1")
+                }.buttonStyle(.bordered).padding(.top)
+            }
             if runs.isEmpty {
                 ContentUnavailableView(
                     "No saved results", systemImage: "cube",
