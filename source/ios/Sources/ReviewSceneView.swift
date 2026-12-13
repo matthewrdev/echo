@@ -24,7 +24,8 @@ struct ReviewSceneView: UIViewRepresentable {
         view.autoenablesDefaultLighting = true
         view.antialiasingMode = .multisampling4X
         context.coordinator.attach(view)
-        view.accessibilityLabel = "3D review. Drag to orbit, pinch to zoom. Select cameras using the photo list below."
+        view.accessibilityLabel =
+            "3D review. Drag to orbit, use two fingers to pan, pinch to zoom, or tap a camera to select it."
         return view
     }
 

@@ -4,6 +4,7 @@ import SwiftUI
 struct ReviewViewport: View {
     let scene: SCNScene
     let onSelect: (String) -> Void
+    var additionalControls: AnyView? = nil
     var profiler: ModelRenderingProfiler?
     var onMeasurePoint: ((SCNVector3) -> Void)?
     var onCropDrag: ((String, SCNVector3) -> Void)?
@@ -28,47 +29,40 @@ struct ReviewViewport: View {
                 scene.rootNode.childNode(withName: "review-cameras", recursively: false)?.isHidden == false
         }
         .overlay(alignment: .bottomTrailing) {
-            HStack(spacing: 12) {
-                Menu {
-                    Button("Capture view") { snapshotRequest += 1 }
-                    if let snapshot {
-                        ShareLink(item: snapshot, preview: SharePreview("Echo model", image: snapshot)) {
-                            Label("Share captured image", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "camera")
-                }
-                .accessibilityLabel("Share model image")
-                ReviewDisplayControls(options: $display)
-                Menu {
-                    Picker("View angle", selection: $angle) {
-                        ForEach(ReviewViewAngle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                } label: {
-                    Image(systemName: "cube.transparent")
-                }
-                .accessibilityLabel("View angle")
-                Button {
-                    zoom -= 1
-                } label: {
-                    Image(systemName: "minus.magnifyingglass")
-                }
-                .accessibilityLabel("Zoom out")
-                Button {
-                    zoom += 1
-                } label: {
-                    Image(systemName: "plus.magnifyingglass")
-                }
-                .accessibilityLabel("Zoom in")
-                Button {
-                    reset += 1
-                } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                }
-                .accessibilityLabel("Fit reconstruction")
-            }
-            .font(.title3).padding(14).background(.regularMaterial, in: Capsule()).padding()
+            ViewThatFits(in: .vertical) {
+                controls.fixedSize(horizontal: false, vertical: true)
+                ScrollView(.vertical, showsIndicators: false) { controls }
+            }.frame(width: 58).padding()
         }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 12) {
+            if let additionalControls { additionalControls }
+            Menu {
+                Button("Capture view") { snapshotRequest += 1 }
+                if let snapshot {
+                    ShareLink(item: snapshot, preview: SharePreview("Echo model", image: snapshot)) {
+                        Label("Share captured image", systemImage: "square.and.arrow.up")
+                    }
+                }
+            } label: {
+                Image(systemName: "camera")
+            }
+            .accessibilityLabel("Share model image")
+            ReviewDisplayControls(options: $display)
+            Menu {
+                Button("Reset view") { reset += 1 }
+                Picker("View angle", selection: $angle) {
+                    ForEach(ReviewViewAngle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+            } label: {
+                Image(systemName: "cube.transparent")
+            }
+            .accessibilityLabel("View angle")
+
+        }
+        .font(.title3).padding(14)
+        .background(.regularMaterial, in: Capsule())
     }
 }

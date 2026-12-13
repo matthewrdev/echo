@@ -9,9 +9,21 @@ struct DesktopQualityReportView: View {
     var body: some View {
         Group {
             if let report {
-                QualityReportView(review: report) { id in
-                    workspace.selectedPhotoID = id
-                    workspace.sheet = .photo
+                TabView {
+                    QualityReportView(
+                        review: report,
+                        photoURL: { id in
+                            workspace.inspection?.project.images.first { $0.id == id }.map {
+                                URL(fileURLWithPath: workspace.root).appendingPathComponent($0.source)
+                            }
+                        }
+                    ) { id in
+                        workspace.selectedPhotoID = id
+                        workspace.sheet = .photo
+                    }.tabItem { Label("Quality report", systemImage: "doc.text") }
+                    FlightComparisonView(review: report).tabItem { Label("Flight comparison", systemImage: "map") }
+                    DesktopCoverageView(workspace: workspace)
+                        .tabItem { Label("Coverage strength", systemImage: "circle.hexagongrid") }
                 }
             } else if let error {
                 ContentUnavailableView("Report unavailable", systemImage: "doc.text", description: Text(error))

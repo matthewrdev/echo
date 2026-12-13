@@ -2,11 +2,12 @@ import EchoMobile
 import SceneKit
 import UIKit
 
-final class ReviewSceneController: NSObject {
+final class ReviewSceneController: NSObject, UIGestureRecognizerDelegate {
     var onSelect: (String) -> Void
     var onMeasurePoint: ((SCNVector3) -> Void)?
     var onCropDrag: ((String, SCNVector3) -> Void)?
     private var cropDrag: CropHandleDrag?
+    private var dragTouchCount = 0
     private weak var view: SCNView?
     private var target = SIMD3<Float>(repeating: 0)
     private var initialDistance: Float = 1
@@ -22,18 +23,26 @@ final class ReviewSceneController: NSObject {
 
     func attach(_ view: SCNView) {
         self.view = view
-        let orbit = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
-        orbit.maximumNumberOfTouches = 1
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
-        pan.minimumNumberOfTouches = 2
-        pan.maximumNumberOfTouches = 2
-        view.addGestureRecognizer(orbit)
-        view.addGestureRecognizer(pan)
-        view.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:))))
+        // A single drag recognizer survives transitions between one and two fingers.
+        let drag = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
+        drag.maximumNumberOfTouches = 2
+        drag.delegate = self
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:)))
+        pinch.delegate = self
+        view.addGestureRecognizer(drag)
+        view.addGestureRecognizer(pinch)
         let tap = UITapGestureRecognizer(target: self, action: #selector(select(_:)))
-        tap.require(toFail: orbit)
-        tap.require(toFail: pan)
+        tap.require(toFail: drag)
+        tap.require(toFail: pinch)
         view.addGestureRecognizer(tap)
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        (gestureRecognizer is UIPanGestureRecognizer && otherGestureRecognizer is UIPinchGestureRecognizer)
+            || (gestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer is UIPanGestureRecognizer)
     }
 
     func display(_ scene: SCNScene, angle requested: ReviewViewAngle, zoom: Int, reset: Int) {
@@ -83,7 +92,7 @@ final class ReviewSceneController: NSObject {
 
     func updateFraming() {
         guard let view, view.bounds.width > 0, view.bounds.height > 0,
-            let scene = view.scene as? ReviewScene, let camera = view.pointOfView,
+            let scene = view.scene, let camera = view.pointOfView,
             let lens = camera.camera
         else { return }
         let offset = camera.simdPosition - target
@@ -92,7 +101,7 @@ final class ReviewSceneController: NSObject {
         let zoomRatio = needsInitialFit ? 1 : length / initialDistance
         initialDistance = Float(
             ReviewCameraFraming.distance(
-                radius: scene.framingRadius,
+                radius: (scene as? ReviewScene)?.framingRadius ?? ((scene as? CoverageReviewScene)?.framingRadius ?? 1),
                 aspectRatio: Double(view.bounds.width / view.bounds.height), verticalFieldOfView: lens.fieldOfView))
         camera.simdPosition = target + offset / length * initialDistance * zoomRatio
         lens.zFar = max(lens.zFar, Double(initialDistance) * 20)
@@ -129,6 +138,24 @@ final class ReviewSceneController: NSObject {
 
     @objc private func drag(_ gesture: UIPanGestureRecognizer) {
         guard let view, let camera = view.pointOfView else { return }
+        let touchCount = gesture.numberOfTouches
+        guard gesture.state == .began || gesture.state == .changed else {
+            cropDrag = nil
+            dragTouchCount = 0
+            return
+        }
+        if gesture.state == .began { dragTouchCount = touchCount }
+        if touchCount != dragTouchCount {
+            cropDrag = nil
+            dragTouchCount = touchCount
+            gesture.setTranslation(.zero, in: view)
+            return
+        }
+        if touchCount == 2 {
+            cropDrag = nil
+            pan(gesture)
+            return
+        }
         if gesture.state == .began {
             cropDrag = nil
             if onCropDrag != nil,
@@ -191,7 +218,9 @@ final class ReviewSceneController: NSObject {
     @objc private func pan(_ gesture: UIPanGestureRecognizer) {
         guard let camera = view?.pointOfView else { return }
         let delta = gesture.translation(in: view)
-        let scale = simd_length(camera.simdPosition - target) * 0.002
+        guard let view, let lens = camera.camera, view.bounds.height > 0 else { return }
+        let distance = simd_length(camera.simdPosition - target)
+        let scale = 2 * distance * tan(Float(lens.fieldOfView) * .pi / 360) / Float(view.bounds.height)
         let translation =
             camera.simdWorldRight * (-Float(delta.x) * scale) + camera.simdWorldUp * (Float(delta.y) * scale)
         target += translation
@@ -214,12 +243,28 @@ final class ReviewSceneController: NSObject {
             onMeasurePoint(hit.worldCoordinates)
             return
         }
-        for hit in view.hitTest(gesture.location(in: view), options: [.searchMode: SCNHitTestSearchMode.all.rawValue]) {
-            if let name = hit.node.name, name != "review-artifact" {
+        if let cameras = view.scene?.rootNode.childNode(withName: "review-cameras", recursively: false),
+            !cameras.isHidden
+        {
+            let location = gesture.location(in: view)
+            // Small frustum lines are difficult to hit precisely; allow a finger-sized target.
+            var closest: SCNNode?
+            var nearest: Float = 24
+            for node in cameras.childNodes {
+                let point = view.projectPoint(node.worldPosition)
+                guard point.z >= 0, point.z <= 1 else { continue }
+                let distance = simd_length(SIMD2(point.x - Float(location.x), point.y - Float(location.y)))
+                if distance < nearest {
+                    closest = node
+                    nearest = distance
+                }
+            }
+            if let name = closest?.name {
                 onSelect(name)
                 return
             }
         }
+        onSelect("")
     }
 
     private func setAngle(yaw: Float, pitch: Float) {

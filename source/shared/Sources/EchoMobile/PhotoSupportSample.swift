@@ -6,7 +6,6 @@ public struct PhotoSupportSample: Identifiable, Sendable {
     public let position: SIMD3<Double>
     public let photoIDs: [String]
     public let angleDegrees: Double
-    public let suggestedPosition: SIMD3<Double>?
 
     public static func samples(in review: DesktopReview) -> [PhotoSupportSample] {
         guard let support = review.pointPhotos, support.count == review.points.count else { return [] }
@@ -27,15 +26,8 @@ public struct PhotoSupportSample: Identifiable, Sendable {
                     angle = max(angle, acos(min(1, max(-1, cosine))))
                 }
             }
-            let suggestion = offsets.first.map { offset in
-                let direction = simd_normalize(offset)
-                let reference = abs(direction.y) < 0.9 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
-                let sideways = simd_normalize(simd_cross(direction, reference))
-                return point + simd_length(offset) * (direction * cos(.pi / 6) + sideways * sin(.pi / 6))
-            }
             return PhotoSupportSample(
-                id: index, position: point, photoIDs: ids, angleDegrees: angle * 180 / .pi,
-                suggestedPosition: suggestion)
+                id: index, position: point, photoIDs: ids, angleDegrees: angle * 180 / .pi)
         }
     }
 }

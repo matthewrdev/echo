@@ -27,6 +27,7 @@ struct WorkspaceModal: View {
     @ViewBuilder
     private var content: some View {
         switch sheet {
+        case .coverage: DesktopCoverageView(workspace: workspace)
         case .guidedProcessing: GuidedProcessingView(workspace: workspace)
         case .refineRegion:
             ProjectArtifactEditor(workspace: workspace, artifact: workspace.regionRefinementArtifact(), refining: true)

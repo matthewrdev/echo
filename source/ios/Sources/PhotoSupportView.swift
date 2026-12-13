@@ -7,14 +7,7 @@ struct PhotoSupportView: View {
     @State private var scene: SCNScene?
     @State private var samples: [PhotoSupportSample] = []
     @State private var angles = true
-    @State private var selected: Int?
     @State private var error: String?
-
-    private var weak: [PhotoSupportSample] {
-        Array(
-            samples.filter { $0.photoIDs.count >= 2 && $0.angleDegrees < 15 }
-                .sorted { $0.angleDegrees < $1.angleDegrees }.prefix(8))
-    }
 
     var body: some View {
         VStack {
@@ -29,31 +22,23 @@ struct PhotoSupportView: View {
                     Text("Photo count").tag(false)
                 }.pickerStyle(.segmented).padding(.horizontal)
                 if let scene { ReviewViewport(scene: scene, onSelect: { _ in }) }
-                Text(angles ? "Red < 5° · orange < 15° · green ≥ 15°" : "Red < 2 photos · orange 2 · green 3+")
-                    .font(.caption)
-                Text(
-                    "Recorded sparse-point observations. Pair-based reconstruction normally retains two photos per point. Colours do not measure surface completeness or accuracy."
-                )
-                .font(.caption2).foregroundStyle(.secondary).padding(.horizontal)
-                List {
-                    Section("Suggested next viewpoints") {
-                        if weak.isEmpty { Text("No narrow-angle pairs in the saved sample.") }
-                        ForEach(Array(weak.enumerated()), id: \.element.id) { index, sample in
-                            Button {
-                                selected = sample.id
-                                rebuild()
-                            } label: {
-                                Label(
-                                    "Region \(index + 1) · \(sample.angleDegrees, specifier: "%.1f")° separation",
-                                    systemImage: "viewfinder")
-                            }
-                        }
-                        Text(
-                            "Select a region to show a blue suggested viewpoint and a line to its target. It is an approximate 30° side-step from a recorded view, not a flight path; obstacles and access are not evaluated."
-                        )
-                        .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 18) {
+                    Label {
+                        Text(angles ? "< 5°" : "< 2 photos")
+                    } icon: {
+                        Circle().fill(.red).frame(width: 10, height: 10)
                     }
-                }.frame(maxHeight: 220)
+                    Label {
+                        Text(angles ? "5–15°" : "2 photos")
+                    } icon: {
+                        Circle().fill(.orange).frame(width: 10, height: 10)
+                    }
+                    Label {
+                        Text(angles ? "≥ 15°" : "3+ photos")
+                    } icon: {
+                        Circle().fill(.green).frame(width: 10, height: 10)
+                    }
+                }.font(.caption).padding(.bottom, 8)
             }
         }.navigationTitle("Photo support").navigationBarTitleDisplayMode(.inline)
             .onChange(of: angles) { _, _ in rebuild() }
@@ -67,7 +52,6 @@ struct PhotoSupportView: View {
         do {
             let result = try ReviewSceneFactory().make(review: saved.review, mesh: nil, camerasVisible: true)
             result.rootNode.childNode(withName: "review-points", recursively: false)?.removeFromParentNode()
-            let radius = max(0.0001, (result as? ReviewScene)?.framingRadius ?? 1) * 0.004
             // Batch points by colour, avoiding thousands of individual SceneKit nodes.
             for band in 0..<3 {
                 let points = samples.filter { sample in
@@ -85,17 +69,6 @@ struct PhotoSupportView: View {
                 geometry.firstMaterial?.diffuse.contents = [UIColor.systemRed, .systemOrange, .systemGreen][band]
                 geometry.firstMaterial?.lightingModel = .constant
                 result.rootNode.addChildNode(SCNNode(geometry: geometry))
-            }
-            if let sample = samples.first(where: { $0.id == selected }), let position = sample.suggestedPosition {
-                let marker = SCNNode(geometry: SCNSphere(radius: radius * 4))
-                marker.geometry?.firstMaterial?.diffuse.contents = UIColor.systemBlue
-                marker.position = SCNVector3(position)
-                result.rootNode.addChildNode(marker)
-                let line = SCNGeometry(
-                    sources: [SCNGeometrySource(vertices: [SCNVector3(position), SCNVector3(sample.position)])],
-                    elements: [SCNGeometryElement(indices: [UInt32(0), 1], primitiveType: .line)])
-                line.firstMaterial?.diffuse.contents = UIColor.systemBlue
-                result.rootNode.addChildNode(SCNNode(geometry: line))
             }
             scene = result
         } catch { self.error = error.localizedDescription }

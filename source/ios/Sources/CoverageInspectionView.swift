@@ -7,10 +7,12 @@ import SwiftUI
 struct CoverageInspectionView: View {
     let saved: SavedDesktopReview
     var stage: MobilePipelineStage? = nil
+    @State private var evidenceReview: DesktopReview?
     @State private var coverage: SpatialCoverage?
     @State private var scene: SCNScene?
     @State private var error: String?
     @State private var map = false
+    @State private var strength = false
     @State private var selectedBand: Int?
     @AppStorage("echo.mobile.mapStyle") private var mapStyle = MobileMapStyle.terrain
     private let names = ["Empty", "Low", "Medium", "High", "Peak"]
@@ -19,7 +21,21 @@ struct CoverageInspectionView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let coverage {
+            Picker("Coverage display", selection: $strength) {
+                Text("Ground coverage").tag(false)
+                Text("Point cloud").tag(true)
+            }.pickerStyle(.segmented).padding(.horizontal)
+            if strength, let evidenceReview {
+                CoverageEvidenceView(
+                    review: evidenceReview,
+                    modelURL: stage == .mesh
+                        ? StageArtifactView.path(.mesh, in: saved)
+                        : stage == nil && FileManager.default.fileExists(atPath: saved.modelURL.path)
+                            ? saved.modelURL : nil,
+                    viewport: { scene, controls in
+                        AnyView(ReviewViewport(scene: scene, onSelect: { _ in }, additionalControls: controls))
+                    })
+            } else if let coverage {
                 if saved.review.origin != nil, saved.review.georeferenced {
                     Picker("Coverage view", selection: $map) {
                         Text("3D").tag(false)
@@ -47,7 +63,7 @@ struct CoverageInspectionView: View {
                                     opacity: selectedBand == nil || selectedBand == band ? 0.6 : 0.05)
                             }, fitMaxZoom: 22)
                     )
-                    .overlay(alignment: .bottomLeading) {
+                    .overlay(alignment: .bottomTrailing) {
                         MapStyleButton(style: $mapStyle).padding(12).padding(.bottom, 30)
                     }
                 } else if let scene {
@@ -70,10 +86,7 @@ struct CoverageInspectionView: View {
                         : "Samples per ground cell · \(coverage.sampleCount) saved points"
                 )
                 .font(.caption)
-                Text(
-                    "Relative to the densest cell. Empty means no saved geometry in that cell, not proven missing coverage. This is not a photo-observation or accuracy score."
-                )
-                .font(.caption2).foregroundStyle(.secondary).padding(.horizontal)
+
             } else if let error {
                 ContentUnavailableView("Coverage unavailable", systemImage: "square.grid.3x3", description: Text(error))
             } else {
@@ -81,7 +94,13 @@ struct CoverageInspectionView: View {
             }
         }
         .navigationTitle("Coverage").navigationBarTitleDisplayMode(.inline)
-        .toolbar { NavigationLink("Photo support") { PhotoSupportView(saved: saved) } }
+        .toolbar {
+            NavigationLink {
+                PhotoSupportView(saved: saved)
+            } label: {
+                Label("Photo support", systemImage: "camera.viewfinder")
+            }
+        }
         .onChange(of: selectedBand) { _, _ in updateVisibility() }
         .task {
             do {
@@ -99,6 +118,7 @@ struct CoverageInspectionView: View {
                     return try CoverageInspectionData(
                         coverage: SpatialCoverage(points: review.points, mesh: mesh), review: review, mesh: mesh)
                 }.value
+                evidenceReview = result.review
                 coverage = result.coverage
                 scene = try makeScene(result)
             } catch { self.error = error.localizedDescription }

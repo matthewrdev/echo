@@ -23,6 +23,11 @@ struct ArtifactToolbar: ToolbarContent {
             }
             .help("\(workspace.selectedStage.shortTitle) settings")
             Menu {
+                Button("Coverage strength…") {
+                    workspace.qualityReportRun = workspace.displayedRun?.id
+                    workspace.sheet = .coverage
+                }
+                .disabled(workspace.displayedRun == nil)
                 Button("Measure volume…") { workspace.sheet = .measurement }
                     .disabled(workspace.displayedRun?.artifacts["mesh"] == nil)
                 Button("Stitch terrain…") { workspace.sheet = .terrain }

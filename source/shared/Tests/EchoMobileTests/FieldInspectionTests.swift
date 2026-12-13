@@ -16,7 +16,6 @@ final class FieldInspectionTests: XCTestCase {
         let sample = try XCTUnwrap(PhotoSupportSample.samples(in: review).first)
         XCTAssertEqual(sample.angleDegrees, 90, accuracy: 0.00001)
         XCTAssertEqual(sample.photoIDs.count, 2)
-        XCTAssertNotNil(sample.suggestedPosition)
         review.pointPhotos = [["unknown"]]
         XCTAssertThrowsError(try review.validate())
         review.pointPhotos = nil

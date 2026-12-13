@@ -1,6 +1,7 @@
 import Foundation
 
 enum WorkspaceSheet: String, Identifiable {
+    case coverage
     case guidedProcessing
     case refineRegion
     case processingQueue
@@ -12,6 +13,7 @@ enum WorkspaceSheet: String, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .coverage: return "Coverage strength"
         case .guidedProcessing: return "Guided reconstruction"
         case .refineRegion: return "Refine a region"
         case .processingQueue: return "Processing queue"
