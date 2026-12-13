@@ -34,6 +34,11 @@ struct WorkspaceToolbar: ToolbarContent {
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            Button("Guided reconstruction", systemImage: "list.number") { workspace.sheet = .guidedProcessing }
+                .disabled(workspace.inspection == nil)
+            Button("Refine a region", systemImage: "viewfinder") { workspace.sheet = .refineRegion }
+                .disabled(!workspace.canEdit || workspace.displayedRun == nil)
+            Button("Processing queue", systemImage: "list.bullet.rectangle") { workspace.sheet = .processingQueue }
             Button("Quality report", systemImage: "doc.text.magnifyingglass") {
                 workspace.qualityReportRun = workspace.displayedRun?.id
                 workspace.sheet = .qualityReport

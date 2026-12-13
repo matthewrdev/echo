@@ -4,6 +4,7 @@ struct ProjectArtifactEditor: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @Environment(\.dismiss) private var dismiss
     @State var artifact: ProjectArtifact
+    var refining = false
     @State private var photoImportRequest: PhotoFolderImportRequest?
     @State private var creatingSet = false
     @State private var creatingPolygon = false
@@ -12,7 +13,13 @@ struct ProjectArtifactEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(isNew ? "New artefact" : "Edit artefact").font(.title2.bold())
+            Text(refining ? "Refine a region" : isNew ? "New artefact" : "Edit artefact").font(.title2.bold())
+            if refining {
+                Text(
+                    "Create a separate output using selected photos and a geographic crop. Add overlapping photographs if needed, select the region below, then process the new artifact. Compatible checkpoints can be reused; changed camera poses can require rebuilding depth. Existing runs and edited copies remain intact."
+                )
+                .font(.caption).foregroundStyle(.secondary)
+            }
             TextField("Artefact name", text: $artifact.name)
             ScrollView {
                 ProjectArtifactInputsEditor(

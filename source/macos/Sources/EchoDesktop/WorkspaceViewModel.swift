@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import EchoMobile
 import SwiftUI
 
@@ -27,6 +28,8 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         return try await client.qualityReport(root: root, run: run)
     }
 
+    let processingQueue: ProcessingQueue?
+    private var queueObservation: AnyCancellable?
     private let client: ProjectClient
     private let clipboard: TextClipboard
     private let recentProjectStore: RecentProjectStore
@@ -147,8 +150,10 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         recentProjectStore: RecentProjectStore, clipboard: TextClipboard, commandLog: CLICommandLog? = nil,
         projectThumbnails: ProjectThumbnailLoader? = nil,
         fileDialogLocations: FileDialogLocations = FileDialogLocations(defaults: .standard),
-        previewControl: LivePreviewControl = LivePreviewControl(files: .default)
+        previewControl: LivePreviewControl = LivePreviewControl(files: .default),
+        processingQueue: ProcessingQueue? = nil
     ) {
+        self.processingQueue = processingQueue
         self.previewControl = previewControl
         defaultOutputMode = previewControl.defaultMode
         self.clipboard = clipboard
@@ -165,6 +170,26 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         root = project.isEmpty ? "" : ProjectFileLocation.root(URL(fileURLWithPath: project)).path
         outputMode = previewControl.mode(root: root)
         outputModeOverride = previewControl.overrideMode(root: root)
+        queueObservation = processingQueue?.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+    }
+
+    func regionRefinementArtifact() -> ProjectArtifact {
+        var artifact = selectedProjectArtifact
+        artifact.id = UUID().uuidString
+        artifact.filterInputImageIds = nil
+        artifact.name += " · region refinement"
+        artifact.settings = displayedRun?.snapshot.settings ?? processingSettings
+        artifact.metadata["sourceRunId"] = displayedRun?.id
+        return artifact
+    }
+
+    func enqueue(target: PipelineStage, memoryMiB: Int) {
+        guard canRunGroups, let project = inspection?.project, var settings = processingSettings else { return }
+        settings.processingMemoryBudgetMb = memoryMiB
+        processingQueue?.enqueue(
+            QueuedProcessingJob(
+                root: root, projectID: project.id, projectName: project.name, revision: project.revision,
+                artifactID: selectedArtifactID, target: target.rawValue, settings: settings))
     }
 
     func setLivePreviewsEnabled(_ enabled: Bool) {
@@ -246,7 +271,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     var activeRun: RunSummary? { runs.first { $0.status == "running" } }
-    var canEdit: Bool { !quitting && !busy && activeRun == nil }
+    var canEdit: Bool { !quitting && !busy && activeRun == nil && processingQueue?.running != true }
     var canResume: Bool {
         guard canEdit, let run = inspection?.run else { return false }
         return ["cancelled", "failed", "needs-input"].contains(run.status)
@@ -263,7 +288,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         return groups.keys.sorted().map { PhotoGroup(name: $0, photos: groups[$0]!) }
     }
 
-    var isWorking: Bool { busy || activeRun != nil }
+    var isWorking: Bool { busy || activeRun != nil || processingQueue?.running == true }
     var showsProgress: Bool {
         let needsAttention = ["failed", "needs-input"].contains(inspection?.run?.status ?? "")
         return isWorking || needsAttention || showsTelemetry
@@ -1101,6 +1126,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         quitting = true
         defer { quitting = false }
         status = "Stopping processing before quitting…"
+        try await processingQueue?.stop()
         var requested = Set<String>()
         while true {
             let active = root.isEmpty ? [] : try await client.runs(root: root).filter { $0.status == "running" }

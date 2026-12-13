@@ -1,6 +1,9 @@
 import Foundation
 
 enum WorkspaceSheet: String, Identifiable {
+    case guidedProcessing
+    case refineRegion
+    case processingQueue
     case qualityReport
     case measurement
     case photo, settings, georeference, hints, history, storage, performance, surveyExport, printExport,
@@ -9,6 +12,9 @@ enum WorkspaceSheet: String, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .guidedProcessing: return "Guided reconstruction"
+        case .refineRegion: return "Refine a region"
+        case .processingQueue: return "Processing queue"
         case .qualityReport: return "Quality report"
         case .measurement: return "Mesh measurements"
         case .photo: return "Photograph & metadata"

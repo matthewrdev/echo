@@ -29,6 +29,7 @@ final class ProcessCLIClient: CLIClient {
                     let process = Process()
                     process.executableURL = URL(fileURLWithPath: invocation.executable)
                     process.arguments = invocation.arguments
+                    process.qualityOfService = .userInitiated
 
                     let standardOutput = Pipe()
                     let standardError = Pipe()

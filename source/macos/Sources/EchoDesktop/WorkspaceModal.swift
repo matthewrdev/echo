@@ -27,6 +27,11 @@ struct WorkspaceModal: View {
     @ViewBuilder
     private var content: some View {
         switch sheet {
+        case .guidedProcessing: GuidedProcessingView(workspace: workspace)
+        case .refineRegion:
+            ProjectArtifactEditor(workspace: workspace, artifact: workspace.regionRefinementArtifact(), refining: true)
+        case .processingQueue:
+            if let queue = workspace.processingQueue { ProcessingQueueView(queue: queue, workspace: workspace) }
         case .qualityReport: DesktopQualityReportView(workspace: workspace)
         case .measurement: MeshMeasurementView(workspace: workspace)
         case .photo: PhotoInspector(workspace: workspace, artifacts: artifacts)

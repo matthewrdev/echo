@@ -82,7 +82,13 @@ struct EchoApplication: App {
             clipboard: SystemTextClipboard(), commandLog: commandLog,
             projectThumbnails: ProjectThumbnailLoader(scenes: NativeSceneFactory(), json: json, glb: GlbAssetReader()),
             fileDialogLocations: FileDialogLocations(defaults: .standard),
-            previewControl: LivePreviewControl(files: .default, defaults: defaults))
+            previewControl: LivePreviewControl(files: .default, defaults: defaults),
+            processingQueue: ProcessingQueue(
+                client: projects,
+                store: FileProcessingQueueStore(
+                    root: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                        .appendingPathComponent("Echo/ProcessingQueue", isDirectory: true), files: .default),
+                processInfo: .processInfo))
         _workspace = StateObject(wrappedValue: workspace)
         _artifacts = StateObject(wrappedValue: ArtifactViewModel(reader: reader))
         appDelegate.openModel = { [weak modelWindows] in modelWindows?.open($0) }
