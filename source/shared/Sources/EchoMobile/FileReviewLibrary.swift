@@ -45,11 +45,48 @@ public final class FileReviewLibrary {
         return saved
     }
 
-    public func saveEditedModel(_ mesh: MobileMesh, source: SavedDesktopReview, textureMimeType: String) throws
+    public func exportModel(
+        _ saved: SavedDesktopReview, includeMetadata: Bool,
+        metadataGroups: Set<EchoGlbMetadataGroup> = Set(EchoGlbMetadataGroup.allCases)
+    ) throws -> URL {
+        try validateSavedReview(saved)
+        try saved.review.validate()
+        let source = try Data(contentsOf: saved.modelURL, options: .mappedIfSafe)
+        let data = try GlbMetadataDocument.replacing(
+            in: source, metadata: includeMetadata ? EchoGlbMetadata(review: saved.review) : nil, groups: metadataGroups)
+        let directory = files.temporaryDirectory.appendingPathComponent("EchoExports/" + UUID().uuidString)
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        let output = directory.appendingPathComponent("model.glb")
+        do {
+            try data.write(to: output, options: .atomic)
+            return output
+        } catch {
+            try? files.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    public func saveEditedModel(
+        _ mesh: MobileMesh, source: SavedDesktopReview, textureMimeType: String, coordinatesChanged: Bool = false
+    ) throws
         -> SavedDesktopReview
     {
         try validateSavedReview(source)
         var review = source.review
+        if coordinatesChanged {
+            review = DesktopReview(
+                processingSettings: source.review.processingSettings,
+                version: source.review.version, projectId: source.review.projectId,
+                projectName: source.review.projectName, runId: source.review.runId,
+                frame: "local", georeferenced: false, cameras: [], points: [],
+                photos: source.review.photos.map {
+                    DesktopPhoto(id: $0.id, name: $0.name, hash: $0.hash, placed: false)
+                },
+                modelBytes: 0)
+            review.warnings = [
+                "Scale or orientation was edited. Geographic placement, camera poses and quality statistics from the source run no longer apply. Distances are expressed in the chosen local units."
+            ]
+        }
         review.runId = UUID().uuidString.lowercased()
         review.createdUtc = ISO8601DateFormatter().string(from: Date())
         review.triangleCount = mesh.triangleCount
@@ -60,7 +97,8 @@ public final class FileReviewLibrary {
                     + ". Crops retain whole triangles and leave open boundaries."
             ]
         let sourceBytes = try Data(contentsOf: source.modelURL, options: .mappedIfSafe)
-        let bytes = try MobileMeshEncoder().encode(mesh, sourceBytes: sourceBytes, textureMimeType: textureMimeType)
+        let bytes = try MobileMeshEncoder().encode(
+            mesh, sourceBytes: sourceBytes, textureMimeType: textureMimeType, clearGeoreference: coordinatesChanged)
         review.modelBytes = bytes.count
         review.modelSha256 = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         let result = try save(review)

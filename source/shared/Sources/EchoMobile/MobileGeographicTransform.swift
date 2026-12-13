@@ -7,6 +7,18 @@ public struct MobileGeographicTransform {
 
     public init(origin: MobileGeographicOrigin) { self.origin = origin }
 
+    public var localToEcefRowMajor: [Double] {
+        let lat = origin.latitude * .pi / 180
+        let lon = origin.longitude * .pi / 180
+        let p = ecef(origin)
+        return [
+            -sin(lon), cos(lat) * cos(lon), sin(lat) * cos(lon), p.x,
+            cos(lon), cos(lat) * sin(lon), sin(lat) * sin(lon), p.y,
+            0, sin(lat), -cos(lat), p.z,
+            0, 0, 0, 1,
+        ]
+    }
+
     public func geographic(_ local: [Double]) -> MobileGeographicOrigin {
         let latitude = origin.latitude * .pi / 180
         let longitude = origin.longitude * .pi / 180

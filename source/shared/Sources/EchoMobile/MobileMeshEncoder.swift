@@ -3,7 +3,9 @@ import Foundation
 public struct MobileMeshEncoder {
     public init() {}
 
-    public func encode(_ mesh: MobileMesh, sourceBytes: Data, textureMimeType: String) throws -> Data {
+    public func encode(_ mesh: MobileMesh, sourceBytes: Data, textureMimeType: String, clearGeoreference: Bool = false)
+        throws -> Data
+    {
         guard sourceBytes.count >= 20 else { throw MobileError("Invalid source model.") }
         let length = sourceBytes.withUnsafeBytes {
             Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self)))
@@ -12,6 +14,14 @@ public struct MobileMeshEncoder {
             var root = try JSONSerialization.jsonObject(with: sourceBytes.subdata(in: 20..<(20 + length)))
                 as? [String: Any]
         else { throw MobileError("Invalid source model metadata.") }
+        if var extras = root["extras"] as? [String: Any] {
+            extras.removeValue(forKey: "echo")
+            root["extras"] = extras.isEmpty ? nil : extras
+        }
+        if clearGeoreference {
+            root.removeValue(forKey: "extras")
+            root.removeValue(forKey: "extensions")
+        }
         var binary = Data()
         var views: [[String: Any]] = []
         for data in [mesh.positions, mesh.textureCoordinates, mesh.indices, mesh.texture] {

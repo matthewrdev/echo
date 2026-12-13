@@ -16,6 +16,7 @@ struct RunStagesView: View {
                     }
                 }
             }
+            NavigationLink("Flight plan vs actual") { FlightComparisonView(review: saved.review) }
             NavigationLink("Performance trace") {
                 ReconstructionPerformanceView(saved: saved, library: reviewLibrary)
             }.accessibilityIdentifier("reconstruction-performance")
@@ -32,7 +33,11 @@ struct RunStagesView: View {
                     }
                 }
             }
-            if saved.review.modelBytes > 0 { ShareLink("Share GLB model", item: saved.modelURL) }
+            if saved.review.modelBytes > 0 {
+                NavigationLink("Share GLB model") {
+                    ModelExportView(saved: saved, library: reviewLibrary)
+                }
+            }
         }.navigationTitle(saved.title)
     }
 }
