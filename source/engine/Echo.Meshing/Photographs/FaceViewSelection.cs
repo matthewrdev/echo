@@ -20,20 +20,33 @@ internal static class FaceViewSelection
         using var scratch = work?.CreateScope();
         var reporter = selectionProgress ?? new PhotographSelectionProgress(progress);
         using var candidateWork = scratch?.CreateScope(preferResident: true);
-        var candidates = new FaceViewCandidateStore(mesh.Faces.Count, candidateWork, cancellation);
-        var scales = new double[mesh.Faces.Count];
+        // Completion uses only the winning view. Seam candidates and edge scales
+        // can otherwise retain millions of records that are never consumed.
+        var candidates = optimizeSeams ? new FaceViewCandidateStore(mesh.Faces.Count, candidateWork, cancellation) : null;
+        var scales = optimizeSeams ? new double[mesh.Faces.Count] : null;
         var selected = new int[mesh.Faces.Count];
         Array.Fill(selected, -1);
         reporter.Start(PhotographSelectionPhase.BuildVisibilityIndex);
         using var visibility = new SurfaceTriangleIndex(mesh, cancellation, scratch);
-        var sourcePhotos = views.Select(view => photos[view.Camera.ImageId]).ToArray();
+        var sourcePhotos = new Photo[views.Count];
+        for (var index = 0; index < views.Count; index++)
+        {
+            sourcePhotos[index] = photos[views[index].Camera.ImageId];
+        }
         using (var occlusion = SurfaceOcclusionPreparation.Open(compute, backend, visibility, cancellation))
         {
             reporter.Start(PhotographSelectionPhase.CheckMeasuredVisibility, mesh.Faces.Count);
             FaceViewEvaluation.Evaluate(visibility, occlusion, views, sourcePhotos, candidates, scales, selected,
                 false, reporter, cancellation, scratch, sharpness, inferredFaces, forCompletion);
             reporter.Complete();
-            var missing = Enumerable.Range(0, selected.Length).Count(face => selected[face] < 0 && inferredFaces?[face] != true);
+            var missing = 0;
+            for (var face = 0; face < selected.Length; face++)
+            {
+                if (selected[face] < 0 && inferredFaces?[face] != true)
+                {
+                    missing++;
+                }
+            }
             reporter.Start(PhotographSelectionPhase.CheckCompletedGaps, views.Count > 0 ? missing : 0);
             if (missing > 0 && views.Count > 0)
             {
@@ -69,14 +82,14 @@ internal static class FaceViewSelection
                 var length = (positions[corner] - positions[(corner + 1) % 3]).Length;
                 // Relief is already handled by visibility and the angular data
                 // cost. Colour continuity should not disappear at every crease.
-                penalties[slot] = .5 * Math.Clamp(2 * length / Math.Max(1e-12, scales[index] + scales[other]), .25, 2);
+                penalties[slot] = .5 * Math.Clamp(2 * length / Math.Max(1e-12, scales![index] + scales[other]), .25, 2);
             }
 
             reporter.Update();
         }
 
         reporter.Start(PhotographSelectionPhase.ChooseCoherentPhotographs);
-        FaceViewOptimizer.Optimize(candidates, selected, neighbours, penalties, views.Count, cancellation, message => reporter.Update(message), candidateWork);
+        FaceViewOptimizer.Optimize(candidates!, selected, neighbours, penalties, views.Count, cancellation, message => reporter.Update(message), candidateWork);
         return selected;
     }
 

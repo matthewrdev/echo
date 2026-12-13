@@ -11,7 +11,7 @@ namespace Echo.Meshing.Photographs;
 internal static class FaceViewEvaluation
 {
     public static void Evaluate(SurfaceTriangleIndex visibility, SurfaceOcclusionCompute? occlusion,
-        IReadOnlyList<DepthView> views, Photo[] photos, FaceViewCandidateStore candidates, double[] scales,
+        IReadOnlyList<DepthView> views, Photo[] photos, FaceViewCandidateStore? candidates, double[]? scales,
         int[] selected, bool fallback, PhotographSelectionProgress reporter, CancellationToken cancellation, WorkBuffers? work = null,
         IReadOnlyDictionary<string, PhotographSharpnessMap>? sharpness = null, IReadOnlyList<bool>? inferredFaces = null,
         bool forCompletion = false)
@@ -33,8 +33,11 @@ internal static class FaceViewEvaluation
         var retained = new List<FaceViewCandidate>(views.Count);
         var triangles = new SurfaceTriangle[batchSize];
         var faceIndices = new int[batchSize];
-        var visibleViews = Enumerable.Range(0, (batchSize + cullingSize - 1) / cullingSize)
-            .Select(_ => new List<int>(views.Count)).ToArray();
+        var visibleViews = new List<int>[(batchSize + cullingSize - 1) / cullingSize];
+        for (var group = 0; group < visibleViews.Length; group++)
+        {
+            visibleViews[group] = new List<int>(views.Count);
+        }
         for (var first = 0; first < selected.Length;)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -90,7 +93,10 @@ internal static class FaceViewEvaluation
                 var triangle = triangles[local];
                 var centre = (triangle.A + triangle.B + triangle.C) / 3;
                 var area = (triangle.B - triangle.A).Cross(triangle.C - triangle.A).Length;
-                scales[face] = Math.Sqrt(area);
+                if (scales != null)
+                {
+                    scales[face] = Math.Sqrt(area);
+                }
                 foreach (var view in visibleViews[local / cullingSize])
                 {
                     var footprint = FaceViewResolution.Measure(views[view], photos[view], triangle.A, triangle.B, triangle.C, area,
@@ -191,17 +197,20 @@ internal static class FaceViewEvaluation
                 if (retained.Count > 0)
                 {
                     selected[face] = retained[0].View;
-                    var best = retained[0].Cost;
-                    for (var option = 0; option < retained.Count; option++)
+                    if (candidates != null)
                     {
-                        retained[option] = retained[option] with
+                        var best = retained[0].Cost;
+                        for (var option = 0; option < retained.Count; option++)
                         {
-                            Cost = -Math.Log(retained[option].Cost / best)
-                        };
+                            retained[option] = retained[option] with
+                            {
+                                Cost = -Math.Log(retained[option].Cost / best)
+                            };
+                        }
                     }
                 }
 
-                candidates.Set(face, retained);
+                candidates?.Set(face, retained);
                 reporter.Increment();
             }
         }
