@@ -29,6 +29,7 @@ final class OfflineFieldMapModel: ObservableObject {
             manager = makeManager(token)
             currentToken = token
         }
+        if working { return }
         generation = UUID()
         ready = true
         stored = false
@@ -73,7 +74,8 @@ final class OfflineFieldMapModel: ObservableObject {
         }
         working = true
         stored = false
-        message = "Downloading terrain style…"
+        let style = StyleURI(rawValue: "mapbox://styles/mapbox/" + scene.style) ?? .outdoors
+        message = "Downloading map style…"
         let current = UUID()
         generation = current
         let geometry = Geometry.polygon(
@@ -94,7 +96,7 @@ final class OfflineFieldMapModel: ObservableObject {
             return
         }
         operation = manager.loadStylePack(
-            for: .outdoors,
+            for: style,
             loadOptions: styleOptions
         ) { _ in
         } completion: { [weak self] result in
@@ -104,7 +106,7 @@ final class OfflineFieldMapModel: ObservableObject {
                 case .failure(let error): self.finish(error.localizedDescription)
                 case .success:
                     let descriptor = manager.createTilesetDescriptor(
-                        for: TilesetDescriptorOptions(styleURI: .outdoors, zoomRange: 10...17, tilesets: nil))
+                        for: TilesetDescriptorOptions(styleURI: style, zoomRange: 10...17, tilesets: nil))
                     guard
                         let options = TileRegionLoadOptions(
                             geometry: geometry, descriptors: [descriptor], metadata: ["name": regionID],

@@ -1,6 +1,7 @@
 import Foundation
 
 public struct MapScene: Codable {
+    public var controlBottomInset: Double
     public var identity: String
     public var style: String
     public var fitMaxZoom: Double
@@ -15,8 +16,9 @@ public struct MapScene: Codable {
     public init(
         identity: String, style: String = "satellite-streets-v12", markers: [MapMarker] = [], shapes: [MapShape] = [],
         focus: [MapCoordinate] = [], image: MapImageOverlay? = nil, picking: Bool = false, boxSelection: Bool = false,
-        interactive: Bool = true, fitMaxZoom: Double = 18
+        interactive: Bool = true, fitMaxZoom: Double = 18, controlBottomInset: Double = 100
     ) {
+        self.controlBottomInset = controlBottomInset
         self.identity = identity
         self.style = style
         self.fitMaxZoom = min(22, max(1, fitMaxZoom))

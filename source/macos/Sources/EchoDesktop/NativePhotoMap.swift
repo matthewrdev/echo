@@ -35,7 +35,7 @@ struct NativePhotoMap: View {
         }
     }
 
-    private var scene: MapScene {
+    var scene: MapScene {
         let palette = CameraTiltPalette()
         var markers: [EchoMaps.MapMarker] = []
         var shapes: [MapShape] = []
@@ -71,7 +71,8 @@ struct NativePhotoMap: View {
             identity: identity + focusIdentity, style: satellite ? "satellite-v9" : "streets-v12",
             markers: markers, shapes: shapes,
             focus: focusVertices.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) },
-            image: imageOverlay, picking: pickLocation != nil, boxSelection: boxSelection != nil)
+            image: imageOverlay, picking: pickLocation != nil, boxSelection: boxSelection != nil,
+            controlBottomInset: 180)
     }
 
     private func coordinate(_ value: GeoPosition) -> MapCoordinate {

@@ -95,8 +95,6 @@ struct PhotoMapView: View {
                     gpsPolygons: polygons.filter { $0.id != draft?.id }, gpsDraft: draft)
             } else {
                 VStack(spacing: 8) {
-                    CanvasControls(controller: controller, showsInstructions: false)
-                        .padding(.trailing, 56)
                     let renderer = PhotoMapRenderer(
                         identity: mapIdentity, cameras: cameras, selected: workspace.selectedPhotoID,
                         boxed: boxed, selection: selectOne)
@@ -109,10 +107,15 @@ struct PhotoMapView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottomTrailing) {
             VStack(spacing: 6) {
+                if layer == .offline {
+                    Button("Zoom in", systemImage: "plus.magnifyingglass") { controller.zoomIn() }
+                    Button("Zoom out", systemImage: "minus.magnifyingglass") { controller.zoomOut() }
+                    Button("Fit map", systemImage: "arrow.up.left.and.arrow.down.right") { controller.fit() }
+                }
                 PhotoMapFrustumControl(distance: $distance)
                     .disabled(cameras.isEmpty)
                 PhotoMapLayerControls(layer: $layer).disabled(draft != nil)
-            }.padding(12)
+            }.labelStyle(ViewerIconLabelStyle()).buttonStyle(.plain).padding(12)
         }
     }
 

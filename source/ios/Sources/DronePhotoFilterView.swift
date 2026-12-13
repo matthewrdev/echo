@@ -129,7 +129,7 @@ struct DronePhotoFilterView: View {
             }
         }
         .frame(height: 240)
-        .overlay(alignment: .bottomLeading) { MapStyleButton(style: $mapStyle).padding(10).padding(.bottom, 30) }
+        .overlay(alignment: .bottomTrailing) { MapStyleButton(style: $mapStyle).padding(10).padding(.bottom, 30) }
         .overlay { Image(systemName: "plus").font(.title).foregroundStyle(.primary).allowsHitTesting(false) }
         .accessibilityLabel("Photo locations. Move the map to choose a filter center.")
     }

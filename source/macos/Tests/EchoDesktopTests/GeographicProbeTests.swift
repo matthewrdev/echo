@@ -87,15 +87,22 @@ final class GeographicProbeTests: XCTestCase {
 
     @MainActor
     func testMapCameraRefreshRetainsProbeAndAccuracyCircle() {
-        let map = MKMapView()
-        let coordinator = PhotoMapCoordinator(selection: { _ in })
-        coordinator.updateProbe(map: map, position: GeoPosition(latitude: -33.7, longitude: 150), accuracy: 5)
-        coordinator.update(map: map, cameras: [], identity: "new-view", selected: nil)
-        XCTAssertEqual(map.annotations.filter { $0 is GeographicProbeAnnotation }.count, 1)
-        XCTAssertEqual(map.overlays.filter { $0 is MKCircle }.count, 1)
-        coordinator.updateProbe(map: map, position: nil, accuracy: 0)
-        XCTAssertFalse(map.annotations.contains { $0 is GeographicProbeAnnotation })
-        XCTAssertFalse(map.overlays.contains { $0 is MKCircle })
+        let position = GeoPosition(latitude: -33.7, longitude: 150)
+        for identity in ["view", "new-view"] {
+            let scene = NativePhotoMap(
+                cameras: [], identity: identity, satellite: true,
+                selected: .constant(nil), testLocation: position, testAccuracy: 5
+            ).scene
+            XCTAssertEqual(scene.markers.filter { $0.id == "probe" }.count, 1)
+            XCTAssertEqual(scene.shapes.count, 1)
+            XCTAssertGreaterThan(scene.shapes[0].coordinates.count, 3)
+        }
+        let cleared = NativePhotoMap(
+            cameras: [], identity: "new-view", satellite: true,
+            selected: .constant(nil)
+        ).scene
+        XCTAssertTrue(cleared.markers.isEmpty)
+        XCTAssertTrue(cleared.shapes.isEmpty)
     }
 
     @MainActor

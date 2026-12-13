@@ -1,4 +1,5 @@
 import MapKit
+import SwiftUI
 import XCTest
 
 @testable import EchoDesktop
@@ -63,19 +64,23 @@ final class ProjectPolygonGeometryTests: XCTestCase {
     }
 
     @MainActor
-    func testDrawingPreservesMapPanUntilFitIsRequested() throws {
-        let coordinator = PhotoMapCoordinator(selection: { _ in })
-        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 640, height: 400))
-        let vertices = boundary(latitude: -33)
-        coordinator.updateFocus(map: map, vertices: vertices, identity: "area:0")
-        XCTAssertTrue(map.visibleMapRect.contains(MKMapPoint(vertices[0].coordinate)))
-        map.setCenter(CLLocationCoordinate2D(latitude: -35, longitude: 149), animated: false)
-        let panned = map.centerCoordinate
-        coordinator.updateFocus(map: map, vertices: boundary(latitude: -34), identity: "area:0")
-        XCTAssertEqual(map.centerCoordinate.latitude, panned.latitude, accuracy: 0.00001)
-        XCTAssertEqual(map.centerCoordinate.longitude, panned.longitude, accuracy: 0.00001)
-        coordinator.updateFocus(map: map, vertices: vertices, identity: "area:1")
-        XCTAssertTrue(map.visibleMapRect.contains(MKMapPoint(vertices[0].coordinate)))
+    func testDrawingRetainsMapIdentityUntilFitIsRequested() {
+        let initial = NativePhotoMap(
+            cameras: [], identity: "project", satellite: true,
+            selected: .constant(nil), focusVertices: boundary(latitude: -33), focusIdentity: "area:0"
+        ).scene
+        let edited = NativePhotoMap(
+            cameras: [], identity: "project", satellite: true,
+            selected: .constant(nil), focusVertices: boundary(latitude: -34), focusIdentity: "area:0"
+        ).scene
+        XCTAssertEqual(initial.identity, edited.identity)
+        XCTAssertNotEqual(initial.focus.map(\.latitude), edited.focus.map(\.latitude))
+        let refitted = NativePhotoMap(
+            cameras: [], identity: "project", satellite: true,
+            selected: .constant(nil), focusVertices: boundary(latitude: -33), focusIdentity: "area:1"
+        ).scene
+        XCTAssertNotEqual(initial.identity, refitted.identity)
+        XCTAssertEqual(initial.focus.map(\.latitude), refitted.focus.map(\.latitude))
     }
 
     private func boundary(latitude: Double) -> [GpsPolygonVertex] {
