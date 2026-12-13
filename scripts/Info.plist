@@ -36,7 +36,48 @@
 <key>UTTypeTagSpecification</key><dict>
 <key>public.filename-extension</key><array><string>glb</string></array>
 <key>public.mime-type</key><string>model/gltf-binary</string>
-</dict></dict></array>
+</dict></dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.google.earth.kmz</string>
+            <key>UTTypeConformsTo</key><array><string>public.zip-archive</string></array>
+            <key>UTTypeDescription</key><string>KMZ geographic document</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key><array><string>kmz</string></array>
+                <key>public.mime-type</key><string>application/vnd.google-earth.kmz</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.google.earth.kml</string>
+            <key>UTTypeConformsTo</key><array><string>public.xml</string></array>
+            <key>UTTypeDescription</key><string>KML geographic document</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key><array><string>kml</string></array>
+                <key>public.mime-type</key><string>application/vnd.google-earth.kml+xml</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.topografix.gpx</string>
+            <key>UTTypeConformsTo</key><array><string>public.xml</string></array>
+            <key>UTTypeDescription</key><string>GPX geographic document</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key><array><string>gpx</string></array>
+                <key>public.mime-type</key><string>application/gpx+xml</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.alphaoutdoors.echo.wpml</string>
+            <key>UTTypeConformsTo</key><array><string>public.xml</string></array>
+            <key>UTTypeDescription</key><string>WPML geographic document</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key><array><string>wpml</string></array>
+                <key>public.mime-type</key><string>application/xml</string>
+            </dict>
+        </dict>
+    </array>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Find and pair with your DJI drone to import photographs over Wi-Fi.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Import photographs directly from your DJI drone and exchange captures with Echo Mobile.</string>
 <key>NSLocationUsageDescription</key><string>macOS requires Location access to find and verify your drone's Wi-Fi network. Echo does not record your location for drone import.</string>

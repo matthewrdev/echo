@@ -13,7 +13,7 @@ let package = Package(
     targets: [
         .target(name: "EchoMaps", resources: [.process("Resources")]),
         .target(name: "EchoDiagnostics"),
-        .target(name: "EchoMobile", dependencies: ["EchoDiagnostics"]),
+        .target(name: "EchoMobile", dependencies: ["EchoDiagnostics", "EchoMaps"]),
         .target(name: "EchoQuickTransfer", dependencies: ["EchoDiagnostics"]),
         .testTarget(name: "EchoDiagnosticsTests", dependencies: ["EchoDiagnostics"]),
         .testTarget(

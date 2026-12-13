@@ -3,7 +3,10 @@ import SwiftUI
 
 struct CaptureLibraryView: View {
     @ObservedObject var model: CaptureViewModel
+    @State private var showingFlights = false
     @State private var creating = false
+    @State private var showingSavedResults = false
+    @State private var selectedProjectID: UUID?
     @State private var about = false
     @State private var managing: CaptureProject?
     @State private var storageProject: CaptureProject?
@@ -12,8 +15,8 @@ struct CaptureLibraryView: View {
     @State private var latest: [String: SavedDesktopReview] = [:]
 
     var body: some View {
-        NavigationStack {
-            List {
+        NavigationSplitView {
+            List(selection: $selectedProjectID) {
                 Section("Captures on this device") {
                     if model.projects.isEmpty {
                         CaptureEmptyStateView {
@@ -23,9 +26,7 @@ struct CaptureLibraryView: View {
                         .disabled(!model.canManageProjects)
                     }
                     ForEach(model.projects) { project in
-                        NavigationLink {
-                            CaptureDetailView(model: model, project: project)
-                        } label: {
+                        NavigationLink(value: project.id) {
                             CaptureProjectRow(project: project, latest: latest["mobile-" + project.id.uuidString])
                         }
                         .contextMenu {
@@ -56,18 +57,38 @@ struct CaptureLibraryView: View {
                     .accessibilityLabel("About Echo").accessibilityIdentifier("about-echo")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        DesktopReviewsView(model: model)
+                    Button {
+                        showingSavedResults = true
                     } label: {
                         Image(systemName: "clock.arrow.circlepath")
                     }
                     .accessibilityLabel("Saved results")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("Flight plan vs actual", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+                        showingFlights = true
+                    }
                     Button("New capture", systemImage: "plus") {
                         name = ""
                         creating = true
+                    }.keyboardShortcut("n")
+                }
+            }
+            .sheet(isPresented: $showingFlights) {
+                NavigationStack {
+                    FlightComparisonView().toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Done") { showingFlights = false } }
                     }
+                }
+            }
+            .sheet(isPresented: $showingSavedResults) {
+                NavigationStack {
+                    DesktopReviewsView(model: model)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Done") { showingSavedResults = false }
+                            }
+                        }
                 }
             }
             .sheet(item: $managing) { CaptureProjectManagerView(model: model, project: $0) }
@@ -89,7 +110,7 @@ struct CaptureLibraryView: View {
                 }
             } message: {
                 Text(
-                    "Permanently delete \(deleting?.name ?? "this project"), its original photographs, settings and saved runs from this iPhone. Copies on the Mac are unaffected."
+                    "Permanently delete \(deleting?.name ?? "this project"), its original photographs, settings and saved runs from this device. Copies on the Mac are unaffected."
                 )
             }
             .sheet(isPresented: $about) { EchoAboutView(model: model) }
@@ -102,6 +123,16 @@ struct CaptureLibraryView: View {
                 Button("OK") { model.error = nil }
             } message: {
                 Text(model.error ?? "")
+            }
+        } detail: {
+            if let project = model.projects.first(where: { $0.id == selectedProjectID }) {
+                NavigationStack {
+                    CaptureDetailView(model: model, project: project)
+                }.id(project.id)
+            } else {
+                ContentUnavailableView(
+                    "Select a capture", systemImage: "camera",
+                    description: Text("Choose a capture to review photos, process, and inspect results."))
             }
         }
     }

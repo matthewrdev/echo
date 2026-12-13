@@ -3,6 +3,7 @@ import CoreWLAN
 import EchoDiagnostics
 import EchoDrone
 import EchoMaps
+import EchoMobile
 import EchoQuickTransfer
 import EchoRendering
 import SwiftUI
@@ -24,6 +25,7 @@ struct EchoApplication: App {
     @StateObject private var mobileReceiver: MobileReceiverModel
     @StateObject private var terrainSources: TerrainSourceLibrary
     @State private var showsRuntimeInfo = false
+    @State private var showsFlightComparison = false
     @State private var showsAttribution = false
     private let modelWindows: StandaloneModelWindows
 
@@ -120,6 +122,16 @@ struct EchoApplication: App {
             .disclosureGroupStyle(ClickableDisclosureStyle())
             .environmentObject(maps).environmentObject(mapImages)
             .onAppear { appDelegate.showProjects = { openWindow(id: "echo") } }
+            .sheet(isPresented: $showsFlightComparison) {
+                VStack {
+                    HStack {
+                        Text("Flight plan vs actual").font(.headline)
+                        Spacer()
+                        Button("Done") { showsFlightComparison = false }
+                    }.padding()
+                    FlightComparisonView().frame(minWidth: 950, minHeight: 650)
+                }
+            }
             .sheet(isPresented: $showsRuntimeInfo) { RuntimeInfoView(model: runtimeInfo) }
             .sheet(isPresented: $showsWirelessDroneImport, onDismiss: wirelessDroneImport.reset) {
                 WirelessDroneImportView(model: wirelessDroneImport, imports: droneImport, workspace: workspace)
@@ -143,6 +155,7 @@ struct EchoApplication: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Project…") { workspace.createProject() }.keyboardShortcut("n")
                 Button("Open Project…") { workspace.openProject() }.keyboardShortcut("o")
+                Button("Flight plan vs actual…") { showsFlightComparison = true }
                 Button("Open GLB…") { modelWindows.chooseFile() }.keyboardShortcut("o", modifiers: [.command, .shift])
             }
         }
