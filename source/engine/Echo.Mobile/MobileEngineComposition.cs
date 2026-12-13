@@ -64,7 +64,7 @@ public sealed class MobileEngineComposition
         var traceMetadata = (JsonTypeInfo<PerformanceTraceDocument>)new CoreJsonReadMetadata().GetTypeInfo(typeof(PerformanceTraceDocument))!;
         var traces = new MobilePerformanceTraceWriter(files, traceMetadata);
         var incremental = new MobileIncrementalAlignment(cache, reconstruction, visual);
-        var processor = new MobileAlignmentProcessor(policy, new FeatureMatcher(compute, trace), incremental, cache, stages, timing, compute);
+        var processor = new MobileAlignmentProcessor(policy, new ImagePairSelector(), trace, new FeatureMatcher(compute, trace), incremental, cache, stages, timing, compute);
         if (request.Target != "alignment")
         {
             var depth = new DepthEstimator(images, [depthAcceleration], compute, trace);

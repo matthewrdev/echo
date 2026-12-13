@@ -1,8 +1,10 @@
-namespace Echo.Pipeline.Matching;
+namespace Echo.Matching;
 
 public readonly record struct CapturePairCandidate(
     int ImageIndex,
     string ImageId,
-    double DistanceSquared,
-    double OverlapScore,
+    double Distance,
+    double ProximityCost,
+    double? OverlapScore,
+    double ViewPriority,
     bool DifferentElevationOrTilt);

@@ -46,6 +46,8 @@ public sealed class PerformanceTraceExportTests
             Check(command.Execute(parser.Parse(["--project", store.Root, "trace", "export", attempt, "--run", run, "--output", destination, "--format", "json"])) == 0, "JSON command succeeds");
             var exported = json.Read<PerformanceTraceDocument>(destination);
             Check(json.Encode(exported) == json.Encode(traces.Read(directory, attempt)), "JSON retains every span, aggregate and measurement");
+            Check(exported.PhotoLinking?.Pairs.Single().Inliers == 37, "Trace retains pair evidence.");
+            Check(exported.PhotoLinking!.Pairs.Single().Reasons.SequenceEqual(["gps", "frustum"]), "Trace retains all selection reasons.");
             Check(exported.Summary.Status == PerformanceStatus.Running, "Export does not mark a live trace completed");
             var html = store.PathFor("exports/full trace.html");
             Check(command.Execute(parser.Parse(["--project", store.Root, "trace", "export", attempt, "--run", run, "--output", html])) == 0, "HTML extension infers the format");
@@ -108,6 +110,8 @@ public sealed class PerformanceTraceExportTests
                 trace.Measurement("descriptors", 1000, "descriptors");
             }
 
+            trace.PhotoLinking(new PhotoLinkingTrace(new Settings(), [new Photo { Id = "a" }, new Photo { Id = "b" }],
+                [new PhotoLink { A = "a", B = "b", Reasons = ["gps", "frustum"], Matches = 50, Inliers = 37 }]));
             var document = session.Snapshot();
             traces.Save(store.PathFor($"runs/{run.Id}"), document);
             action(store, document);

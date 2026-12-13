@@ -1,4 +1,6 @@
 using Echo.Features;
+using Echo.Telemetry;
+using Echo.Geometry;
 using Echo.Matching;
 using Echo.Models;
 using Echo.Reconstruction;
@@ -9,6 +11,8 @@ namespace Echo.Mobile;
 public sealed class MobileAlignmentProcessor : IMobileProcessor
 {
     private readonly MobileProcessingPolicy policy;
+    private readonly IImagePairSelector selector;
+    private readonly IPerformanceTrace trace;
     private readonly IFeatureMatcher matcher;
     private readonly MobileIncrementalAlignment alignment;
     private readonly IMobileProcessingCache cache;
@@ -16,9 +20,12 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
     private readonly MobileStageRunner timing;
     private readonly IComputeService? compute;
 
-    public MobileAlignmentProcessor(MobileProcessingPolicy policy, IFeatureMatcher matcher, MobileIncrementalAlignment alignment, IMobileProcessingCache cache, MobileStageWriter stages, MobileStageRunner timing, IComputeService? compute = null)
+    public MobileAlignmentProcessor(MobileProcessingPolicy policy, IImagePairSelector selector, IPerformanceTrace trace,
+        IFeatureMatcher matcher, MobileIncrementalAlignment alignment, IMobileProcessingCache cache, MobileStageWriter stages, MobileStageRunner timing, IComputeService? compute = null)
     {
         this.policy = policy;
+        this.selector = selector;
+        this.trace = trace;
         this.matcher = matcher;
         this.alignment = alignment;
         this.cache = cache;
@@ -46,12 +53,6 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
             stages.Features(request.InputDirectory, result, cancellation);
             return result;
         });
-        var pairs = timing.Run("matching", () =>
-        {
-            var result = Match(request, features, featureKeys, settings, reuse, progress, cancellation);
-            stages.Matches(request.InputDirectory, result, cancellation);
-            return result;
-        });
         var project = new ProjectData
         {
             Id = "mobile-" + request.CaptureId,
@@ -66,11 +67,28 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
                 Width = photo.Width,
                 Height = photo.Height,
                 FocalPixels = photo.FocalPixels,
-                Gps = request.Settings.LocalReconstruction ? null : photo.Gps,
+                Attitude = photo.Attitude,
+                Gps = photo.Gps,
                 FocalSource = "mobile EXIF or field-of-view estimate",
                 Camera = "mobile"
             }).ToList()
         };
+        var pairs = timing.Run("matching", () =>
+        {
+            var result = Match(request, project, features, featureKeys, reuse, progress, cancellation);
+            stages.Matches(request.InputDirectory, result, cancellation);
+            return result;
+        });
+        // Positioning controls the reconstruction frame independently of pair selection.
+        if (request.Settings.LocalReconstruction)
+        {
+            foreach (var image in project.Images)
+            {
+                image.Gps = null;
+                image.Attitude = null;
+            }
+        }
+
         progress(new MobileJobStatus("running", "Aligning cameras and sparse points", Stage: "alignment"));
         var capture = timing.Run("alignment", () => AlignCapture(request, project, pairs, featureKeys, reuse, progress, cancellation));
         if (capture.Preview.Quality != null)
@@ -100,7 +118,7 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
         preview.Reuse = reuse;
         if (request.Settings.LocalReconstruction)
         {
-            preview.Warnings.Add("Local reconstruction: GPS was not used. Scale is arbitrary; distances are not measured metres.");
+            preview.Warnings.Add("Local reconstruction: GPS does not set position or scale. Distances are in arbitrary units.");
         }
         if (scene.Cameras.Count < project.Images.Count)
         {
@@ -149,39 +167,53 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
         return sets;
     }
 
-    private List<ImagePair> Match(MobileAlignmentRequest request, List<FeatureSet> features, IReadOnlyDictionary<string, string> keys, Settings settings, MobileReuseReport reuse, Action<MobileJobStatus> progress, CancellationToken cancellation)
+    private List<ImagePair> Match(MobileAlignmentRequest request, ProjectData project, List<FeatureSet> features,
+        IReadOnlyDictionary<string, string> keys, MobileReuseReport reuse, Action<MobileJobStatus> progress, CancellationToken cancellation)
     {
-        var pairs = new List<ImagePair>();
-        var total = Enumerable.Range(0, features.Count).Sum(index => (settings.MatchAllPairs ? features.Count - index - 1 : Math.Min(settings.PairWindow, features.Count - index - 1)));
-        var completed = 0;
-        for (var first = 0; first < features.Count; first++)
+        var settings = project.Settings;
+        var wanted = selector.Select(project, project.Images, keys);
+        var positions = new Dictionary<string, int>();
+        for (var index = 0; index < features.Count; index++)
         {
-            var end = settings.MatchAllPairs ? features.Count : Math.Min(features.Count, first + settings.PairWindow + 1);
-            for (var second = first + 1; second < end; second++)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                progress(new MobileJobStatus("running", "Matching neighbouring photographs", completed, total, "matching", "pairs"));
-                var key = MobileCacheFingerprint.Pair(keys[features[first].ImageId], keys[features[second].ImageId], request.Settings);
-                var pair = cache.Read<ImagePair>(request, key);
-                if (pair == null)
-                {
-                    pair = matcher.Match(features[first], features[second], settings, cancellation);
-                    cache.Write(request, key, pair, cancellation);
-                }
-                else
-                {
-                    reuse.MatchedPairs++;
-                    progress(new MobileJobStatus("running", "Reused saved photo matches", completed + 1, total, "matching", "pairs"));
-                }
-                if (pair.Matches.Count >= 20)
-                {
-                    pairs.Add(pair);
-                }
+            positions.Add(features[index].ImageId, index);
+        }
 
-                completed++;
+        var pairs = new List<ImagePair>();
+        for (var index = 0; index < wanted.Count; index++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var link = wanted[index];
+            // Keep descriptor direction and pair cache keys in capture order.
+            var first = Math.Min(positions[link.A], positions[link.B]);
+            var second = Math.Max(positions[link.A], positions[link.B]);
+            progress(new MobileJobStatus("running", "Matching photographs", index, wanted.Count, "matching", "pairs"));
+            var key = MobileCacheFingerprint.Pair(keys[features[first].ImageId], keys[features[second].ImageId], request.Settings);
+            var pair = cache.Read<ImagePair>(request, key);
+            var cached = pair != null;
+            if (pair == null)
+            {
+                pair = matcher.Match(features[first], features[second], settings, cancellation);
+            }
+            else
+            {
+                reuse.MatchedPairs++;
+            }
+
+            link.Matches = pair.Matches.Count;
+            if (link.Matches >= 20)
+            {
+                ImagePairVerifier.Verify(project.Images[first], project.Images[second], pair, cancellation, compute, settings.ComputeBackend);
+                link.Inliers = pair.Verification?.InlierCount;
+                pairs.Add(pair);
+            }
+
+            if (!cached)
+            {
+                cache.Write(request, key, pair, cancellation);
             }
         }
 
+        trace.PhotoLinking(new PhotoLinkingTrace(settings, project.Images, wanted));
         return pairs;
     }
 

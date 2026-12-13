@@ -1,7 +1,7 @@
 using Echo.Geometry;
 using Echo.Models;
 
-namespace Echo.Pipeline.Matching;
+namespace Echo.Matching;
 
 public static class PairSearchDistanceEstimator
 {
@@ -16,7 +16,13 @@ public static class PairSearchDistanceEstimator
         var maximum = new V3(double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
         var halfViewRatio = double.PositiveInfinity;
         var locatedCount = 0;
-        var altitudeOrigin = priors.FirstOrDefault(prior => prior.Position?.Altitude != null)?.Position;
+        // A capture can include multiple height references. Measure vertical
+        // extent within each datum so the first photo cannot determine the range.
+        var heightRange = priors.Select(prior => prior.Position)
+            .Where(position => position?.Altitude != null)
+            .GroupBy(position => position!.AltitudeDatum)
+            .Select(group => group.Max(position => position!.Altitude!.Value) - group.Min(position => position!.Altitude!.Value))
+            .DefaultIfEmpty(0).Max();
         var uncertainty = 0.0;
         for (var index = 0; index < priors.Count; index++)
         {
@@ -26,12 +32,9 @@ public static class PairSearchDistanceEstimator
                 continue;
             }
 
-            var comparableAltitude = prior.Position.Altitude.HasValue
-                && prior.Position.AltitudeDatum == altitudeOrigin?.AltitudeDatum;
-            var height = comparableAltitude ? prior.Position.Altitude!.Value - altitudeOrigin!.Altitude!.Value : 0;
-            var centre = new V3(prior.Centre.X, height, prior.Centre.Z);
-            minimum = new V3(Math.Min(minimum.X, centre.X), Math.Min(minimum.Y, centre.Y), Math.Min(minimum.Z, centre.Z));
-            maximum = new V3(Math.Max(maximum.X, centre.X), Math.Max(maximum.Y, centre.Y), Math.Max(maximum.Z, centre.Z));
+            var centre = prior.Centre;
+            minimum = new V3(Math.Min(minimum.X, centre.X), 0, Math.Min(minimum.Z, centre.Z));
+            maximum = new V3(Math.Max(maximum.X, centre.X), heightRange, Math.Max(maximum.Z, centre.Z));
             uncertainty = Math.Max(uncertainty, prior.Position.UncertaintyMetres);
             locatedCount++;
 

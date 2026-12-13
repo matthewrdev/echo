@@ -6,5 +6,5 @@ public interface IMatchingIndexStore
 {
     MatchingIndexJournal Open(string path);
     IReadOnlyList<MatchingIndexEntry> Read(string path);
-    MatchingIndexEntry Describe(string projectRoot, string artifact, int sequence);
+    MatchingIndexEntry Describe(string projectRoot, string artifact, int sequence, PhotoLink? link = null);
 }

@@ -1,7 +1,6 @@
 using Echo.Geometry;
 using Echo.Matching;
 using Echo.Models;
-using Echo.Pipeline.Matching;
 using Echo.Pipeline;
 using Echo.Projects;
 
@@ -71,6 +70,72 @@ public sealed class ProcessingSettingsTests
             project.Settings.PairSearchDistance = 1;
             Check(!selector.Select(project, project.Images, units).Any(pair => pair.A == "a" && pair.B == "c"),
                 "Custom range controls overlap");
+        });
+        tests.Run("Smart pairing ignores dates and sequence when views are known", () =>
+        {
+            var project = new ProjectData
+            {
+                Settings = new Settings { PairWindow = 1, PairSearchDistance = 50 },
+                Images = [Capture("a", 0, 10), Capture("b", 500, 10), Capture("c", 5, 10), Capture("d", 505, 10)]
+            };
+            project.Images[0].CapturedAt = "2025:01:02 12:00:00";
+            project.Images[2].CapturedAt = "2026:12:10 12:00:00";
+            var units = project.Images.ToDictionary(photo => photo.Id, photo => photo.Id);
+            var pairs = selector.Select(project, project.Images, units);
+            Check(pairs.Count == 2, "Adjacent disjoint views must not re-enter through GPS or sequence");
+            var bridge = pairs.Single(pair => pair.A == "a" && pair.B == "c");
+            Check(bridge.SequenceGap == 2 && bridge.DistanceMetres is > 4 and < 6, "Trace reports actual gap and baseline");
+            Check(bridge.OverlapScore > 0 && bridge.Reasons.Contains("frustum"), "Cross-year view overlap");
+            project.Images.Reverse();
+            var reversed = selector.Select(project, project.Images, units);
+            var keys = pairs.Select(pair => pair.A + pair.B).ToHashSet();
+            Check(keys.SetEquals(reversed.Select(pair => pair.A + pair.B)), "Spatial selection is independent of import order");
+            project.Hints.Add(new Hint { Type = "overlap", ImageId = "a", OtherImageId = "b" });
+            var hinted = selector.Select(project, project.Images, units);
+            Check(hinted.Single(pair => pair.A == "a" && pair.B == "b").Reasons.SequenceEqual(["overlap"]), "Explicit hint wins");
+        });
+        tests.Run("Smart falls back only for photos lacking spatial evidence", () =>
+        {
+            var project = new ProjectData
+            {
+                Settings = new Settings { PairWindow = 1, PairSearchDistance = 50 },
+                Images = [Capture("a", 0, 10), new Photo { Id = "b" }, Capture("c", 5, 10), Capture("d", 500, 10)]
+            };
+            var units = project.Images.ToDictionary(photo => photo.Id, photo => photo.Id);
+            var pairs = selector.Select(project, project.Images, units);
+            var fallback = pairs.Where(pair => pair.Reasons.Contains("sequence")).ToList();
+            Check(fallback.Count == 2 && fallback.All(pair => pair.A == "b" || pair.B == "b"), "Missing GPS gets both sequence neighbours");
+            project.Images[1].Gps = new GeoPosition { Latitude = 0, Longitude = 0 };
+            pairs = selector.Select(project, project.Images, units);
+            Check(pairs.All(pair => !pair.Reasons.Contains("sequence")), "GPS alone is usable");
+            Check(pairs.Any(pair => pair.OverlapScore == null && pair.Reasons.Contains("gps")), "Unknown altitude uses horizontal distance");
+        });
+        tests.Run("Spatial ranking favours useful baselines, reliable GPS and distinct camera views", () =>
+        {
+            var source = new CapturePrior(new GeoPosition { Altitude = 10, UncertaintyMetres = 1 }, new Attitude(), default,
+                new CaptureFrustum(default, CameraGeometry.AttitudeRotation(new Attitude()), 0.5, 0.4, 100, 1));
+            var centre = new V3(2, 0, 0);
+            var lateral = new CapturePrior(source.Position, source.Attitude, centre,
+                new CaptureFrustum(centre, CameraGeometry.AttitudeRotation(new Attitude()), 0.5, 0.4, 100, 1));
+            var repeated = SpatialPairRanking.Evaluate(source, source, 1, "repeat", true);
+            var varied = SpatialPairRanking.Evaluate(source, lateral, 2, "side", true);
+            Check(varied.ViewPriority > repeated.ViewPriority, "Lateral separation helps when both views overlap strongly");
+            Check(SpatialPairRanking.RepeatsView(source, [source]), "Coincident views are deferred");
+            Check(!SpatialPairRanking.RepeatsView(lateral, [source]), "Different baselines remain eligible");
+            var uncertain = new CapturePrior(new GeoPosition { UncertaintyMetres = 50 }, null, default, null);
+            var unreliable = SpatialPairRanking.Evaluate(source, uncertain, 3, "uncertain", true);
+            Check(SpatialPairRanking.CompareDistance(varied, unreliable) < 0, "Reported GPS error affects proximity ranking");
+        });
+        tests.Run("Mixed altitude references preserve the automatic range across import orders", () =>
+        {
+            var photos = new[] { Capture("a", 0, 1000), Capture("b", 0, 0), Capture("c", 0, 60) };
+            photos[0].Gps!.AltitudeDatum = "ellipsoid";
+            var priors = photos.Select(photo => new CapturePrior(photo.Gps, photo.Attitude, default, null)).ToArray();
+            var range = PairSearchDistanceEstimator.Resolve(0, photos, priors);
+            Check(range == 305, "Only the 60 metre span within the shared datum contributes");
+            Array.Reverse(photos);
+            Array.Reverse(priors);
+            Check(PairSearchDistanceEstimator.Resolve(0, photos, priors) == range, "Range is independent of capture order");
         });
         tests.Run("Matching thresholds control acceptance and preserve rejection counts", () =>
         {

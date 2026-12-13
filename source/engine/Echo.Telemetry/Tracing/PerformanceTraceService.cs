@@ -57,6 +57,8 @@ public sealed class PerformanceTraceService : IPerformanceTrace
 
     public void Operation(OperationProgress progress, PerformanceBackend? backend = null) => scope.Value?.Operation(progress, backend);
 
+    public void PhotoLinking(PhotoLinkingTrace linking) => session.Value?.RecordPhotoLinking(linking);
+
     public void EndOperation() => scope.Value?.EndOperation();
 
     public void Measurement(string name, double value, string unit = "items")

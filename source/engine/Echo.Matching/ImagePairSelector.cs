@@ -1,0 +1,252 @@
+using Echo.Models;
+using Echo.Geometry;
+
+namespace Echo.Matching;
+
+/// <summary>Selects candidate photo overlaps before expensive descriptor matching.</summary>
+public sealed class ImagePairSelector : IImagePairSelector
+{
+    public ImagePairSelector()
+    {
+    }
+
+    public IReadOnlyList<PhotoLink> Select(ProjectData project, IReadOnlyList<Photo> images, IReadOnlyDictionary<string, string> featureUnits)
+    {
+        var wanted = new Dictionary<string, PhotoLink>();
+        var indices = new Dictionary<string, int>(images.Count, StringComparer.Ordinal);
+        for (var index = 0; index < images.Count; index++)
+        {
+            indices.Add(images[index].Id, index);
+        }
+
+        void AddPair(string leftImageId, string rightImageId, string reason, CapturePairCandidate? evidence = null)
+        {
+            if (string.CompareOrdinal(leftImageId, rightImageId) > 0)
+            {
+                var temporary = leftImageId;
+                leftImageId = rightImageId;
+                rightImageId = temporary;
+            }
+
+            var availablePair = leftImageId != rightImageId
+                && featureUnits.ContainsKey(leftImageId)
+                && featureUnits.ContainsKey(rightImageId);
+            if (availablePair)
+            {
+                var key = leftImageId + ":" + rightImageId;
+                if (!wanted.TryGetValue(key, out var link))
+                {
+                    link = new PhotoLink
+                    {
+                        A = leftImageId,
+                        B = rightImageId,
+                        SequenceGap = Math.Abs(indices[leftImageId] - indices[rightImageId]),
+                        DistanceMetres = evidence?.Distance,
+                        OverlapScore = evidence?.OverlapScore
+                    };
+                    wanted.Add(key, link);
+                }
+
+                if (!link.Reasons.Contains(reason))
+                {
+                    link.Reasons.Add(reason);
+                }
+            }
+        }
+
+        var settings = project.Settings;
+        var spatial = settings.GpsPairNeighbours > 0 || settings.FrustumPairNeighbours > 0;
+        var smart = spatial && !settings.MatchAllPairs;
+        var fallback = new bool[images.Count];
+        if (smart)
+        {
+            var priors = CapturePriors(project, images);
+            var candidates = new List<CapturePairCandidate>(images.Count);
+            for (var index = 0; index < images.Count; index++)
+            {
+                if (!featureUnits.ContainsKey(images[index].Id))
+                {
+                    continue;
+                }
+
+                fallback[index] = !CollectCandidates(index, images, priors, featureUnits, settings, candidates);
+                SelectSpatial(settings, priors, candidates, (candidate, reason) =>
+                    AddPair(images[index].Id, candidate.ImageId, reason, candidate));
+            }
+        }
+
+        for (var index = 0; index < images.Count; index++)
+        {
+            var end = settings.MatchAllPairs ? images.Count : Math.Min(images.Count, index + 1 + settings.PairWindow);
+            for (var other = index + 1; other < end; other++)
+            {
+                var needsSequence = !smart || fallback[index] || fallback[other];
+                if (needsSequence)
+                {
+                    AddPair(images[index].Id, images[other].Id, settings.MatchAllPairs ? "exhaustive" : "sequence");
+                }
+            }
+        }
+
+        foreach (var hint in project.Hints)
+        {
+            var requestedPair = hint.Enabled && hint.Type is "overlap" or "tie" && hint.OtherImageId != null;
+            if (requestedPair)
+            {
+                AddPair(hint.ImageId, hint.OtherImageId!, hint.Type);
+            }
+        }
+
+        var result = new PhotoLink[wanted.Count];
+        wanted.Values.CopyTo(result, 0);
+        return result;
+    }
+
+    private CapturePrior[] CapturePriors(ProjectData project, IReadOnlyList<Photo> images)
+    {
+        var hints = new Dictionary<string, CapturePrior>(StringComparer.Ordinal);
+        foreach (var photo in images)
+        {
+            hints[photo.Id] = new CapturePrior(photo.Gps, photo.Attitude, default, null);
+        }
+
+        foreach (var hint in project.Hints)
+        {
+            var cameraHint = hint.Enabled && hint.Type == "camera";
+            if (cameraHint && hints.TryGetValue(hint.ImageId, out var prior))
+            {
+                hints[hint.ImageId] = new CapturePrior(hint.Position ?? prior.Position,
+                    hint.Attitude ?? prior.Attitude, default, null);
+            }
+        }
+
+        var priors = new CapturePrior[images.Count];
+        // Choose a stable local frame even when photos are imported in a different order.
+        var origin = hints.OrderBy(entry => entry.Key, StringComparer.Ordinal)
+            .Select(entry => entry.Value.Position).FirstOrDefault(position => position != null);
+        for (var index = 0; index < images.Count; index++)
+        {
+            var photo = images[index];
+            var prior = hints[photo.Id];
+            var position = prior.Position;
+            var attitude = prior.Attitude;
+            var centre = position == null ? default : CameraGeometry.ToLocal(position, origin!);
+            priors[index] = new CapturePrior(position, attitude, centre, null);
+        }
+
+        var searchDistance = PairSearchDistanceEstimator.Resolve(project.Settings.PairSearchDistance, images, priors);
+        for (var index = 0; index < images.Count; index++)
+        {
+            var photo = images[index];
+            var prior = priors[index];
+            var position = prior.Position;
+            var attitude = prior.Attitude;
+            var centre = prior.Centre;
+            CaptureFrustum? frustum = null;
+            var located = position?.Altitude != null && attitude != null;
+            var validIntrinsics = photo.Width > 0 && photo.Height > 0 && photo.FocalPixels > 0;
+            if (located && validIntrinsics)
+            {
+                frustum = new CaptureFrustum(centre, CameraGeometry.AttitudeRotation(attitude!),
+                    photo.Width / (2 * photo.FocalPixels), photo.Height / (2 * photo.FocalPixels),
+                    searchDistance, position!.UncertaintyMetres);
+            }
+
+            priors[index] = new CapturePrior(position, attitude, centre, frustum);
+        }
+
+        return priors;
+    }
+
+    private bool CollectCandidates(int index, IReadOnlyList<Photo> images, CapturePrior[] priors,
+        IReadOnlyDictionary<string, string> featureUnits, Settings settings, List<CapturePairCandidate> candidates)
+    {
+        candidates.Clear();
+        var source = priors[index];
+        if (source.Position == null)
+        {
+            return false;
+        }
+
+        var hasSpatialEvidence = false;
+        for (var other = 0; other < images.Count; other++)
+        {
+            var target = priors[other];
+            var available = other != index && target.Position != null && featureUnits.ContainsKey(images[other].Id);
+            if (!available)
+            {
+                continue;
+            }
+
+            var candidate = SpatialPairRanking.Evaluate(source, target, other, images[other].Id, settings.FrustumPairNeighbours > 0);
+            var usable = candidate.OverlapScore.HasValue || settings.GpsPairNeighbours > 0;
+            hasSpatialEvidence |= usable;
+            // A known disjoint view must not re-enter through GPS or sequence.
+            if (usable && candidate.OverlapScore != 0)
+            {
+                candidates.Add(candidate);
+            }
+        }
+
+        return hasSpatialEvidence;
+    }
+
+    private void SelectSpatial(Settings settings, CapturePrior[] priors, List<CapturePairCandidate> candidates,
+        Action<CapturePairCandidate, string> add)
+    {
+        var views = settings.FrustumPairNeighbours;
+        if (views > 0)
+        {
+            candidates.Sort(SpatialPairRanking.CompareOverlap);
+            var selected = new List<CapturePrior>(views);
+            var chosen = new HashSet<int>();
+            // Protect the strongest overlap first, then reserve up to half the
+            // remaining shortlist for other elevations and camera tilts.
+            void TakeViews(int limit, bool crossPassOnly, bool allowRepeats)
+            {
+                foreach (var candidate in candidates)
+                {
+                    if (selected.Count >= limit || candidate.ViewPriority <= 0)
+                    {
+                        break;
+                    }
+
+                    var skipPass = crossPassOnly && !candidate.DifferentElevationOrTilt;
+                    if (skipPass || chosen.Contains(candidate.ImageIndex))
+                    {
+                        continue;
+                    }
+
+                    var prior = priors[candidate.ImageIndex];
+                    if (!allowRepeats && SpatialPairRanking.RepeatsView(prior, selected))
+                    {
+                        continue;
+                    }
+
+                    selected.Add(prior);
+                    chosen.Add(candidate.ImageIndex);
+                    add(candidate, "frustum");
+                    if (candidate.DifferentElevationOrTilt)
+                    {
+                        add(candidate, "crossPass");
+                    }
+                }
+            }
+
+            TakeViews(1, false, false);
+            TakeViews(1 + views / 2, true, false);
+            TakeViews(views, false, false);
+            TakeViews(views, false, true);
+        }
+
+        if (settings.GpsPairNeighbours > 0)
+        {
+            candidates.Sort(SpatialPairRanking.CompareDistance);
+            var count = Math.Min(settings.GpsPairNeighbours, candidates.Count);
+            for (var index = 0; index < count; index++)
+            {
+                add(candidates[index], "gps");
+            }
+        }
+    }
+}

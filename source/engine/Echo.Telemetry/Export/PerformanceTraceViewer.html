@@ -57,6 +57,11 @@
 <p class="note">Stage allocation, CPU and GC values cover the processor process. Other allocation values cover the calling thread, including children; cross-thread completion has no thread-allocation sample. Allocated bytes are not retained memory. GPU times belong to completed command buffers collected by that call, not necessarily the kernel named on the row.</p></section>
 <section><h2>Workload and scheduling measurements</h2><div class="table-scroll"><table id="measurements"><thead><tr><th>Measurement / stage</th><th>Samples</th><th>Unit</th><th>Total</th><th>Mean</th><th>Minimum</th><th>Maximum</th></tr></thead><tbody></tbody></table></div><p class="note" id="measurement-note">These samples are aggregated without individual timeline records. Time samples can overlap across workers.</p></section>
 </details>
+<section id="linking" hidden><h2>Photo linking</h2><p id="link-summary"></p>
+<label>Find a photo or selection reason<input type="search" id="link-search"></label>
+<label id="spatial-label"><input id="spatial-only" type="checkbox">Spatial pairs outside the sequence window</label>
+<div class="table-scroll"><table id="links"><thead><tr><th>Photo A</th><th>Photo B</th><th>Selected by</th><th>Distance (m)</th><th>Overlap score</th><th>Sequence gap</th><th>Matches</th><th>Geometric inliers</th></tr></thead><tbody></tbody></table></div>
+<p id="link-count"></p><button id="more-links">Show more</button></section>
 <footer>Self-contained export: no network requests or external assets. This is an instrumented elapsed-time trace, not a sampled CPU call-stack profile. Original trace data is embedded in this file.</footer>
 </main>
 <script type="application/json" id="trace-data">__ECHO_TRACE_DATA__</script>
@@ -206,6 +211,30 @@ const byId=new Map(spans.map(span=>[span.id,span]));
 const depthCache=new Map();
 function depth(span){if(depthCache.has(span.id))return depthCache.get(span.id);let parent=byId.get(span.parentId),count=0;const seen=new Set([span.id]);while(parent&&parent.threadId===span.threadId&&!seen.has(parent.id)&&count<32){seen.add(parent.id);count++;parent=byId.get(parent.parentId);}depthCache.set(span.id,count);return count;}
 function matches(row,withKind=true){return (!$('stage').value||row.stage===$('stage').value)&&(!withKind||!$('kind').value||row.kind===$('kind').value)&&row.name.toLowerCase().includes($('search').value.toLowerCase());}
+if(trace.photoLinking){
+ const {mode,photos,pairs,sequenceWindow,gpsNeighbours,overlappingViews}=trace.photoLinking;
+ $('linking').hidden=false;
+ $('spatial-label').hidden=mode!=='smart';
+ $('link-summary').textContent=mode+' · '+pairs.length+' pairs · sequence '+sequenceWindow+' · GPS '+gpsNeighbours+' · overlapping views '+overlappingViews+'. Overlap is a ranking score. A dash means unavailable or unchecked.';
+ let limit=200;
+ function showLinks(){
+  const body=$('links').tBodies[0], query=$('link-search').value.trim().toLowerCase();
+  body.replaceChildren();
+  let count=0;
+  for(const pair of pairs){
+   const inside=pair.sequenceGap==null?pair.reasons.includes('sequence'):pair.sequenceGap<=sequenceWindow;
+   if($('spatial-only').checked && (inside || !pair.reasons.some(r=>r==='gps'||r==='frustum')))continue;
+   const labels=[photos[pair.a]||pair.a,photos[pair.b]||pair.b,pair.reasons.join(', ')];
+   if(query && !labels.join(' ').toLowerCase().includes(query))continue;
+   if(++count<=limit)cells(element('tr',null,body),[...labels,number(pair.distanceMetres),number(pair.overlapScore),number(pair.sequenceGap),pair.matches,pair.inliers??'—']);
+  }
+  $('link-count').textContent=Math.min(limit,count)+' of '+count+' pairs';
+  $('more-links').hidden=count<=limit;
+ }
+ $('spatial-only').onchange=$('link-search').oninput=()=>{limit=200;showLinks();};
+ $('more-links').onclick=()=>{limit+=200;showLinks();};
+ showLinks();
+}
 function cells(row,values){for(const value of values)element('td',value,row);}
 function refresh(){
  updateOverview();

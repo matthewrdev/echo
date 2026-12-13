@@ -4,6 +4,10 @@ namespace Echo.Mobile;
 
 public sealed class MobilePhotoInput
 {
+    public Attitude? Attitude
+    {
+        get; set;
+    }
     public GeoPosition? Gps
     {
         get; set;

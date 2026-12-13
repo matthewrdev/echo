@@ -1,4 +1,5 @@
 using Echo.Infrastructure;
+using Echo.Matching;
 using Echo.Pipeline.Filtering;
 using Echo.Pipeline.Alignment;
 using Echo.Pipeline.Artifacts;

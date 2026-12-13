@@ -49,6 +49,7 @@ public sealed class MatchingStage : IPipelineStage
         var cancellation = context.Cancellation;
         var featureUnits = context.ReadArtifact<Dictionary<string, string>>("features", "units.json");
         var wanted = pairSelector.Select(project, images, featureUnits);
+        var linking = new PhotoLinkingTrace(project.Settings, images, wanted);
         var maskVegetation = project.Settings.ExcludeVegetationFromMatching;
         if (maskVegetation)
         {
@@ -62,10 +63,10 @@ public sealed class MatchingStage : IPipelineStage
             photos.Add(photo.Id, photo);
         }
 
-        context.ReportProgress("matching", $"Selected {wanted.Count:N0} image pairs using viewing overlap, spatial neighbours, capture sequence and hints.");
+        context.ReportProgress("matching", $"Selected {wanted.Count:N0} image pairs using {linking.Mode} linking.");
 
         var pairUnits = new List<string>();
-        var preview = $"runs/{context.Run.Id}/previews/matching";
+        var preview = $"runs/{context.Run.Id}/previews/matching-v4";
         using var journal = context.Headless ? null : indexes.Open(context.Store.PathFor(preview + "/pairs.bin"));
         if (journal?.Count > wanted.Count)
         {
@@ -86,7 +87,8 @@ public sealed class MatchingStage : IPipelineStage
         {
             var pair = wanted[index];
             pairUnits.Add(unit);
-            journal?.Append(indexes.Describe(context.Store.Root, unit, index), publish: context.LivePreviewsEnabled);
+            var entry = indexes.Describe(context.Store.Root, unit, index, pair);
+            journal?.Append(entry, publish: context.LivePreviewsEnabled);
             var publishPreview = journal != null && context.LivePreviewsEnabled;
             if (publishPreview && context.Run.Artifacts.GetValueOrDefault("matchingPreview") != preview)
             {
@@ -103,14 +105,16 @@ public sealed class MatchingStage : IPipelineStage
             });
         }, cancellation);
 
+        context.Trace.PhotoLinking(linking);
+
         object matchingInputs = maskVegetation ? new Dictionary<string, object?>
         {
-            ["selectionVersion"] = 3,
+            ["selectionVersion"] = 4,
             ["pairUnits"] = pairUnits,
             ["featureUnits"] = featureUnits
         } : new Dictionary<string, object?>
         {
-            ["selectionVersion"] = 3,
+            ["selectionVersion"] = 4,
             ["pairUnits"] = pairUnits
         };
         context.Publish("matching", context.Build("matching", matchingInputs, directory =>
@@ -133,12 +137,12 @@ public sealed class MatchingStage : IPipelineStage
 
             fileOperations.AtomicJson(Path.Combine(directory, "selection.json"), new
             {
-                selectionVersion = 3,
+                selectionVersion = 4,
                 project.Settings.FrustumPairNeighbours,
                 project.Settings.PairSearchDistance,
-                pairs = wanted
+                pairs = wanted.Select(pair => new { pair.A, pair.B }).ToArray()
             });
-        }, sources: maskVegetation ? pairUnits.Concat(featureUnits.Values) : pairUnits));
+        }, algorithmVersion: "echo-matching-spatial4", sources: maskVegetation ? pairUnits.Concat(featureUnits.Values) : pairUnits));
     }
 
     private void WriteFinalIndex(string root, string path, IReadOnlyList<string> units)
@@ -180,7 +184,7 @@ public sealed class MatchingStage : IPipelineStage
         return units;
     }
 
-    private string BuildPair(RunContext context, PairIdentity pair, IReadOnlyDictionary<string, Photo> photos, IReadOnlyDictionary<string, string> featureUnits, FeatureSetCache cache,
+    private string BuildPair(RunContext context, PhotoLink pair, IReadOnlyDictionary<string, Photo> photos, IReadOnlyDictionary<string, string> featureUnits, FeatureSetCache cache,
         MatchingDescriptorQueue? descriptors)
     {
         var project = context.Run.Snapshot;
@@ -221,7 +225,7 @@ public sealed class MatchingStage : IPipelineStage
         }, sources: [featureUnits[pair.A], featureUnits[pair.B]]);
     }
 
-    private bool AppliesToPair(Hint hint, PairIdentity pair)
+    private bool AppliesToPair(Hint hint, PhotoLink pair)
     {
         var sameOrder = hint.ImageId == pair.A && hint.OtherImageId == pair.B;
         var reversedOrder = hint.ImageId == pair.B && hint.OtherImageId == pair.A;

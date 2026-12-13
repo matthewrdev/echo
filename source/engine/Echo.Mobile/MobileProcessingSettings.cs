@@ -11,6 +11,7 @@ public sealed class MobileProcessingSettings
     public int ImageDimension { get; set; } = 960;
     public int FeatureLimit { get; set; } = 1000;
     public int PairWindow { get; set; } = 4;
+    public bool SmartLinking { get; set; } = true;
     public bool MatchAllPairs { get; set; } = false;
     public double MatchRatioThreshold { get; set; } = 0.72;
     public double MatchDistanceThreshold { get; set; } = 0.65;

@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Storage.Journals;
@@ -46,6 +47,12 @@ public sealed class PerformanceTraceStore : IPerformanceTraceStore
         lock (gate)
         {
             var path = TracePath(runDirectory, trace.Summary.Id);
+            var linksPath = Path.ChangeExtension(path, ".links.json");
+            if (trace.PhotoLinking != null && !File.Exists(linksPath))
+            {
+                files.AtomicWrite(linksPath, stream => JsonSerializer.Serialize(stream, trace.PhotoLinking, CoreJsonReadContext.Default.PhotoLinkingTrace));
+            }
+
             var committed = File.Exists(path) ? ReadCommittedLength(path) : sizeof(uint);
             var journalPath = Path.ChangeExtension(path, ".spans.bin");
             long length;
@@ -102,6 +109,13 @@ public sealed class PerformanceTraceStore : IPerformanceTraceStore
         };
         if (includeSpans)
         {
+            var linksPath = Path.ChangeExtension(path, ".links.json");
+            if (File.Exists(linksPath))
+            {
+                using var links = File.OpenRead(linksPath);
+                result.PhotoLinking = JsonSerializer.Deserialize(links, CoreJsonReadContext.Default.PhotoLinkingTrace);
+            }
+
             var reader = new BinaryJournalReader<PerformanceSpan>(spans);
             using var stream = reader.OpenRead(Path.ChangeExtension(path, ".spans.bin"))
                 ?? throw new FileNotFoundException("Missing performance trace journal.");

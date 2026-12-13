@@ -7,6 +7,7 @@ namespace Echo.Telemetry;
 
 public sealed class PerformanceTraceSession : IDisposable
 {
+    private PhotoLinkingTrace? photoLinking;
     private readonly object gate = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly Process? process;
@@ -241,6 +242,14 @@ public sealed class PerformanceTraceSession : IDisposable
         }
     }
 
+    public void RecordPhotoLinking(PhotoLinkingTrace linking)
+    {
+        lock (gate)
+        {
+            photoLinking = linking;
+        }
+    }
+
     public PerformanceTraceCheckpoint CaptureCheckpoint()
     {
         lock (gate)
@@ -255,6 +264,7 @@ public sealed class PerformanceTraceSession : IDisposable
                 CompletedCount = pending.Count,
                 Document = new PerformanceTraceDocument
                 {
+                    PhotoLinking = photoLinking,
                     Summary = summary with { },
                     Spans = pending.Select(span => span with { }).Concat(active.Values.Select(scope => scope.Span with
                     {
@@ -286,6 +296,7 @@ public sealed class PerformanceTraceSession : IDisposable
 
             return new PerformanceTraceDocument
             {
+                PhotoLinking = photoLinking,
                 Summary = summary with { },
                 Spans = completed.Select(span => span with { }).Concat(active.Values.Select(scope => scope.Span with
                 {

@@ -322,9 +322,11 @@ public sealed class MobileAlignmentTests
         {
             var request = fixture.Create(directory);
             request.Settings.LocalReconstruction = true;
+            request.Settings.PairWindow = 2;
             foreach (var photo in request.Photos)
             {
                 photo.Gps = new GeoPosition { Latitude = -33, Longitude = 151, Altitude = 80 };
+                photo.Attitude = new Attitude { Pitch = -30 };
             }
             using var job = composition.Create(request);
             job.Start();
@@ -336,6 +338,15 @@ public sealed class MobileAlignmentTests
             Check(result.Cameras.Count >= 3 && result.Points.Count >= 20, "Too few cameras or points in the preview.");
             Check(result.Photos.Count == 5 && result.ModelBytes == 0 && !result.Georeferenced, "Unexpected preview contract.");
             ValidateTrace(request, result);
+            using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "performance-trace.json")));
+            var linking = document.RootElement.GetProperty("photoLinking");
+            var links = linking.GetProperty("pairs").EnumerateArray().ToArray();
+            Check(linking.GetProperty("mode").GetString() == "smart" && links.Length == 10, "Smart linking extends the local sequence.");
+            var reasons = links.Select(pair => pair.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString()).ToArray());
+            Check(reasons.Any(values => values.Contains("gps") && values.Contains("frustum") && !values.Contains("sequence")),
+                "Local mode must still use spatial metadata to find non-sequential pairs.");
+            Check(links.Any(pair => pair.TryGetProperty("inliers", out var count) && count.ValueKind == JsonValueKind.Number && count.GetInt32() > 0),
+                "Matched pairs include geometric evidence.");
             Check(result.Warnings.Any(warning => warning.StartsWith("Local reconstruction:")), "Local scale must be disclosed.");
             Check(request.Photos.All(photo => photo.Gps != null), "Local processing must preserve the source GPS metadata.");
             request.Polygon = new GpsPolygon();

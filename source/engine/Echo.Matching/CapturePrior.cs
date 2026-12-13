@@ -1,7 +1,7 @@
 using Echo.Models;
 using Echo.Geometry;
 
-namespace Echo.Pipeline.Matching;
+namespace Echo.Matching;
 
 public sealed class CapturePrior
 {

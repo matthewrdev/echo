@@ -37,9 +37,15 @@ public sealed class MatchingIndexStore : IMatchingIndexStore
         return result;
     }
 
-    public MatchingIndexEntry Describe(string projectRoot, string artifact, int sequence)
+    public MatchingIndexEntry Describe(string projectRoot, string artifact, int sequence, PhotoLink? link = null)
     {
         var pair = matches.Header(Path.Combine(projectRoot, artifact, "pair.json"));
+        if (link != null)
+        {
+            link.Matches = pair.PointCount;
+            link.Inliers = pair.Verification?.InlierCount;
+        }
+
         return new MatchingIndexEntry(sequence, artifact, pair.A, pair.B, pair.PointCount, pair.LineCount);
     }
 }

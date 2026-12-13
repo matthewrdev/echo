@@ -89,6 +89,8 @@ public sealed class MobileProcessingPolicy
             FeatureWidth = options.ImageDimension,
             FeatureLimit = options.FeatureLimit,
             PairWindow = options.PairWindow,
+            GpsPairNeighbours = options.SmartLinking ? 4 : 0,
+            FrustumPairNeighbours = options.SmartLinking ? 8 : 0,
             MatchAllPairs = options.MatchAllPairs,
             MatchRatioThreshold = options.MatchRatioThreshold,
             MatchDistanceThreshold = options.MatchDistanceThreshold,

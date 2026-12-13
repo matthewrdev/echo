@@ -361,9 +361,11 @@ public sealed class ArtifactStorageService : IArtifactStorageService
             }
         }
 
-        var preview = $"runs/{run.Id}/previews/matching";
-        var matchingJournal = store.PathFor(preview + "/pairs.bin");
-        if (run.Artifacts.GetValueOrDefault("matchingPreview") == preview && File.Exists(matchingJournal))
+        var preview = run.Artifacts.GetValueOrDefault("matchingPreview");
+        var legacy = $"runs/{run.Id}/previews/matching";
+        var knownPreview = preview == legacy || preview == legacy + "-v4";
+        var matchingJournal = knownPreview ? store.PathFor(preview + "/pairs.bin") : null;
+        if (File.Exists(matchingJournal))
         {
             foreach (var entry in matchingIndexes.Read(matchingJournal))
             {
