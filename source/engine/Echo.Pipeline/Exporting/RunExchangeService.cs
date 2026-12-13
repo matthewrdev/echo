@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Echo.DenseCloud;
 using Echo.Export;
 using Echo.Geometry;
@@ -16,6 +17,7 @@ public sealed class RunExchangeService : IRunExchangeService
     private readonly IBulkArtifactStore bulk;
     private readonly ICloudBuilder clouds;
     private readonly IGlbWriter glb;
+    private readonly IGlbMetadataWriter metadataWriter;
     private readonly IGlbCompressor glbCompressor;
     private readonly IMeshExchangeWriter mesh;
     private readonly IFileOperations files;
@@ -27,7 +29,7 @@ public sealed class RunExchangeService : IRunExchangeService
     private readonly ITilePackageWriter tilePackages;
     private readonly IModelLodExporter modelLods;
 
-    public RunExchangeService(IJsonCodec json, IBulkArtifactStore bulk, ICloudBuilder clouds, IGlbWriter glb, IGlbCompressor glbCompressor,
+    public RunExchangeService(IJsonCodec json, IBulkArtifactStore bulk, ICloudBuilder clouds, IGlbWriter glb, IGlbCompressor glbCompressor, IGlbMetadataWriter metadataWriter,
         IMeshExchangeWriter mesh, IFileOperations files, IPointCloudExchangeWriter cloud, ILasWriter las,
         ISurveyCloudWriter survey, IPrintMeshWriter print, ITileExporter tiles, ITilePackageWriter tilePackages, IModelLodExporter modelLods)
     {
@@ -35,6 +37,7 @@ public sealed class RunExchangeService : IRunExchangeService
         this.bulk = bulk;
         this.clouds = clouds;
         this.glb = glb;
+        this.metadataWriter = metadataWriter;
         this.glbCompressor = glbCompressor;
         this.mesh = mesh;
         this.files = files;
@@ -111,7 +114,7 @@ public sealed class RunExchangeService : IRunExchangeService
         }, cancellation);
     }
 
-    public RunExchangeResult ExportMesh(IProjectStore store, string runId, string destination, MeshExportFormat format, double? sizeMillimetres = null)
+    public RunExchangeResult ExportMesh(IProjectStore store, string runId, string destination, MeshExportFormat format, double? sizeMillimetres = null, bool includeMetadata = false)
     {
         if (sizeMillimetres.HasValue != (format == MeshExportFormat.ThreeMf))
         {
@@ -121,10 +124,21 @@ public sealed class RunExchangeService : IRunExchangeService
             throw new EchoException(message, 2);
         }
 
+        if (includeMetadata && format is not (MeshExportFormat.Glb or MeshExportFormat.GlbDraco))
+        {
+            throw new EchoException("--include-metadata is available for GLB and GLB Draco exports.", 2);
+        }
+
         var run = store.GetRun(runId);
         return WritePackage(store, run, destination, directory =>
         {
             WriteMesh(store, run, directory, format, sizeMillimetres);
+            if (format is MeshExportFormat.Glb or MeshExportFormat.GlbDraco)
+            {
+                var model = Path.Combine(directory, "cliff.glb");
+                metadataWriter.Write(model, model, includeMetadata ? CreateMetadata(store, run) : null);
+            }
+
             if (format != MeshExportFormat.ThreeMf)
             {
                 WriteGeoreference(store, run, directory);
@@ -294,6 +308,51 @@ public sealed class RunExchangeService : IRunExchangeService
         {
             File.Delete(source);
         }
+    }
+
+    private EchoGlbMetadata CreateMetadata(IProjectStore store, RunData run)
+    {
+        ReconstructionOverview? scene = null;
+        if (run.Artifacts.TryGetValue("alignment", out var alignment)
+            && File.Exists(store.PathFor(alignment + "/scene.json")))
+        {
+            scene = json.Read<ReconstructionOverview>(store.PathFor(alignment + "/scene.json"));
+        }
+        else if (run.Artifacts.TryGetValue("export", out var export)
+            && File.Exists(store.PathFor(export + "/cliff.geo.json")))
+        {
+            using var sidecar = File.OpenRead(store.PathFor(export + "/cliff.geo.json"));
+            // Export sidecars are plain JSON, unlike the internal bulk alignment artifact.
+            scene = JsonSerializer.Deserialize<ReconstructionOverview>(sidecar, json.Options);
+        }
+
+        var referenced = scene?.Origin != null && !scene.Frame.Contains("arbitrary", StringComparison.OrdinalIgnoreCase);
+        var origin = referenced ? scene!.Origin : null;
+        var heightKnown = origin != null && GeographicCoordinates.HasEllipsoidalHeight(origin);
+        return new EchoGlbMetadata
+        {
+            Frame = scene?.Frame ?? "local",
+            AxisConvention = referenced ? "X east, Y up, Z south; right-handed" : "Y up; right-handed",
+            Units = referenced ? "metres" : "unknown",
+            ScaleKnown = referenced,
+            Georeferenced = referenced,
+            Origin = origin,
+            LocalToEcefRowMajor = heightKnown ? CameraGeometry.LocalToEcefMatrix(origin!) : null,
+            VerticalDatum = origin?.AltitudeDatum ?? "unreferenced",
+            AbsoluteElevationKnown = heightKnown,
+            Provenance = new EchoGlbProvenance { ProjectId = run.Snapshot.Id, RunId = run.Id, CreatedUtc = run.Created },
+            Quality = new EchoGlbQuality
+            {
+                SelectedPhotographs = run.Snapshot.Images.Count(photo => photo.Enabled),
+                RegisteredPhotographs = scene?.Cameras.Count ?? 0,
+                MedianResidual = scene?.Bundle?.FinalMedianError,
+                ResidualUnit = scene?.Bundle?.ErrorUnit
+            },
+            Warnings = [referenced
+                ? "Placement inherits input accuracy; residuals do not establish survey accuracy."
+                : "Local coordinates have no verified geographic placement or physical scale.",
+                "Absolute elevation is valid only when absoluteElevationKnown is true."]
+        };
     }
 
     private void WriteGeoreference(IProjectStore store, RunData run, string directory)

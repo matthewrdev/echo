@@ -407,6 +407,88 @@ public sealed class RunExchangeTests
         });
     }
 
+    internal void RunMetadataTests(TestSuite tests)
+    {
+        tests.Run("Optional GLB metadata preserves payload and geographic placement through Draco", () => WithRun((store, run) =>
+        {
+            var plain = Export(store, run, "mesh", "glb");
+            var source = Path.Combine(plain, "cliff.glb");
+            var original = File.ReadAllBytes(source);
+            using (var document = OpenGlbJson(source))
+            {
+                Check(!document.RootElement.TryGetProperty("extras", out _), "Default GLB has no Echo metadata");
+            }
+
+            foreach (var format in new[] { "glb", "glb-draco" })
+            {
+                var destination = Path.Combine(store.Root, "metadata-" + format);
+                var result = cli.Run(["project", store.Root, "export", "mesh", "--format", format,
+                    "--run", run.Id, "--output", destination, "--include-metadata"]);
+                Check(result == 0, "Metadata export succeeds");
+                var path = Path.Combine(destination, "cliff.glb");
+                using var document = OpenGlbJson(path);
+                var metadata = document.RootElement.GetProperty("extras").GetProperty("echo");
+                Check(metadata.GetProperty("format").GetString() == "echo-model-metadata"
+                    && metadata.GetProperty("schemaVersion").GetInt32() == 1, "Versioned public metadata contract");
+                Check(metadata.GetProperty("georeferenced").GetBoolean() && metadata.GetProperty("scaleKnown").GetBoolean(),
+                    "Geographic model retains known metre scale");
+                Check(metadata.GetProperty("localToEcefRowMajor").GetArrayLength() == 16
+                    && metadata.GetProperty("absoluteElevationKnown").GetBoolean(), "Verified ECEF transform is included");
+                Check(metadata.GetProperty("provenance").GetProperty("runId").GetString() == run.Id
+                    && metadata.GetProperty("quality").GetProperty("triangleCount").GetInt32() == 1, "Run and actual mesh counts retained");
+                if (format == "glb")
+                {
+                    var enriched = File.ReadAllBytes(path);
+                    var oldOffset = 20 + BitConverter.ToInt32(original, 12);
+                    var newOffset = 20 + BitConverter.ToInt32(enriched, 12);
+                    Check(original.AsSpan(oldOffset).SequenceEqual(enriched.AsSpan(newOffset)), "Binary chunks remain byte-identical");
+                    run.Artifacts["export"] = Path.GetRelativePath(store.Root, destination);
+                    run.Artifacts.Remove("alignment");
+                    store.SaveRun(run);
+                }
+                else
+                {
+                    Check(document.RootElement.GetProperty("extensionsRequired")[0].GetString() == "KHR_draco_mesh_compression",
+                        "Metadata coexists with Draco compression");
+                }
+            }
+
+            var stripped = Path.Combine(store.Root, "without-metadata");
+            Check(cli.Run(["project", store.Root, "export", "mesh", "--format", "glb", "--run", run.Id,
+                "--output", stripped]) == 0, "Re-export without metadata succeeds");
+            using var clean = OpenGlbJson(Path.Combine(stripped, "cliff.glb"));
+            Check(!clean.RootElement.TryGetProperty("extras", out _), "Opt-out removes previously embedded Echo metadata");
+            Check(File.ReadAllBytes(source).SequenceEqual(original), "Saved source is unchanged");
+        }));
+        tests.Run("GLB metadata does not invent scale or absolute elevation", () => WithRun((store, run) =>
+        {
+            foreach (var local in new[] { false, true })
+            {
+                run.Artifacts["alignment"] = "artifacts/alignment/" + (local ? "local" : "unknown-height");
+                store.SaveRun(run);
+                var scenePath = store.PathFor(run.Artifacts["alignment"] + "/scene.json");
+                files.AtomicData(scenePath, new ReconstructionScene
+                {
+                    Frame = local ? "local-arbitrary" : "geographic",
+                    Origin = local ? null : new GeoPosition { Latitude = -33, Longitude = 151, Altitude = 50, AltitudeDatum = "unknown" }
+                });
+                var destination = Path.Combine(store.Root, local ? "local" : "unknown-height");
+                Check(cli.Run(["project", store.Root, "export", "mesh", "--format", "glb", "--run", run.Id,
+                    "--output", destination, "--include-metadata"]) == 0, "Uncertain model can be exported");
+                using var document = OpenGlbJson(Path.Combine(destination, "cliff.glb"));
+                var metadata = document.RootElement.GetProperty("extras").GetProperty("echo");
+                Check(!metadata.GetProperty("absoluteElevationKnown").GetBoolean()
+                    && !metadata.TryGetProperty("localToEcefRowMajor", out _), "No verified ECEF claim with unknown height");
+                Check(metadata.GetProperty("scaleKnown").GetBoolean() == !local, "Arbitrary scale remains unknown");
+                Check(metadata.GetProperty("georeferenced").GetBoolean() == !local, "Local model has no geographic placement");
+            }
+
+            var invalid = Path.Combine(store.Root, "invalid");
+            Check(cli.Run(["project", store.Root, "export", "mesh", "--format", "obj", "--output", invalid,
+                "--include-metadata"]) == 2 && !Directory.Exists(invalid), "Unsupported formats reject the option before publication");
+        }));
+    }
+
     private void WithRun(Action<IProjectStore, RunData> check)
     {
         var root = Path.Combine(Path.GetTempPath(), "echo-handoff-" + Guid.NewGuid().ToString("N"));

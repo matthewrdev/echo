@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ArtifactExportMenu: View {
     @ObservedObject var workspace: WorkspaceViewModel
+    @State private var includeMetadata = false
 
     var body: some View {
         Menu {
@@ -12,7 +13,24 @@ struct ArtifactExportMenu: View {
                 let hasCloud = run.artifacts["cloud"] != nil
                 let glbSource: PipelineStage = hasGLB ? .export : .texture
 
+                Menu("By intended use") {
+                    option(
+                        "Web / interactive viewing · compressed GLB", group: "mesh", format: "glb-draco",
+                        stage: glbSource, available: hasGLB || hasTexture)
+                    option(
+                        "3D editing · OBJ and textures", group: "mesh", format: "obj", stage: .texture,
+                        available: hasTexture)
+                    option("Apple AR · USDZ", group: "mesh", format: "usdz", stage: .texture, available: hasTexture)
+                    Button("Printing · sized 3MF…") { workspace.sheet = .printExport }.disabled(!hasMesh)
+                    Button("Survey / GIS · coordinates and point cloud…") { workspace.sheet = .surveyExport }.disabled(
+                        !hasCloud)
+                    Button("Custom size / detail budgets…") { workspace.sheet = .modelLodExport }
+                        .disabled(!hasTexture || run.snapshot.settings.processingKind == .lod)
+                }
+                Divider()
                 Menu("Mesh") {
+                    Toggle("Include Echo metadata in GLB", isOn: $includeMetadata)
+                    Divider()
                     option("GLB", group: "mesh", format: "glb", stage: glbSource, available: hasGLB || hasTexture)
                     option(
                         "GLB (Draco)", group: "mesh", format: "glb-draco", stage: glbSource,
@@ -77,7 +95,10 @@ struct ArtifactExportMenu: View {
     private func option(_ title: String, group: String, format: String, stage: PipelineStage, available: Bool = true)
         -> some View
     {
-        Button(title) { workspace.exportArtifact(group: group, format: format, stage: stage) }
-            .disabled(!available)
+        Button(title) {
+            let options = includeMetadata && ["glb", "glb-draco"].contains(format) ? ["--include-metadata"] : []
+            workspace.exportArtifact(group: group, format: format, stage: stage, options: options)
+        }
+        .disabled(!available)
     }
 }

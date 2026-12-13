@@ -23,8 +23,8 @@ public sealed class ExchangeCommand : ICliCommand
     public IReadOnlyList<CommandUsage> Usage =>
     [
         new("export mesh",
-            "--project PATH export mesh --format glb|glb-draco|gltf|obj|stl|dae|fbx|usdz|ply|3mf --output NEW_DIRECTORY [--run RUN_ID] [--size-mm MILLIMETRES]",
-            "Export a saved mesh. GLB Draco verifies decoded UV triangle counts. 3MF uses a closed hull scaled to --size-mm along its longest axis. Other mesh exports include available georeference metadata."),
+            "--project PATH export mesh --format glb|glb-draco|gltf|obj|stl|dae|fbx|usdz|ply|3mf --output NEW_DIRECTORY [--run RUN_ID] [--size-mm MILLIMETRES] [--include-metadata]",
+            "Export a saved mesh. GLB Draco verifies decoded UV triangle counts. 3MF uses a closed hull scaled to --size-mm along its longest axis. Other mesh exports include available georeference sidecars. --include-metadata embeds optional Echo location, provenance and quality in GLB/GLB Draco."),
         new("export cloud",
             "--project PATH export cloud --format ply|pts|xyz|dxf|las|geo-las|laz|copc|e57 --output NEW_DIRECTORY [--run RUN_ID] [--crs EPSG:CODE]",
             "Export the saved dense cloud. LAZ, COPC, E57 and projected CRS exports use PDAL. LAS/LAZ/COPC support --crs EPSG:4978 or a projected EPSG code when the run has WGS84 ellipsoidal height."),
@@ -46,8 +46,10 @@ public sealed class ExchangeCommand : ICliCommand
     {
         var group = arguments.Word(1, "");
         var invalidArguments = arguments.Words.Count != 2
-            || arguments.Options.Keys.Any(key => key is not ("project" or "output" or "format" or "run" or "json" or "crs" or "size-mm" or "tile-depth" or "detail-tile" or "leaf-texture-size" or "triangle-budgets"));
-        var mismatchedOptions = group == "mesh" && arguments.Options.ContainsKey("crs")
+            || arguments.Options.Keys.Any(key => key is not ("project" or "output" or "format" or "run" or "json" or "crs" or "size-mm" or "tile-depth" or "detail-tile" or "leaf-texture-size" or "triangle-budgets" or "include-metadata"));
+        var mismatchedOptions = group != "mesh" && arguments.Options.ContainsKey("include-metadata")
+            || arguments.Options.GetValueOrDefault("include-metadata") is not (null or "true")
+            || group == "mesh" && arguments.Options.ContainsKey("crs")
             || group == "cloud" && arguments.Options.ContainsKey("size-mm")
             || group == "images" && new[] { "format", "crs", "size-mm" }.Any(arguments.Options.ContainsKey)
             || group == "guide-tiles" && new[] { "format", "crs", "size-mm" }.Any(arguments.Options.ContainsKey)
@@ -69,7 +71,7 @@ public sealed class ExchangeCommand : ICliCommand
         var result = group switch
         {
             "mesh" => exporter.ExportMesh(store, run, destination, MeshFormat(format ?? throw new EchoException("--format is required.", 2)),
-                arguments.Options.ContainsKey("size-mm") ? arguments.Number("size-mm") : null),
+                arguments.Options.ContainsKey("size-mm") ? arguments.Number("size-mm") : null, arguments.Options.ContainsKey("include-metadata")),
             "cloud" => exporter.ExportPointCloud(store, run, destination, CloudFormat(format ?? throw new EchoException("--format is required.", 2)), arguments.Get("crs", null)),
             "images" => exporter.ExportImages(store, run, destination),
             "guide-tiles" => WithCancellation(token => ExportTiles(store, run, destination, arguments, token)),

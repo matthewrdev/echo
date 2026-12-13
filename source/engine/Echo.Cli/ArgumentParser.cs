@@ -20,6 +20,7 @@ public sealed class ArgumentParser : IArgumentParser
             "outputs",
             "trace",
             "alpha-scene-graph",
+            "include-metadata",
             "stdio",
             "known-project",
             "known-snapshot",
@@ -123,7 +124,7 @@ public sealed class ArgumentParser : IArgumentParser
                 throw new EchoException("Unknown option: " + arg, 2);
             }
 
-            var flag = key is "alpha-scene-graph" or "help" or "json" or "copy" or "summary" or "headless" or "apply" or "all" or "unused" or "relative-heights" or "stdio" or "rename-folder";
+            var flag = key is "include-metadata" or "alpha-scene-graph" or "help" or "json" or "copy" or "summary" or "headless" or "apply" or "all" or "unused" or "relative-heights" or "stdio" or "rename-folder";
             var value = flag ? "true" : ++i < args.Length ? args[i] : throw new EchoException("Missing value for " + arg, 2);
             if (key == "events" && value is not ("human" or "ndjson" or "none"))
             {

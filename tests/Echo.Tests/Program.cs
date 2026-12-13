@@ -124,6 +124,7 @@ string[] groupOptions =
     "--depth",
     "--disk-io",
     "--exchange",
+    "--glb-metadata",
     "--exclusions",
     "--fusion",
     "--gis",
@@ -203,6 +204,7 @@ Run(provider.GetRequiredService<MeshCollisionTests>().Run, "--mesh", "--mesh-col
 Run(provider.GetRequiredService<RunExchangeTests>().Run, "--exchange", "--gis");
 Run(provider.GetRequiredService<RunExchangeTests>().RunHandoffTests, "--gis");
 Run(provider.GetRequiredService<GisCommandTests>().Run, "--gis");
+Run(provider.GetRequiredService<RunExchangeTests>().RunMetadataTests, "--glb-metadata", "--exchange");
 Run(provider.GetRequiredService<RenderCommandTests>().Run);
 Run(provider.GetRequiredService<StagePreviewTests>().Run);
 Run(provider.GetRequiredService<PagingTests>().Run, "--mesh", "--paging");

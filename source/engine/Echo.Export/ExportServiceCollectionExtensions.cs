@@ -11,6 +11,7 @@ public static class ExportServiceCollectionExtensions
         services.AddSingleton<IGisWriter, GisWriter>();
         services.AddSingleton<IGlbCompressor, GlbCompressor>();
         services.AddSingleton<IGlbWriter, GlbWriter>();
+        services.AddSingleton<IGlbMetadataWriter, GlbMetadataWriter>();
         services.AddSingleton<ILasWriter, LasWriter>();
         services.AddSingleton<IMappingTools, MappingTools>();
         services.AddSingleton<IMappingMosaicWriter, MappingMosaicWriter>();
