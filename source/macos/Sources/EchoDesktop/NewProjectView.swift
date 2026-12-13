@@ -76,11 +76,26 @@ struct NewProjectView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(isOn: $request.importFromPhone) {
+                    Label("Import from iPhone", systemImage: "qrcode.viewfinder")
+                }
+                .toggleStyle(.checkbox)
+                .accessibilityIdentifier("newProject.importFromPhone")
+                if request.importFromPhone {
+                    Text(
+                        "After creation, scan the QR code in Echo on your iPhone to add the capture’s original photos as a new image set."
+                    )
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             if let error { Text(error).font(.callout).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Create Project") { create() }.keyboardShortcut(.defaultAction)
+                Button(request.importFromPhone ? "Create & Show QR Code" : "Create Project") { create() }
+                    .keyboardShortcut(.defaultAction)
                     .disabled(directory == nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }.padding(24).frame(width: 500)

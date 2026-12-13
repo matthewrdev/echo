@@ -22,7 +22,6 @@ struct EchoApplication: App {
     @State private var showsWirelessDroneImport = false
     @StateObject private var droneImport: DroneImportViewModel
     @StateObject private var mobileReceiver: MobileReceiverModel
-    @State private var showsMobileReceiver = false
     @StateObject private var terrainSources: TerrainSourceLibrary
     @State private var showsRuntimeInfo = false
     @State private var showsAttribution = false
@@ -110,7 +109,7 @@ struct EchoApplication: App {
                 showWirelessDroneImport: { showsWirelessDroneImport = true },
                 showRuntimeInfo: { showsRuntimeInfo = true },
                 canReceiveFromPhone: canReceiveFromPhone,
-                showMobileReceiver: { showsMobileReceiver = true }
+                showMobileReceiver: { workspace.showsMobileReceiver = true }
             )
             .disclosureGroupStyle(ClickableDisclosureStyle())
             .environmentObject(maps).environmentObject(mapImages)
@@ -119,7 +118,12 @@ struct EchoApplication: App {
             .sheet(isPresented: $showsWirelessDroneImport, onDismiss: wirelessDroneImport.reset) {
                 WirelessDroneImportView(model: wirelessDroneImport, imports: droneImport, workspace: workspace)
             }
-            .sheet(isPresented: $showsMobileReceiver) {
+            .sheet(
+                isPresented: $workspace.showsMobileReceiver,
+                onDismiss: {
+                    Task { await workspace.reload() }
+                }
+            ) {
                 MobileReceiverView(model: mobileReceiver, project: workspace.root)
             }
             .sheet(isPresented: $showsAttribution) { AttributionView() }

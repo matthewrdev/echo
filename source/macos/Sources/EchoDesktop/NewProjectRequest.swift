@@ -2,6 +2,7 @@ import Foundation
 
 struct NewProjectRequest: Identifiable {
     let id = UUID()
+    var importFromPhone = false
     var imageSets: [PhotoFolderImportEntry]
 
     var photoFolders: [URL] { imageSets.map(\.directory) }

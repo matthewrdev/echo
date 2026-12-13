@@ -56,6 +56,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     let performance: PerformanceTraceViewModel
 
     @Published var newProjectRequest: NewProjectRequest?
+    @Published var showsMobileReceiver = false
     @Published private(set) var quickStartDirectory: URL?
     @Published var recentProjects: [RecentProject]
     @Published var openingProject = false
@@ -937,6 +938,9 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                 self.status = "Importing image set \(setName)…"
                 self.photoImportProgress = nil
                 try await self.executeCommand(["images", "import", entry.directory.path, "--set", setName])
+            }
+            if request.importFromPhone {
+                self.showsMobileReceiver = true
             }
         }
     }

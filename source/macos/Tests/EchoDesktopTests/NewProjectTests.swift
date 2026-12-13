@@ -123,6 +123,7 @@ final class NewProjectTests: XCTestCase {
         await waitForCreation(workspace)
         XCTAssertNil(workspace.errorMessage)
         XCTAssertNil(workspace.newProjectRequest)
+        XCTAssertFalse(workspace.showsMobileReceiver)
         XCTAssertNotNil(workspace.inspection)
         XCTAssertEqual(workspace.root, destination.appendingPathComponent("New cliff").path)
         let commands = await cli.requests
@@ -137,13 +138,33 @@ final class NewProjectTests: XCTestCase {
     }
 
     @MainActor
+    func testPhoneImportPresentsReceiverForNewProjectWithoutLocalFolders() async throws {
+        let destination = try temporaryFolder()
+        let workspace = workspace(cli: TestNewProjectCLIClient(), defaults: try isolatedDefaults())
+        workspace.createProject()
+        var request = try XCTUnwrap(workspace.newProjectRequest)
+        request.importFromPhone = true
+        XCTAssertFalse(workspace.showsMobileReceiver)
+
+        try workspace.createProject(request, name: "North", at: destination)
+        await waitForCreation(workspace)
+
+        XCTAssertNil(workspace.errorMessage)
+        XCTAssertNil(workspace.newProjectRequest)
+        XCTAssertEqual(workspace.root, destination.appendingPathComponent("North").path)
+        XCTAssertTrue(workspace.showsMobileReceiver)
+    }
+
+    @MainActor
     func testFailedInitializationDoesNotImportOrSwitchProject() async throws {
         let cli = TestNewProjectCLIClient(failingCommand: "init")
         let workspace = workspace(cli: cli, defaults: try isolatedDefaults())
-        let request = try NewProjectRequest(directories: [temporaryFolder()])
+        var request = try NewProjectRequest(directories: [temporaryFolder()])
+        request.importFromPhone = true
         try workspace.createProject(request, name: "Failed", at: temporaryFolder())
         await waitForCreation(workspace)
         XCTAssertTrue(workspace.root.isEmpty)
+        XCTAssertFalse(workspace.showsMobileReceiver)
         XCTAssertNotNil(workspace.errorMessage)
         let commands = await cli.requests
         XCTAssertEqual(commands.count, 1)
@@ -153,9 +174,11 @@ final class NewProjectTests: XCTestCase {
     func testImportFailureKeepsCreatedProjectAvailable() async throws {
         let cli = TestNewProjectCLIClient(failingCommand: "import")
         let workspace = workspace(cli: cli, defaults: try isolatedDefaults())
-        let request = try NewProjectRequest(directories: [temporaryFolder()])
+        var request = try NewProjectRequest(directories: [temporaryFolder()])
+        request.importFromPhone = true
         try workspace.createProject(request, name: "Retained", at: temporaryFolder())
         await waitForCreation(workspace)
+        XCTAssertFalse(workspace.showsMobileReceiver)
         XCTAssertNotNil(workspace.errorMessage)
         XCTAssertNotNil(workspace.inspection)
         XCTAssertFalse(workspace.root.isEmpty)
