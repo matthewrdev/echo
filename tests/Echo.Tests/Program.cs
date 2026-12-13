@@ -134,10 +134,9 @@ string[] groupOptions =
     "--lod",
     "--matching-storage",
     "--mesh",
-    "--mobile",
+    "--mesh-collisions",
     "--mobile",
     "--coverage",
-    "--mesh-collisions",
     "--model-cache",
     "--paging",
     "--photo-restoration",
@@ -173,8 +172,8 @@ Run(provider.GetRequiredService<CloudOverlapTests>().Run, "--cloud-overlap");
 Run(provider.GetRequiredService<EpipolarReductionTests>().Run, "--alignment-performance");
 Run(provider.GetRequiredService<BundleLinearSolverTests>().Run, "--alignment-performance", "--bundle-solver");
 Run(provider.GetRequiredService<MobilePagingTests>().Run, "--mobile");
-Run(provider.GetRequiredService<MobileCoverageTests>().Run, "--coverage", "--mobile");
 Run(provider.GetRequiredService<MobileAlignmentTests>().Run, "--mobile");
+Run(provider.GetRequiredService<MobileCoverageTests>().Run, "--coverage", "--mobile");
 Run(provider.GetRequiredService<HandoffTests>().Run, "--handoff");
 Run(provider.GetRequiredService<CommandHelpTests>().Run);
 Run(provider.GetRequiredService<HumanOutputTests>().Run);
@@ -200,14 +199,14 @@ Run(provider.GetRequiredService<PerformanceTraceExportTests>().Run, "--telemetry
 Run(provider.GetRequiredService<ProgressivePreviewTests>().Run, "--alignment-performance", "--telemetry");
 Run(provider.GetRequiredService<SceneStorageTests>().Run, "--scene-storage");
 Run(provider.GetRequiredService<MeshingOptimizationTests>().Run, "--mesh");
+Run(provider.GetRequiredService<MeshCollisionTests>().Run, "--mesh", "--mesh-collisions");
 Run(provider.GetRequiredService<DiskIoTests>().Run, "--disk-io");
 Run(provider.GetRequiredService<GisExportTests>().Run, "--gis");
 Run(provider.GetRequiredService<GeographicFormatTests>().Run, "--gis");
-Run(provider.GetRequiredService<MeshCollisionTests>().Run, "--mesh", "--mesh-collisions");
 Run(provider.GetRequiredService<RunExchangeTests>().Run, "--exchange", "--gis");
+Run(provider.GetRequiredService<RunExchangeTests>().RunMetadataTests, "--glb-metadata", "--exchange");
 Run(provider.GetRequiredService<RunExchangeTests>().RunHandoffTests, "--gis");
 Run(provider.GetRequiredService<GisCommandTests>().Run, "--gis");
-Run(provider.GetRequiredService<RunExchangeTests>().RunMetadataTests, "--glb-metadata", "--exchange");
 Run(provider.GetRequiredService<RenderCommandTests>().Run);
 Run(provider.GetRequiredService<StagePreviewTests>().Run);
 Run(provider.GetRequiredService<PagingTests>().Run, "--mesh", "--paging");

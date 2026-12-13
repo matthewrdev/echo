@@ -74,8 +74,8 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<BundleLinearSolverTests>();
         services.AddSingleton<MeshQualityTests>();
         services.AddSingleton<MeshingOptimizationTests>();
-        services.AddSingleton<MetadataTests>();
         services.AddSingleton<MeshCollisionTests>();
+        services.AddSingleton<MetadataTests>();
         services.AddSingleton<ModelAssetCacheTests>();
         services.AddSingleton<OrderedWorkTests>();
         services.AddSingleton<PagingSerializationTests>();
