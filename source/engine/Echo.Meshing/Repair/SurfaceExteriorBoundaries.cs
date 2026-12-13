@@ -12,8 +12,9 @@ internal static class SurfaceExteriorBoundaries
         CancellationToken cancellation, WorkBuffers? work)
     {
         using var scratch = work?.CreateScope(preferResident: true);
+        using var parentsBuffer = scratch == null ? new PooledBuffer<int>(mesh.Vertices.Count, -1) : null;
         IList<int> parents = scratch?.Filled(mesh.Vertices.Count, -1, new IntRecordCodec())
-            ?? Enumerable.Repeat(-1, mesh.Vertices.Count).ToArray();
+            ?? parentsBuffer!;
         var reader = new SurfaceGeometryReader(mesh);
         for (var index = 0; index < mesh.Faces.Count; index++)
         {

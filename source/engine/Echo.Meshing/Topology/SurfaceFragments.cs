@@ -63,7 +63,8 @@ internal static class SurfaceFragments
         var result = work?.Surface() ?? new Surface();
         var writer = new BufferedSurfaceGeometryWriter(result);
         Span<int> output = stackalloc int[3];
-        IList<int> remap = scratch?.Filled(source.Vertices.Count, -1, new IntRecordCodec()) ?? Enumerable.Repeat(-1, source.Vertices.Count).ToArray();
+        using var remapBuffer = scratch == null ? new PooledBuffer<int>(source.Vertices.Count, -1) : null;
+        IList<int> remap = scratch?.Filled(source.Vertices.Count, -1, new IntRecordCodec()) ?? remapBuffer!;
         foreach (var face in ReadFaces(reader, source.Faces.Count, cancellation))
         {
             cancellation.ThrowIfCancellationRequested();

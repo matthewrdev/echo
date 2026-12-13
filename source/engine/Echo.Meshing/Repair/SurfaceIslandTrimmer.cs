@@ -140,7 +140,8 @@ public static class SurfaceIslandTrimmer
             parents.Add(index);
         }
 
-        IList<int> sizes = scratch?.Filled(parents.Count, 1, new IntRecordCodec()) ?? Enumerable.Repeat(1, parents.Count).ToArray();
+        using var sizesBuffer = scratch == null ? new PooledBuffer<int>(parents.Count, 1) : null;
+        IList<int> sizes = scratch?.Filled(parents.Count, 1, new IntRecordCodec()) ?? sizesBuffer!;
         var edges = new BinaryHashIndex<SurfaceEdge, int>(source.Faces.Count, new SurfaceEdgeRecordCodec(), new IntRecordCodec(), scratch, cancellation);
         var faceIndex = 0;
         foreach (var face in reader.EnumerateFaces(cancellation))
@@ -199,7 +200,8 @@ public static class SurfaceIslandTrimmer
         var result = work?.Surface() ?? new Surface();
         var writer = new BufferedSurfaceGeometryWriter(result);
         Span<int> output = stackalloc int[3];
-        IList<int> remap = scratch?.Filled(source.Vertices.Count, -1, new IntRecordCodec()) ?? Enumerable.Repeat(-1, source.Vertices.Count).ToArray();
+        using var remapBuffer = scratch == null ? new PooledBuffer<int>(source.Vertices.Count, -1) : null;
+        IList<int> remap = scratch?.Filled(source.Vertices.Count, -1, new IntRecordCodec()) ?? remapBuffer!;
         var faceIndex = 0;
         foreach (var face in reader.EnumerateFaces(cancellation))
         {

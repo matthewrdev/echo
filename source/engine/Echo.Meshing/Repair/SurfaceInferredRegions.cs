@@ -71,7 +71,11 @@ public static class SurfaceInferredRegions
     public static IReadOnlyList<bool> PreserveGeometry(Surface surface, IReadOnlyList<bool> vegetation, Surface inferred,
         double tolerance, CancellationToken cancellation, WorkBuffers? work = null)
     {
-        var result = vegetation.ToArray();
+        var result = new bool[vegetation.Count];
+        for (var vertex = 0; vertex < vegetation.Count; vertex++)
+        {
+            result[vertex] = vegetation[vertex];
+        }
         var faces = ClassifyFaces(surface, inferred, tolerance, cancellation, work);
         var reader = new SurfaceGeometryReader(surface);
         for (var index = 0; index < faces.Length; index++)

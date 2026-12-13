@@ -112,10 +112,11 @@ public sealed class MeshBuilder : IMeshBuilder
         var originalFaces = geometry.Faces.Count;
         var closeInteriorHoles = project.Settings.MeshCompleteSurface && project.Settings.MeshCloseInteriorHoles;
         // Completion must also repair enclosed gaps beyond the local support
-        // distance. Explicit closure overrides depth rejection, while retaining
-        // the perimeter and intersection checks. Voxel size is not a hole limit.
+        // distance. Missing depth permits inference, but coherent empty-space
+        // evidence must still reject a patch. Otherwise closure recreates the
+        // surfaces removed by visibility cleanup. Voxel size is not a hole limit.
         var repaired = SurfaceHoleRepair.Fill(geometry, voxelSize, cancellation,
-            acceptsTriangle: triangle => closeInteriorHoles || !SurfaceVisibilityEvidence.Contradicts(triangle, views, project.Settings.CloudDepthTolerance), work: work, progress: operationProgress,
+            acceptsTriangle: triangle => !SurfaceVisibilityEvidence.Contradicts(triangle, views, project.Settings.CloudDepthTolerance), work: work, progress: operationProgress,
             allowCurvedInference: project.Settings.MeshCompleteSurface,
             allowLargeInference: closeInteriorHoles, maximumRadius: project.Settings.MeshMaximumHoleRadius);
         return new SurfaceHoleRepairResult(repaired, geometry.Faces.Count - originalFaces)

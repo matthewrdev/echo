@@ -8,29 +8,21 @@ namespace Echo.Meshing.Repair;
 internal static class CanopyMeshValidation
 {
     public static HashSet<int> FindUnsafeVertices(Surface source, CanopyVertexClusters clusters,
-        IReadOnlyList<int> kept, CancellationToken cancellation, WorkBuffers? work)
+        List<int> kept, SurfaceTriangleIndex fixedGeometry, ReadOnlySpan<bool> moving,
+        CancellationToken cancellation, WorkBuffers? work)
     {
         var reader = new SurfaceGeometryReader(source);
         var rejected = new HashSet<int>();
         var firstEdges = new Dictionary<SurfaceEdge, int>();
         var secondEdges = new Dictionary<SurfaceEdge, int>();
         var links = new Dictionary<int, List<SurfaceEdge>>();
-        var unchanged = work?.Surface() ?? new Surface();
-        unchanged.Vertices = source.Vertices;
-        var unchangedWriter = new SurfaceGeometryWriter(unchanged);
-        var used = new HashSet<int>();
+        using var usedBuffer = new PooledBuffer<bool>(source.Vertices.Count);
+        var used = usedBuffer.Span;
         foreach (var index in kept)
         {
             cancellation.ThrowIfCancellationRequested();
             var face = reader.Face(index);
             var mapped = clusters.Map(face);
-            var changed = clusters.Changed(face);
-            if (!changed)
-            {
-                unchangedWriter.AddFace(mapped);
-                continue;
-            }
-
             var old = reader.Triangle(face);
             var triangle = clusters.Triangle(face);
             var normal = (triangle.B - triangle.A).Cross(triangle.C - triangle.A);
@@ -42,7 +34,7 @@ internal static class CanopyMeshValidation
 
             for (var corner = 0; corner < 3; corner++)
             {
-                used.Add(mapped[corner]);
+                used[mapped[corner]] = true;
                 if (clusters.Changed(face[corner]))
                 {
                     if (!links.TryGetValue(mapped[corner], out var fan))
@@ -74,29 +66,42 @@ internal static class CanopyMeshValidation
         // Only changed edges need connectivity checks. Keeping every rock
         // edge in resident dictionaries would scale scratch memory with the
         // entire scan rather than the canopy under consideration.
-        foreach (var index in kept)
+        using var batch = new PooledBuffer<SurfaceTriangleVertices>(4096);
+        for (var start = 0; start < moving.Length;)
         {
             cancellation.ThrowIfCancellationRequested();
-            var face = reader.Face(index);
-            if (clusters.Changed(face))
+            var faces = batch.Span[..Math.Min(batch.Count, moving.Length - start)];
+            reader.ReadFaces(start, faces);
+            foreach (var original in faces)
             {
-                continue;
-            }
-
-            face = clusters.Map(face);
-            for (var corner = 0; corner < 3; corner++)
-            {
-                var a = face[corner];
-                var b = face[(corner + 1) % 3];
-                var edge = new SurfaceEdge(Math.Min(a, b), Math.Max(a, b));
-                if (firstEdges.TryGetValue(edge, out var firstIndex))
+                var index = start++;
+                if (moving[index])
                 {
-                    var firstFace = reader.Face(firstIndex);
-                    var consistent = !HasDirectedEdge(clusters.Map(firstFace), a, b);
-                    if (!secondEdges.TryAdd(edge, index) || !consistent)
+                    continue;
+                }
+
+                var face = clusters.Map(original);
+                // An edge can meet a moving face only at two of its used vertices.
+                var touchesEdge = used[face.A] ? used[face.B] || used[face.C] : used[face.B] && used[face.C];
+                if (!touchesEdge)
+                {
+                    continue;
+                }
+
+                for (var corner = 0; corner < 3; corner++)
+                {
+                    var a = face[corner];
+                    var b = face[(corner + 1) % 3];
+                    var edge = new SurfaceEdge(Math.Min(a, b), Math.Max(a, b));
+                    if (firstEdges.TryGetValue(edge, out var firstIndex))
                     {
-                        Reject(firstFace, rejected);
-                        Reject(reader.Face(secondEdges[edge]), rejected);
+                        var firstFace = reader.Face(firstIndex);
+                        var consistent = !HasDirectedEdge(clusters.Map(firstFace), a, b);
+                        if (!secondEdges.TryAdd(edge, index) || !consistent)
+                        {
+                            Reject(firstFace, rejected);
+                            Reject(reader.Face(secondEdges[edge]), rejected);
+                        }
                     }
                 }
             }
@@ -115,25 +120,19 @@ internal static class CanopyMeshValidation
         for (var vertex = 0; vertex < source.Vertices.Count; vertex++)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (clusters.Changed(vertex) && !used.Contains(clusters.Map(vertex)))
+            if (clusters.Changed(vertex) && !used[clusters.Map(vertex)])
             {
                 rejected.Add(vertex);
             }
         }
 
-        using var fixedGeometry = new SurfaceTriangleIndex(unchanged, cancellation, work);
         var candidates = new DynamicTriangleIndex(work);
         foreach (var index in kept)
         {
             cancellation.ThrowIfCancellationRequested();
             var face = reader.Face(index);
-            if (!clusters.Changed(face))
-            {
-                continue;
-            }
-
             var triangle = clusters.Triangle(face);
-            if (fixedGeometry.Intersects(triangle) || candidates.Intersects(triangle))
+            if (fixedGeometry.Intersects(triangle, moving) || candidates.Intersects(triangle))
             {
                 Reject(face, rejected);
             }

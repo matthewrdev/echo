@@ -6,7 +6,7 @@ namespace Echo.Meshing.Repair;
 
 internal static class CanopySheetConsolidation
 {
-    public static List<int> Consolidate(Surface source, CanopyVertexClusters clusters, List<int> faces,
+    public static void Consolidate(Surface source, CanopyVertexClusters clusters, List<int> faces,
         double cellSize, CancellationToken cancellation)
     {
         var reader = new SurfaceGeometryReader(source);
@@ -16,11 +16,6 @@ internal static class CanopySheetConsolidation
         {
             cancellation.ThrowIfCancellationRequested();
             var original = reader.Face(index);
-            if (!clusters.Changed(original))
-            {
-                continue;
-            }
-
             var face = clusters.Map(original);
             triangles.TryAdd(Key(face.A, face.B, face.C), index);
             for (var corner = 0; corner < 3; corner++)
@@ -98,7 +93,10 @@ internal static class CanopySheetConsolidation
             }
         }
 
-        return removed.Count == 0 ? faces : faces.Where(index => !removed.Contains(index)).ToList();
+        if (removed.Count > 0)
+        {
+            faces.RemoveAll(removed.Contains);
+        }
     }
 
     private static bool IsThinConvexQuad(CanopyVertexClusters clusters, int first, int second, int third, int fourth, double cellSize)

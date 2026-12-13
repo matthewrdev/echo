@@ -23,9 +23,12 @@ public sealed class PoissonSurfaceReconstructor : ISurfaceReconstructor
     /// <summary>Completes a measured surface from oriented samples using the configured screened Poisson worker.</summary>
     /// <seealso href="https://hhoppe.com/proj/screenedpoisson/">Kazhdan and Hoppe (2013), screened Poisson reconstruction</seealso>
     public Surface Reconstruct(Surface measured, ReconstructionScene scene, double voxelSize,
-        CancellationToken cancellation, Action<string>? progress = null, ProcessingMemoryTracker? memory = null, WorkBuffers? work = null)
+        CancellationToken cancellation, Action<string>? progress = null, ProcessingMemoryTracker? memory = null, WorkBuffers? work = null,
+        int depthLimit = 12)
     {
         cancellation.ThrowIfCancellationRequested();
+        ArgumentOutOfRangeException.ThrowIfLessThan(depthLimit, 5);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(depthLimit, 12);
         if (!(voxelSize > 0) || !double.IsFinite(voxelSize))
         {
             throw new ArgumentOutOfRangeException(nameof(voxelSize));
@@ -53,7 +56,7 @@ public sealed class PoissonSurfaceReconstructor : ISurfaceReconstructor
 
         var extent = maximum - minimum;
         var width = Math.Max(extent.X, Math.Max(extent.Y, extent.Z));
-        var depth = Math.Clamp((int)Math.Ceiling(Math.Log2(Math.Max(width * 1.25 / voxelSize, 1))), 5, maximumDepth);
+        var depth = Math.Clamp((int)Math.Ceiling(Math.Log2(Math.Max(width * 1.25 / voxelSize, 1))), 5, Math.Min(maximumDepth, depthLimit));
         var directory = Path.Combine(Path.GetTempPath(), "echo-poisson-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try

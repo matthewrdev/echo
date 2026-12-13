@@ -18,14 +18,17 @@ internal static class SurfaceBoundaryLoops
         work = scratch;
         var faceCount = mesh.Faces.Count;
         var reader = new SurfaceGeometryReader(mesh);
-        IList<int> twins = work?.Filled(checked(faceCount * 3), -1, new IntRecordCodec()) ?? Enumerable.Repeat(-1, checked(faceCount * 3)).ToArray();
+        var halfedgeCount = checked(faceCount * 3);
+        using var twinsBuffer = work == null ? new PooledBuffer<int>(halfedgeCount, -1) : null;
+        IList<int> twins = work?.Filled(halfedgeCount, -1, new IntRecordCodec()) ?? twinsBuffer!;
         var edges = repairEdges == null ? new BinaryHashIndex<SurfaceEdge, int>(faceCount, new SurfaceEdgeRecordCodec(), new IntRecordCodec(), work, cancellation) : null;
-        IList<V3> normals = work?.Filled(faceCount, default(V3), new V3RecordCodec()) ?? new V3[faceCount];
-        var faceBatch = new SurfaceTriangleVertices[Math.Min(1024, faceCount)];
-        for (var first = 0; first < faceCount; first += faceBatch.Length)
+        using var normalsBuffer = work == null ? new PooledBuffer<V3>(faceCount) : null;
+        IList<V3> normals = work?.Filled(faceCount, default(V3), new V3RecordCodec()) ?? normalsBuffer!;
+        using var faceBatch = new PooledBuffer<SurfaceTriangleVertices>(Math.Min(1024, faceCount));
+        for (var first = 0; first < faceCount; first += faceBatch.Count)
         {
-            var count = Math.Min(faceBatch.Length, faceCount - first);
-            reader.ReadFaces(first, faceBatch.AsSpan(0, count));
+            var count = Math.Min(faceBatch.Count, faceCount - first);
+            reader.ReadFaces(first, faceBatch.Span[..count]);
             for (var relative = 0; relative < count; relative++)
             {
                 var index = first + relative;
@@ -139,7 +142,8 @@ internal static class SurfaceBoundaryLoops
             }
         }
 
-        IList<bool> visited = work?.Filled(twins.Count, false, new BoolRecordCodec()) ?? new bool[twins.Count];
+        using var visitedBuffer = work == null ? new PooledBuffer<bool>(twins.Count) : null;
+        IList<bool> visited = work?.Filled(twins.Count, false, new BoolRecordCodec()) ?? visitedBuffer!;
         for (var start = 0; start < twins.Count; start++)
         {
             cancellation.ThrowIfCancellationRequested();

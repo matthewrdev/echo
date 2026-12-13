@@ -12,6 +12,22 @@ public sealed class VegetationCanopyTests
 {
     internal void Run(TestSuite tests)
     {
+        tests.Run("Canopy retries restore fixed faces without rebuilding the collision index", () =>
+        {
+            var mesh = new Surface
+            {
+                Vertices = [[0, 0, 0], [2, 0, 0], [0, 2, 0], [4, 0, 0], [6, 0, 0], [4, 2, 0]],
+                Faces = [[0, 1, 2], [3, 4, 5]]
+            };
+            using var index = new SurfaceTriangleIndex(mesh, default);
+            Span<bool> moving = stackalloc bool[] { true, false };
+            var first = new SurfaceTriangle(new V3(.5, .5, -1), new V3(.5, .5, 1), new V3(1, .5, 1));
+            var second = new SurfaceTriangle(new V3(4.5, .5, -1), new V3(4.5, .5, 1), new V3(5, .5, 1));
+            Check(!index.Intersects(first, moving), "A moved face must not collide with its original position");
+            Check(index.Intersects(second, moving), "A nearby fixed face must still block movement");
+            moving[0] = false;
+            Check(index.Intersects(first, moving), "A rejected move must immediately restore the original obstacle");
+        });
         tests.Run("Canopy scale follows observed foliage spacing and never falls below the fusion resolution", () =>
         {
             var mesh = new Surface { Vertices = [[0, 0, 0], [2, 0, 0], [0, 2, 0]], Faces = [[0, 1, 2]] };

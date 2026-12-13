@@ -48,7 +48,8 @@ public static class SurfaceVisibilityFilter
         var result = work?.Surface() ?? new Surface();
         var writer = new SurfaceGeometryWriter(result);
         Span<int> output = stackalloc int[3];
-        IList<int> vertices = scratch?.Filled(surface.Vertices.Count, -1, new IntRecordCodec(), cancellation) ?? Enumerable.Repeat(-1, surface.Vertices.Count).ToArray();
+        using var verticesBuffer = scratch == null ? new PooledBuffer<int>(surface.Vertices.Count, -1) : null;
+        IList<int> vertices = scratch?.Filled(surface.Vertices.Count, -1, new IntRecordCodec(), cancellation) ?? verticesBuffer!;
         var assigned = surface.SourceImages.Count == surface.Faces.Count;
         for (var start = 0; start < surface.Faces.Count; start += faces.Length)
         {

@@ -1,6 +1,7 @@
 using Echo.Geometry;
 using Echo.Meshing.Geometry;
 using Echo.Models;
+using Echo.Storage.Resources;
 
 namespace Echo.Meshing.Repair;
 
@@ -15,9 +16,36 @@ internal sealed class CanopyVertexClusters
     {
         get; private set;
     }
-    public bool HasPhotographSeams => Enumerable.Range(0, canonical.Length)
-        .Any(vertex => canonical[vertex] != vertex && IsVegetation(vertex));
-    public bool HasChanges => cells.Any(cell => cell is { Rejected: false, Adjusted: true });
+    public bool HasPhotographSeams
+    {
+        get
+        {
+            for (var vertex = 0; vertex < canonical.Length; vertex++)
+            {
+                if (canonical[vertex] != vertex && IsVegetation(vertex))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+    public bool HasChanges
+    {
+        get
+        {
+            foreach (var cell in cells)
+            {
+                if (cell is { Rejected: false, Adjusted: true })
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     public CanopyVertexClusters(Surface surface, IReadOnlyList<bool> vegetation, double cellSize, CancellationToken cancellation)
     {
@@ -25,7 +53,7 @@ internal sealed class CanopyVertexClusters
         cells = new CanopyVertexCell?[surface.Vertices.Count];
         canonical = new int[cells.Length];
         this.vegetation = new bool[cells.Length];
-        var locked = new bool[cells.Length];
+        using var locked = new PooledBuffer<bool>(cells.Length);
         var identities = new Dictionary<V3, int>();
         for (var vertex = 0; vertex < cells.Length; vertex++)
         {

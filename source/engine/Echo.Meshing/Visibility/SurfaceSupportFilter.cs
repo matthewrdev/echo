@@ -88,7 +88,8 @@ public static class SurfaceSupportFilter
         var result = work?.Surface() ?? new Surface();
         var writer = new SurfaceGeometryWriter(result);
         Span<int> output = stackalloc int[3];
-        IList<int> lookup = scratch?.Filled(reconstruction.Vertices.Count, -1, new IntRecordCodec(), cancellation) ?? Enumerable.Repeat(-1, reconstruction.Vertices.Count).ToArray();
+        using var lookupBuffer = scratch == null ? new PooledBuffer<int>(reconstruction.Vertices.Count, -1) : null;
+        IList<int> lookup = scratch?.Filled(reconstruction.Vertices.Count, -1, new IntRecordCodec(), cancellation) ?? lookupBuffer!;
         for (var faceIndex = 0; faceIndex < reconstruction.Faces.Count; faceIndex++)
         {
             cancellation.ThrowIfCancellationRequested();

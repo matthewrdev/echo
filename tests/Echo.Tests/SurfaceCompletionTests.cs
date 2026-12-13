@@ -222,6 +222,39 @@ public sealed class SurfaceCompletionTests
             Check(samples.Length == 4 && samples.All(sample => sample.Normal.Z < -.999), "Both face windings produce the same camera-facing normal after welding");
             Check(surface.Faces[0][1] == 1 && surface.Faces[1][1] == 3, "The measured input remains unchanged");
             Expect<OperationCanceledException>(() => OrientedSurfaceSamples.Build(surface, scene, new CancellationToken(true)));
+            var directory = Directory.CreateTempSubdirectory("echo-completion-sampling-").FullName;
+            try
+            {
+                using var session = new BulkDataSession(65536, 0);
+                using var work = new WorkBuffers(session, directory);
+                var paged = work.Surface();
+                foreach (var vertex in surface.Vertices)
+                {
+                    paged.Vertices.Add(vertex);
+                }
+
+                foreach (var face in surface.Faces)
+                {
+                    paged.Faces.Add(face);
+                    paged.SourceImages.Add("a");
+                }
+
+                foreach (var threshold in new double?[] { null, .4 })
+                {
+                    var expected = OrientedSurfaceSamples.BuildRecords(surface, scene, default, interiorSampleEdgeThreshold: threshold);
+                    var actual = OrientedSurfaceSamples.BuildRecords(paged, scene, default, work, threshold);
+                    Check(expected.Count == actual.Count, "Paged sampling changed the sample count");
+                    for (var index = 0; index < expected.Count; index++)
+                    {
+                        Check(expected[index] == actual[index], "Paged sampling changed oriented samples or insertion order");
+                    }
+                }
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
+            }
+
             surface.SourceImages.Clear();
             Expect<EchoException>(() => OrientedSurfaceSamples.Build(surface, scene, default));
         });

@@ -22,8 +22,9 @@ public static class SurfaceExclusionFilter
         }
 
         using var scratch = work?.CreateScope();
+        using var verticesBuffer = scratch == null ? new PooledBuffer<int>(surface.Vertices.Count, -1) : null;
         IList<int> vertices = scratch?.Filled(surface.Vertices.Count, -1, new IntRecordCodec(), cancellation)
-            ?? Enumerable.Repeat(-1, surface.Vertices.Count).ToArray();
+            ?? verticesBuffer!;
         var result = work?.Surface() ?? new Surface();
         var writer = new BufferedSurfaceGeometryWriter(result);
         Span<int> output = stackalloc int[3];

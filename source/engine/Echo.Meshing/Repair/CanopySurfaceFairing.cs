@@ -9,6 +9,7 @@ internal static class CanopySurfaceFairing
     public static void Flatten(IReadOnlyDictionary<V3, CanopyVertexCell> grid, double cellSize, CancellationToken cancellation)
     {
         Span<V3> neighbours = stackalloc V3[125];
+        Span<int> order = stackalloc int[3];
         foreach (var pair in grid)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -63,7 +64,17 @@ internal static class CanopySurfaceFairing
             covariance[2, 0] = covariance[0, 2];
             covariance[2, 1] = covariance[1, 2];
             var fit = covariance.Evd(Symmetricity.Symmetric);
-            var order = Enumerable.Range(0, 3).OrderBy(index => fit.EigenValues[index].Real).ToArray();
+            for (var index = 0; index < order.Length; index++)
+            {
+                var slot = index;
+                while (slot > 0 && fit.EigenValues[order[slot - 1]].Real.CompareTo(fit.EigenValues[index].Real) > 0)
+                {
+                    order[slot] = order[slot - 1];
+                    slot--;
+                }
+
+                order[slot] = index;
+            }
             var middle = fit.EigenValues[order[1]].Real;
             var smallest = fit.EigenValues[order[0]].Real;
             if (middle <= cellSize * cellSize * 1e-6 || smallest > middle * .25)

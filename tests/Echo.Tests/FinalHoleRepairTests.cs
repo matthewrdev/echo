@@ -259,8 +259,8 @@ public sealed class FinalHoleRepairTests
             Check(meshes.RepairFinalHoles(project, scene, maps, surface, .25, default).AddedFaces == 0,
                 "Hole repair cannot reverse a coherent free-space rejection");
             project.Settings.MeshCloseInteriorHoles = true;
-            Check(meshes.RepairFinalHoles(project, scene, maps, Ring(), .01, default).RepairedHoles == 1,
-                "Explicit closure overrides depth rejection for an enclosed hole");
+            Check(meshes.RepairFinalHoles(project, scene, maps, Ring(), .01, default).AddedFaces == 0,
+                "Explicit closure must not recreate a patch contradicted by measured empty space");
             project.Settings.MeshCloseInteriorHoles = false;
             foreach (var map in maps)
             {
