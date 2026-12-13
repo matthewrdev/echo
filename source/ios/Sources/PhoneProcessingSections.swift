@@ -10,11 +10,11 @@ struct PhoneProcessingSections: View {
             Section("Reconstruction mode") {
                 Picker("Positioning", selection: $settings.localReconstruction) {
                     Text("Geographic").tag(false)
-                    Text("Local · no GPS").tag(true)
+                    Text("Local").tag(true)
                 }.pickerStyle(.segmented).accessibilityIdentifier("reconstruction-positioning")
                 Text(
                     settings.localReconstruction
-                        ? "Use image geometry for rooms and nearby objects. GPS remains in the original photos. Scale is arbitrary and GPS polygons are unavailable."
+                        ? "Smart linking can use GPS to find overlapping photos. Image geometry determines the local model. Scale is arbitrary and GPS polygons are unavailable."
                         : "Use GPS to reference the reconstruction and apply map polygons."
                 )
                 .font(.caption).foregroundStyle(.secondary)

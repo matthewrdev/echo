@@ -7,13 +7,13 @@ final class CaptureFlowTests: XCTestCase {
         let fixture = findRow(app, named: "Native alignment validation")
         guard fixture.exists else { throw XCTSkip("Install the overlapping photo fixture") }
         fixture.tap()
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         let preset = app.buttons["quick-model-preset"]
         for _ in 0..<5 {
             if preset.isHittable { break }
             app.swipeUp()
         }
-        app.buttons["Local · no GPS"].tap()
+        app.buttons["Local"].tap()
         preset.tap()
         app.buttons["Reconstruct model"].tap()
         XCTAssertTrue(app.buttons["Run information"].waitForExistence(timeout: 330))
@@ -158,7 +158,7 @@ final class CaptureFlowTests: XCTestCase {
         let capture = findRow(app, named: "Blue Lake · Northern Buttress · 141 photos")
         guard capture.exists else { throw XCTSkip("Install the Blue Lake capture") }
         capture.tap()
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         app.buttons["processing-preset-low"].tap()
         XCTAssertTrue(app.staticTexts["Global quality · Low"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Select photos (40 of 141)"].waitForExistence(timeout: 10))
@@ -192,10 +192,10 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 5))
         app.staticTexts[name].tap()
         XCTAssertFalse(app.buttons["Processing settings"].exists)
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         app.buttons["processing-preset-ultra"].tap()
         app.buttons["Done"].tap()
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         XCTAssertTrue(app.staticTexts["Global quality · Ultra"].waitForExistence(timeout: 5))
         app.buttons["processing-preset-low"].tap()
         XCTAssertTrue(app.staticTexts["Global quality · Low"].waitForExistence(timeout: 5))
@@ -205,7 +205,7 @@ final class CaptureFlowTests: XCTestCase {
         app.terminate()
         app.launch()
         app.staticTexts[name].tap()
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         XCTAssertTrue(app.staticTexts["Global quality · Low"].waitForExistence(timeout: 5))
     }
 
@@ -215,13 +215,13 @@ final class CaptureFlowTests: XCTestCase {
         let capture = findRow(app, named: "GPU room validation · 14 photos")
         guard capture.exists else { throw XCTSkip("Install the room validation capture") }
         capture.tap()
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         app.buttons["processing-preset-ultra"].tap()
         app.buttons["processing-preset-low"].tap()
         XCTAssertTrue(app.staticTexts["Global quality · Low"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Reconstruct model"].isEnabled)
         app.buttons["Done"].tap()
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         XCTAssertTrue(app.staticTexts["Global quality · Low"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Reconstruct model"].isEnabled)
     }
@@ -232,8 +232,8 @@ final class CaptureFlowTests: XCTestCase {
         let capture = findRow(app, named: "GPU room validation · 14 photos")
         guard capture.exists else { throw XCTSkip("Install the room GPU validation capture") }
         capture.tap()
-        app.buttons["Process on iPhone"].tap()
-        app.buttons["Local · no GPS"].tap()
+        app.buttons["Process"].tap()
+        app.buttons["Local"].tap()
         app.buttons["processing-preset-ultra"].tap()
         app.buttons["Final refinement"].tap()
         let started = Date()
@@ -278,7 +278,7 @@ final class CaptureFlowTests: XCTestCase {
         let capture = findRow(app, named: "GPU room validation · 14 photos")
         guard capture.exists else { throw XCTSkip("Install the room GPU validation capture") }
         capture.tap()
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         app.buttons["Incremental"].tap()
         let started = Date()
         app.buttons["Reconstruct model"].tap()
@@ -310,12 +310,11 @@ final class CaptureFlowTests: XCTestCase {
         guard capture.exists else { throw XCTSkip("Install the full Northern Buttress capture") }
         capture.tap()
         app.tabBars.buttons["Photos"].tap()
-        XCTAssertTrue(app.buttons["capture-photo"].exists)
-        XCTAssertTrue(app.buttons["Import photos"].exists)
-        XCTAssertTrue(app.buttons["import-from-dji"].exists)
+        XCTAssertTrue(app.buttons["add-images"].exists)
+        XCTAssertTrue(app.buttons["add-images"].exists)
         app.tabBars.buttons["Workflow"].tap()
         XCTAssertFalse(app.buttons["Object preview"].exists)
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         app.swipeUp()
         XCTAssertTrue(app.staticTexts["Photo limit: 150"].waitForExistence(timeout: 5))
         let settings = XCTAttachment(screenshot: app.screenshot())
@@ -356,7 +355,7 @@ final class CaptureFlowTests: XCTestCase {
         let capture = findRow(app, named: "Blue Lake · Northern Buttress · 141 photos")
         guard capture.exists else { throw XCTSkip("Install the full Northern Buttress capture") }
         capture.tap()
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         XCTAssertTrue(app.buttons["Select photos (141 of 141)"].exists)
         let started = Date()
         app.buttons["Reconstruct model"].tap()
@@ -394,7 +393,7 @@ final class CaptureFlowTests: XCTestCase {
         let capture = findRow(app, named: "Blue Lake · Northern Buttress · 30 photos")
         guard capture.exists else { throw XCTSkip("Install the Blue Lake photo selection on the target device.") }
         capture.tap()
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         let started = Date()
         app.buttons["Reconstruct model"].tap()
         let result = app.staticTexts["model-summary"]
@@ -455,7 +454,7 @@ final class CaptureFlowTests: XCTestCase {
         app.tabBars.buttons["Photos"].tap()
         XCTAssertTrue(app.staticTexts["30 photographs"].waitForExistence(timeout: 5))
         app.tabBars.buttons["Workflow"].tap()
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         let started = Date()
         app.buttons["Sparse preview"].tap()
         app.buttons["Build Echo preview"].tap()
@@ -485,10 +484,10 @@ final class CaptureFlowTests: XCTestCase {
         let fixture = findRow(app, named: "Native alignment validation")
         guard fixture.exists else { throw XCTSkip("Install the overlapping photo fixture") }
         fixture.tap()
-        app.buttons["Process on iPhone"].tap()
-        app.buttons["Local · no GPS"].tap()
+        app.buttons["Process"].tap()
+        app.buttons["Local"].tap()
         app.buttons["quick-model-preset"].tap()
-        XCTAssertTrue(app.buttons["Local · no GPS"].isSelected)
+        XCTAssertTrue(app.buttons["Local"].isSelected)
         app.buttons["Reconstruct model"].tap()
         let result = app.staticTexts["model-summary"]
         XCTAssertTrue(app.buttons["Run information"].waitForExistence(timeout: 330))
@@ -522,7 +521,7 @@ final class CaptureFlowTests: XCTestCase {
             throw XCTSkip("Install the generated overlapping-photo fixture to test the embedded engine.")
         }
         fixture.tap()
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         app.buttons["Sparse preview"].tap()
         app.buttons["Build Echo preview"].tap()
         let result = app.staticTexts["review-summary"]
@@ -548,7 +547,7 @@ final class CaptureFlowTests: XCTestCase {
         let fixture = findRow(app, named: "Cancellation validation")
         guard fixture.waitForExistence(timeout: 3) else { throw XCTSkip("Install the 50-photo cancellation fixture.") }
         fixture.tap()
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Process"].tap()
         app.buttons["Sparse preview"].tap()
         app.buttons["Build Echo preview"].tap()
         let cancel = app.buttons["Cancel processing"]
@@ -567,10 +566,19 @@ final class CaptureFlowTests: XCTestCase {
         let fixture = findRow(app, named: "51 photo validation")
         guard fixture.waitForExistence(timeout: 3) else { throw XCTSkip("Install the 51-photo capture fixture.") }
         fixture.tap()
+        app.tabBars.buttons["Photos"].tap()
         XCTAssertTrue(app.buttons["Send to Mac"].isEnabled)
-        app.buttons["Process on iPhone"].tap()
+        app.buttons["Send to Mac"].tap()
+        XCTAssertTrue(app.buttons["Connect"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        app.tabBars.buttons["Workflow"].tap()
+        app.buttons["Process"].tap()
         XCTAssertTrue((app.buttons["Reconstruct model"].exists && app.buttons["Reconstruct model"].isEnabled))
-        XCTAssertTrue(app.buttons["Select photos (50 of 51)"].exists)
+        for _ in 0..<5 {
+            if app.buttons["select-processing-photos"].exists { break }
+            app.swipeUp()
+        }
+        XCTAssertEqual(app.buttons["select-processing-photos"].label, "Select photos (50 of 51)")
     }
 
     func testPhotoTabDeletionAndInlineMetadataWhenFixtureInstalled() throws {
@@ -630,7 +638,8 @@ final class CaptureFlowTests: XCTestCase {
         app.alerts.buttons["Create"].tap()
         app.staticTexts[name].tap()
         app.tabBars.buttons["Photos"].tap()
-        app.buttons["capture-photo"].tap()
+        app.buttons["add-images"].tap()
+        app.buttons["Camera"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for label in ["Allow While Using App", "Allow", "OK"] {
             let button = springboard.alerts.buttons[label]
@@ -674,15 +683,16 @@ final class CaptureFlowTests: XCTestCase {
         app.buttons["hide-capture-mini-map"].tap()
         XCTAssertTrue(app.buttons["show-capture-mini-map"].exists)
         app.buttons["close-camera"].tap()
-        XCTAssertTrue(app.buttons["capture-photo"].waitForExistence(timeout: 5))
-        app.buttons["capture-photo"].tap()
+        XCTAssertTrue(app.buttons["add-images"].waitForExistence(timeout: 5))
+        app.buttons["add-images"].tap()
+        app.buttons["Camera"].tap()
         XCTAssertTrue(app.buttons["show-capture-mini-map"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["capture-guidance-toggle"].value as? String, "On")
         app.buttons["show-capture-mini-map"].tap()
         XCTAssertNotEqual(app.buttons["capture-grid-toggle"].value as? String, oldGrid)
         XCUIDevice.shared.orientation = .portrait
         app.buttons["close-camera"].tap()
-        XCTAssertTrue(app.buttons["capture-photo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["add-images"].waitForExistence(timeout: 5))
         app.buttons["Project actions"].tap()
         app.buttons["Rename project"].tap()
         let field = app.textFields["rename-project-field"]
@@ -715,17 +725,17 @@ final class CaptureFlowTests: XCTestCase {
         app.alerts.buttons["Create"].tap()
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 5))
         app.staticTexts[name].tap()
-        XCTAssertTrue(app.buttons["Process on iPhone"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Process"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["0 photographs"].exists)
         XCTAssertFalse(app.buttons["capture-photo"].exists)
         app.tabBars.buttons["Photos"].tap()
+        XCTAssertTrue(app.buttons["Send to Mac"].exists)
+        XCTAssertFalse(app.buttons["Send to Mac"].isEnabled)
         XCTAssertTrue(app.staticTexts["0 photographs"].exists)
         XCTAssertTrue(app.staticTexts["No photographs"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Capture"].exists)
-        XCTAssertTrue(app.buttons["Import photos"].exists)
-        XCTAssertTrue(app.buttons["import-from-dji"].exists)
+        XCTAssertTrue(app.buttons["add-images"].exists)
         app.tabBars.buttons["Workflow"].tap()
-        XCTAssertFalse(app.buttons["Send to Mac"].isEnabled)
+        XCTAssertFalse(app.buttons["Send to Mac"].exists)
         app.tabBars.buttons["Map"].tap()
         XCTAssertTrue(app.staticTexts["No photo locations"].waitForExistence(timeout: 5))
         app.tabBars.buttons["Workflow"].tap()

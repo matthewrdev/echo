@@ -13,6 +13,8 @@ struct CaptureDetailView: View {
     @State private var selected: [PhotosPickerItem] = []
     @State private var selectedTab = "workflow"
     @State private var camera = false
+    @State private var addingPhotos = false
+    @State private var libraryPicker = false
     @State private var transfer = false
     @State private var alignment = false
     @State private var drone = false
@@ -55,6 +57,16 @@ struct CaptureDetailView: View {
 
             }
         }
+        .confirmationDialog("Add images", isPresented: $addingPhotos, titleVisibility: .visible) {
+            Button("Camera") { camera = true }
+            Button("Photo library") { libraryPicker = true }
+            Button("Import from drone") { drone = true }
+            Button("Import from Mac") { macImport = true }
+        }
+        .photosPicker(
+            isPresented: $libraryPicker, selection: $selected, selectionBehavior: .ordered,
+            matching: .images, preferredItemEncoding: .current
+        )
         .onAppear(perform: reload)
         .onChange(of: model.revision) { _, _ in
             if model.projects.contains(where: { $0.id == project.id }) { reload() } else { dismiss() }
@@ -79,9 +91,13 @@ struct CaptureDetailView: View {
             }
         }
         .sheet(isPresented: $transfer) {
-            TransferView(
-                client: model.transfer, reviews: model.reviews, reviewLibrary: model.reviewLibrary,
-                project: currentProject, photos: photos, pairings: model.pairings)
+            NavigationStack {
+                MacConnectionView(client: model.transfer, pairings: model.pairings) { pairing in
+                    TransferView(client: model.transfer, project: currentProject, photos: photos, pairing: pairing)
+                }
+                .navigationTitle("Send to Mac")
+                .toolbar { Button("Done") { transfer = false } }
+            }
         }
         .sheet(isPresented: $macImport, onDismiss: reload) {
             DesktopPhotoImportView(model: model, project: project)
@@ -92,7 +108,7 @@ struct CaptureDetailView: View {
         .fullScreenCover(isPresented: $alignment, onDismiss: reload) {
             LocalAlignmentView(
                 engine: model.engine, project: currentProject, photos: photos, client: model.reviews,
-                reviewLibrary: model.reviewLibrary,
+                reviewLibrary: model.reviewLibrary, transfer: model.transfer, pairings: model.pairings,
                 library: model.library, sampler: model.photoSampler)
         }
     }
@@ -102,18 +118,11 @@ struct CaptureDetailView: View {
             HStack(spacing: 12) {
                 Text("\(photos.count) photographs").font(.subheadline).foregroundStyle(.secondary)
                 Spacer()
-                Button("Capture", systemImage: "camera") { camera = true }
-                    .accessibilityIdentifier("capture-photo")
-                PhotosPicker(
-                    selection: $selected, selectionBehavior: .ordered, matching: .images,
-                    preferredItemEncoding: .current
-                ) {
-                    Label("Import photos", systemImage: "photo.badge.plus")
-                }.accessibilityLabel("Import photos")
-                Button("Import from Mac", systemImage: "laptopcomputer") { macImport = true }
-                    .accessibilityIdentifier("import-from-mac")
-                Button("Import from DJI", systemImage: "antenna.radiowaves.left.and.right") { drone = true }
-                    .accessibilityIdentifier("import-from-dji")
+                Button("Send to Mac") { transfer = true }
+                    .disabled(photos.isEmpty)
+                    .fixedSize(horizontal: true, vertical: false)
+                Button("Add images", systemImage: "plus") { addingPhotos = true }
+                    .accessibilityIdentifier("add-images")
             }
             .labelStyle(.iconOnly).buttonStyle(.bordered).disabled(!model.canManageProjects)
             if model.importing { ProgressView("Importing photographs…").font(.caption) }
@@ -123,32 +132,11 @@ struct CaptureDetailView: View {
     private var workflow: some View {
         List {
             Section {
-                NavigationLink {
-                    CaptureQualityView(photos: photos, review: activeRun?.review)
-                } label: {
-                    Label("Check capture quality", systemImage: "checkmark.viewfinder")
-                }
-            }
-            Section("Add images") {
-                Button("Camera", systemImage: "camera") { camera = true }
-                    .accessibilityIdentifier("workflow-add-camera")
-                PhotosPicker(
-                    selection: $selected, selectionBehavior: .ordered, matching: .images,
-                    preferredItemEncoding: .current
-                ) {
-                    Label("Photo library", systemImage: "photo.on.rectangle")
-                }.accessibilityIdentifier("workflow-add-library")
-                Button("Import from drone", systemImage: "antenna.radiowaves.left.and.right") { drone = true }
-                    .accessibilityIdentifier("workflow-add-drone")
-                Button("Import from Mac", systemImage: "laptopcomputer") { macImport = true }
-                    .accessibilityIdentifier("workflow-add-mac")
+                Button("Add images", systemImage: "plus") { addingPhotos = true }
+                    .accessibilityIdentifier("add-images").disabled(!model.canManageProjects)
                 if model.importing { ProgressView("Importing photographs…") }
-            }.disabled(!model.canManageProjects)
-            Section("Process") {
-                Button("Process on iPhone", systemImage: "play.fill") { alignment = true }
+                Button("Process", systemImage: "play.fill") { alignment = true }
                     .disabled(model.importing)
-                Button("Send to Mac", systemImage: "laptopcomputer") { transfer = true }
-                    .disabled(model.importing || photos.isEmpty)
             }
             Section("Reconstruction stages") {
                 if !runs.isEmpty {
