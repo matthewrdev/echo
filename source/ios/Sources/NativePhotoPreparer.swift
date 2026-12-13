@@ -75,7 +75,8 @@ struct NativePhotoPreparer: Sendable {
                     uncertaintyMetres: max(1, location.accuracy ?? 10)) : nil
         }
         return NativePhotoInput(
-            gps: gps, id: id, name: url.lastPathComponent, width: image.width, height: image.height,
+            attitude: location.flatMap(NativePhotoAttitude.init), gps: gps, id: id, name: url.lastPathComponent,
+            width: image.width, height: image.height,
             focalPixels: focal.isFinite && focal >= 1 && focal <= 10000 ? focal : estimate)
     }
 }

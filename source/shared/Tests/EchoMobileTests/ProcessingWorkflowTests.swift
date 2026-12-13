@@ -2,6 +2,18 @@ import EchoMobile
 import XCTest
 
 final class ProcessingWorkflowTests: XCTestCase {
+    func testPhotoLinkingModes() throws {
+        var settings = try JSONDecoder().decode(PhoneProcessingSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(settings.linkingMode, .smart)
+        settings.linkingMode = .sequential
+        let encoded = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(PhoneProcessingSettings.self, from: encoded).linkingMode, .sequential)
+        settings.linkingMode = .exhaustive
+        XCTAssertTrue(settings.matchAllPairs)
+        settings.linkingMode = .smart
+        XCTAssertEqual(settings.linkingMode, .smart)
+    }
+
     func testMobileTextureCapPreservesHistoricalRunSettings() throws {
         let historical = try JSONDecoder().decode(
             PhoneProcessingSettings.self, from: Data(#"{"textureSize":4096}"#.utf8))

@@ -37,8 +37,19 @@ struct PhoneStageSettingsView: View {
             Text("Scale-invariant features. Line detection is not included in the phone engine.").font(.caption)
                 .foregroundStyle(.secondary)
         case .matching:
-            Toggle("Compare every image pair", isOn: $settings.matchAllPairs)
-            PhoneIntegerSetting(title: "Following photos", value: $settings.pairWindow, range: 2...12).disabled(
+            Picker("Photo linking", selection: $settings.linkingMode) {
+                ForEach(PhotoLinkingMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            if settings.linkingMode == .smart {
+                Text(
+                    "Smart looks across all capture dates for up to 8 overlapping views and 4 GPS neighbours per photo. It uses sequence when spatial data is unavailable."
+                )
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            PhoneIntegerSetting(
+                title: settings.linkingMode == .smart ? "Sequence fallback window" : "Following photos",
+                value: $settings.pairWindow, range: 2...12
+            ).disabled(
                 settings.matchAllPairs)
             PhoneDecimalSetting(title: "Uniqueness ratio", value: $settings.matchRatioThreshold, range: 0.01...1)
             PhoneDecimalSetting(title: "Descriptor distance", value: $settings.matchDistanceThreshold, range: 0.01...4)

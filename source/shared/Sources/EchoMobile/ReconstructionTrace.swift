@@ -1,6 +1,7 @@
 import Foundation
 
 public struct ReconstructionTrace: Decodable, Sendable {
+    public let photoLinking: PhotoLinkingTrace?
     public let schemaVersion: Int
     public let summary: ReconstructionTraceSummary
     public let spans: [ReconstructionTraceSpan]

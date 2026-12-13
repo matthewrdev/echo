@@ -1,3 +1,4 @@
+import EchoMobile
 import Foundation
 
 struct ProcessingSettings: Codable {
@@ -56,6 +57,22 @@ struct ProcessingSettings: Codable {
     var featureLimit: Int = 6000
     var pairWindow: Int = 5
     var matchAllPairs: Bool = false
+    var linkingMode: PhotoLinkingMode {
+        get {
+            if matchAllPairs { return .exhaustive }
+            return gpsPairNeighbours > 0 || frustumPairNeighbours > 0 ? .smart : .sequential
+        }
+        set {
+            matchAllPairs = newValue == .exhaustive
+            if newValue == .sequential {
+                gpsPairNeighbours = 0
+                frustumPairNeighbours = 0
+            } else if newValue == .smart && linkingMode == .sequential {
+                gpsPairNeighbours = 12
+                frustumPairNeighbours = 32
+            }
+        }
+    }
     var excludeVegetationFromMatching: Bool = false
     var gpsPairNeighbours: Int = 12
     var frustumPairNeighbours: Int = 32
@@ -321,7 +338,7 @@ struct ProcessingSettings: Codable {
                 "\(scaleInvariantFeatures ? "Scale-space" : "Harris") · Up to \(featureLimit) points · \(detectLines ? "up to \(lineLimit) lines + junctions" : "lines off") · \(featureWidth) px"
         case .matching:
             return
-                "\(matchAllPairs ? "All image pairs" : "\(frustumPairNeighbours) overlapping views + \(gpsPairNeighbours) GPS neighbours + \(pairWindow) sequence neighbours") · uniqueness \(matchRatioThreshold) · distance \(matchDistanceThreshold)"
+                "\(matchAllPairs ? "All image pairs" : "\(frustumPairNeighbours) overlapping views + \(gpsPairNeighbours) GPS neighbours + \(pairWindow) sequence \(linkingMode == .smart ? "fallback" : "neighbours")") · uniqueness \(matchRatioThreshold) · distance \(matchDistanceThreshold)"
         case .alignment:
             return
                 "Up to \(bundleIterations) iterations per solve · guided second pass \(guidedAlignmentPass ? "on" : "off")"

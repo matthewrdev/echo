@@ -91,8 +91,10 @@ struct SettingsSearchCatalog {
                 key: .excludeVegetationFromMatching, stage: .matching, title: "Exclude vegetation from matching",
                 concepts: "trees grass leaves foliage plants vegetation remove ignore mask segmentation matches"),
             SettingsSearchItem(
-                key: .matchAllPairs, stage: .matching, title: "Compare every image pair",
-                concepts: "all pairs exhaustive matching comparisons quadratic faster slow processing time"),
+                key: .matchAllPairs, stage: .matching, title: "Photo linking",
+                concepts:
+                    "smart sequential compare every image pair all pairs exhaustive matching comparisons quadratic faster slow processing time"
+            ),
             SettingsSearchItem(
                 key: .frustumPairNeighbours, stage: .matching, title: "Overlapping views per photo",
                 concepts: "overlap frustum neighbours neighbors shortlist matching viewpoint different elevation tilt"),
@@ -101,7 +103,7 @@ struct SettingsSearchCatalog {
                 concepts: "matching overlap radius distance metres meters gps search nearby far auto automatic custom"),
             SettingsSearchItem(
                 key: .pairWindow, stage: .matching, title: "Following images to compare",
-                concepts: "matching sequence sequential adjacent photos neighbours neighbors window"),
+                concepts: "matching sequence fallback sequential adjacent photos neighbours neighbors window"),
             SettingsSearchItem(
                 key: .gpsPairNeighbours, stage: .matching, title: "Nearest GPS neighbours",
                 concepts: "matching geographic gps location nearby neighbours neighbors shortlist"),

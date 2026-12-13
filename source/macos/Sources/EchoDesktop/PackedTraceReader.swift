@@ -1,3 +1,4 @@
+import EchoMobile
 import Foundation
 
 actor PackedTraceReader: PerformanceTraceReading {
@@ -40,9 +41,11 @@ actor PackedTraceReader: PerformanceTraceReading {
         guard header.offset == header.data.count, committed >= 4 else { throw codec.malformed }
         let journal = directory.appendingPathComponent("\(attempt).trace.spans.bin")
         let spans = try completedSpans(journal, committed: committed)
+        let links = directory.appendingPathComponent("\(attempt).trace.links.json")
+        let linking = try? JSONDecoder().decode(PhotoLinkingTrace.self, from: Data(contentsOf: links))
         return PerformanceTraceDocument(
             schemaVersion: 1, summary: summary, spans: merge(spans, active.sorted { $0.id < $1.id }),
-            statistics: statistics, measurements: measurements)
+            statistics: statistics, photoLinking: linking, measurements: measurements)
     }
 
     private func completedSpans(_ journal: URL, committed: UInt64) throws -> [PerformanceSpan] {

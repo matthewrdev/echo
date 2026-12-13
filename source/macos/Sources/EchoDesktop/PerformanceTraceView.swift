@@ -1,3 +1,4 @@
+import EchoMobile
 import SwiftUI
 
 struct PerformanceTraceView: View {
@@ -34,6 +35,15 @@ struct PerformanceTraceView: View {
                         PerformanceGanttView(
                             timeline: PerformanceGanttModel(document: document), originalTimings: model.originalTimings
                         ).id(document.summary.id)
+                    } else if page == .linking {
+                        if let linking = document.photoLinking {
+                            PhotoLinkingTraceView(trace: linking).id(document.summary.id)
+                        } else {
+                            ContentUnavailableView(
+                                "No photo links recorded", systemImage: "link",
+                                description: Text(
+                                    "Choose an attempt that completed matching with photo linking enabled."))
+                        }
                     } else if page == .diagnostics {
                         PerformanceDiagnosticsView(document: document)
                     } else {

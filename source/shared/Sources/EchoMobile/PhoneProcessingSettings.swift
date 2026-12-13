@@ -7,6 +7,14 @@ public struct PhoneProcessingSettings: Codable, Equatable, Sendable {
     public var featureLimit = 1000
     public var pairWindow = 4
     public var matchAllPairs = false
+    public var smartLinking = true
+    public var linkingMode: PhotoLinkingMode {
+        get { matchAllPairs ? .exhaustive : smartLinking ? .smart : .sequential }
+        set {
+            matchAllPairs = newValue == .exhaustive
+            smartLinking = newValue != .sequential
+        }
+    }
     public var matchRatioThreshold = 0.72
     public var matchDistanceThreshold = 0.65
     public var bundleIterations = 12
@@ -41,7 +49,7 @@ public struct PhoneProcessingSettings: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case localReconstruction, photoLimit, imageDimension, featureLimit, pairWindow, matchAllPairs,
+        case localReconstruction, photoLimit, imageDimension, featureLimit, pairWindow, matchAllPairs, smartLinking,
             matchRatioThreshold,
             matchDistanceThreshold, bundleIterations, depthWidth, depthPlanes, depthRefinementSamples, depthNeighbours,
             depthRangeAutomatic, depthNear, depthFar, cloudNeighbours, cloudMinimumSupport, cloudDepthTolerance,
@@ -60,6 +68,7 @@ public struct PhoneProcessingSettings: Codable, Equatable, Sendable {
         imageDimension = try values.decodeIfPresent(Int.self, forKey: .imageDimension) ?? imageDimension
         featureLimit = try values.decodeIfPresent(Int.self, forKey: .featureLimit) ?? featureLimit
         pairWindow = try values.decodeIfPresent(Int.self, forKey: .pairWindow) ?? pairWindow
+        smartLinking = try values.decodeIfPresent(Bool.self, forKey: .smartLinking) ?? true
         matchAllPairs = try values.decodeIfPresent(Bool.self, forKey: .matchAllPairs) ?? matchAllPairs
         matchRatioThreshold =
             try values.decodeIfPresent(Double.self, forKey: .matchRatioThreshold) ?? matchRatioThreshold
@@ -177,7 +186,7 @@ public struct PhoneProcessingSettings: Codable, Equatable, Sendable {
                 featureLimit = value.featureLimit
             case "matching":
                 pairWindow = value.pairWindow
-                matchAllPairs = value.matchAllPairs
+                linkingMode = value.linkingMode
                 matchRatioThreshold = value.matchRatioThreshold
                 matchDistanceThreshold = value.matchDistanceThreshold
             case "alignment":

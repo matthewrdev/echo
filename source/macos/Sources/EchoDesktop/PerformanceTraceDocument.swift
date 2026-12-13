@@ -1,3 +1,4 @@
+import EchoMobile
 import Foundation
 
 struct PerformanceTraceDocument: Codable {
@@ -5,6 +6,7 @@ struct PerformanceTraceDocument: Codable {
     let summary: PerformanceTraceSummary
     let spans: [PerformanceSpan]
     let statistics: [PerformanceStatistic]
+    var photoLinking: PhotoLinkingTrace? = nil
     var measurements: [PerformanceMeasurement]? = nil
 
     var reusedStages: Set<String> {

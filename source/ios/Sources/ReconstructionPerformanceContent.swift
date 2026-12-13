@@ -21,10 +21,16 @@ struct ReconstructionPerformanceContent: View {
                     if trace.gpuMilliseconds > 0 {
                         LabeledContent("GPU execution", value: ProcessingDuration.format(trace.gpuMilliseconds))
                     }
-                    Text(
-                        "Measured for this run, including cache reads. Photo preparation and saving the result to your library are outside the engine trace."
-                    )
-                    .font(.caption).foregroundStyle(.secondary)
+
+                }
+                if let linking = trace.photoLinking {
+                    Section("Photo linking") {
+                        NavigationLink {
+                            PhotoLinkingTraceView(trace: linking).navigationTitle("Photo linking")
+                        } label: {
+                            LabeledContent(linking.mode.capitalized, value: "\(linking.pairs.count) pairs")
+                        }
+                    }
                 }
                 Section("Stage timeline") {
                     Chart(trace.stages) { stage in
@@ -52,14 +58,7 @@ struct ReconstructionPerformanceContent: View {
                 }
                 Section {
                     ShareLink("Export performance trace", item: saved.performanceTraceURL)
-                    Text("Echo desktop trace JSON. Operation totals can overlap; stage durations show elapsed time.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if trace.summary.droppedSpans > 0 {
-                        Text(
-                            "\(trace.summary.droppedSpans) detailed events omitted by the trace limit; aggregate timings are retained."
-                        )
-                        .font(.caption).foregroundStyle(.secondary)
-                    }
+
                 }
             } else if let error {
                 Text(error).foregroundStyle(.red)

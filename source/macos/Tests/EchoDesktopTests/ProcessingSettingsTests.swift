@@ -3,6 +3,18 @@ import XCTest
 @testable import EchoDesktop
 
 final class ProcessingSettingsTests: XCTestCase {
+    func testPhotoLinkingModes() throws {
+        var settings = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(settings.linkingMode, .smart)
+        settings.linkingMode = .sequential
+        let encoded = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(ProcessingSettings.self, from: encoded).linkingMode, .sequential)
+        settings.linkingMode = .exhaustive
+        XCTAssertTrue(settings.matchAllPairs)
+        settings.linkingMode = .smart
+        XCTAssertEqual(settings.linkingMode, .smart)
+    }
+
     func testViewSearchDistanceAutoAndCustomRoundTripAndInvalidateMatching() throws {
         let decoder = JSONDecoder()
         let defaults = try decoder.decode(ProcessingSettings.self, from: Data("{}".utf8))

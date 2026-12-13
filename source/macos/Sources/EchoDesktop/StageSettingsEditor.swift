@@ -1,3 +1,4 @@
+import EchoMobile
 import SwiftUI
 
 struct StageSettingsEditor: View {
@@ -87,9 +88,12 @@ struct StageSettingsEditor: View {
                     "Skips confidently identified vegetation in automatic point matches, including the guided pass. "
                         + "Uses the same optional segmentation model as depth and mesh."
                 ).font(.caption).foregroundStyle(.secondary)
-                Toggle(isOn: $settings.matchAllPairs) {
-                    settingLabel("Compare every image pair", .matchAllPairs)
+                Picker(selection: $settings.linkingMode) {
+                    ForEach(PhotoLinkingMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                } label: {
+                    settingLabel("Photo linking", .matchAllPairs)
                 }
+                .pickerStyle(.segmented)
                 .settingsSearchTarget(.matchAllPairs)
                 IntegerSettingSlider(
                     title: "Overlapping views per photo", value: $settings.frustumPairNeighbours, range: 0...100,
@@ -100,11 +104,12 @@ struct StageSettingsEditor: View {
                 ViewSearchDistanceSetting(distance: $settings.pairSearchDistance)
                     .settingsSearchTarget(.pairSearchDistance).disabled(settings.matchAllPairs)
                 Text(
-                    "Uses GPS, elevation, direction and field of view, reserving half the shortlist for different elevations or tilts. Missing metadata falls back to GPS and sequence neighbours."
+                    "Smart prioritises overlapping views, GPS and altitude across all capture dates. It favours varied viewpoints and falls back to sequence when spatial data is unavailable."
                 )
                 .font(.caption).foregroundStyle(.secondary)
                 IntegerSettingSlider(
-                    title: "Following images to compare", value: $settings.pairWindow, range: 1...100,
+                    title: settings.linkingMode == .smart ? "Sequence fallback window" : "Following images to compare",
+                    value: $settings.pairWindow, range: 1...100,
                     processingTimeWarning: warning(.pairWindow)
                 )
                 .settingsSearchTarget(.pairWindow)

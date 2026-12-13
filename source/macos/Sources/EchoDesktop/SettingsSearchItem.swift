@@ -39,7 +39,7 @@ struct SettingsSearchItem: Identifiable {
         case .lineLimit, .lineMinimumLength, .lineGradientThreshold, .lineSplitRegions:
             return settings.detectLines ? nil : "Turn on Detect line segments and junctions to edit this setting."
         case .pairWindow, .gpsPairNeighbours, .frustumPairNeighbours, .pairSearchDistance:
-            return settings.matchAllPairs ? "Turn off Compare every image pair to use the shortlist settings." : nil
+            return settings.matchAllPairs ? "Switch from Exhaustive to Smart to use the shortlist settings." : nil
         case .subjectDistanceLimit:
             return settings.subjectDistanceMode == .manual
                 ? nil : "Choose Custom for Subject distance limit to edit this setting."
