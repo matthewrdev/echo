@@ -15,6 +15,11 @@ struct HintEditor: View {
     @State private var ay = ""
     @State private var bx = ""
     @State private var by = ""
+    @State private var surveyType = "survey-check"
+    @State private var surveyLatitude = ""
+    @State private var surveyLongitude = ""
+    @State private var surveyAltitude = ""
+    @State private var surveyUncertainty = "0.05"
 
     var body: some View {
         Form {
@@ -78,6 +83,28 @@ struct HintEditor: View {
                                 otherPixel: [x2, y2]))
                     }.disabled(!workspace.canEdit || otherImage.isEmpty)
                 }
+                Section("Survey control and independent checkpoints") {
+                    Picker("Purpose", selection: $surveyType) {
+                        Text("Independent checkpoint").tag("survey-check")
+                        Text("Ground control").tag("ground-control")
+                    }
+                    Text(
+                        "Identify the surveyed point in this photograph and the other photograph using the pixel fields above. Ground controls influence alignment; independent checkpoints are held out to measure accuracy."
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        TextField("Survey latitude", text: $surveyLatitude)
+                        TextField("Survey longitude", text: $surveyLongitude)
+                        TextField("Ellipsoidal altitude (m)", text: $surveyAltitude)
+                    }
+                    TextField("Survey uncertainty (m)", text: $surveyUncertainty)
+                    Text(
+                        "Coordinates must use WGS84 latitude/longitude and WGS84 ellipsoidal heights. At least three consistent, non-collinear controls are needed. Process alignment again after changing controls, then inspect the quality report."
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
+                    Button("Save surveyed point") { saveSurvey(photo) }
+                        .disabled(!workspace.canEdit || otherImage.isEmpty)
+                }
                 Section("Saved hints") {
                     ForEach((workspace.inspection?.project.hints ?? []).filter { $0.imageId == photo.id }) { hint in
                         HStack {
@@ -103,6 +130,27 @@ struct HintEditor: View {
             pitch = photo?.attitude.map { String($0.pitch) } ?? ""
             roll = photo?.attitude.map { String($0.roll) } ?? ""
         }
+    }
+
+    private func saveSurvey(_ photo: Photo) {
+        guard let lat = Double(surveyLatitude), lat.isFinite, (-85...85).contains(lat),
+            let lon = Double(surveyLongitude), lon.isFinite, (-180...180).contains(lon),
+            let height = Double(surveyAltitude), height.isFinite,
+            let uncertainty = Double(surveyUncertainty), uncertainty.isFinite, uncertainty > 0,
+            let x1 = Double(ax), let y1 = Double(ay), let x2 = Double(bx), let y2 = Double(by),
+            [x1, y1, x2, y2].allSatisfy({ $0.isFinite && $0 >= 0 }), otherImage != photo.id
+        else {
+            workspace.errorMessage =
+                "Enter valid survey coordinates, positive uncertainty, and non-negative pixel coordinates in two different photographs."
+            return
+        }
+        workspace.save(
+            hint: ImageHint(
+                type: surveyType, imageId: photo.id, otherImageId: otherImage,
+                position: GeoPosition(
+                    latitude: lat, longitude: lon, altitude: height,
+                    altitudeDatum: "WGS84 ellipsoid", uncertaintyMetres: uncertainty),
+                pixel: [x1, y1], otherPixel: [x2, y2]))
     }
 
     private func saveCamera(_ photo: Photo) {
