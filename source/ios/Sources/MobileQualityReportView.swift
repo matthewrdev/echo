@@ -7,13 +7,25 @@ struct MobileQualityReportView: View {
     @State private var unavailable = false
 
     var body: some View {
-        QualityReportView(review: saved.review) { id in
+        QualityReportView(
+            review: saved.review,
+            photoURL: { id in
+                saved.review.photos.first { $0.id == id }.map { saved.photoURL($0) }
+            }
+        ) { id in
             if let photo = saved.review.photos.first(where: { $0.id == id }) {
                 let url = saved.photoURL(photo)
                 if FileManager.default.fileExists(atPath: url.path) { selected = url } else { unavailable = true }
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            NavigationLink {
+                PhotoSupportView(saved: saved)
+            } label: {
+                Label("Photo support", systemImage: "camera.viewfinder").labelStyle(.iconOnly)
+            }
+        }
         .alert("Photograph not saved locally", isPresented: $unavailable) {
             Button("OK", role: .cancel) {}
         } message: {

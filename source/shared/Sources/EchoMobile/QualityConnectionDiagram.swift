@@ -1,3 +1,4 @@
+import EchoMaps
 import SwiftUI
 
 public struct QualityConnectionDiagram: View {
@@ -5,6 +6,36 @@ public struct QualityConnectionDiagram: View {
     @Binding var selected: String?
 
     public var body: some View {
+        if review.georeferenced, let origin = review.origin {
+            let transform = MobileGeographicTransform(origin: origin)
+            let coordinates = Dictionary(
+                uniqueKeysWithValues: review.cameras.map { camera in
+                    let location = transform.geographic(camera.centre)
+                    return (camera.id, MapCoordinate(latitude: location.latitude, longitude: location.longitude))
+                })
+            MapboxMap(
+                scene: MapScene(
+                    identity: review.runId, style: "outdoors-v12",
+                    markers: review.cameras.compactMap { camera in
+                        coordinates[camera.id].map {
+                            MapMarker(id: camera.id, coordinate: $0, selected: selected == camera.id)
+                        }
+                    },
+                    shapes: (review.quality?.connections ?? []).compactMap { edge in
+                        guard let a = coordinates[edge.a], let b = coordinates[edge.b] else { return nil }
+                        return MapShape(
+                            coordinates: [a, b],
+                            color: selected == edge.a || selected == edge.b ? "#ff9500" : "#1686ff", closed: false)
+                    }, controlBottomInset: 0)
+            ) { event in
+                if event.kind == "select" { selected = event.ids?.first }
+            }
+        } else {
+            localDiagram
+        }
+    }
+
+    private var localDiagram: some View {
         GeometryReader { geometry in
             let layout = QualityDiagramLayout(review: review, size: geometry.size)
             Canvas { context, _ in

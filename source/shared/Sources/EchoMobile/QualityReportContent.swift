@@ -21,7 +21,7 @@ public enum QualityReportContent {
                     QualityReportRow("Capture start", q?.captureStart ?? "Not recorded"),
                     QualityReportRow("Capture end", q?.captureEnd ?? "Not recorded"),
                     QualityReportRow("Coordinate frame", review.frame),
-                ], note: "Statistics belong to this saved run and its input selection."),
+                ], note: ""),
             QualityReportSection(
                 title: "Processing Summary",
                 rows: [
@@ -39,7 +39,7 @@ public enum QualityReportContent {
                         "Elapsed processing", q?.processingSeconds.map { number($0) + " s" } ?? "Not recorded"),
                     QualityReportRow(
                         "GPU execution", review.gpuMilliseconds.map { number($0 / 1000) + " s" } ?? "Not recorded"),
-                ], note: "GPU time is not total elapsed processing time. Geometry counts do not measure completeness."),
+                ], note: ""),
             QualityReportSection(
                 title: "Reconstruction Details",
                 rows: [
@@ -53,7 +53,7 @@ public enum QualityReportContent {
                         "Reconstructed photo-pair connections", q.map { String($0.connectionCount) } ?? "Not available"),
                 ],
                 note:
-                    "Residuals: \(q?.errorUnit ?? "not recorded"). Recomputed from final camera poses and retained sparse-point observations; not an absolute accuracy measurement."
+                    ""
             ),
             QualityReportSection(
                 title: "Tracks and Features",
@@ -80,7 +80,7 @@ public enum QualityReportContent {
                         } ?? "Not retained"),
                 ],
                 note:
-                    "Bundle error units: \(q?.bundle?.errorUnit ?? "not recorded"). Bundle tracks and retained point pairs are different populations."
+                    ""
             ),
             QualityReportSection(
                 title: "Georeferencing and Checkpoints",
@@ -98,7 +98,7 @@ public enum QualityReportContent {
                     QualityReportRow("Ground sampling distance", "Not evaluated"),
                 ],
                 note:
-                    "GPS positioning, control-point fit and independent checkpoint accuracy are distinct. No centimetre-accuracy claim is inferred from pixel residuals."
+                    ""
             ),
         ]
         if let times = q?.stageSeconds, !times.isEmpty {
@@ -110,37 +110,6 @@ public enum QualityReportContent {
                     }, note: "Measured stage spans from the latest saved attempt. Reused stages may perform less work.")
             )
         }
-        var actions = review.warnings ?? []
-        if placed < total {
-            actions.append(
-                "Review the unregistered photographs and add overlapping views connecting them to the registered capture."
-            )
-        }
-        if let q, q.connectedComponents > 1 {
-            actions.append(
-                "The retained observation graph has disconnected groups. Review connections and capture linking viewpoints."
-            )
-        }
-        if let error = q?.p95ReprojectionError, error > 4 {
-            actions.append(
-                "Review photographs with high reprojection residuals for blur, movement, repeated texture or calibration problems."
-            )
-        }
-        if q == nil {
-            actions.append(
-                "This older result has no detailed quality statistics. Reprocess on the phone or request a fresh report from the desktop."
-            )
-        }
-        if actions.isEmpty {
-            actions.append(
-                "No rule-based warnings were triggered by the available statistics. Inspect coverage and validate against independent measurements where needed."
-            )
-        }
-        sections.append(
-            QualityReportSection(
-                title: "Findings and Recommended Actions",
-                rows: actions.enumerated().map { QualityReportRow("\($0.offset + 1)", $0.element) },
-                note: "Recommendations are diagnostic prompts, not a quality certification."))
         return sections
     }
 }
