@@ -159,10 +159,12 @@ public sealed class MeshQualityTests
             };
             var updates = new List<OperationProgress>();
             var reduced = simplifier.Reduce(mesh, 1, default, progress: updates.Add);
-            Check(updates.Select(update => update.StepIndex).Distinct().SequenceEqual(Enumerable.Range(0, 8).Select(index => (int?)index)),
-                "Preparation, quadrics, edges, constraints, ranking, collapse and output must be visible in order");
-            Check(updates.All(update => update.Steps?.Length == 8), "Substage progress needs its complete plan");
+            Check(updates.Select(update => update.StepIndex).Distinct().SequenceEqual(Enumerable.Range(0, 9).Select(index => (int?)index)),
+                "Preparation, quadrics, edges, constraints, ranking, collision indexing, collapse and output must be visible in order");
+            Check(updates.All(update => update.Steps?.Length == 9), "Substage progress needs its complete plan");
             Check(updates.First().Completed == 0 && updates.First().Total == 4, "Vertex preparation has a known total");
+            Check(updates.Any(update => update.Operation == "Index surface collisions" && update.Completed == 2 && update.Total == 2),
+                "Collision indexing must report its completed triangle count");
             Check(updates.Any(update => update.Operation == "Collapse edges" && update.Total == null),
                 "A changing candidate queue must not pretend to have a fixed total");
             Check(updates.Last().Completed == 2 && updates.Last().Total == 2, "Compaction must report completion");

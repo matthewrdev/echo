@@ -46,7 +46,11 @@ internal sealed class ParallelCollapseProgress
 
     private void Publish()
     {
-        var candidates = examined.Sum();
+        var candidates = 0L;
+        for (var index = 0; index < examined.Length; index++)
+        {
+            candidates += examined[index];
+        }
         publish?.Invoke(new OperationProgress("Parallel edge collapse",
             $"Simplifying {examined.Length} independent regions with {workers} CPU workers: {finished} regions complete; {candidates:N0} candidates examined.",
             candidates, null, "candidates"));

@@ -36,6 +36,31 @@ public sealed class PagingTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Pooled buffers expose only initialized logical elements and reject use after return", () =>
+        {
+            using var buffer = new PooledBuffer<int>(17, -1);
+            Check(buffer.Count == 17 && buffer.Span.Length == 17, "Pooled capacity leaked into the logical length");
+            for (var index = 0; index < buffer.Count; index++)
+            {
+                Check(buffer[index] == -1, "Rented storage was not initialized");
+            }
+
+            buffer.Span[16] = 42;
+            Check(buffer[16] == 42, "Span and list access disagree");
+            buffer.Dispose();
+            buffer.Dispose();
+            var rejected = false;
+            try
+            {
+                _ = buffer[0];
+            }
+            catch (ObjectDisposedException)
+            {
+                rejected = true;
+            }
+
+            Check(rejected, "Returned pooled storage remained accessible");
+        });
         tests.Run("Releasing interleaved cache files preserves other owners through eviction and reuse", () => InDirectory(directory =>
         {
             const int pageSize = 4096;
@@ -192,6 +217,13 @@ public sealed class PagingTests
                 Check(index[value * -7919] == value, "Growing lost a collision chain");
             }
 
+            Check(index.AddOrUpdate(0, 99, 7, (value, contribution) => value + contribution, out var previous)
+                && previous == 0 && index[0] == 7, "Stateful update lost the existing value or update state");
+            Check(!index.AddOrUpdate(1, 99, 7, (value, contribution) => value + contribution, out previous)
+                && previous == 0 && index[1] == 99, "An insertion must use the initial value without applying the update");
+            Check(index.AddOrUpdate(1, 0, value => value + 1, out previous)
+                && previous == 99 && index[1] == 100, "The existing update overload changed its contract");
+
             Check(Directory.EnumerateFiles(directory, "*.bin").Count() == 2, "Old bucket files remained live");
         }));
         tests.Run("Typed paged geometry appends preserve bits and avoid per-record arrays", () => InDirectory(directory =>
@@ -341,15 +373,17 @@ public sealed class PagingTests
         });
         tests.Run("Candidate refresh and linear pruning preserve costs and reusable handles", () =>
         {
-            var queue = new CollapseCandidateQueue(32, null, default);
+            using var queue = new CollapseCandidateQueue(32, null, default);
             for (var index = 0; index < 1000; index++)
             {
                 queue.Offer(new Candidate(index, index + 1, 0, 0, new V3(index, 1, 2), index), index);
             }
 
-            Check(queue.Refresh(41, 40, 7, 9), "Existing cost could not be refreshed");
+            Check(queue.Contains(41, 40), "Membership must be independent of endpoint order");
+            queue.Offer(new Candidate(40, 41, 9, 7, new V3(40, 1, 2), 40), 40);
             queue.Retain(candidate => candidate.Error % 2 == 0 && candidate.Error < 100, default);
             Check(queue.Count == 50, "Pruning retained ineligible candidates");
+            Check(!queue.Contains(41, 42), "Pruned edges must be eligible for a later retry");
             queue.Offer(new Candidate(1001, 1002, 0, 0, default, 3), 3);
             Check(queue.AllocatedHandles == 1000, "Pruning did not recycle removed handles");
             var previous = -1d;
@@ -453,7 +487,7 @@ public sealed class PagingTests
         {
             using var session = artifacts.OpenSession(65536, 0);
             using var work = new WorkBuffers(session, directory);
-            var queue = new CollapseCandidateQueue(16, work, default);
+            using var queue = new CollapseCandidateQueue(16, work, default);
             var expected = new Dictionary<Edge, IndexedCandidate>();
             var random = new Random(7641);
             var peak = 0;
@@ -496,8 +530,8 @@ public sealed class PagingTests
         {
             using var session = artifacts.OpenSession(65536, 0);
             using var work = new WorkBuffers(session, directory);
-            var original = new CollapseCandidateQueue(16, null, default);
-            var updated = new CollapseCandidateQueue(16, work, default);
+            using var original = new CollapseCandidateQueue(16, null, default);
+            using var updated = new CollapseCandidateQueue(16, work, default);
             for (var index = 0; index < 2000; index++)
             {
                 var candidate = new Candidate(index, index + 2000, 0, 0, new V3(index, 0, 0), index % 5);

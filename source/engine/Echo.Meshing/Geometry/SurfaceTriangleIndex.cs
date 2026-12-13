@@ -232,9 +232,11 @@ internal sealed class SurfaceTriangleIndex : IMeshRaycaster
         return delta.Dot(delta);
     }
 
-    public bool Intersects(SurfaceTriangle triangle)
+    public bool Intersects(SurfaceTriangle triangle) => Intersects(triangle, default);
+
+    internal bool Intersects(SurfaceTriangle triangle, ReadOnlySpan<bool> excluded)
     {
-        if (nodes.Count > 0 && Intersects(0, triangle, triangle.Minimum, triangle.Maximum))
+        if (nodes.Count > 0 && Intersects(0, triangle, triangle.Minimum, triangle.Maximum, excluded))
         {
             return true;
         }
@@ -242,7 +244,7 @@ internal sealed class SurfaceTriangleIndex : IMeshRaycaster
         return additions.Intersects(triangle);
     }
 
-    private bool Intersects(int index, SurfaceTriangle triangle, V3 minimum, V3 maximum)
+    private bool Intersects(int index, SurfaceTriangle triangle, V3 minimum, V3 maximum, ReadOnlySpan<bool> excluded)
     {
         var node = Node(index);
         if (!Overlaps(minimum, maximum, node.Minimum, node.Maximum))
@@ -252,12 +254,19 @@ internal sealed class SurfaceTriangleIndex : IMeshRaycaster
 
         if (node.Left >= 0)
         {
-            return Intersects(node.Left, triangle, minimum, maximum) || Intersects(node.Right, triangle, minimum, maximum);
+            return Intersects(node.Left, triangle, minimum, maximum, excluded)
+                || Intersects(node.Right, triangle, minimum, maximum, excluded);
         }
 
         for (var offset = node.Start; offset < node.Start + node.Count; offset++)
         {
-            if (SurfaceTriangleIntersection.Intersects(triangle, Triangle(Face(offset))))
+            var face = Face(offset);
+            if (!excluded.IsEmpty && excluded[face])
+            {
+                continue;
+            }
+
+            if (SurfaceTriangleIntersection.Intersects(triangle, Triangle(face)))
             {
                 return true;
             }
@@ -318,7 +327,7 @@ internal sealed class SurfaceTriangleIndex : IMeshRaycaster
                 }
             }
 
-            SurfaceMedianPartition.Select(order, start, count, centres, cancellation);
+            TriangleMedianPartition.Select(order, start, count, centres, cancellation);
             left = Build(start, count / 2, centres, cancellation);
             right = Build(start + count / 2, count - count / 2, centres, cancellation);
         }

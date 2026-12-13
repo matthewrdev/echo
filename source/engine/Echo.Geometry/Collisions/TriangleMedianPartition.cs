@@ -1,6 +1,6 @@
-namespace Echo.Meshing.Geometry;
+namespace Echo.Geometry;
 
-internal static class SurfaceMedianPartition
+public static class TriangleMedianPartition
 {
     public static void Select(IList<int> order, int start, int count, IList<double> centres, CancellationToken cancellation)
     {

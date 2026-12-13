@@ -8,9 +8,10 @@ internal sealed class SimplificationProgress
     private readonly Action<OperationProgress>? publish;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly string[] steps = ["Prepare vertices", "Prepare triangles", "Measure geometric error", "Index edges",
-        "Constrain boundaries", "Rank collapse candidates", "Collapse edges", "Compact mesh"];
+        "Constrain boundaries", "Rank collapse candidates", "Index surface collisions", "Collapse edges", "Compact mesh"];
     private SimplificationPhase phase;
     private long completed;
+    private int advancesSinceClockCheck;
     private long? total;
     private string unit = "items";
 
@@ -31,6 +32,12 @@ internal sealed class SimplificationProgress
     public void Advance(long completed, int? remainingFaces = null, int? queued = null)
     {
         this.completed = completed;
+        if (publish == null || ++advancesSinceClockCheck < 64)
+        {
+            return;
+        }
+
+        advancesSinceClockCheck = 0;
         if (clock.ElapsedMilliseconds >= 125)
         {
             Report(remainingFaces, queued);
@@ -68,6 +75,7 @@ internal sealed class SimplificationProgress
             Steps = steps,
             StepIndex = (int)phase
         });
+        advancesSinceClockCheck = 0;
         clock.Restart();
     }
 }

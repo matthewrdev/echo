@@ -1,3 +1,5 @@
+using Echo.Storage.Resources;
+
 namespace Echo.Simplification;
 
 internal static class CollapseWorkerPlanning
@@ -7,18 +9,24 @@ internal static class CollapseWorkerPlanning
         // Mutable faces, adjacency, initial edges and the candidate heap/index,
         // plus vertex quadrics and output maps. This is admission guidance, not
         // a reservation: resident lists still enforce the actual shared budget.
-        return faces * 224L + vertices * 160L + 1048576;
+        // Include the mutable collision BVH, face order and leaf lookup.
+        return faces * 272L + vertices * 160L + 1048576;
     }
 
-    public static int Workers(IEnumerable<long> estimates, int maximumWorkers, long availableBytes)
+    public static int Workers(ReadOnlySpan<long> estimates, int maximumWorkers, long availableBytes)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maximumWorkers, 1);
         // Leave room for cached geometry and growth beyond the initial topology.
         var allowance = Math.Max(0, availableBytes - availableBytes / 8);
+        using var buffer = estimates.Length > 64 ? new PooledBuffer<long>(estimates.Length) : null;
+        Span<long> ordered = buffer == null ? stackalloc long[estimates.Length] : buffer.Span;
+        estimates.CopyTo(ordered);
+        ordered.Sort();
         var admitted = 0;
         var used = 0L;
-        foreach (var estimate in estimates.OrderDescending().Take(maximumWorkers))
+        for (var index = ordered.Length - 1; index >= 0 && admitted < maximumWorkers; index--)
         {
+            var estimate = ordered[index];
             if (admitted > 0 && estimate > allowance - used)
             {
                 break;

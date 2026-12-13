@@ -3,6 +3,7 @@ using Echo.Meshing.Geometry;
 using Echo.Models;
 using Echo.Storage;
 using Echo.Storage.Records;
+using Echo.Storage.Pages;
 using Echo.Storage.Resources;
 
 namespace Echo.Meshing.Repair;
@@ -22,7 +23,8 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
             return surface;
         }
 
-        using var scratch = work?.CreateScope();
+        using var scratch = work?.CreateScope(preferResident: true);
+        var reader = new SurfaceGeometryReader(surface);
         var topology = SurfaceTopologyBuilder.Build(surface, cancellation, scratch);
         var welded = topology.WeldedVertices;
         var points = scratch?.List(new V3RecordCodec()) ?? new List<V3>(surface.Vertices.Count);
@@ -30,22 +32,24 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
         {
             if (welded[index] == points.Count)
             {
-                points.Add(new V3(surface.Vertices[index]));
+                points.Add(reader.Vertex(index));
             }
         }
 
-        var heads = scratch?.Filled(points.Count, -1, new IntRecordCodec(), cancellation)
-            ?? Enumerable.Repeat(-1, points.Count).ToArray();
-        var links = scratch?.Filled(topology.Neighbours.Count, 0, new IntRecordCodec(), cancellation)
-            ?? new int[topology.Neighbours.Count];
-        var boundaries = scratch?.Filled(points.Count, false, new BoolRecordCodec(), cancellation) ?? new bool[points.Count];
-        var faceNormals = scratch?.Filled(surface.Faces.Count, default(V3), new V3RecordCodec(), cancellation)
-            ?? new V3[surface.Faces.Count];
-        var vertexNormals = scratch?.Filled(points.Count, default(V3), new V3RecordCodec(), cancellation) ?? new V3[points.Count];
+        using var headBuffer = scratch == null ? new PooledBuffer<int>(points.Count, -1) : null;
+        using var linkBuffer = scratch == null ? new PooledBuffer<int>(topology.Neighbours.Count) : null;
+        using var boundaryBuffer = scratch == null ? new PooledBuffer<bool>(points.Count) : null;
+        using var faceNormalBuffer = scratch == null ? new PooledBuffer<V3>(surface.Faces.Count) : null;
+        using var vertexNormalBuffer = scratch == null ? new PooledBuffer<V3>(points.Count) : null;
+        IList<int> heads = scratch?.Filled(points.Count, -1, new IntRecordCodec(), cancellation) ?? headBuffer!;
+        IList<int> links = scratch?.Filled(topology.Neighbours.Count, 0, new IntRecordCodec(), cancellation) ?? linkBuffer!;
+        IList<bool> boundaries = scratch?.Filled(points.Count, false, new BoolRecordCodec(), cancellation) ?? boundaryBuffer!;
+        IList<V3> faceNormals = scratch?.Filled(surface.Faces.Count, default(V3), new V3RecordCodec(), cancellation) ?? faceNormalBuffer!;
+        IList<V3> vertexNormals = scratch?.Filled(points.Count, default(V3), new V3RecordCodec(), cancellation) ?? vertexNormalBuffer!;
         for (var index = 0; index < surface.Faces.Count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
-            var face = surface.Faces[index];
+            var face = reader.Face(index);
             var a = points[welded[face[0]]];
             var b = points[welded[face[1]]];
             var c = points[welded[face[2]]];
@@ -73,6 +77,7 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
             fitted.Add(point);
         }
 
+        using var collisions = new RefitCollisionGuard(surface, welded, fitted, cancellation, scratch);
         for (var vertex = 0; vertex < points.Count; vertex++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -94,9 +99,11 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 var candidate = position + step;
-                if (PreservesFaces(surface, welded, heads[vertex], links, faceNormals, fitted, vertex, candidate))
+                if (PreservesFaces(reader, welded, heads[vertex], links, faceNormals, fitted, vertex, candidate)
+                    && collisions.Allows(vertex, candidate, heads[vertex], links))
                 {
                     fitted[vertex] = candidate;
+                    collisions.Commit();
                     break;
                 }
 
@@ -105,14 +112,30 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
         }
 
         var output = work?.Surface() ?? new Surface();
+        var writer = new BufferedSurfaceGeometryWriter(output);
         foreach (var vertex in welded)
         {
-            output.Vertices.Add(fitted[vertex].Array);
+            cancellation.ThrowIfCancellationRequested();
+            writer.AddVertex(fitted[vertex]);
         }
 
-        foreach (var face in surface.Faces)
+        writer.Flush();
+        if (surface.Faces is PagedList<int[]>)
         {
-            output.Faces.Add(face);
+            foreach (var face in reader.EnumerateFaces(cancellation))
+            {
+                writer.AddFace(face);
+            }
+
+            writer.Flush();
+        }
+        else
+        {
+            foreach (var face in surface.Faces)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                output.Faces.Add(face);
+            }
         }
 
         foreach (var image in surface.SourceImages)
@@ -123,13 +146,13 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
         return output;
     }
 
-    private bool PreservesFaces(Surface surface, IList<int> welded, int first, IList<int> links,
+    private bool PreservesFaces(SurfaceGeometryReader reader, IList<int> welded, int first, IList<int> links,
         IList<V3> faceNormals, IList<V3> fitted, int vertex, V3 candidate)
     {
         for (var slot = first; slot >= 0; slot = links[slot])
         {
             var index = slot / 3;
-            var face = surface.Faces[index];
+            var face = reader.Face(index);
             var a = Position(welded[face[0]], vertex, fitted, candidate);
             var b = Position(welded[face[1]], vertex, fitted, candidate);
             var c = Position(welded[face[2]], vertex, fitted, candidate);

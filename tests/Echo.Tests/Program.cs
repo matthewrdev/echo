@@ -134,6 +134,7 @@ string[] groupOptions =
     "--matching-storage",
     "--mesh",
     "--mobile",
+    "--mesh-collisions",
     "--model-cache",
     "--paging",
     "--photo-restoration",
@@ -198,6 +199,7 @@ Run(provider.GetRequiredService<MeshingOptimizationTests>().Run, "--mesh");
 Run(provider.GetRequiredService<DiskIoTests>().Run, "--disk-io");
 Run(provider.GetRequiredService<GisExportTests>().Run, "--gis");
 Run(provider.GetRequiredService<GeographicFormatTests>().Run, "--gis");
+Run(provider.GetRequiredService<MeshCollisionTests>().Run, "--mesh", "--mesh-collisions");
 Run(provider.GetRequiredService<RunExchangeTests>().Run, "--exchange", "--gis");
 Run(provider.GetRequiredService<RunExchangeTests>().RunHandoffTests, "--gis");
 Run(provider.GetRequiredService<GisCommandTests>().Run, "--gis");

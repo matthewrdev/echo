@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Echo.Geometry;
 using Echo.Models;
 using Echo.Storage.Records;
@@ -65,7 +66,8 @@ public sealed class EdgeCollapse : IEdgeCollapse
         IReadOnlyList<double>? vertexTolerances = null, WorkBuffers? work = null, Action<OperationProgress>? progress = null,
         IReadOnlyList<bool>? lockedVertices = null, IList<int>? outputVertices = null, IList<double>? outputTolerances = null,
         IReadOnlyList<Vertex>? initialVertices = null, IList<Vertex>? outputStates = null,
-        IList<double[]>? textureCoordinates = null)
+        IList<double[]>? textureCoordinates = null, CollapseRegionConstraint? regionConstraint = null,
+        IList<bool>? outputUnchangedFaces = null)
     {
         cancellation.ThrowIfCancellationRequested();
         if (!double.IsFinite(detailTolerance) || detailTolerance < 0)
@@ -92,10 +94,10 @@ public sealed class EdgeCollapse : IEdgeCollapse
 
         // For textured reductions the surviving endpoint keeps its original UV.
         // Lock chart and tile borders in the caller, and reject UV flips below.
-        var textureVertices = textureCoordinates == null ? null : new int[sourceMesh.Vertices.Count];
+        using var textureVertices = textureCoordinates == null ? null : new PooledBuffer<int>(sourceMesh.Vertices.Count);
         if (textureVertices != null)
         {
-            for (var index = 0; index < textureVertices.Length; index++)
+            for (var index = 0; index < textureVertices.Count; index++)
             {
                 textureVertices[index] = index;
             }
@@ -104,16 +106,23 @@ public sealed class EdgeCollapse : IEdgeCollapse
         using var scratch = work?.CreateScope(preferResident: true);
         work = scratch;
         IList<double>? tolerances = null;
+        var movableVertices = 0;
         if (vertexTolerances != null)
         {
             tolerances = work?.List(new DoubleRecordCodec()) ?? new List<double>(vertexTolerances.Count);
             foreach (var tolerance in vertexTolerances)
             {
                 tolerances.Add(tolerance);
+                if (tolerance > 0)
+                {
+                    movableVertices++;
+                }
             }
         }
 
-        if (sourceMesh.Faces.Count <= targetFaceCount && detailTolerance == 0 && tolerances == null && outputVertices == null)
+        var needsCompaction = outputVertices != null || outputUnchangedFaces != null;
+        var hasReductionWork = sourceMesh.Faces.Count > targetFaceCount || detailTolerance > 0 || tolerances != null;
+        if (!hasReductionWork && !needsCompaction)
         {
             return sourceMesh;
         }
@@ -147,7 +156,8 @@ public sealed class EdgeCollapse : IEdgeCollapse
         updates.Complete();
         updates.Start(SimplificationPhase.Triangles, sourceMesh.Faces.Count, "triangles");
         IList<FaceVertices> faces = work?.List(new FaceVerticesCodec()) ?? new List<FaceVertices>(sourceMesh.Faces.Count);
-        IList<bool> removed = work?.List(new BoolRecordCodec()) ?? new bool[sourceMesh.Faces.Count];
+        using var removedBuffer = work == null ? new PooledBuffer<bool>(sourceMesh.Faces.Count) : null;
+        IList<bool> removed = work?.List(new BoolRecordCodec()) ?? removedBuffer!;
         foreach (var face in SimplificationGeometry.Faces(sourceMesh))
         {
             cancellation.ThrowIfCancellationRequested();
@@ -165,15 +175,12 @@ public sealed class EdgeCollapse : IEdgeCollapse
         adjacency.Initialize(faces, cancellation);
         var remaining = faces.Count;
         Span<double> plane = stackalloc double[4];
-        for (var i = 0; i < faces.Count; i++)
+        var planeFaces = initialVertices == null ? faces.Count : 0;
+        for (var i = 0; i < planeFaces; i++)
         {
             cancellation.ThrowIfCancellationRequested();
             updates.Advance(i);
             var f = faces[i];
-            if (initialVertices != null)
-            {
-                continue;
-            }
 
             var a = vertices[f[0]].Position;
             var normal = (vertices[f[1]].Position - a).Cross(vertices[f[2]].Position - a).Unit;
@@ -199,7 +206,10 @@ public sealed class EdgeCollapse : IEdgeCollapse
         }
 
         updates.Complete();
-        var queue = new CollapseCandidateQueue(faces.Count, work, cancellation);
+        // A zero tolerance permanently fixes an endpoint. The queue can still
+        // grow beyond this bucket estimate without dropping eligible edges.
+        var estimatedEdges = tolerances == null ? faces.Count : (int)Math.Min(faces.Count, 3L * movableVertices);
+        using var queue = new CollapseCandidateQueue(estimatedEdges, work, cancellation);
         var edgeCounts = new Dictionary<int, int>();
         var boundaryNeighbours = new HashSet<int>();
         void Neighbours(int vertex, HashSet<int> result)
@@ -231,7 +241,17 @@ public sealed class EdgeCollapse : IEdgeCollapse
 
             if (measureBoundary)
             {
-                boundaries[vertex] = edgeCounts.Values.Contains(1) ? BoundaryState.Boundary : BoundaryState.Interior;
+                var hasBoundary = false;
+                foreach (var edgeCount in edgeCounts.Values)
+                {
+                    if (edgeCount == 1)
+                    {
+                        hasBoundary = true;
+                        break;
+                    }
+                }
+
+                boundaries[vertex] = hasBoundary ? BoundaryState.Boundary : BoundaryState.Interior;
             }
         }
         bool Boundary(int vertex)
@@ -332,7 +352,11 @@ public sealed class EdgeCollapse : IEdgeCollapse
         updates.Start(SimplificationPhase.Edges, faces.Count, "triangles");
         var indexedFaces = 0;
         using var edgeScratch = work?.CreateScope();
-        var edges = new InitialEdgeIndex(faces.Count, edgeScratch, cancellation);
+        // Joined regions carry the original plane and boundary constraints.
+        // Only this pass can omit fixed edges from the candidate index.
+        var joinedTolerances = initialVertices == null ? null : tolerances;
+        var edgeCapacity = joinedTolerances == null ? faces.Count : estimatedEdges;
+        var edges = new InitialEdgeIndex(edgeCapacity, edgeScratch, cancellation);
         foreach (var f in faces)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -341,6 +365,11 @@ public sealed class EdgeCollapse : IEdgeCollapse
             {
                 var a = f[i];
                 var b = f[(i + 1) % 3];
+                if (joinedTolerances != null && (joinedTolerances[a] == 0 || joinedTolerances[b] == 0))
+                {
+                    continue;
+                }
+
                 edges.Add(a, b);
             }
         }
@@ -350,14 +379,11 @@ public sealed class EdgeCollapse : IEdgeCollapse
         var constrainedEdges = 0;
         // Constrain open boundaries in their own perpendicular planes. On a flat
         // patch, face quadrics alone have zero cost for cutting away its corners.
-        foreach (var edge in edges.Edges())
+        var boundaryEdges = initialVertices == null ? edges.Edges() : Array.Empty<Edge>();
+        foreach (var edge in boundaryEdges)
         {
             cancellation.ThrowIfCancellationRequested();
             updates.Advance(constrainedEdges++);
-            if (initialVertices != null)
-            {
-                continue;
-            }
 
             var sharedCount = 0;
             var sharedFace = -1;
@@ -415,6 +441,12 @@ public sealed class EdgeCollapse : IEdgeCollapse
 
         updates.Complete();
         edgeScratch?.Dispose();
+        updates.Start(SimplificationPhase.Collisions, faces.Count, "triangles");
+        var sparseEdits = faces.Count >= 65536 && queue.Count <= faces.Count / 32;
+        using var collisions = queue.Count == 0 ? null : new CollapseCollisionGuard(vertices, faces, removed, cancellation, work,
+            progress == null ? null : indexed => updates.Advance(indexed), regionConstraint, sparseEdits);
+        var collisionRebuildAt = remaining / 2;
+        updates.Complete();
         updates.Start(SimplificationPhase.Collapse, null, "candidates");
 
         var commonFaces = new List<int>(3);
@@ -435,14 +467,16 @@ public sealed class EdgeCollapse : IEdgeCollapse
         // units instead of growing with the number of contributing planes.
         var evaluated = 0L;
         var targetOnly = detailTolerance == 0 && tolerances == null;
-        var filteredForTolerance = false;
+        // Offer already applies the tolerance when the initial count fits.
+        // Only a transition from budget reduction needs to prune the heap.
+        var filteredForTolerance = remaining <= targetFaceCount;
         bool Current(Candidate candidate)
         {
             // Check compact revision stamps before decoding full vertices.
             // Candidates rejected by Offer still need this topology guard.
             return revisions[candidate.A] == candidate.RevisionA && revisions[candidate.B] == candidate.RevisionB;
         }
-        while (!targetOnly || remaining > targetFaceCount)
+        while (collisions != null && (!targetOnly || remaining > targetFaceCount))
         {
             cancellation.ThrowIfCancellationRequested();
             if (!filteredForTolerance && remaining <= targetFaceCount)
@@ -460,6 +494,11 @@ public sealed class EdgeCollapse : IEdgeCollapse
 
             updates.Advance(++evaluated, remaining, queue.Count);
             if (!Current(edge))
+            {
+                continue;
+            }
+
+            if (regionConstraint is { } constraint && !constraint.Contains(edge.Position))
             {
                 continue;
             }
@@ -489,11 +528,19 @@ public sealed class EdgeCollapse : IEdgeCollapse
             Neighbours(edge.A, neighboursA);
             Neighbours(edge.B, neighboursB);
             var sharedNeighbours = 0;
+            var firstShared = -1;
+            var secondShared = -1;
             foreach (var neighbour in neighboursA)
             {
                 if (neighboursB.Contains(neighbour))
                 {
-                    sharedNeighbours++;
+                    if (++sharedNeighbours > commonFaces.Count)
+                    {
+                        break;
+                    }
+
+                    secondShared = firstShared;
+                    firstShared = neighbour;
                 }
             }
 
@@ -551,7 +598,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
                 }
 
                 if (textureCoordinates != null && textureVertices != null &&
-                    !SimplificationGeometry.PreservesUvOrientation(textureCoordinates, textureVertices, face, edge.A, edge.B, replacementTextureVertex))
+                    !SimplificationGeometry.PreservesUvOrientation(textureCoordinates, textureVertices.Span, face, edge.A, edge.B, replacementTextureVertex))
                 {
                     valid = false;
                     break;
@@ -566,7 +613,8 @@ public sealed class EdgeCollapse : IEdgeCollapse
                 }
             }
 
-            if (!valid)
+            if (!valid || !collisions.Allows(edge.A, edge.B, edge.Position,
+                CollectionsMarshal.AsSpan(affected), CollectionsMarshal.AsSpan(commonFaces)))
             {
                 continue;
             }
@@ -630,10 +678,17 @@ public sealed class EdgeCollapse : IEdgeCollapse
             b.Removed = true;
             vertices[edge.A] = a;
             vertices[edge.B] = b;
-            foreach (var vi in touched)
+            if (remaining > 0 && remaining <= collisionRebuildAt)
             {
-                revisions[vi] = vi == edge.B ? -1 : revisions[vi] + 1;
+                collisions.Rebuild(cancellation);
+                collisionRebuildAt = remaining / 2;
             }
+            else
+            {
+                collisions.Commit();
+            }
+
+            revisions[edge.B] = -1;
 
             // Edges incident to the removed vertex no longer exist. Also drop
             // surviving-endpoint edges whose last face was removed by this cut.
@@ -673,13 +728,28 @@ public sealed class EdgeCollapse : IEdgeCollapse
                 var previousBoundary = vi == edge.A ? previousSurvivorBoundary : boundaries[vi];
                 if (vi != edge.A)
                 {
-                    boundaries[vi] = BoundaryState.Unknown;
+                    // Only common neighbours lose an incident face. For the
+                    // others the removed endpoint is at most renamed, so the
+                    // number of faces on each incident edge stays the same.
+                    if (vi == firstShared || vi == secondShared)
+                    {
+                        boundaries[vi] = BoundaryState.Unknown;
+                    }
+
                     Neighbours(vi, neighbourhood.Neighbours);
                 }
                 if (previousBoundary != boundaries[vi])
                 {
                     costChanged.Add(vi);
                 }
+            }
+
+            // A candidate's cost depends on endpoint quadrics, positions and
+            // boundary status. A topology-only edit still retries rejected
+            // edges below, but need not rewrite every live candidate.
+            foreach (var vi in costChanged)
+            {
+                revisions[vi]++;
             }
 
             for (var index = 0; index < neighbourhoodCount; index++)
@@ -694,7 +764,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
                     if (vi < n || !touched.Contains(n))
                     {
                         var unchangedCost = !costChanged.Contains(vi) && !costChanged.Contains(n);
-                        if (!unchangedCost || !queue.Refresh(vi, n, revisions[vi], revisions[n]))
+                        if (!unchangedCost || !queue.Contains(vi, n))
                         {
                             Offer(vi, n);
                         }
@@ -706,20 +776,12 @@ public sealed class EdgeCollapse : IEdgeCollapse
         updates.Complete(remaining);
         updates.Start(SimplificationPhase.Output, faces.Count, "triangles");
         var result = outputWork?.Surface() ?? new Surface();
-        IList<int> remap;
-        if (work != null)
-        {
-            remap = work.Filled(vertices.Count, -1, new IntRecordCodec(), cancellation);
-        }
-        else
-        {
-            var indices = new int[vertices.Count];
-            indices.AsSpan().Fill(-1);
-            remap = indices;
-        }
+        using var remapBuffer = work == null ? new PooledBuffer<int>(vertices.Count, -1) : null;
+        IList<int> remap = work?.Filled(vertices.Count, -1, new IntRecordCodec(), cancellation) ?? remapBuffer!;
         var positionCodec = new PositionRecordCodec();
         var faceCodec = new FaceVerticesCodec();
         Span<int> output = stackalloc int[3];
+        var originalTriangles = outputUnchangedFaces == null ? null : new SurfaceCollapseTriangleSource(sourceMesh);
         for (var i = 0; i < faces.Count; i++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -727,6 +789,13 @@ public sealed class EdgeCollapse : IEdgeCollapse
             if (!removed[i])
             {
                 var face = faces[i];
+                if (outputUnchangedFaces != null)
+                {
+                    var currentTriangle = new TriangleGeometry(vertices[face.A].Position,
+                        vertices[face.B].Position, vertices[face.C].Position);
+                    outputUnchangedFaces.Add(currentTriangle == originalTriangles!.Read(i));
+                }
+
                 for (var j = 0; j < 3; j++)
                 {
                     var v = face[j];

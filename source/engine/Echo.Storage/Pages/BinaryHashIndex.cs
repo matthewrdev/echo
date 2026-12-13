@@ -28,7 +28,16 @@ public sealed class BinaryHashIndex<TKey, TValue> : IReadOnlyDictionary<TKey, TV
             count *= 2;
         }
 
-        buckets = work?.Filled(count, -1, new IntRecordCodec(), cancellation) ?? Enumerable.Repeat(-1, count).ToArray();
+        if (work != null)
+        {
+            buckets = work.Filled(count, -1, new IntRecordCodec(), cancellation);
+        }
+        else
+        {
+            var initialBuckets = new int[count];
+            initialBuckets.AsSpan().Fill(-1);
+            buckets = initialBuckets;
+        }
         entries = work?.List(new HashIndexEntryCodec<TKey, TValue>(keys, values)) ?? new List<HashIndexEntry<TKey, TValue>>();
     }
 
@@ -79,6 +88,9 @@ public sealed class BinaryHashIndex<TKey, TValue> : IReadOnlyDictionary<TKey, TV
     }
 
     public bool AddOrUpdate(TKey key, TValue initial, Func<TValue, TValue> update, out TValue previous)
+        => AddOrUpdate(key, initial, update, (value, apply) => apply(value), out previous);
+
+    public bool AddOrUpdate<TState>(TKey key, TValue initial, TState state, Func<TValue, TState, TValue> update, out TValue previous)
     {
         var bucket = Bucket(key);
         var head = buckets[bucket];
@@ -88,7 +100,7 @@ public sealed class BinaryHashIndex<TKey, TValue> : IReadOnlyDictionary<TKey, TV
             previous = entry.Value;
             entries[index] = entry with
             {
-                Value = update(previous)
+                Value = update(previous, state)
             };
             return true;
         }
@@ -157,7 +169,16 @@ public sealed class BinaryHashIndex<TKey, TValue> : IReadOnlyDictionary<TKey, TV
     {
         var previous = buckets;
         var count = checked(previous.Count * 2);
-        buckets = work?.Filled(count, -1, new IntRecordCodec(), cancellation) ?? Enumerable.Repeat(-1, count).ToArray();
+        if (work != null)
+        {
+            buckets = work.Filled(count, -1, new IntRecordCodec(), cancellation);
+        }
+        else
+        {
+            var initialBuckets = new int[count];
+            initialBuckets.AsSpan().Fill(-1);
+            buckets = initialBuckets;
+        }
         for (var index = 0; index < entries.Count; index++)
         {
             cancellation.ThrowIfCancellationRequested();

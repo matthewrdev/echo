@@ -8,6 +8,7 @@ internal enum SimplificationPhase
     Edges,
     Boundaries,
     Candidates,
+    Collisions,
     Collapse,
     Output
 }

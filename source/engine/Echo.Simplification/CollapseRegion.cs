@@ -17,6 +17,7 @@ internal sealed class CollapseRegion
         Locked = work?.List(new BoolRecordCodec()) ?? new List<bool>();
         OutputVertices = work?.List(new IntRecordCodec()) ?? new List<int>();
         OutputStates = work?.List(new VertexRecordCodec()) ?? new List<Vertex>();
+        UnchangedFaces = work?.List(new BoolRecordCodec()) ?? new List<bool>();
         if (hasTolerances)
         {
             Tolerances = work?.List(new DoubleRecordCodec()) ?? new List<double>();
@@ -63,6 +64,10 @@ internal sealed class CollapseRegion
     public Surface? Reduced
     {
         get; set;
+    }
+    public IList<bool> UnchangedFaces
+    {
+        get;
     }
     public Surface Surface => new()
     {

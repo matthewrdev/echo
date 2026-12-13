@@ -7,9 +7,10 @@ namespace Echo.Simplification;
 // One live candidate per undirected edge. Stable handles make heap movements
 // update direct slots rather than hashing endpoints at every level. Removed
 // links are recycled, so storage follows the peak live edge count.
-internal sealed class CollapseCandidateQueue
+internal sealed class CollapseCandidateQueue : IDisposable
 {
     private readonly IList<int> buckets;
+    private readonly PooledBuffer<int>? bucketBuffer;
     private readonly IList<CandidateQueueLink> links;
     private readonly IList<Candidate> values;
     private readonly IList<CandidateHeapEntry> entries;
@@ -24,33 +25,28 @@ internal sealed class CollapseCandidateQueue
             capacity *= 2;
         }
 
-        buckets = work?.Filled(capacity, -1, new IntRecordCodec(), cancellation) ?? Enumerable.Repeat(-1, capacity).ToArray();
+        bucketBuffer = work == null ? new PooledBuffer<int>(capacity, -1) : null;
+        buckets = work?.Filled(capacity, -1, new IntRecordCodec(), cancellation) ?? bucketBuffer!;
         links = work?.List(new CandidateQueueLinkCodec()) ?? new List<CandidateQueueLink>();
         values = work?.List(new CandidateRecordCodec()) ?? new List<Candidate>();
         entries = work?.List(new CandidateHeapEntryCodec()) ?? new List<CandidateHeapEntry>();
         pagedEntries = entries as IRecordList<CandidateHeapEntry>;
     }
 
+    public void Dispose() => bucketBuffer?.Dispose();
+
     public int Count => entries.Count;
     internal int AllocatedHandles => links.Count;
 
-    public bool Refresh(int a, int b, int revisionA, int revisionB)
+    public bool Contains(int a, int b)
     {
-        if (a > b)
-        {
-            return Refresh(b, a, revisionB, revisionA);
-        }
-
-        for (var handle = buckets[Bucket(a, b)]; handle >= 0;)
+        var first = Math.Min(a, b);
+        var second = Math.Max(a, b);
+        for (var handle = buckets[Bucket(first, second)]; handle >= 0;)
         {
             var link = links[handle];
-            if (link.A == a && link.B == b)
+            if (link.A == first && link.B == second)
             {
-                values[handle] = values[handle] with
-                {
-                    RevisionA = revisionA,
-                    RevisionB = revisionB
-                };
                 return true;
             }
 

@@ -1,0 +1,70 @@
+using Echo.Geometry;
+using Echo.Models;
+using Echo.Storage.Resources;
+
+namespace Echo.Simplification;
+
+internal static class RegionCollisionValidation
+{
+    public static bool HasIntersections(Surface surface, IReadOnlyList<CollapseRegionBounds> regions,
+        CancellationToken cancellation, WorkBuffers? work, Action<OperationProgress>? progress,
+        IReadOnlyList<bool>? unchangedFaces = null)
+    {
+        if (unchangedFaces != null && unchangedFaces.Count != surface.Faces.Count)
+        {
+            throw new ArgumentException("Expected one preservation flag per joined face.", nameof(unchangedFaces));
+        }
+
+        var source = new SurfaceCollapseTriangleSource(surface);
+        var excluded = new HashSet<int>();
+        for (var first = 0; first < regions.Count; first++)
+        {
+            for (var second = first + 1; second < regions.Count; second++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var a = regions[first];
+                var b = regions[second];
+                var minimum = new V3(Math.Max(a.Minimum.X, b.Minimum.X), Math.Max(a.Minimum.Y, b.Minimum.Y), Math.Max(a.Minimum.Z, b.Minimum.Z));
+                var maximum = new V3(Math.Min(a.Maximum.X, b.Maximum.X), Math.Min(a.Maximum.Y, b.Maximum.Y), Math.Min(a.Maximum.Z, b.Maximum.Z));
+                var empty = a.Count == 0 || b.Count == 0;
+                var separated = minimum.X > maximum.X + 1e-8 || minimum.Y > maximum.Y + 1e-8 || minimum.Z > maximum.Z + 1e-8;
+                if (empty || separated)
+                {
+                    continue;
+                }
+
+                progress?.Invoke(new OperationProgress("Verify mesh regions", $"Checking the boundary between regions {first + 1} and {second + 1}…"));
+                var firstRegion = new RegionTriangleSource(source, a, minimum, maximum);
+                using var index = new MutableTriangleIndex(firstRegion, cancellation, work);
+                var preserved = new HashSet<int>();
+                if (unchangedFaces != null)
+                {
+                    for (var face = 0; face < firstRegion.Count; face++)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        if (unchangedFaces[a.Start + face] && firstRegion.Read(face).HasValue)
+                        {
+                            preserved.Add(face);
+                        }
+                    }
+                }
+
+                var other = new RegionTriangleSource(source, b, minimum, maximum);
+                for (var face = 0; face < other.Count; face++)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    // An unchanged pair has exactly the same geometry as the input.
+                    // Retrying the whole source cannot repair that existing contact.
+                    // Any pair containing an edited face still receives the full check.
+                    var exclusions = unchangedFaces?[b.Start + face] == true ? preserved : excluded;
+                    if (other.Read(face) is { } triangle && index.Intersects(triangle, exclusions))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+}
