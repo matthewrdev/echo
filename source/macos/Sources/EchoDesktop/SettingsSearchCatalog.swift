@@ -7,7 +7,8 @@ struct SettingsSearchCatalog {
                     "working artifacts artefacts live previews completed stages final results global default override"),
             SettingsSearchItem(
                 actionID: "processingQualityPreset", section: .quality, title: "Processing quality",
-                concepts: "preset presets fast balanced detailed custom speed quality performance 200k 4k"),
+                concepts:
+                    "preset presets fast balanced detailed custom speed quality performance 200k 400k 500k 2k 4k 8k"),
             SettingsSearchItem(
                 actionID: "resetProcessingDefaults", section: .general, title: "Reset to defaults",
                 concepts: "restore reset baseline default settings all stages project artefacts"),
