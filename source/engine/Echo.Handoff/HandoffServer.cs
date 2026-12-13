@@ -3,11 +3,13 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Threading.Channels;
 using Echo.Models;
 using Echo.Projects;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Logging;
 
 namespace Echo.Handoff;
@@ -36,14 +38,21 @@ public sealed class HandoffServer : IHandoffServer
         using var key = RSA.Create(2048);
         var certificateRequest = new CertificateRequest("CN=Echo Mobile Handoff", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certificate = certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
-        using var transferGate = new SemaphoreSlim(1);
+        const int maximumTransfers = 4;
+        using var transferGate = new SemaphoreSlim(maximumTransfers);
+        var uploads = Channel.CreateBounded<HandoffUpload>(maximumTransfers);
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(server =>
         {
             server.Limits.MaxRequestBodySize = HandoffImporter.MaximumPhotoBytes;
             server.Limits.MaxConcurrentConnections = 8;
-            server.Listen(IPAddress.Any, 0, listener => listener.UseHttps(certificate));
+            server.Listen(IPAddress.Any, 0, listener =>
+            {
+                // Let URLSession reuse independent connections for large simultaneous uploads.
+                listener.Protocols = HttpProtocols.Http1;
+                listener.UseHttps(certificate);
+            });
         });
         await using var app = builder.Build();
         app.Use(async (context, next) =>
@@ -98,16 +107,13 @@ public sealed class HandoffServer : IHandoffServer
             reviews.Model(project, data.Id, runId), "model/gltf-binary"));
         app.MapGet("/v1/runs/{runId}/photos/{imageId}", (string runId, string imageId) => Results.File(
             reviews.Thumbnail(project, data.Id, runId, imageId), "image/jpeg"));
+        app.MapGet("/v1/photos/received", (string set) => Results.Json(importer.Received(project, data.Id, set)));
         app.MapPost("/v1/photos", async (HttpContext context) =>
         {
-            if (!await transferGate.WaitAsync(0, context.RequestAborted))
-            {
-                return Results.Conflict("Another photo is being imported. Retry shortly.");
-            }
-
+            await transferGate.WaitAsync(context.RequestAborted);
             try
             {
-                var receipt = await importer.ImportAsync(project, data.Id, context.Request.Body, context.Request.ContentLength ?? -1,
+                var receipt = await importer.ReceiveAsync(uploads.Writer, context.Request.Body, context.Request.ContentLength ?? -1,
                     context.Request.Headers["X-Echo-Sha256"].ToString(),
                     context.Request.Headers["X-Echo-Extension"].ToString(),
                     context.Request.Query["set"].ToString(), context.RequestAborted);
@@ -127,17 +133,18 @@ public sealed class HandoffServer : IHandoffServer
             }
         });
         await app.StartAsync(cancellation);
-        var port = new Uri(app.Urls.Single()).Port;
-        ready(new HandoffPairing
-        {
-            ProjectId = data.Id,
-            ProjectName = data.Name,
-            Token = token,
-            CertificateSha256 = Convert.ToHexStringLower(SHA256.HashData(certificate.RawData)),
-            Addresses = Addresses(port)
-        });
+        var importing = importer.ImportAsync(project, data.Id, uploads.Reader);
         try
         {
+            var port = new Uri(app.Urls.Single()).Port;
+            ready(new HandoffPairing
+            {
+                ProjectId = data.Id,
+                ProjectName = data.Name,
+                Token = token,
+                CertificateSha256 = Convert.ToHexStringLower(SHA256.HashData(certificate.RawData)),
+                Addresses = Addresses(port)
+            });
             await Task.Delay(Timeout.Infinite, cancellation);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -145,8 +152,16 @@ public sealed class HandoffServer : IHandoffServer
         }
         finally
         {
-            await processing.StopAsync();
-            await app.StopAsync(CancellationToken.None);
+            try
+            {
+                await processing.StopAsync();
+                await app.StopAsync(CancellationToken.None);
+            }
+            finally
+            {
+                uploads.Writer.TryComplete();
+                await importing;
+            }
         }
     }
 

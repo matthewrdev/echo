@@ -192,12 +192,21 @@ public sealed class ProjectStore : IProjectStore
         return ImportEntries(entries, progress);
     }
 
+    public IReadOnlyList<Photo> ImportVerified(string projectId, IReadOnlyList<VerifiedPhotoImport> photos)
+    {
+        using var importLease = Lock("import");
+        var entries = photos.Select(photo => photo.Entry).ToArray();
+        var hashes = photos.ToDictionary(photo => photo.Entry.Path, photo => photo.Sha256);
+        return ImportEntries(entries, null, projectId, hashes);
+    }
+
     private bool IsSupportedPhoto(string path)
     {
         return Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".tif" or ".tiff" or ".heic" or ".heif";
     }
 
-    private List<Photo> ImportEntries(IReadOnlyList<PhotoImportEntry> entries, Action<object>? progress)
+    private List<Photo> ImportEntries(IReadOnlyList<PhotoImportEntry> entries, Action<object>? progress,
+        string? expectedProjectId = null, IReadOnlyDictionary<string, string>? verifiedHashes = null)
     {
         if (entries.Count == 0)
         {
@@ -206,6 +215,11 @@ public sealed class ProjectStore : IProjectStore
 
         using var gate = Lock("edit");
         var project = Load();
+        if (expectedProjectId != null && project.Id != expectedProjectId)
+        {
+            throw new EchoException("The destination project changed. Close the receiver and pair again.", 6);
+        }
+
         var journalPath = PathFor(ImportJournalFile);
         var needsSnapshot = File.Exists(journalPath);
         var added = new List<Photo>();
@@ -221,7 +235,7 @@ public sealed class ProjectStore : IProjectStore
                 var entry = entries[index];
                 var path = entry.Path;
                 var set = entry.Set;
-                var hash = fileOperations.HashFile(path);
+                var hash = verifiedHashes?[path] ?? fileOperations.HashFile(path);
                 if (knownPhotos.TryGetValue(hash, out var existing))
                 {
                     if (!existing.Sets.Contains(set))
@@ -262,7 +276,8 @@ public sealed class ProjectStore : IProjectStore
             }
         }
 
-        return added;
+        // A receiver needs a receipt for each request, including retries of existing images.
+        return verifiedHashes == null ? added : entries.Select(entry => knownPhotos[verifiedHashes[entry.Path]]).ToList();
 
         void Append(ProjectImportRecord record)
         {

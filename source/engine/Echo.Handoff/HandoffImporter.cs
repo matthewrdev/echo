@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Threading.Channels;
 using Echo.Models;
 using Echo.Projects;
 
@@ -14,7 +15,7 @@ public sealed class HandoffImporter : IHandoffImporter
         this.stores = stores;
     }
 
-    public async Task<HandoffReceipt> ImportAsync(string project, string projectId, Stream content, long length, string hash,
+    public async Task<HandoffReceipt> ReceiveAsync(ChannelWriter<HandoffUpload> writer, Stream content, long length, string hash,
         string extension, string captureSet, CancellationToken cancellation)
     {
         Validate(length, hash, extension, captureSet);
@@ -24,23 +25,65 @@ public sealed class HandoffImporter : IHandoffImporter
             var path = Path.Combine(directory.FullName, hash + "." + extension);
             await WritePhotoAsync(path, content, length, hash, cancellation);
             cancellation.ThrowIfCancellationRequested();
-            var store = stores.Open(project);
-            // Import already deduplicates by original content hash and commits its journal
-            // before returning. A lost response can therefore be retried safely.
-            using var runLease = store.Lock("run");
-            if (store.Load().Id != projectId)
-            {
-                throw new EchoException("The destination project changed. Close the receiver and pair again.", 6);
-            }
-
-            store.Import([new PhotoImportEntry(path, "Mobile " + captureSet)]);
-            var saved = store.Load();
-            var photo = saved.Images.Single(image => image.Hash == hash);
-            return new HandoffReceipt { ProjectId = saved.Id, ImageId = photo.Id, Sha256 = hash };
+            var entry = new PhotoImportEntry(path, "Mobile " + captureSet);
+            var upload = new HandoffUpload(new VerifiedPhotoImport(entry, hash));
+            await writer.WriteAsync(upload, cancellation);
+            // Once queued, keep the file alive even if the phone disconnects during import.
+            return await upload.Completion.Task;
         }
         finally
         {
             directory.Delete(recursive: true);
+        }
+    }
+
+    public HandoffReceived Received(string project, string projectId, string captureSet)
+    {
+        var data = stores.Open(project).Load();
+        if (data.Id != projectId)
+        {
+            throw new EchoException("The destination project changed. Close the receiver and pair again.", 6);
+        }
+
+        var set = "Mobile " + captureSet;
+        var hashes = data.Images.Where(photo => photo.Sets.Contains(set)).Select(photo => photo.Hash).ToArray();
+        return new HandoffReceived(data.Id, hashes);
+    }
+
+    public async Task ImportAsync(string project, string projectId, ChannelReader<HandoffUpload> reader)
+    {
+        while (await reader.WaitToReadAsync())
+        {
+            // Drain the uploads that finished while the previous batch was decoding.
+            var batch = new List<HandoffUpload>();
+            while (reader.TryRead(out var upload))
+            {
+                batch.Add(upload);
+            }
+
+            try
+            {
+                var store = stores.Open(project);
+                using var runLease = store.Lock("run");
+                var saved = store.ImportVerified(projectId, batch.Select(item => item.Photo).ToArray());
+                for (var index = 0; index < batch.Count; index++)
+                {
+                    var photo = saved[index];
+                    batch[index].Completion.SetResult(new HandoffReceipt
+                    {
+                        ProjectId = projectId,
+                        ImageId = photo.Id,
+                        Sha256 = photo.Hash
+                    });
+                }
+            }
+            catch (Exception error)
+            {
+                foreach (var item in batch)
+                {
+                    item.Completion.TrySetException(error);
+                }
+            }
         }
     }
 

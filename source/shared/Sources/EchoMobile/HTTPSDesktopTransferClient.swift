@@ -24,25 +24,91 @@ public struct HTTPSDesktopTransferClient: DesktopTransferClient {
     }
 
     public func upload(file: URL, captureSet: String, pairing: DesktopPairing) async throws -> TransferReceipt {
+        let session = makeSession(pairing)
+        defer { session.invalidateAndCancel() }
+        let hash = try checksum(file)
+        return try await upload(file: file, captureSet: captureSet, pairing: pairing, session: session, hash: hash)
+    }
+
+    public func upload(
+        files: [URL], captureSet: String, pairing: DesktopPairing,
+        progress: @escaping @MainActor @Sendable (TransferProgress) -> Void
+    ) async throws {
+        guard !files.isEmpty else { return }
+        let session = makeSession(pairing)
+        defer { session.invalidateAndCancel() }
+        let received = try await receivedPhotos(session: session, pairing: pairing, captureSet: captureSet)
+        // Older receivers reject concurrent requests and have no received-photo endpoint.
+        let parallelism = received == nil ? 1 : 4
+        try await withThrowingTaskGroup(of: Bool.self) { group in
+            var confirmed = 0
+            var skipped = 0
+            var next = 0
+            while confirmed < files.count {
+                try Task.checkCancellation()
+                while next < files.count && next - confirmed < parallelism {
+                    let file = files[next]
+                    next += 1
+                    group.addTask {
+                        let hash = try checksum(file)
+                        if received?.contains(hash) == true { return true }
+                        _ = try await upload(
+                            file: file, captureSet: captureSet, pairing: pairing, session: session, hash: hash)
+                        return false
+                    }
+                }
+                guard let alreadySaved = try await group.next() else { break }
+                confirmed += 1
+                if alreadySaved { skipped += 1 }
+                await progress(TransferProgress(confirmed: confirmed, skipped: skipped))
+            }
+        }
+    }
+
+    private func receivedPhotos(
+        session: URLSession, pairing: DesktopPairing, captureSet: String
+    ) async throws -> Set<String>? {
+        let request = try request(pairing: pairing, path: "v1/photos/received", captureSet: captureSet)
+        let (data, response) = try await session.data(for: request)
+        if (response as? HTTPURLResponse)?.statusCode == 404 { return nil }
+        try validate(response, data: data)
+        let result = try JSONDecoder().decode(ReceivedPhotos.self, from: data)
+        guard result.projectId == pairing.projectId else {
+            throw MobileError("The desktop project changed. Pair again.")
+        }
+        return result.hashes
+    }
+
+    private func request(pairing: DesktopPairing, path: String, captureSet: String) throws -> URLRequest {
+        let url = try pairing.validatedURL().appendingPathComponent(path)
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "set", value: captureSet)]
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        var request = URLRequest(url: components.url!)
+        request.setValue("Bearer " + pairing.token, forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    private func checksum(_ file: URL) throws -> String {
+        try Task.checkCancellation()
+        let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard size > 0, size <= 40 * 1024 * 1024 else { throw MobileError("Photos must be no larger than 40 MB.") }
+        let hash = SHA256.hash(data: try Data(contentsOf: file, options: .mappedIfSafe))
+            .map { String(format: "%02x", $0) }.joined()
+        try Task.checkCancellation()
+        return hash
+    }
+
+    private func upload(file: URL, captureSet: String, pairing: DesktopPairing, session: URLSession, hash: String)
+        async throws -> TransferReceipt
+    {
         let operation = EchoLogOperation("desktop.upload", logger: logger)
         return try await operation.performAsync {
-            let root = try pairing.validatedURL()
-            let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            guard size > 0, size <= 40 * 1024 * 1024 else { throw MobileError("Photos must be no larger than 40 MB.") }
-            let hash = SHA256.hash(data: try Data(contentsOf: file, options: .mappedIfSafe))
-                .map { String(format: "%02x", $0) }.joined()
-            var components = URLComponents(
-                url: root.appendingPathComponent("v1/photos"), resolvingAgainstBaseURL: false)!
-            components.queryItems = [URLQueryItem(name: "set", value: captureSet)]
-            var request = URLRequest(url: components.url!)
+            var request = try request(pairing: pairing, path: "v1/photos", captureSet: captureSet)
             request.httpMethod = "POST"
-            request.setValue("Bearer " + pairing.token, forHTTPHeaderField: "Authorization")
             request.setValue(hash, forHTTPHeaderField: "X-Echo-Sha256")
             request.setValue(file.pathExtension.lowercased(), forHTTPHeaderField: "X-Echo-Extension")
-            request.setValue(String(size), forHTTPHeaderField: "Content-Length")
             request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-            let session = makeSession(pairing)
-            defer { session.invalidateAndCancel() }
             let (data, response) = try await session.upload(for: request, fromFile: file)
             try validate(response, data: data)
             let receipt = try JSONDecoder().decode(TransferReceipt.self, from: data)

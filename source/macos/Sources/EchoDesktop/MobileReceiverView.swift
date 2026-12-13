@@ -27,11 +27,13 @@ struct MobileReceiverView: View {
                         }
                     }
                     Text(
-                        "On your iPhone, choose Import from Mac to copy original photos, Send to Mac to upload photos, or Get desktop results for completed runs. Scan this code on the same Wi-Fi."
+                        "On the same Wi-Fi, open your capture in Echo on iPhone. Choose Photos → Send to Mac → Scan pairing QR code, then tap Send photos."
                     )
+                    .fixedSize(horizontal: false, vertical: true)
                     Text(
-                        "Close this window before processing. Received photos appear in this project's image list. This pairing expires when the receiver closes."
+                        "Keep this window open until the transfer finishes. You can also use this code for Import from Mac or Get desktop results. Closing this window ends pairing."
                     )
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.secondary)
                 }
             } else if let error = model.error {

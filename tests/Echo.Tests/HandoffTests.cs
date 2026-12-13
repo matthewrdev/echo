@@ -27,8 +27,43 @@ public sealed class HandoffTests
     internal void Run(TestSuite tests)
     {
         tests.Run("Mobile HTTPS handoff authenticates, verifies, imports and safely retries photographs", () => VerifyAsync().GetAwaiter().GetResult());
+        tests.Run("A verified mobile batch saves one snapshot and returns receipts in request order", VerifyBatch);
         tests.Run("Quality statistics recompute final residuals and count disconnected cameras", VerifyQualityStatistics);
         tests.Run("Mobile reviews bound sparse points and isolate saved project artifacts", VerifyReview);
+    }
+
+    private void VerifyBatch()
+    {
+        var directory = Directory.CreateTempSubdirectory("echo-handoff-batch-");
+        try
+        {
+            var store = stores.Open(directory.FullName);
+            store.Init("Batch destination");
+            var project = store.Load();
+            var entries = new List<VerifiedPhotoImport>();
+            using var bitmap = new SKBitmap(32, 32);
+            foreach (var colour in new[] { SKColors.Red, SKColors.Green, SKColors.Red, SKColors.Blue })
+            {
+                bitmap.Erase(colour);
+                using var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+                var bytes = encoded.ToArray();
+                var path = store.PathFor($"photo-{entries.Count}.png");
+                File.WriteAllBytes(path, bytes);
+                var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+                entries.Add(new VerifiedPhotoImport(new PhotoImportEntry(path, "Mobile Test"), hash));
+            }
+
+            var saved = store.ImportVerified(project.Id, entries);
+            Check(saved.Select(photo => photo.Hash).SequenceEqual(entries.Select(entry => entry.Sha256)), "Duplicate receipts must match their original requests");
+            var result = store.Load();
+            Check(result.Images.Count == 3 && result.Revision == project.Revision + 3, "Each unique photo advances the journal");
+            Check(!File.Exists(store.PathFor($"revisions/{project.Revision + 1:D6}.bin")), "Intermediate revisions must not be written");
+            Check(File.Exists(store.PathFor($"revisions/{result.Revision:D6}.bin")), "The final batch snapshot must be committed");
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
     }
 
     private void VerifyQualityStatistics()
@@ -118,6 +153,10 @@ public sealed class HandoffTests
             using var retry = await UploadAsync(client, bytes, hash);
             Check(retry.IsSuccessStatusCode && store.Load().Images.Count == 1, "Lost-response retries do not duplicate photos");
             Check(store.Load().Images[0].Sets.Contains("Mobile Field test"), "Capture grouping survives import");
+            var received = await client.GetFromJsonAsync<HandoffReceived>("v1/photos/received?set=Field%20test");
+            Check(received?.ProjectId == store.Load().Id && received.Hashes.SequenceEqual([hash]), "Resume confirms the uploaded photo");
+            var otherSet = await client.GetFromJsonAsync<HandoffReceived>("v1/photos/received?set=Other");
+            Check(otherSet?.Hashes.Length == 0, "A different capture still needs its set membership");
             var catalog = await client.GetFromJsonAsync<HandoffPhotoCatalog>("v1/photos");
             Check(catalog?.ProjectId == store.Load().Id && catalog.Photos.Count == 1, "Photo catalogue works before processing");
             var originalPhoto = catalog!.Photos[0];
@@ -162,6 +201,8 @@ public sealed class HandoffTests
             using var badExtension = await UploadAsync(client, bytes, hash, "../png");
             Check(badExtension.StatusCode == HttpStatusCode.BadRequest, "Filename traversal is rejected");
             store.Edit(project => project.Id = "replacement-project");
+            using var staleResume = await client.GetAsync("v1/photos/received?set=Field%20test");
+            Check(staleResume.StatusCode == HttpStatusCode.Conflict, "A replaced project cannot confirm uploads");
             using var replaced = await UploadAsync(client, bytes, hash);
             Check(replaced.StatusCode == HttpStatusCode.Conflict, "Replacing the destination requires a new pairing");
         }

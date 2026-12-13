@@ -109,6 +109,42 @@ final class HTTPSDesktopTransferTests: XCTestCase {
         } else {
             XCTAssertTrue(runs.isEmpty)
         }
+        var files = [URL]()
+        for index in 0..<9 {
+            bitmap.bitmapData?[0] = UInt8(index)
+            let file = root.appendingPathComponent("batch-\(index).png")
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: file)
+            files.append(file)
+        }
+        let captureSet = "Hill + Valley & Creek"
+        try await client.upload(files: files, captureSet: captureSet, pairing: pairing) { progress in
+            XCTAssertEqual(progress.skipped, 0)
+        }
+        let afterBatch = try await reviews.photos(pairing: pairing)
+        XCTAssertEqual(afterBatch.photos.filter { $0.sets.contains("Mobile " + captureSet) }.count, files.count)
+        try await client.upload(files: files, captureSet: captureSet, pairing: pairing) { progress in
+            XCTAssertEqual(progress.skipped, progress.confirmed)
+        }
+        let interrupted = Task {
+            try await client.upload(files: files, captureSet: "Interrupted", pairing: pairing) { progress in
+                if progress.confirmed == 1 { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        do {
+            try await interrupted.value
+            XCTFail("A cancelled transfer must stop scheduling files")
+        } catch is CancellationError {
+            // The first four requests can finish after cancellation. Resume must handle any committed subset.
+        }
+        try await client.upload(files: files, captureSet: "Interrupted", pairing: pairing) { _ in }
+        try await client.upload(files: files, captureSet: "Second set", pairing: pairing) { progress in
+            XCTAssertEqual(progress.skipped, 0)
+        }
+        let regrouped = try await reviews.photos(pairing: pairing)
+        XCTAssertEqual(regrouped.photos.count, afterBatch.photos.count)
+        XCTAssertEqual(regrouped.photos.filter { $0.sets.contains("Mobile Interrupted") }.count, files.count)
+        XCTAssertEqual(regrouped.photos.filter { $0.sets.contains("Mobile Second set") }.count, files.count)
+
         let untrusted = DesktopPairing(
             projectId: record.projectId, projectName: record.projectName, address: pairing.address, token: record.token,
             certificateSha256: String(repeating: "0", count: 64))
