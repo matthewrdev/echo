@@ -20,15 +20,18 @@ struct TextureAtlasViewport: View {
                 statistics: data.coverage.statistics, mode: mode, sampled: data.coverageIsSampled,
                 semantics: presentation.semantics)
             HStack(spacing: 10) {
-                Button(mode.rawValue, systemImage: mode.symbol) {
-                    mode = mode.next(semanticsAvailable: semanticsAvailable)
+                HStack(spacing: 5) {
+                    ForEach(TextureAtlasViewMode.available(semanticsAvailable: semanticsAvailable), id: \.self) {
+                        option in
+                        Button(option.rawValue, systemImage: option.symbol) { mode = option }
+                            .labelStyle(ViewerIconLabelStyle(selected: mode == option))
+                            .buttonStyle(.plain)
+                            .help(option.help)
+                            .accessibilityLabel(option.rawValue)
+                            .accessibilityAddTraits(mode == option ? .isSelected : [])
+                            .accessibilityIdentifier("texture.atlasMode.\(option)")
+                    }
                 }
-                .labelStyle(ViewerIconLabelStyle(selected: true)).buttonStyle(.plain)
-                .help(mode.help(semanticsAvailable: semanticsAvailable))
-                .accessibilityLabel("Texture atlas display")
-                .accessibilityValue(mode.rawValue)
-                .accessibilityHint("Show \(mode.next(semanticsAvailable: semanticsAvailable).rawValue)")
-                .accessibilityIdentifier("texture.atlasMode")
                 CanvasControls(controller: controller)
             }
             CanvasViewport(renderer: TextureAtlasCanvasRenderer(data: presentation, mode: mode), controller: controller)
@@ -40,6 +43,9 @@ struct TextureAtlasViewport: View {
                     ProgressView("Loading semantic labels…")
                 }
             }
+        }
+        .onChange(of: semanticsAvailable, initial: true) {
+            if !semanticsAvailable && mode == .semantics { mode = .atlas }
         }
         .task(id: mode == .semantics ? data.id : nil) {
             guard mode == .semantics, let source = data.semanticSource else { return }

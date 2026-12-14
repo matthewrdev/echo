@@ -104,10 +104,13 @@ final class SemanticStageViewerTests: XCTestCase {
                 surface: surface, uvs: uvs, labels: [.rock], width: 16, height: 16))
     }
 
-    func testSemanticAtlasModeIsSkippedWithoutLabels() {
-        XCTAssertEqual(TextureAtlasViewMode.coverageUVs.next(semanticsAvailable: true), .semantics)
-        XCTAssertEqual(TextureAtlasViewMode.coverageUVs.next(semanticsAvailable: false), .atlas)
-        XCTAssertEqual(TextureAtlasViewMode.semantics.next(semanticsAvailable: true), .atlas)
+    func testAtlasToolbarShowsAllAvailableModesInOrder() {
+        XCTAssertEqual(
+            TextureAtlasViewMode.available(semanticsAvailable: true),
+            [.atlas, .coverage, .uvs, .coverageUVs, .semantics])
+        XCTAssertEqual(
+            TextureAtlasViewMode.available(semanticsAvailable: false),
+            [.atlas, .coverage, .uvs, .coverageUVs])
     }
 
     func testMeshTrianglesTakeSavedVegetationThenCloudLabels() throws {

@@ -24,7 +24,7 @@ final class StandaloneGlbViewerTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try await capture(
             GlbInformationView(information: document.information), to: directory.appendingPathComponent("glb-info.png"))
-        for mode in TextureAtlasViewMode.allCases {
+        for mode in TextureAtlasViewMode.available(semanticsAvailable: false) {
             try await capture(
                 TextureAtlasViewport(data: atlas, mode: .constant(mode)).padding(12),
                 to: directory.appendingPathComponent("glb-atlas-\(mode.rawValue).png"))

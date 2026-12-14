@@ -126,11 +126,6 @@ struct StandaloneModelView: View {
                     )
                     .font(.caption).foregroundStyle(.secondary)
                 }
-                Picker("Overlay", selection: $atlasMode) {
-                    ForEach(TextureAtlasViewMode.allCases.filter { $0 != .semantics }, id: \.self) {
-                        Text($0.rawValue).tag($0)
-                    }
-                }.pickerStyle(.segmented).accessibilityIdentifier("glb.textureOverlay")
                 TextureAtlasViewport(data: atlas, mode: $atlasMode)
             } else if let atlasError {
                 ContentUnavailableView(

@@ -5,15 +5,8 @@ enum TextureAtlasViewMode: String, CaseIterable {
     case coverageUVs = "Coverage + UVs"
     case semantics = "Semantics"
 
-    /// Semantics needs the run's saved labels, so standalone GLB atlases skip it.
-    func next(semanticsAvailable: Bool) -> TextureAtlasViewMode {
-        switch self {
-        case .atlas: return .coverage
-        case .coverage: return .uvs
-        case .uvs: return .coverageUVs
-        case .coverageUVs: return semanticsAvailable ? .semantics : .atlas
-        case .semantics: return .atlas
-        }
+    static func available(semanticsAvailable: Bool) -> [TextureAtlasViewMode] {
+        allCases.filter { $0 != .semantics || semanticsAvailable }
     }
 
     var symbol: String {
@@ -26,15 +19,13 @@ enum TextureAtlasViewMode: String, CaseIterable {
         }
     }
 
-    func help(semanticsAvailable: Bool) -> String {
-        let description: String
+    var help: String {
         switch self {
-        case .atlas: description = "Atlas: baked texture"
-        case .coverage: description = "Coverage: mapped surface, padding and unused space"
-        case .uvs: description = "UVs: triangle edges over the texture"
-        case .coverageUVs: description = "Coverage and UV triangle edges over the texture"
-        case .semantics: description = "Semantics: every triangle coloured by its detected class"
+        case .atlas: return "Show the baked texture"
+        case .coverage: return "Show mapped surface, padding and unused space"
+        case .uvs: return "Show UV triangle edges over the texture"
+        case .coverageUVs: return "Show coverage with UV triangle edges"
+        case .semantics: return "Colour triangles by detected class"
         }
-        return "\(description). Click to show \(next(semanticsAvailable: semanticsAvailable).rawValue)."
     }
 }
