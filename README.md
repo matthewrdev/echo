@@ -2,27 +2,26 @@
 
 **Photogrammetry for outdoor spaces, built for macOS and accelerated with Metal.**
 
-Echo is a photogrammetry engine, specialised in turning outdoor spaces into high fidelity, georefernced 3D assets.
+Echo is a photogrammetry engine, specialised in turning outdoor spaces into high fidelity, georeferenced 3D assets.
 
 It features: 
 
 * A rich command line tool that allows incremental processing of photogrammetry data.
-* A swift based native desktop app lets you inspect every step—from photo matching and camera alignment to depth maps, dense clouds, meshes and the finished model.
-* 
+* A Swift-based native desktop app that lets you inspect every step—from photo matching and camera alignment to depth maps, dense clouds, meshes and the finished model.
 
-Echo is optimised specifically for Apple Silicon; Metal and Apple Accelerate is heavily used to optimise data processing.
+Echo is optimised specifically for Apple Silicon; Metal and Apple Accelerate are heavily used to optimise data processing.
 
 
-Recomended specs:
+Recommended specs:
 
-* Minimum M4 series chip or above with 32gb of unified RAM.
-* Reccomend to have at least a base level M5 chip with 64GB of RAM.
+* Minimum: M4 series chip or above with 32GB of unified RAM.
+* Recommended: at least a base level M5 chip with 64GB of RAM.
 
 Higher specs should lead to faster processing times.
 
 ![Echo desktop showing a reconstructed cliff](docs/screenshots/desktop-model.jpg)
 
-[Explore an Echo model in the browser](docs/viewer/) · [How photogrammetry works](docs/photogrammetry-workbook.html)
+[Explore an Echo model in the browser](https://matthewrdev.github.io/echo/viewer/) · [How photogrammetry works](docs/photogrammetry-workbook.html)
 
 ## Get started
 
