@@ -27,12 +27,4 @@ internal sealed class CollapseTriangleSource : ITriangleGeometrySource
         var triangle = faces[face];
         return new TriangleGeometry(vertices[triangle.A].Position, vertices[triangle.B].Position, vertices[triangle.C].Position);
     }
-
-    public TriangleGeometry Replacement(int face, int first, int second, V3 position)
-    {
-        var triangle = faces[face];
-        return new TriangleGeometry(Position(triangle.A), Position(triangle.B), Position(triangle.C));
-
-        V3 Position(int vertex) => vertex == first || vertex == second ? position : vertices[vertex].Position;
-    }
 }

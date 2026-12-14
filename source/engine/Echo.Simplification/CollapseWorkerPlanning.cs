@@ -10,7 +10,9 @@ internal static class CollapseWorkerPlanning
         // plus vertex quadrics and output maps. This is admission guidance, not
         // a reservation: resident lists still enforce the actual shared budget.
         // Include the mutable collision BVH, face order and leaf lookup.
-        return faces * 272L + vertices * 160L + 1048576;
+        // Budget ten extra bytes per face for the additional leaves
+        // in the four-way tree, including their parent records.
+        return faces * 282L + vertices * 160L + 1048576;
     }
 
     public static int Workers(ReadOnlySpan<long> estimates, int maximumWorkers, long availableBytes)

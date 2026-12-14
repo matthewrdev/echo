@@ -91,7 +91,7 @@ public sealed class MeshStage : IPipelineStage
             ["meshMaximumHoleRadius"] = project.Settings.MeshMaximumHoleRadius,
             ["closeHull"] = project.Settings.MeshCompleteSurface && project.Settings.MeshCloseHull,
             ["exclusionRegions"] = project.Settings.ExclusionRegions,
-            ["simplificationVersion"] = 8,
+            ["simplificationVersion"] = 9,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Mesh),
             ["photographSelectionVersion"] = 4,
@@ -129,7 +129,7 @@ public sealed class MeshStage : IPipelineStage
             var progress = new MeshProgress(project.Settings, update => context.ReportOperation(Name, update));
             var prepared = context.Build(tiled ? "mesh-prepared" : "mesh",
                 GpsCropFingerprint.Apply(tiled ? preparedInputs : originalInputs, project.Settings.GpsPolygons),
-                folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface24-budgeted-completion",
+                folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface25-regional-recovery",
                 sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
             var preparedDirectory = store.PathFor(prepared);
             // Sharpness refinement reads the immutable prepared geometry and writes
@@ -224,7 +224,12 @@ public sealed class MeshStage : IPipelineStage
             var report = new DenseCloudReportCodec().Read(context.Store.PathFor(cloudPath + "/cloud.bin"), includePreview: false);
             var cameras = scene.Cameras.ToDictionary(camera => camera.ImageId);
             var photos = project.Images.ToDictionary(photo => photo.Id);
-            var sources = report.ImageIds.Select(imageId => CloudSource(photos, cameras, semantics, imageId)).ToArray();
+            var sources = new CloudSemanticSource?[report.ImageIds.Count];
+            for (var index = 0; index < sources.Length; index++)
+            {
+                sources[index] = CloudSource(photos, cameras, semantics, report.ImageIds[index]);
+            }
+
             var accumulator = new CloudSemanticAccumulator(cellSize, sources);
             long streamed = 0;
             clouds.Stream(context.Store.PathFor(cloudPath + "/cloud.ply"), report, (samples, count) =>

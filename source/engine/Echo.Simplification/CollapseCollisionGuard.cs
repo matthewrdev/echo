@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Echo.Geometry;
 using Echo.Storage.Resources;
 
@@ -12,7 +11,6 @@ internal sealed class CollapseCollisionGuard : IDisposable
     private readonly CollapseRegionConstraint? regionConstraint;
     private readonly HashSet<int> boundaryExclusions = [];
     private readonly HashSet<int> affected = [];
-    private readonly List<TriangleGeometry> proposed = [];
 
     public CollapseCollisionGuard(IList<Vertex> vertices, IList<FaceVertices> faces, IList<bool> removed,
         CancellationToken cancellation, WorkBuffers? work, Action<int>? progress, CollapseRegionConstraint? regionConstraint, bool sparseEdits)
@@ -23,38 +21,34 @@ internal sealed class CollapseCollisionGuard : IDisposable
         this.regionConstraint = regionConstraint;
     }
 
-    public bool Allows(int first, int second, V3 position, ReadOnlySpan<int> changed, ReadOnlySpan<int> deleted)
+    public bool Allows(ReadOnlySpan<PreparedTriangle> proposed, ReadOnlySpan<int> changed)
     {
-        affected.Clear();
-        proposed.Clear();
-        foreach (var face in changed)
+        for (var index = 0; index < proposed.Length; index++)
         {
-            affected.Add(face);
-            if (deleted.Contains(face))
-            {
-                continue;
-            }
-
-            var triangle = source.Replacement(face, first, second, position);
-            var crossesBoundary = regionConstraint is { } constraint && constraint.MayTouchBoundary(triangle)
-                && constraint.Boundary.Intersects(triangle, boundaryExclusions);
+            ref readonly var triangle = ref proposed[index];
+            var crossesBoundary = regionConstraint is { } constraint && constraint.MayTouchBoundary(triangle.Geometry)
+                && constraint.Boundary.Intersects(triangle.Geometry, boundaryExclusions);
             if (crossesBoundary)
             {
                 return false;
             }
 
-            foreach (var other in proposed)
+            foreach (ref readonly var other in proposed[..index])
             {
                 if (TriangleGeometryIntersection.Intersects(triangle, other))
                 {
                     return false;
                 }
             }
-
-            proposed.Add(triangle);
         }
 
-        return !index.IntersectsAny(CollectionsMarshal.AsSpan(proposed), affected);
+        affected.Clear();
+        foreach (var face in changed)
+        {
+            affected.Add(face);
+        }
+
+        return !index.IntersectsAny(proposed, affected);
     }
 
     public void Commit() => index.Update(affected);

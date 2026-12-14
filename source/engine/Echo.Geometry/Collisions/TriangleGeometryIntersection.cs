@@ -5,12 +5,19 @@ public static class TriangleGeometryIntersection
     // Boundary contact is allowed. Interior overlap and crossings are not.
     public static bool Intersects(TriangleGeometry first, TriangleGeometry second)
     {
-        var firstAB = first.B - first.A;
-        var firstAC = first.C - first.A;
-        var secondAB = second.B - second.A;
-        var secondAC = second.C - second.A;
-        var normal = firstAB.Cross(firstAC).Unit;
-        var otherNormal = secondAB.Cross(secondAC).Unit;
+        return Intersects(new PreparedTriangle(first), new PreparedTriangle(second));
+    }
+
+    public static bool Intersects(in PreparedTriangle left, in PreparedTriangle right)
+    {
+        var first = left.Geometry;
+        var second = right.Geometry;
+        var firstAB = left.AB;
+        var firstAC = left.AC;
+        var secondAB = right.AB;
+        var secondAC = right.AC;
+        var normal = left.Normal;
+        var otherNormal = right.Normal;
         var coplanar = normal.Cross(otherNormal).Length < 1e-8
             && Math.Abs(normal.Dot(second.A - first.A)) < 1e-8;
         if (coplanar)

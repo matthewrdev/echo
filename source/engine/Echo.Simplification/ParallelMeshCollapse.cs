@@ -223,6 +223,97 @@ internal static class ParallelMeshCollapse
         Parallel.For(0, regionCount, new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = workers }, scheduled =>
         {
             var index = schedule[scheduled];
+            ReduceRegion(index, false, update => updates.Report(index, update));
+            updates.Complete();
+        });
+
+        using var conflicts = new PooledBuffer<bool>(regionCount);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var retry = attempt != 0;
+            using var joinWork = scratch?.CreateScope();
+            var joined = new JoinedMesh(regions, source.Vertices.Count, tolerances != null, lockedVertices,
+                joinWork, cancellation, progress, retry ? default : conflicts.Span);
+            if (joined.Intersects)
+            {
+                joinWork?.Dispose();
+                if (retry || !CanRetry(regions, conflicts.Span, source.Faces.Count))
+                {
+                    break;
+                }
+
+                for (var index = 0; index < regionCount; index++)
+                {
+                    if (!conflicts[index])
+                    {
+                        regions[index].ReleaseInputGeometry();
+                    }
+                }
+
+                for (var index = 0; index < regionCount; index++)
+                {
+                    if (conflicts[index])
+                    {
+                        progress?.Invoke(new OperationProgress("Verify mesh regions",
+                            $"Retrying region {index + 1} with a protected boundary ({regions[index].Faces.Count:N0} triangles)…"));
+                        ReduceRegion(index, true, progress);
+                        regions[index].ReleaseInputGeometry();
+                    }
+                }
+
+                continue;
+            }
+
+            boundary.Dispose();
+            boundarySource.Dispose();
+            (boundaryFaces as IDisposable)?.Dispose();
+            for (var index = 0; index < regionCount; index++)
+            {
+                regions[index].Work?.Dispose();
+            }
+
+            regions.Span.Clear();
+
+            if (!retry)
+            {
+                return Finish(joined, work, null);
+            }
+
+            // Only publish a recovered mesh after checking every edited face
+            // against the full result, including within-region pairs.
+            IList<bool> preserved = joinWork?.List(new BoolRecordCodec()) ?? new List<bool>();
+            var recovered = Finish(joined, joinWork, preserved);
+            progress?.Invoke(new OperationProgress("Verify mesh regions", "Validating all edited faces after regional recovery…"));
+            if (!RegionCollisionValidation.HasEditedIntersections(recovered, (IReadOnlyList<bool>)preserved, cancellation, joinWork))
+            {
+                return SimplificationGeometry.Copy(recovered, work, cancellation);
+            }
+
+            break;
+        }
+
+        progress?.Invoke(new OperationProgress("Verify mesh regions", "Retrying intersecting regions with a shared collision index…"));
+        regions.Span.Clear();
+        scratch?.Dispose();
+        return simplifier.ReduceCore(source, target, cancellation, detailTolerance, tolerances, work, progress,
+            lockedVertices: lockedVertices);
+
+        Surface Finish(JoinedMesh joined, WorkBuffers? output, IList<bool>? preserved)
+        {
+            var finished = joined.Surface.Faces.Count <= target && detailTolerance == 0 && joined.Tolerances == null;
+            if (finished && preserved == null)
+            {
+                return SimplificationGeometry.Copy(joined.Surface, output, cancellation);
+            }
+
+            IList<int> outputVertices = scratch?.List(new IntRecordCodec()) ?? new List<int>();
+            return simplifier.ReduceCore(joined.Surface, target, cancellation, detailTolerance, joined.Tolerances,
+                output, progress, lockedVertices: joined.Locked, outputVertices: outputVertices,
+                initialVertices: joined.States, outputUnchangedFaces: preserved, inputUnchangedFaces: preserved == null ? null : joined.Unchanged);
+        }
+
+        void ReduceRegion(int index, bool retry, Action<OperationProgress>? report)
+        {
             var region = regions[index];
             // Error-limited local passes must not spend an equal face quota on
             // flat and detailed regions. The global pass assigns the final
@@ -237,122 +328,32 @@ internal static class ParallelMeshCollapse
                 origin + extent * index / regionCount,
                 origin + extent * (index + 1) / regionCount,
                 interiorMinimum[index], interiorMaximum[index], boundary);
+            if (retry)
+            {
+                region.PrepareRetry(constraint, cancellation);
+            }
+
             region.Reduced = simplifier.ReduceCore(region.Surface, faceTarget, cancellation, detailTolerance,
-                (IReadOnlyList<double>?)region.Tolerances, region.Work, update => updates.Report(index, update),
+                (IReadOnlyList<double>?)region.Tolerances, region.Work, report,
                 (IReadOnlyList<bool>)region.Locked, region.OutputVertices, region.OutputTolerances, outputStates: region.OutputStates,
                 regionConstraint: constraint, outputUnchangedFaces: region.UnchangedFaces);
-            region.ReleaseInputGeometry();
-            updates.Complete();
-        });
+        }
+    }
 
-        boundary.Dispose();
-        boundarySource.Dispose();
-        (boundaryFaces as IDisposable)?.Dispose();
-
-        progress?.Invoke(new OperationProgress("Join mesh regions", "Joining fixed shared boundaries by original vertex identity…", 0, regionCount, "regions"));
-        var positionCodec = new PositionRecordCodec();
-        var faceCodec = new FaceVerticesCodec();
-        // Region verification repeatedly reads individual corners. Keep the
-        // joined geometry in typed scratch until the final output is copied.
-        IList<V3> joinedPositions = scratch?.List(positionCodec) ?? new List<V3>();
-        IList<FaceVertices> joinedFaces = scratch?.List(faceCodec) ?? new List<FaceVertices>();
-        var joined = new Surface
+    private static bool CanRetry(IReadOnlyList<CollapseRegion> regions, ReadOnlySpan<bool> conflicts, int totalFaces)
+    {
+        long affected = 0;
+        for (var index = 0; index < regions.Count; index++)
         {
-            Vertices = new RecordListView<V3, double[]>(joinedPositions, point => point.Array),
-            Faces = new RecordListView<FaceVertices, int[]>(joinedFaces, face => [face.A, face.B, face.C])
-        };
-        IList<Vertex> joinedStates = scratch?.List(new VertexRecordCodec()) ?? new List<Vertex>();
-        IList<bool> unchangedFaces = scratch?.List(new BoolRecordCodec()) ?? new List<bool>();
-        using var remapBuffer = scratch == null ? new PooledBuffer<int>(source.Vertices.Count, -1) : null;
-        IList<int> remap = scratch?.Filled(source.Vertices.Count, -1, new IntRecordCodec(), cancellation)
-            ?? remapBuffer!;
-        IList<double>? joinedTolerances = tolerances == null ? null : scratch?.List(new DoubleRecordCodec()) ?? new List<double>();
-        IList<bool>? joinedLocked = lockedVertices == null ? null : scratch?.List(new BoolRecordCodec()) ?? new List<bool>();
-        using var regionBounds = new PooledBuffer<CollapseRegionBounds>(regionCount);
-        for (var regionIndex = 0; regionIndex < regionCount; regionIndex++)
-        {
-            var region = regions[regionIndex];
-            var reduced = region.Reduced!;
-            var firstFace = joined.Faces.Count;
-            var low = new V3(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
-            var high = low * -1;
-            for (var index = 0; index < reduced.Vertices.Count; index++)
+            if (conflicts[index])
             {
-                cancellation.ThrowIfCancellationRequested();
-                var position = SimplificationGeometry.Vertex(reduced, index, positionCodec);
-                low = new V3(Math.Min(low.X, position.X), Math.Min(low.Y, position.Y), Math.Min(low.Z, position.Z));
-                high = new V3(Math.Max(high.X, position.X), Math.Max(high.Y, position.Y), Math.Max(high.Z, position.Z));
-                var original = region.OriginalVertices[region.OutputVertices[index]];
-                var mapped = remap[original];
-                if (mapped < 0)
-                {
-                    mapped = joined.Vertices.Count;
-                    remap[original] = mapped;
-                    joinedPositions.Add(position);
-                    joinedStates.Add(region.OutputStates[index]);
-                    joinedTolerances?.Add(region.OutputTolerances![index]);
-                    joinedLocked?.Add(lockedVertices![original]);
-                }
-                else
-                {
-                    // A protected seam vertex occurs in several regions. Each
-                    // contributes different source faces to its error metric.
-                    var state = joinedStates[mapped];
-                    var contribution = region.OutputStates[index];
-                    state.PlaneCount += contribution.PlaneCount;
-                    for (var row = 0; row < 4; row++)
-                    {
-                        for (var column = row; column < 4; column++)
-                        {
-                            state[row * 4 + column] += contribution[row * 4 + column];
-                        }
-                    }
-
-                    joinedStates[mapped] = state;
-                }
-
-                region.OutputVertices[index] = mapped;
+                affected += regions[index].Faces.Count;
             }
-
-            var regionFace = 0;
-            foreach (var face in SimplificationGeometry.Faces(reduced))
-            {
-                cancellation.ThrowIfCancellationRequested();
-                unchangedFaces.Add(region.UnchangedFaces[regionFace++]);
-                joinedFaces.Add(new FaceVertices(region.OutputVertices[face.A], region.OutputVertices[face.B], region.OutputVertices[face.C]));
-            }
-
-            regionBounds[regionIndex] = new CollapseRegionBounds(firstFace, joined.Faces.Count - firstFace, low, high);
-            region.Work?.Dispose();
         }
 
-        (remap as IDisposable)?.Dispose();
-        // Region-local collision guards cannot observe a neighbouring region's
-        // simultaneous edits. Verify the joined surface before accepting them.
-        // If regions collide, retry against one shared, current geometry index.
-        progress?.Invoke(new OperationProgress("Verify mesh regions", "Checking joined regions for crossing surfaces…"));
-        // Within-region moves were already guarded. Existing overlaps inside a
-        // region must not trigger a retry that cannot repair their input geometry.
-        var regionsIntersect = RegionCollisionValidation.HasIntersections(joined, regionBounds, cancellation, scratch, progress,
-            (IReadOnlyList<bool>)unchangedFaces);
-        if (regionsIntersect)
-        {
-            progress?.Invoke(new OperationProgress("Verify mesh regions", "Retrying intersecting regions with a shared collision index…"));
-            scratch?.Dispose();
-            return simplifier.ReduceCore(source, target, cancellation, detailTolerance, tolerances, work, progress,
-                lockedVertices: lockedVertices);
-        }
-
-        if (joined.Faces.Count <= target && detailTolerance == 0 && joinedTolerances == null)
-        {
-            return SimplificationGeometry.Copy(joined, work, cancellation);
-        }
-        // The returned mesh must belong to the caller, not this private scope.
-        // Request an output map to force compaction even if the ceiling is met.
-        IList<int> outputVertices = scratch?.List(new IntRecordCodec()) ?? new List<int>();
-        return simplifier.ReduceCore(joined, target, cancellation, detailTolerance, (IReadOnlyList<double>?)joinedTolerances,
-            work, progress, lockedVertices: (IReadOnlyList<bool>?)joinedLocked,
-            outputVertices: outputVertices, initialVertices: (IReadOnlyList<Vertex>)joinedStates);
+        // Limit speculative work by input size, not slab count. The remaining
+        // global simplification and verification must still fit the run budget.
+        return affected > 0 && affected * 2 <= totalFaces;
     }
 
     private static double Coordinate(V3 position, int axis) => axis == 0 ? position.X : axis == 1 ? position.Y : position.Z;

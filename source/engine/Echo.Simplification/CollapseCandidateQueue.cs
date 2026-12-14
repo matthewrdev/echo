@@ -111,10 +111,11 @@ internal sealed class CollapseCandidateQueue : IDisposable
         }
     }
 
-    public void Offer(Candidate candidate, double priority)
+    public void Offer(Candidate candidate, double priority, bool knownAbsent = false)
     {
         var bucket = Bucket(candidate.A, candidate.B);
-        for (var handle = buckets[bucket]; handle >= 0;)
+        var head = buckets[bucket];
+        for (var handle = knownAbsent ? -1 : head; handle >= 0;)
         {
             var link = links[handle];
             if (link.A == candidate.A && link.B == candidate.B)
@@ -137,7 +138,7 @@ internal sealed class CollapseCandidateQueue : IDisposable
         }
 
         var next = free;
-        var added = new CandidateQueueLink(candidate.A, candidate.B, buckets[bucket], entries.Count);
+        var added = new CandidateQueueLink(candidate.A, candidate.B, head, entries.Count);
         if (next < 0)
         {
             next = links.Count;

@@ -6,5 +6,5 @@ internal sealed class CollapseNeighbourhood
     {
         get; set;
     }
-    public HashSet<int> Neighbours { get; } = [];
+    public LocalSet<int> Neighbours { get; } = new();
 }

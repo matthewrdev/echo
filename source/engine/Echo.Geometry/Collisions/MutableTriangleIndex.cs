@@ -1,3 +1,4 @@
+using System.Runtime.Intrinsics;
 using Echo.Storage.Records;
 using Echo.Storage.Resources;
 
@@ -7,6 +8,7 @@ namespace Echo.Geometry;
 // Queries read current triangles, never stale copies of moved vertices.
 public sealed class MutableTriangleIndex : IDisposable
 {
+    private const int LeafCapacity = 6;
     private readonly ITriangleGeometrySource source;
     private readonly WorkBuffers? scratch;
     private readonly IList<int> order;
@@ -48,26 +50,31 @@ public sealed class MutableTriangleIndex : IDisposable
                 }
             }
 
+            if (order.Count == 0)
+            {
+                return;
+            }
+
+            nodes.Add(default);
             using var buildWork = scratch?.CreateScope(preferResident: true);
             // For sparse edits, build once in spatial order instead of decoding
             // every face twice at every tree level. Missing faces require the
             // regular path so their leaf slots retain the absent sentinel.
-            if (sparseEdits && order.Count == source.Count && order.Count > 0)
+            if (sparseEdits && order.Count == source.Count)
             {
                 TriangleMortonOrder.Sort(source, order, leaves, minimum, maximum, buildWork, cancellation);
                 var completed = 0;
-                Build(0, order.Count, -1, null, cancellation, progress, ref completed);
+                Build(0, -1, 0, order.Count, null, null, cancellation, progress, ref completed);
                 return;
             }
 
             using var centreBuffer = buildWork == null ? new PooledBuffer<double>(order.Count) : null;
             IList<double> centres = buildWork?.Filled(order.Count, 0d, new DoubleRecordCodec(), cancellation)
                 ?? centreBuffer!;
-            if (order.Count > 0)
-            {
-                var indexed = 0;
-                Build(0, order.Count, -1, centres, cancellation, progress, ref indexed);
-            }
+
+            var indexed = 0;
+            using var cache = new PooledBuffer<TriangleGeometry>(Math.Min(order.Count, 512));
+            Build(0, -1, 0, order.Count, centres, cache, cancellation, progress, ref indexed);
         }
         catch
         {
@@ -101,19 +108,49 @@ public sealed class MutableTriangleIndex : IDisposable
             return false;
         }
 
-        Span<V3> lows = stackalloc V3[triangles.Length];
-        Span<V3> highs = stackalloc V3[triangles.Length];
-        var minimum = triangles[0].Minimum;
-        var maximum = triangles[0].Maximum;
+        Span<PreparedTriangle> prepared = stackalloc PreparedTriangle[triangles.Length];
         for (var index = 0; index < triangles.Length; index++)
         {
-            lows[index] = triangles[index].Minimum;
-            highs[index] = triangles[index].Maximum;
+            prepared[index] = new PreparedTriangle(triangles[index]);
+        }
+
+        return IntersectsAny(prepared, excluded);
+    }
+
+    public bool IntersectsAny(ReadOnlySpan<PreparedTriangle> triangles, IReadOnlySet<int> excluded)
+    {
+        if (nodes.Count == 0 || triangles.IsEmpty)
+        {
+            return false;
+        }
+
+        if (triangles.Length > 16)
+        {
+            foreach (ref readonly var triangle in triangles)
+            {
+                if (Intersects(triangle.Geometry, excluded))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        Span<V3> lows = stackalloc V3[triangles.Length];
+        Span<V3> highs = stackalloc V3[triangles.Length];
+        var minimum = triangles[0].Geometry.Minimum;
+        var maximum = triangles[0].Geometry.Maximum;
+        for (var index = 0; index < triangles.Length; index++)
+        {
+            lows[index] = triangles[index].Geometry.Minimum;
+            highs[index] = triangles[index].Geometry.Maximum;
             Include(lows[index], highs[index], ref minimum, ref maximum);
         }
 
-        // Median splits keep the depth below 32 for an int-sized face count.
-        Span<int> pending = stackalloc int[32];
+        // At most 14 quarter splits for an int-sized input, followed by
+        // at most two binary splits. Each quarter split defers three siblings.
+        Span<int> pending = stackalloc int[48];
         pending[0] = 0;
         var count = 1;
         while (count > 0)
@@ -124,10 +161,13 @@ public sealed class MutableTriangleIndex : IDisposable
                 continue;
             }
 
-            if (node.Left >= 0)
+            if (!node.IsLeaf)
             {
-                pending[count++] = node.Right;
-                pending[count++] = node.Left;
+                for (var child = node.Start + node.ChildCount - 1; child >= node.Start; child--)
+                {
+                    pending[count++] = child;
+                }
+
                 continue;
             }
 
@@ -146,10 +186,22 @@ public sealed class MutableTriangleIndex : IDisposable
                     continue;
                 }
 
+                var prepared = default(PreparedTriangle);
+                var ready = false;
                 for (var index = 0; index < triangles.Length; index++)
                 {
-                    if (Overlaps(lows[index], highs[index], low, high)
-                        && TriangleGeometryIntersection.Intersects(triangles[index], other))
+                    if (!Overlaps(lows[index], highs[index], low, high))
+                    {
+                        continue;
+                    }
+
+                    if (!ready)
+                    {
+                        prepared = new PreparedTriangle(other);
+                        ready = true;
+                    }
+
+                    if (TriangleGeometryIntersection.Intersects(triangles[index], prepared))
                     {
                         return true;
                     }
@@ -185,10 +237,17 @@ public sealed class MutableTriangleIndex : IDisposable
             return false;
         }
 
-        if (node.Left >= 0)
+        if (!node.IsLeaf)
         {
-            return Intersects(node.Left, triangle, minimum, maximum, excluded)
-                || Intersects(node.Right, triangle, minimum, maximum, excluded);
+            for (var child = node.Start; child < node.Start + node.ChildCount; child++)
+            {
+                if (Intersects(child, triangle, minimum, maximum, excluded))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         for (var offset = node.Start; offset < node.Start + node.Count; offset++)
@@ -238,15 +297,14 @@ public sealed class MutableTriangleIndex : IDisposable
             return;
         }
 
-        for (var slot = leaf; slot >= 0; slot = nodes[slot].Parent)
+        for (var slot = leaf; slot >= 0;)
         {
             var previous = nodes[slot];
             var minimum = new V3(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
             var maximum = minimum * -1;
-            if (previous.Left >= 0)
+            if (!previous.IsLeaf)
             {
-                Include(nodes[previous.Left].Minimum, nodes[previous.Left].Maximum, ref minimum, ref maximum);
-                Include(nodes[previous.Right].Minimum, nodes[previous.Right].Maximum, ref minimum, ref maximum);
+                IncludeChildren(previous.Start, previous.ChildCount, ref minimum, ref maximum);
             }
             else
             {
@@ -269,69 +327,133 @@ public sealed class MutableTriangleIndex : IDisposable
                 Minimum = minimum,
                 Maximum = maximum
             };
+            slot = previous.Parent;
         }
     }
 
-    private int Build(int start, int count, int parent, IList<double>? centres, CancellationToken cancellation,
+    private void Build(int slot, int parent, int start, int count, IList<double>? centres,
+        PooledBuffer<TriangleGeometry>? cache, CancellationToken cancellation,
         Action<int>? progress, ref int indexed)
     {
         cancellation.ThrowIfCancellationRequested();
         var minimum = new V3(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
         var maximum = minimum * -1;
-        if (centres != null || count <= 12)
+        // A subtree owns disjoint face IDs. Until each leaf is emitted its
+        // reverse lookup can address a bounded cache, even after partitioning.
+        var cached = cache != null && count <= cache.Count;
+        if (cached && leaves[order[start]] < 0)
+        {
+            for (var index = 0; index < count; index++)
+            {
+                var face = order[start + index];
+                cache![index] = source.Read(face)!.Value;
+                leaves[face] = index;
+            }
+        }
+
+        if (centres != null || count <= LeafCapacity)
         {
             for (var offset = start; offset < start + count; offset++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var triangle = source.Read(order[offset])!.Value;
+                var face = order[offset];
+                var triangle = cached ? cache![leaves[face]] : source.Read(face)!.Value;
                 Include(triangle.Minimum, triangle.Maximum, ref minimum, ref maximum);
             }
         }
 
-        var slot = nodes.Count;
-        nodes.Add(default);
-        var left = -1;
-        var right = -1;
-        if (count > 12)
-        {
-            if (centres != null)
-            {
-                var extent = maximum - minimum;
-                var axis = extent.X >= extent.Y && extent.X >= extent.Z ? 0 : extent.Y >= extent.Z ? 1 : 2;
-                for (var offset = start; offset < start + count; offset++)
-                {
-                    var triangle = source.Read(order[offset])!.Value;
-                    var centre = triangle.A + triangle.B + triangle.C;
-                    centres[offset] = axis == 0 ? centre.X : axis == 1 ? centre.Y : centre.Z;
-                }
-
-                TriangleMedianPartition.Select(order, start, count, centres, cancellation);
-            }
-
-            left = Build(start, count / 2, slot, centres, cancellation, progress, ref indexed);
-            right = Build(start + count / 2, count - count / 2, slot, centres, cancellation, progress, ref indexed);
-            if (centres == null)
-            {
-                var first = nodes[left];
-                var second = nodes[right];
-                minimum = first.Minimum;
-                maximum = first.Maximum;
-                Include(second.Minimum, second.Maximum, ref minimum, ref maximum);
-            }
-        }
-        else
+        if (count <= LeafCapacity)
         {
             for (var offset = start; offset < start + count; offset++)
             {
                 leaves[order[offset]] = slot;
             }
 
+            nodes[slot] = new TriangleCollisionNode(minimum, maximum, start, count, parent);
             indexed += count;
             progress?.Invoke(indexed);
+            return;
         }
 
-        nodes[slot] = new TriangleCollisionNode(minimum, maximum, start, count, left, right, parent);
-        return slot;
+        // Split the longest axis into quarters. Finish small subtrees with
+        // binary splits to avoid very small leaves. Morton order needs no sort.
+        var childCount = count > 4 * LeafCapacity ? 4 : 2;
+        if (centres != null)
+        {
+            Partition(start, count, childCount, maximum - minimum, centres, cache, cancellation);
+        }
+
+        var firstChild = nodes.Count;
+        for (var child = 0; child < childCount; child++)
+        {
+            nodes.Add(default);
+        }
+
+        var offsetInNode = 0;
+        for (var child = 0; child < childCount; child++)
+        {
+            var end = ChildEnd(count, childCount, child);
+            Build(firstChild + child, slot, start + offsetInNode, end - offsetInNode,
+                centres, cache, cancellation, progress, ref indexed);
+            offsetInNode = end;
+        }
+
+        if (centres == null)
+        {
+            IncludeChildren(firstChild, childCount, ref minimum, ref maximum);
+        }
+
+        nodes[slot] = new TriangleCollisionNode(minimum, maximum, firstChild, -childCount, parent);
+    }
+
+    private int ChildEnd(int count, int childCount, int child)
+    {
+        // Match the median in each half, including an odd upper half.
+        var half = count / 2;
+        if (childCount == 2)
+        {
+            return child == 0 ? half : count;
+        }
+
+        return child switch
+        {
+            0 => half / 2,
+            1 => half,
+            2 => half + (count - half) / 2,
+            _ => count
+        };
+    }
+
+    private void Partition(int start, int count, int childCount, V3 extent, IList<double> centres,
+        PooledBuffer<TriangleGeometry>? cache, CancellationToken cancellation)
+    {
+        var axis = extent.X >= extent.Y && extent.X >= extent.Z ? 0 : extent.Y >= extent.Z ? 1 : 2;
+        var cached = cache != null && count <= cache.Count;
+        for (var offset = start; offset < start + count; offset++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var face = order[offset];
+            var triangle = cached ? cache![leaves[face]] : source.Read(face)!.Value;
+            var centre = triangle.A + triangle.B + triangle.C;
+            centres[offset] = axis == 0 ? centre.X : axis == 1 ? centre.Y : centre.Z;
+        }
+
+        TriangleMedianPartition.Select(order, start, count, centres, cancellation);
+        if (childCount == 4)
+        {
+            var half = count / 2;
+            TriangleMedianPartition.Select(order, start, half, centres, cancellation);
+            TriangleMedianPartition.Select(order, start + half, count - half, centres, cancellation);
+        }
+    }
+
+    private void IncludeChildren(int first, int count, ref V3 minimum, ref V3 maximum)
+    {
+        for (var slot = first; slot < first + count; slot++)
+        {
+            var child = nodes[slot];
+            Include(child.Minimum, child.Maximum, ref minimum, ref maximum);
+        }
     }
 
     private void Include(V3 low, V3 high, ref V3 minimum, ref V3 maximum)
@@ -342,6 +464,18 @@ public sealed class MutableTriangleIndex : IDisposable
 
     private bool Overlaps(V3 lowA, V3 highA, V3 lowB, V3 highB)
     {
+        // Keep the epsilon on the indexed bounds. Moving it to the query
+        // would change rounding at nearly touching faces.
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var epsilon = Vector128.Create(1e-8);
+            var belowHigh = Vector128.LessThanOrEqual(Vector128.Create(lowA.X, lowA.Y), Vector128.Create(highB.X, highB.Y) + epsilon);
+            var aboveLow = Vector128.GreaterThanOrEqual(Vector128.Create(highA.X, highA.Y), Vector128.Create(lowB.X, lowB.Y) - epsilon);
+            var overlapsXY = Vector128.EqualsAll((belowHigh & aboveLow).AsInt64(), Vector128.Create(-1L));
+            var overlapsZ = lowA.Z <= highB.Z + 1e-8 && highA.Z >= lowB.Z - 1e-8;
+            return overlapsXY && overlapsZ;
+        }
+
         var x = lowA.X <= highB.X + 1e-8 && highA.X >= lowB.X - 1e-8;
         var y = lowA.Y <= highB.Y + 1e-8 && highA.Y >= lowB.Y - 1e-8;
         var z = lowA.Z <= highB.Z + 1e-8 && highA.Z >= lowB.Z - 1e-8;

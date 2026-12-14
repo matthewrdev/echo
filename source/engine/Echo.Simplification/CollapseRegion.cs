@@ -75,6 +75,35 @@ internal sealed class CollapseRegion
         Faces = new RecordListView<FaceVertices, int[]>(Faces, face => [face.A, face.B, face.C])
     };
 
+    public void PrepareRetry(CollapseRegionConstraint constraint, CancellationToken cancellation)
+    {
+        // Freeze the entire band reached by any partition-crossing face.
+        // Keep the original input, never simplify a rejected result again.
+        for (var index = 0; index < Faces.Count; index++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var face = Faces[index];
+            var triangle = new TriangleGeometry(Vertices[face.A], Vertices[face.B], Vertices[face.C]);
+            if (constraint.MayTouchBoundary(triangle))
+            {
+                Locked[face.A] = true;
+                Locked[face.B] = true;
+                Locked[face.C] = true;
+            }
+        }
+
+        OutputVertices.Clear();
+        OutputStates.Clear();
+        OutputTolerances?.Clear();
+        UnchangedFaces.Clear();
+        if (Reduced != null)
+        {
+            Release(Reduced.Vertices);
+            Release(Reduced.Faces);
+            Reduced = null;
+        }
+    }
+
     public void ReleaseInputGeometry()
     {
         Release(Vertices);

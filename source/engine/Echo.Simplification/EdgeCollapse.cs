@@ -67,7 +67,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
         IReadOnlyList<bool>? lockedVertices = null, IList<int>? outputVertices = null, IList<double>? outputTolerances = null,
         IReadOnlyList<Vertex>? initialVertices = null, IList<Vertex>? outputStates = null,
         IList<double[]>? textureCoordinates = null, CollapseRegionConstraint? regionConstraint = null,
-        IList<bool>? outputUnchangedFaces = null)
+        IList<bool>? outputUnchangedFaces = null, IReadOnlyList<bool>? inputUnchangedFaces = null)
     {
         cancellation.ThrowIfCancellationRequested();
         if (!double.IsFinite(detailTolerance) || detailTolerance < 0)
@@ -211,8 +211,8 @@ public sealed class EdgeCollapse : IEdgeCollapse
         var estimatedEdges = tolerances == null ? faces.Count : (int)Math.Min(faces.Count, 3L * movableVertices);
         using var queue = new CollapseCandidateQueue(estimatedEdges, work, cancellation);
         var edgeCounts = new Dictionary<int, int>();
-        var boundaryNeighbours = new HashSet<int>();
-        void Neighbours(int vertex, HashSet<int> result)
+        var boundaryNeighbours = new LocalSet<int>();
+        void Neighbours(int vertex, LocalSet<int> result)
         {
             result.Clear();
             var measureBoundary = boundaries[vertex] == BoundaryState.Unknown;
@@ -232,8 +232,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
                         result.Add(neighbour);
                         if (measureBoundary)
                         {
-                            edgeCounts.TryGetValue(neighbour, out var count);
-                            edgeCounts[neighbour] = count + 1;
+                            CollectionsMarshal.GetValueRefOrAddDefault(edgeCounts, neighbour, out _)++;
                         }
                     }
                 }
@@ -265,7 +264,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
             Neighbours(vertex, boundaryNeighbours);
             return boundaries[vertex] == BoundaryState.Boundary;
         }
-        void Offer(int a, int b)
+        void Offer(int a, int b, bool knownAbsent = false)
         {
             if (a == b)
             {
@@ -336,11 +335,15 @@ public sealed class EdgeCollapse : IEdgeCollapse
             var priority = best + (va.Position - vb.Position).Length * 1e-8;
             if (remaining <= targetFaceCount && !WithinTolerance(a, b, best))
             {
-                queue.Remove(a, b);
+                if (!knownAbsent)
+                {
+                    queue.Remove(a, b);
+                }
+
                 return;
             }
 
-            queue.Offer(new Candidate(a, b, revisions[a], revisions[b], bestPoint, best), priority);
+            queue.Offer(new Candidate(a, b, revisions[a], revisions[b], bestPoint, best), priority, knownAbsent);
         }
 
         bool WithinTolerance(int a, int b, double error)
@@ -435,7 +438,8 @@ public sealed class EdgeCollapse : IEdgeCollapse
         foreach (var edge in edges.Edges())
         {
             cancellation.ThrowIfCancellationRequested();
-            Offer(edge.A, edge.B);
+            // InitialEdgeIndex emits each undirected edge exactly once.
+            Offer(edge.A, edge.B, knownAbsent: true);
             updates.Advance(++rankedEdges);
         }
 
@@ -449,14 +453,15 @@ public sealed class EdgeCollapse : IEdgeCollapse
         updates.Complete();
         updates.Start(SimplificationPhase.Collapse, null, "candidates");
 
-        var commonFaces = new List<int>(3);
-        var neighboursA = new HashSet<int>();
-        var neighboursB = new HashSet<int>();
-        var affected = new List<int>();
-        var touched = new HashSet<int>();
-        var updatedNeighbours = new HashSet<int>();
-        var survivingTriangles = new HashSet<TriangleKey>();
-        var costChanged = new HashSet<int>();
+        Span<int> shared = stackalloc int[2];
+        using var proposed = new FanBuffer<PreparedTriangle>(stackalloc PreparedTriangle[16]);
+        var neighboursA = new LocalSet<int>();
+        var neighboursB = new LocalSet<int>();
+        using var affected = new FanBuffer<int>(stackalloc int[24]);
+        var touched = new LocalSet<int>();
+        var updatedNeighbours = new LocalSet<int>();
+        var survivingTriangles = new LocalSet<TriangleKey>();
+        var costChanged = new LocalSet<int>();
         var neighbourhoods = new List<CollapseNeighbourhood>();
         Span<int> triangle = stackalloc int[3];
         Span<V3> old = stackalloc V3[3];
@@ -511,30 +516,39 @@ public sealed class EdgeCollapse : IEdgeCollapse
             var a = vertices[edge.A];
             var b = vertices[edge.B];
 
-            commonFaces.Clear();
+            var sharedCount = 0;
+            affected.Clear();
             foreach (var face in adjacency.Faces(a.Id))
             {
+                affected.Add(face);
                 if (faces[face].Contains(b.Id))
                 {
-                    commonFaces.Add(face);
+                    if (sharedCount == shared.Length)
+                    {
+                        sharedCount++;
+                        break;
+                    }
+
+                    shared[sharedCount++] = face;
                 }
             }
 
-            if (commonFaces.Count is < 1 or > 2)
+            if (sharedCount is < 1 or > 2)
             {
                 continue;
             }
 
+            var commonFaces = shared[..sharedCount];
             Neighbours(edge.A, neighboursA);
             Neighbours(edge.B, neighboursB);
             var sharedNeighbours = 0;
             var firstShared = -1;
             var secondShared = -1;
-            foreach (var neighbour in neighboursA)
+            foreach (var neighbour in neighboursA.Items)
             {
                 if (neighboursB.Contains(neighbour))
                 {
-                    if (++sharedNeighbours > commonFaces.Count)
+                    if (++sharedNeighbours > sharedCount)
                     {
                         break;
                     }
@@ -544,20 +558,14 @@ public sealed class EdgeCollapse : IEdgeCollapse
                 }
             }
 
-            if (sharedNeighbours != commonFaces.Count)
+            if (sharedNeighbours != sharedCount)
             {
                 continue;
             }
 
-            if (Boundary(a.Id) && Boundary(b.Id) && commonFaces.Count != 1)
+            if (Boundary(a.Id) && Boundary(b.Id) && sharedCount != 1)
             {
                 continue;
-            }
-
-            affected.Clear();
-            foreach (var face in adjacency.Faces(a.Id))
-            {
-                affected.Add(face);
             }
 
             foreach (var face in adjacency.Faces(b.Id))
@@ -573,8 +581,9 @@ public sealed class EdgeCollapse : IEdgeCollapse
             var replacementTextureVertex = textureVertices == null ? -1 :
                 textureVertices[edge.Position == b.Position ? edge.B : edge.A];
             var valid = true;
+            proposed.Clear();
             survivingTriangles.Clear();
-            foreach (var fi in affected)
+            foreach (var fi in affected.Items)
             {
                 if (commonFaces.Contains(fi))
                 {
@@ -605,22 +614,22 @@ public sealed class EdgeCollapse : IEdgeCollapse
                 }
 
                 var oldNormal = (old[1] - old[0]).Cross(old[2] - old[0]);
-                var newNormal = (next[1] - next[0]).Cross(next[2] - next[0]);
-                if (newNormal.Length < 1e-10 || (oldNormal.Unit).Dot(newNormal.Unit) < .25)
+                var prepared = new PreparedTriangle(new TriangleGeometry(next[0], next[1], next[2]));
+                proposed.Add(prepared);
+                if (prepared.AreaScale < 1e-10 || oldNormal.Unit.Dot(prepared.Normal) < .25)
                 {
                     valid = false;
                     break;
                 }
             }
 
-            if (!valid || !collisions.Allows(edge.A, edge.B, edge.Position,
-                CollectionsMarshal.AsSpan(affected), CollectionsMarshal.AsSpan(commonFaces)))
+            if (!valid || !collisions.Allows(proposed.Items, affected.Items))
             {
                 continue;
             }
 
             touched.Clear();
-            foreach (var face in affected)
+            foreach (var face in affected.Items)
             {
                 var triangleVertices = faces[face];
                 for (var corner = 0; corner < 3; corner++)
@@ -629,7 +638,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
                 }
             }
 
-            foreach (var fi in affected)
+            foreach (var fi in affected.Items)
             {
                 var original = faces[fi];
                 if (commonFaces.Contains(fi))
@@ -692,7 +701,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
 
             // Edges incident to the removed vertex no longer exist. Also drop
             // surviving-endpoint edges whose last face was removed by this cut.
-            foreach (var neighbour in neighboursB)
+            foreach (var neighbour in neighboursB.Items)
             {
                 queue.Remove(edge.B, neighbour);
             }
@@ -700,7 +709,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
             var previousSurvivorBoundary = boundaries[edge.A];
             boundaries[edge.A] = BoundaryState.Unknown;
             Neighbours(edge.A, updatedNeighbours);
-            foreach (var neighbour in neighboursA)
+            foreach (var neighbour in neighboursA.Items)
             {
                 if (!updatedNeighbours.Contains(neighbour))
                 {
@@ -711,7 +720,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
             costChanged.Clear();
             costChanged.Add(edge.A);
             var neighbourhoodCount = 0;
-            foreach (var vi in touched)
+            foreach (var vi in touched.Items)
             {
                 if (vi == edge.B)
                 {
@@ -747,7 +756,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
             // A candidate's cost depends on endpoint quadrics, positions and
             // boundary status. A topology-only edit still retries rejected
             // edges below, but need not rewrite every live candidate.
-            foreach (var vi in costChanged)
+            foreach (var vi in costChanged.Items)
             {
                 revisions[vi]++;
             }
@@ -759,14 +768,14 @@ public sealed class EdgeCollapse : IEdgeCollapse
                 // The survivor's neighbourhood was just measured. Its set is
                 // unchanged until the next collapse, so enumerate it directly.
                 var neighbours = vi == edge.A ? updatedNeighbours : neighbourhood.Neighbours;
-                foreach (var n in neighbours)
+                foreach (var n in neighbours.Items)
                 {
                     if (vi < n || !touched.Contains(n))
                     {
                         var unchangedCost = !costChanged.Contains(vi) && !costChanged.Contains(n);
                         if (!unchangedCost || !queue.Contains(vi, n))
                         {
-                            Offer(vi, n);
+                            Offer(vi, n, knownAbsent: unchangedCost);
                         }
                     }
                 }
@@ -775,7 +784,10 @@ public sealed class EdgeCollapse : IEdgeCollapse
 
         updates.Complete(remaining);
         updates.Start(SimplificationPhase.Output, faces.Count, "triangles");
-        var result = outputWork?.Surface() ?? new Surface();
+        var validatingRecovery = inputUnchangedFaces != null && outputUnchangedFaces != null;
+        var result = validatingRecovery
+            ? SimplificationGeometry.ValidationSurface(outputWork, out _, out _)
+            : outputWork?.Surface() ?? new Surface();
         using var remapBuffer = work == null ? new PooledBuffer<int>(vertices.Count, -1) : null;
         IList<int> remap = work?.Filled(vertices.Count, -1, new IntRecordCodec(), cancellation) ?? remapBuffer!;
         var positionCodec = new PositionRecordCodec();
@@ -793,7 +805,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
                 {
                     var currentTriangle = new TriangleGeometry(vertices[face.A].Position,
                         vertices[face.B].Position, vertices[face.C].Position);
-                    outputUnchangedFaces.Add(currentTriangle == originalTriangles!.Read(i));
+                    outputUnchangedFaces.Add(inputUnchangedFaces?[i] != false && currentTriangle == originalTriangles!.Read(i));
                 }
 
                 for (var j = 0; j < 3; j++)

@@ -21,6 +21,143 @@ public sealed class MeshCollisionTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Small fan sets preserve order through overflow and reuse", () =>
+        {
+            var values = new LocalSet<int>();
+            for (var pass = 0; pass < 2; pass++)
+            {
+                for (var index = 0; index < 64; index++)
+                {
+                    Check(values.Add(index) && !values.Add(index), "Duplicate fan entry");
+                    Check(values.Items[index] == index && values.Contains(index), "Changed fan order");
+                }
+
+                values.Clear();
+                Check(!values.Contains(0), "Stale neighbour after reuse");
+            }
+        });
+        tests.Run("Fan scratch preserves edits beyond stack capacity", () =>
+        {
+            using var fan = new FanBuffer<int>(stackalloc int[2]);
+            for (var value = 0; value < 100; value++)
+            {
+                fan.Add(value);
+            }
+
+            Check(fan.Items.Length == 100 && fan.Items[1] == 1 && fan.Items[99] == 99, "Lost fan entries during growth");
+            fan.Clear();
+            fan.Add(12);
+            Check(fan.Items.Length == 1 && fan.Items[0] == 12, "Rental leaked a previous edit");
+        });
+        tests.Run("Recover only conflicting slabs and verify the final surface", () =>
+        {
+            var source = ContactSlabs();
+            var updates = new List<OperationProgress>();
+            var reduced = ParallelMeshCollapse.Reduce(new EdgeCollapse(), source, source.Faces.Count, default,
+                .01, null, null, updates.Add, 4, 2);
+            Check(updates.Count(update => update.Message.StartsWith("Retrying region ", StringComparison.Ordinal)) == 2,
+                "Only the centre slabs should be replayed");
+            Check(updates.Any(update => update.Message.StartsWith("Validating all edited", StringComparison.Ordinal)),
+                "Recovered output escaped global validation");
+            Check(!updates.Any(update => update.Message.Contains("shared collision index", StringComparison.Ordinal)),
+                "Protected slabs should resolve the conflict");
+            Check(reduced.Faces.Count < source.Faces.Count, "Unrelated regions should retain their simplification");
+        });
+        tests.Run("Paged recovery preserves locked vertices, tolerances and ownership", () =>
+        {
+            var source = ContactSlabs();
+            var directory = Path.Combine(Path.GetTempPath(), "echo-retry-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                using var data = new BulkDataSession(65536, 0);
+                using var work = new WorkBuffers(data, directory);
+                var updates = new List<OperationProgress>();
+                var locked = new bool[source.Vertices.Count];
+                locked[12] = true;
+                var limits = new double[locked.Length];
+                limits.AsSpan().Fill(.01);
+                limits[87] = 0;
+                var result = ParallelMeshCollapse.Reduce(new EdgeCollapse(), source, source.Faces.Count, default,
+                    0, limits, work, updates.Add, 4, 1, locked);
+                Check(updates.Any(update => update.Message.StartsWith("Validating all edited", StringComparison.Ordinal)),
+                    "Paged reduction bypassed recovery");
+                Check(result.Vertices.Any(vertex => vertex.SequenceEqual(source.Vertices[12])), "Lost locked vertex");
+                Check(result.Vertices.Any(vertex => vertex.SequenceEqual(source.Vertices[87])), "Lost zero-tolerance vertex");
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, true);
+                }
+            }
+        });
+        tests.Run("Widespread region conflicts use the original surface", () =>
+        {
+            var source = ContactSlabs();
+            var updates = new List<OperationProgress>();
+            var result = ParallelMeshCollapse.Reduce(new EdgeCollapse(), source, source.Faces.Count, default,
+                .01, null, null, updates.Add, 2, 1);
+            Check(updates.Any(update => update.Message.Contains("shared collision index", StringComparison.Ordinal)),
+                "A conflict spanning the whole mesh must take the fallback");
+            var expected = new EdgeCollapse().ReduceCore(source, source.Faces.Count, default, .01);
+            Check(result.Faces.SelectMany(face => face).SequenceEqual(expected.Faces.SelectMany(face => face)),
+                "Fallback changed face connectivity");
+        });
+        tests.Run("Wide collision traversal agrees with a direct scan after batched changes", () =>
+        {
+            foreach (var size in new[] { 0, 6, 7, 13, 24, 25, 27, 101, 517 })
+            {
+                CheckCollisionTraversal(size, false);
+                CheckCollisionTraversal(size, true);
+            }
+        });
+        tests.Run("Collision node records round-trip internal and leaf ranges", () =>
+        {
+            var codec = new TriangleCollisionNodeCodec();
+            Span<byte> bytes = stackalloc byte[codec.Size];
+            foreach (var count in new[] { -4, -2, 1, 6 })
+            {
+                var node = new TriangleCollisionNode(new V3(-1e8, .25, -1e-8), new V3(.3, 1e9, 4), 98765, count, 42);
+                codec.Encode(node, bytes);
+                Check(codec.Decode(bytes) == node, "Collision node changed during paging");
+            }
+        });
+        tests.Run("Dense subtree caches preserve face identity across partitions and updates", () =>
+        {
+            var surface = new Surface();
+            for (var face = 0; face < 1031; face++)
+            {
+                var start = surface.Vertices.Count;
+                var x = face * 317 % 1031 * 3d;
+                surface.Vertices.Add([x, 0, 0]);
+                surface.Vertices.Add([x + 1, 0, 0]);
+                surface.Vertices.Add([x, 1, 0]);
+                surface.Faces.Add([start, start + 1, start + 2]);
+            }
+
+            var source = new SurfaceCollapseTriangleSource(surface);
+            using var index = new MutableTriangleIndex(source, default);
+            var excluded = new HashSet<int>();
+            for (var face = 0; face < surface.Faces.Count; face += 7)
+            {
+                var start = face * 3;
+                var x = surface.Vertices[start][0] + .1;
+                var probe = new TriangleGeometry(new V3(x, .1, -1), new V3(x, .1, 1), new V3(x + .2, .1, 1));
+                Check(index.Intersects(probe, excluded), "Missing cached face");
+                excluded.Add(face);
+                Check(!index.Intersects(probe, excluded), "Invalid face identity after partition");
+                excluded.Clear();
+                for (var corner = 0; corner < 3; corner++)
+                {
+                    surface.Vertices[start + corner][2] = 3;
+                }
+
+                index.Update([face]);
+                var moved = new TriangleGeometry(new V3(x, .1, 2), new V3(x, .1, 4), new V3(x + .2, .1, 4));
+                Check(index.Intersects(moved, excluded), "Temporary cache index leaked into leaf lookup");
+            }
+        });
         tests.Run("Sparse collision indexing preserves crossings, exclusions and refitted bounds", () =>
         {
             var surface = new Surface();
@@ -160,6 +297,10 @@ public sealed class MeshCollisionTests
             };
             var first = new CollapseRegionBounds(0, 1, new V3(0, 0, 0), new V3(1, 1, 0));
             var second = new CollapseRegionBounds(1, 1, new V3(.2, .2, -1), new V3(.2, .8, 1));
+            Check(!RegionCollisionValidation.HasEditedIntersections(source, [true, true], default, null),
+                "Global validation rejected unchanged source contact");
+            Check(RegionCollisionValidation.HasEditedIntersections(source, [true, false], default, null),
+                "Global validation missed an edited crossing");
             Check(!RegionCollisionValidation.HasIntersections(source, [first, second], default, null, null, [true, true]),
                 "An unchanged input intersection must not trigger a full serial retry");
             Check(RegionCollisionValidation.HasIntersections(source, [first, second], default, null, null, [true, false]),
@@ -269,6 +410,121 @@ public sealed class MeshCollisionTests
         }
 
         return false;
+    }
+
+    private void CheckCollisionTraversal(int size, bool sparse)
+    {
+        var vertices = new List<Echo.Simplification.Vertex>();
+        var faces = new List<FaceVertices>();
+        var removed = new bool[size];
+        var random = new Random(7221 + size);
+        V3 Point() => new(random.NextDouble() * 4, random.NextDouble() * 4, random.NextDouble() * 4);
+        for (var face = 0; face < size; face++)
+        {
+            var first = vertices.Count;
+            var origin = Point();
+            vertices.Add(new Echo.Simplification.Vertex { Position = origin });
+            vertices.Add(new Echo.Simplification.Vertex { Position = origin + new V3(1, 0, 0) });
+            vertices.Add(new Echo.Simplification.Vertex { Position = origin + new V3(0, 1, 0) });
+            faces.Add(new FaceVertices(first, first + 1, first + 2));
+        }
+
+        var source = new CollapseTriangleSource(vertices, faces, removed);
+        using var index = new MutableTriangleIndex(source, default, null, null, sparse);
+        var changed = new HashSet<int>();
+        var excluded = new HashSet<int>();
+        Span<TriangleGeometry> queries = stackalloc TriangleGeometry[5];
+        for (var round = 0; round < 4; round++)
+        {
+            changed.Clear();
+            excluded.Clear();
+            for (var face = 0; face < size; face++)
+            {
+                if (face % 5 == round)
+                {
+                    excluded.Add(face);
+                }
+
+                if (round == 0 || removed[face])
+                {
+                    continue;
+                }
+
+                if (round == 3 || face % 7 == round)
+                {
+                    removed[face] = true;
+                    changed.Add(face);
+                }
+                else if (face % 3 == round)
+                {
+                    for (var corner = 0; corner < 3; corner++)
+                    {
+                        var slot = face * 3 + corner;
+                        var position = vertices[slot].Position;
+                        vertices[slot] = new Echo.Simplification.Vertex { Position = position + new V3(0, 0, 8) };
+                    }
+
+                    changed.Add(face);
+                }
+            }
+
+            index.Update(changed);
+            for (var batch = 0; batch < 8; batch++)
+            {
+                var any = false;
+                for (var query = 0; query < queries.Length; query++)
+                {
+                    var origin = Point() + new V3(0, 0, batch % 2 * 8);
+                    var triangle = new TriangleGeometry(origin, origin + new V3(0, 0, 1), origin + new V3(.25, 0, 1));
+                    queries[query] = triangle;
+                    var expected = false;
+                    for (var face = 0; face < size; face++)
+                    {
+                        if (excluded.Contains(face) || source.Read(face) is not { } other)
+                        {
+                            continue;
+                        }
+
+                        if (TriangleGeometryIntersection.Intersects(triangle, other))
+                        {
+                            expected = true;
+                            break;
+                        }
+                    }
+
+                    Check(index.Intersects(triangle, excluded) == expected, "Single query differed from a direct scan");
+                    any |= expected;
+                }
+
+                Check(index.IntersectsAny(queries, excluded) == any, "Grouped query differed from a direct scan");
+            }
+        }
+    }
+
+    // The two central sheets are closer than the coplanar tolerance. Their
+    // original contact is exempt, but independent edits must trigger recovery.
+    private Surface ContactSlabs()
+    {
+        var surface = new Surface();
+        foreach (var x in new[] { -10d, -1e-9, 1e-9, 10d })
+        {
+            var start = surface.Vertices.Count;
+            for (var y = 0; y < 5; y++)
+            {
+                for (var z = 0; z < 5; z++)
+                {
+                    var a = start + y * 5 + z;
+                    surface.Vertices.Add([x, y, z]);
+                    if (y < 4 && z < 4)
+                    {
+                        surface.Faces.Add([a, a + 5, a + 6]);
+                        surface.Faces.Add([a, a + 6, a + 1]);
+                    }
+                }
+            }
+        }
+
+        return surface;
     }
 
     private void Check(bool condition, string message)

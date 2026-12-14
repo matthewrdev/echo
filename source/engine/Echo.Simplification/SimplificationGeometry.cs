@@ -30,12 +30,12 @@ internal static class SimplificationGeometry
             yield break;
         }
 
-        var values = new V3[4096];
+        using var values = new PooledBuffer<V3>(4096);
         var codec = new PositionRecordCodec();
-        for (var start = 0; start < paged.Count; start += values.Length)
+        for (var start = 0; start < paged.Count; start += values.Count)
         {
-            var count = Math.Min(values.Length, paged.Count - start);
-            paged.ReadRange(start, values.AsSpan(0, count), codec);
+            var count = Math.Min(values.Count, paged.Count - start);
+            paged.ReadRange(start, values.Span[..count], codec);
             for (var index = 0; index < count; index++)
             {
                 yield return values[index];
@@ -65,12 +65,12 @@ internal static class SimplificationGeometry
             yield break;
         }
 
-        var values = new FaceVertices[4096];
+        using var values = new PooledBuffer<FaceVertices>(4096);
         var codec = new FaceVerticesCodec();
-        for (var start = 0; start < paged.Count; start += values.Length)
+        for (var start = 0; start < paged.Count; start += values.Count)
         {
-            var count = Math.Min(values.Length, paged.Count - start);
-            paged.ReadRange(start, values.AsSpan(0, count), codec);
+            var count = Math.Min(values.Count, paged.Count - start);
+            paged.ReadRange(start, values.Span[..count], codec);
             for (var index = 0; index < count; index++)
             {
                 yield return values[index];
@@ -95,11 +95,26 @@ internal static class SimplificationGeometry
         return new V3(mesh.Vertices[index]);
     }
 
+    public static Surface ValidationSurface(WorkBuffers? work, out IList<V3> positions, out IList<FaceVertices> faces)
+    {
+        positions = work?.List(new PositionRecordCodec()) ?? new List<V3>();
+        faces = work?.List(new FaceVerticesCodec()) ?? new List<FaceVertices>();
+        return new Surface
+        {
+            Vertices = new RecordListView<V3, double[]>(positions, point => point.Array),
+            Faces = new RecordListView<FaceVertices, int[]>(faces, face => [face.A, face.B, face.C])
+        };
+    }
+
     public static void AddVertex(Surface mesh, V3 point, PositionRecordCodec codec)
     {
         if (mesh.Vertices is PagedList<double[]> paged)
         {
             paged.AddRecord(point, codec);
+        }
+        else if (mesh.Vertices is RecordListView<V3, double[]> view)
+        {
+            view.Records.Add(point);
         }
         else
         {
@@ -112,6 +127,10 @@ internal static class SimplificationGeometry
         if (mesh.Faces is PagedList<int[]> paged)
         {
             paged.AddRecord(face, codec);
+        }
+        else if (mesh.Faces is RecordListView<FaceVertices, int[]> view)
+        {
+            view.Records.Add(face);
         }
         else
         {

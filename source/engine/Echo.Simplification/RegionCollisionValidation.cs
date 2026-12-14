@@ -8,13 +8,19 @@ internal static class RegionCollisionValidation
 {
     public static bool HasIntersections(Surface surface, IReadOnlyList<CollapseRegionBounds> regions,
         CancellationToken cancellation, WorkBuffers? work, Action<OperationProgress>? progress,
-        IReadOnlyList<bool>? unchangedFaces = null)
+        IReadOnlyList<bool>? unchangedFaces = null, Span<bool> conflicts = default)
     {
         if (unchangedFaces != null && unchangedFaces.Count != surface.Faces.Count)
         {
             throw new ArgumentException("Expected one preservation flag per joined face.", nameof(unchangedFaces));
         }
 
+        if (!conflicts.IsEmpty && conflicts.Length != regions.Count)
+        {
+            throw new ArgumentException("Expected one conflict flag per region.", nameof(conflicts));
+        }
+
+        conflicts.Clear();
         var source = new SurfaceCollapseTriangleSource(surface);
         var excluded = new HashSet<int>();
         for (var first = 0; first < regions.Count; first++)
@@ -59,9 +65,48 @@ internal static class RegionCollisionValidation
                     var exclusions = unchangedFaces?[b.Start + face] == true ? preserved : excluded;
                     if (other.Read(face) is { } triangle && index.Intersects(triangle, exclusions))
                     {
-                        return true;
+                        if (conflicts.IsEmpty)
+                        {
+                            return true;
+                        }
+
+                        conflicts[first] = true;
+                        conflicts[second] = true;
+                        progress?.Invoke(new OperationProgress("Verify mesh regions",
+                            $"Intersection between regions {first + 1} and {second + 1} at joined face {b.Start + face}."));
+                        break;
                     }
                 }
+            }
+        }
+
+        return conflicts.Contains(true);
+    }
+
+    public static bool HasEditedIntersections(Surface surface, IReadOnlyList<bool> unchanged,
+        CancellationToken cancellation, WorkBuffers? work)
+    {
+        if (unchanged.Count != surface.Faces.Count)
+        {
+            throw new ArgumentException("Expected one preservation flag per face.", nameof(unchanged));
+        }
+
+        var source = new SurfaceCollapseTriangleSource(surface);
+        using var index = new MutableTriangleIndex(source, cancellation, work);
+        var excluded = new HashSet<int>();
+        for (var face = 0; face < source.Count; face++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (unchanged[face])
+            {
+                continue;
+            }
+
+            excluded.Clear();
+            excluded.Add(face);
+            if (source.Read(face) is { } triangle && index.Intersects(triangle, excluded))
+            {
+                return true;
             }
         }
 
