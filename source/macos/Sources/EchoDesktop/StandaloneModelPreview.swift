@@ -1,12 +1,15 @@
 import AppKit
+import EchoDensity
 import EchoRendering
 import SceneKit
 
 enum StandaloneModelPreview {
-    static func geometry(_ asset: GlbAsset, mode: MeshViewMode) async throws -> SCNGeometry {
+    static func geometry(_ asset: GlbAsset, mode: MeshViewMode, density: TexelDensity? = nil) async throws
+        -> SCNGeometry
+    {
         try Task.checkCancellation()
         let geometry = SurfaceGeometryBuilder().make(
-            surface: asset.surface, uvs: asset.uvs, texture: asset.image, mode: mode)
+            surface: asset.surface, uvs: asset.uvs, texture: asset.image, mode: mode, density: density)
         try Task.checkCancellation()
         return geometry
     }

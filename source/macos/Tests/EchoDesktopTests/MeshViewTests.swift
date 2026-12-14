@@ -66,6 +66,9 @@ final class MeshViewTests: XCTestCase {
                     (0..<128).compactMap { x in bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) }
                 }.filter { $0.greenComponent > 0.2 }
                 XCTAssertGreaterThan(visiblePixels.count, 100, "Triangle edges must remain visible")
+            case .density:
+                XCTAssertGreaterThan(center.greenComponent, center.redComponent)
+                XCTAssertGreaterThan(center.greenComponent, center.blueComponent)
             case .normals:
                 XCTAssertGreaterThan(center.blueComponent, 0.9)
                 XCTAssertGreaterThan(center.blueComponent, center.redComponent + 0.1)

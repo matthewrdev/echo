@@ -1,8 +1,11 @@
+import EchoDensity
+import EchoRendering
 import SceneKit
 import SwiftUI
 
 struct Artifact3DViewer: View {
     let presentation: ArtifactPresentation
+    var displayMode: MeshViewMode?
     let openFeatures: (String) -> Void
     @ObservedObject var controller: SceneViewportController
     @Binding var showGround: Bool
@@ -27,11 +30,14 @@ struct Artifact3DViewer: View {
     @State private var selected: SparseSelection?
     @State private var observationIndex = 0.0
 
+    private var mode: MeshViewMode { displayMode ?? presentation.meshMode }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 SceneViewport(
-                    presentation: presentation, controller: controller, showGround: showGround,
+                    presentation: presentation, controller: controller,
+                    inspectDensity: presentation.density != nil && mode.usesAtlas, showGround: showGround,
                     showBackFaces: showBackFaces,
                     selected: selected,
                     selection: {
@@ -46,6 +52,21 @@ struct Artifact3DViewer: View {
                     restorationModel: restorationModel,
                     colourGrade: colourGrade
                 )
+                .onChange(of: presentation.id) {
+                    controller.densityHover.clear()
+                }
+                .onChange(of: mode) { controller.densityHover.clear() }
+                .overlay(alignment: .topLeading) {
+                    if let density = presentation.density, mode.usesAtlas {
+                        TexelDensityOverlay(
+                            density: density, metric: presentation.metricScale, heatmap: mode == .density,
+                            hover: controller.densityHover, scene: presentation.scene
+                        )
+                        .id(presentation.id)
+                    } else if mode == .density {
+                        Text("Texel density unavailable").padding(8).background(.regularMaterial).padding(10)
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     VStack(alignment: .trailing, spacing: 10) {
                         SceneOrientationView(orientation: controller.orientation, metricScale: presentation.metricScale)

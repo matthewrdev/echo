@@ -1,4 +1,5 @@
 import AppKit
+import EchoDensity
 import EchoRendering
 import Metal
 import SceneKit
@@ -48,7 +49,8 @@ final class CompletedMeshViewerTests: XCTestCase {
         }
     }
 
-    func testNativeViewerOpensAndRendersCompletedGlb() throws {
+    @MainActor
+    func testNativeViewerOpensAndRendersCompletedGlb() async throws {
         guard let path = ProcessInfo.processInfo.environment["ECHO_TEST_COMPLETED_GLB"] else {
             throw XCTSkip("Set ECHO_TEST_COMPLETED_GLB to inspect a completed reconstruction.")
         }
@@ -62,11 +64,12 @@ final class CompletedMeshViewerTests: XCTestCase {
         XCTAssertTrue(asset.surface.vertices.allSatisfy { $0.allSatisfy(\.isFinite) })
         XCTAssertTrue(asset.uvs.allSatisfy { $0.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 } })
         for mode in MeshViewMode.allCases {
-            try render(asset: asset, file: file, mode: mode, device: device)
+            try await render(asset: asset, file: file, mode: mode, device: device)
         }
     }
 
-    private func render(asset: GlbAsset, file: URL, mode: MeshViewMode, device: MTLDevice) throws {
+    @MainActor
+    private func render(asset: GlbAsset, file: URL, mode: MeshViewMode, device: MTLDevice) async throws {
         let scene = NativeSceneFactory().make(
             reconstruction: nil, points: [], photos: [], root: file.deletingLastPathComponent(),
             surface: asset.surface, uvs: asset.uvs, texture: asset.image, meshMode: mode)
@@ -80,6 +83,17 @@ final class CompletedMeshViewerTests: XCTestCase {
         renderer.scene = scene
         renderer.pointOfView = camera
         renderer.autoenablesDefaultLighting = false
+        try snapshot(renderer, size: size, name: mode.rawValue.lowercased())
+        if mode == .density {
+            let density = try XCTUnwrap(TexelDensity(surface: asset.surface, uvs: asset.uvs, texture: asset.image))
+            let node = try XCTUnwrap(scene.rootNode.childNode(withName: "artifact", recursively: false))
+            try await TexelDensityRecolour.apply(.automatic(density.range), density: density, to: node)
+            XCTAssertEqual(node.geometry?.elements.first?.primitiveCount, asset.surface.faces.count)
+            try snapshot(renderer, size: size, name: "density-auto")
+        }
+    }
+
+    private func snapshot(_ renderer: SCNRenderer, size: CGSize, name: String) throws {
         let rendered = renderer.snapshot(atTime: 0, with: size, antialiasingMode: .multisampling4X)
         let bitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(rendered.tiffRepresentation)))
         XCTAssertEqual(bitmap.pixelsWide, 1440)
@@ -88,7 +102,7 @@ final class CompletedMeshViewerTests: XCTestCase {
             let folder = URL(fileURLWithPath: output)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(
-                to: folder.appendingPathComponent("completed-glb-\(mode.rawValue.lowercased())-native-viewer.png"))
+                to: folder.appendingPathComponent("completed-glb-\(name)-native-viewer.png"))
         }
     }
 }

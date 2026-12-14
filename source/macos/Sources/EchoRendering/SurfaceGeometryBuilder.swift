@@ -1,12 +1,21 @@
 import AppKit
+import EchoDensity
 import SceneKit
 import simd
 
 package struct SurfaceGeometryBuilder {
     package init() {}
 
-    package func make(surface: Surface, uvs: [[Double]], texture: NSImage?, mode: MeshViewMode) -> SCNGeometry {
+    package func make(
+        surface: Surface, uvs: [[Double]], texture: NSImage?, mode: MeshViewMode, density: TexelDensity? = nil,
+        densityScale: TexelDensityScale = .absolute
+    ) -> SCNGeometry {
         if mode == .normals { return normalGeometry(surface) }
+
+        if mode == .density, let density = density ?? TexelDensity(surface: surface, uvs: uvs, texture: texture) {
+            return faceColourGeometry(
+                surface: surface, colours: density.perFace.map(densityScale.colour), shade: false)
+        }
 
         let vertices = surface.vertices.map { SCNVector3($0[0], $0[1], $0[2]) }
         var sources = [SCNGeometrySource(vertices: vertices)]
@@ -34,7 +43,7 @@ package struct SurfaceGeometryBuilder {
 
     /// Flat per-face colours with fixed directional shading, so labels stay readable
     /// while the surface keeps its form under SceneKit's constant lighting.
-    package func faceColourGeometry(surface: Surface, colours: [SIMD3<Float>]) -> SCNGeometry {
+    package func faceColourGeometry(surface: Surface, colours: [SIMD3<Float>], shade: Bool = true) -> SCNGeometry {
         let light = simd_normalize(SIMD3<Double>(0.35, 0.55, 0.75))
         var vertices: [SCNVector3] = []
         var shaded: [SIMD4<Float>] = []
@@ -48,7 +57,7 @@ package struct SurfaceGeometryBuilder {
             let length = simd_length(cross)
             let facing = length.isFinite && length > 0 ? abs(simd_dot(cross / length, light)) : 0.5
             let base = index < colours.count ? colours[index] : SIMD3<Float>(repeating: 0.72)
-            let colour = base * Float(0.45 + 0.55 * facing)
+            let colour = shade ? base * Float(0.45 + 0.55 * facing) : base
             for vertex in [a, b, c] {
                 vertices.append(SCNVector3(vertex.x, vertex.y, vertex.z))
                 shaded.append(SIMD4(colour, 1))

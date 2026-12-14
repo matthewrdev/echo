@@ -25,12 +25,16 @@ let package = Package(
     targets: [
         .target(name: "EchoDrone"),
         .target(
-            name: "EchoRendering", dependencies: [.product(name: "EchoDracoCodec", package: "Native")],
+            name: "EchoRendering",
+            dependencies: [
+                .product(name: "EchoDensity", package: "shared"), .product(name: "EchoDracoCodec", package: "Native"),
+            ],
             exclude: ["README.md"]),
         .executableTarget(
             name: "EchoDesktop",
             dependencies: [
-                "EchoDrone", "EchoRendering", .product(name: "EchoMaps", package: "shared"),
+                "EchoDrone", "EchoRendering", .product(name: "EchoDensity", package: "shared"),
+                .product(name: "EchoMaps", package: "shared"),
                 .product(name: "EchoMobile", package: "shared"),
                 .product(name: "EchoQuickTransfer", package: "shared"),
                 .product(name: "EchoDiagnostics", package: "shared"),
@@ -42,6 +46,10 @@ let package = Package(
                 ])
             ]),
         .executableTarget(name: "EchoRender", dependencies: ["EchoDrone", "EchoRendering"]),
-        .testTarget(name: "EchoDesktopTests", dependencies: ["EchoDesktop", "EchoDrone", "EchoRendering"]),
+        .testTarget(
+            name: "EchoDesktopTests",
+            dependencies: [
+                "EchoDesktop", "EchoDrone", "EchoRendering", .product(name: "EchoDensity", package: "shared"),
+            ]),
     ]
 )

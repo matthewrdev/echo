@@ -1,4 +1,6 @@
 import AppKit
+import EchoDensity
+import EchoRendering
 import SceneKit
 
 struct ArtifactPresentation {
@@ -14,6 +16,8 @@ struct ArtifactPresentation {
     var sparseInspection: SparseInspectionData?
     var cameraInspection: CameraInspectionData?
     var metricScale = false
+    var density: TexelDensity?
+    var meshMode: MeshViewMode = .textured
     var fusion: FusionPresentationInfo?
     var lod: TileScene?
     var atlas: TextureAtlasPresentation?

@@ -5,12 +5,14 @@ let package = Package(
     name: "EchoMobile",
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
+        .library(name: "EchoDensity", targets: ["EchoDensity"]),
         .library(name: "EchoMaps", targets: ["EchoMaps"]),
         .library(name: "EchoDiagnostics", targets: ["EchoDiagnostics"]),
         .library(name: "EchoMobile", targets: ["EchoMobile"]),
         .library(name: "EchoQuickTransfer", targets: ["EchoQuickTransfer"]),
     ],
     targets: [
+        .target(name: "EchoDensity"),
         .target(name: "EchoMaps", resources: [.process("Resources")]),
         .target(name: "EchoDiagnostics"),
         .target(name: "EchoMobile", dependencies: ["EchoDiagnostics", "EchoMaps"]),

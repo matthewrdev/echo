@@ -1,4 +1,5 @@
 import AppKit
+import EchoDensity
 import EchoRendering
 import SceneKit
 
@@ -114,6 +115,7 @@ final class SavedArtifactReader: ArtifactReader {
             throw CLIError(message: "This stage has no saved artifact yet.")
         }
         let folder = root.appendingPathComponent(path)
+        let meshMode = MeshViewMode(rawValue: mode) ?? .textured
         let photos = run.snapshot.images
         func photo(_ id: String) throws -> Photo {
             guard let photo = photos.first(where: { $0.id == id }) else {
@@ -210,23 +212,26 @@ final class SavedArtifactReader: ArtifactReader {
                 return ArtifactPresentation(title: stage.title, detail: detail, atlas: atlas)
             }
             let reconstruction = try cameraScene(root: root, run: run)
+            let density = TexelDensity(surface: surface, uvs: artifact.uvs, texture: image)
             let scene = scenes.make(
                 reconstruction: reconstruction, points: [], photos: photos, root: root, surface: surface,
-                uvs: artifact.uvs, texture: image)
+                uvs: artifact.uvs, texture: image, meshMode: meshMode, density: density)
             return ArtifactPresentation(
                 title: stage.title, detail: detail, scene: scene, sceneIdentity: run.id + stage.rawValue,
                 cameraInspection: CameraInspectionData(
                     root: root, cameras: reconstruction?.cameras ?? [], photos: photos),
-                metricScale: metricScale())
+                metricScale: metricScale(), density: density, meshMode: meshMode)
         case .export:
             if mode == "Scene graph" {
                 return try await loadLod(root: root, run: run, folder: folder, stage: stage, metricScale: metricScale())
             }
             let asset = try glb.read(folder.appendingPathComponent("cliff.glb"))
             let reconstruction = try cameraScene(root: root, run: run)
+            let density =
+                meshMode.usesAtlas ? TexelDensity(surface: asset.surface, uvs: asset.uvs, texture: asset.image) : nil
             let scene = scenes.make(
                 reconstruction: reconstruction, points: [], photos: photos, root: root, surface: asset.surface,
-                uvs: asset.uvs, texture: asset.image, meshMode: MeshViewMode(rawValue: mode) ?? .textured)
+                uvs: asset.uvs, texture: asset.image, meshMode: meshMode, density: density)
             var detail = "\(asset.surface.faces.count.formatted()) triangles · actual exported GLB"
             let report: MeshArtifactReport? = try? read(folder.appendingPathComponent("cliff.report.json"))
             if let topologyDetail = report?.detail { detail += " · \(topologyDetail)" }
@@ -235,7 +240,7 @@ final class SavedArtifactReader: ArtifactReader {
                 scene: scene, sceneIdentity: run.id + stage.rawValue,
                 cameraInspection: CameraInspectionData(
                     root: root, cameras: reconstruction?.cameras ?? [], photos: photos),
-                metricScale: metricScale())
+                metricScale: metricScale(), density: density, meshMode: meshMode)
         case .alignment, .cloud, .mesh:
             let alignmentPath = run.artifacts["alignment"] ?? run.artifacts["alignmentPreview"]
             var totalSparsePoints: Int?
@@ -348,7 +353,9 @@ final class SavedArtifactReader: ArtifactReader {
                         detail += " · no semantic labels saved (Optimise vegetation was off)"
                     }
                 }
-                if mode == "Textured", let texturePath = run.artifacts["texture"] {
+                if mode == "Textured" || mode == MeshViewMode.density.rawValue,
+                    let texturePath = run.artifacts["texture"]
+                {
                     let textureFolder = root.appendingPathComponent(texturePath)
                     let artifact: TextureArtifact = try read(textureFolder.appendingPathComponent("texture.json"))
                     if let meshFile = artifact.meshFile {
@@ -359,9 +366,10 @@ final class SavedArtifactReader: ArtifactReader {
                     texture = NSImage(contentsOf: textureFolder.appendingPathComponent("atlas.jpg"))
                 }
             }
+            let density = TexelDensity(surface: surface, uvs: uvs, texture: texture)
             let scene = scenes.make(
                 reconstruction: reconstruction, points: points, photos: photos, root: root,
-                surface: surface, uvs: uvs, texture: texture, meshMode: MeshViewMode(rawValue: mode) ?? .textured,
+                surface: surface, uvs: uvs, texture: texture, meshMode: meshMode, density: density,
                 cloudGeometry: cloudGeometry)
             var inspection: SparseInspectionData?
             if stage == .alignment, let reconstruction {
@@ -378,7 +386,8 @@ final class SavedArtifactReader: ArtifactReader {
                 sparseInspection: inspection,
                 cameraInspection: stage == .cloud || stage == .mesh
                     ? CameraInspectionData(root: root, cameras: reconstruction?.cameras ?? [], photos: photos) : nil,
-                metricScale: reconstruction?.origin != nil && !(reconstruction?.frame.contains("arbitrary") ?? true))
+                metricScale: reconstruction?.origin != nil && !(reconstruction?.frame.contains("arbitrary") ?? true),
+                density: density, meshMode: meshMode)
         }
     }
 

@@ -50,11 +50,13 @@ final class ArtifactViewModel: ObservableObject {
         case .depth: return ["Depth", "Confidence", "Semantics"]
         case .fusion: return FusionViewMode.allCases.map(\.rawValue)
         case .texture:
-            let standard = ["Textured model", "Atlas"]
+            let standard = ["Textured model", "Atlas", MeshViewMode.density.rawValue]
             guard let root, let artifact = run?.artifacts["texture"] else { return standard }
             let manifest = root.appendingPathComponent(artifact).appendingPathComponent("tiles.json")
             return FileManager.default.fileExists(atPath: manifest.path) ? standard + ["Scene graph"] : standard
-        case .mesh: return MeshViewMode.allCases.map(\.rawValue) + ["Semantics"]
+        case .mesh:
+            return MeshViewMode.allCases.filter { $0 != .density || run?.artifacts["texture"] != nil }.map(\.rawValue)
+                + ["Semantics"]
         case .export:
             let standard = MeshViewMode.allCases.map(\.rawValue)
             guard let root, let artifact = run?.artifacts["export"] else { return standard }

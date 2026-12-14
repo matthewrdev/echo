@@ -9,6 +9,7 @@ struct StandaloneModelView: View {
     @State private var document: StandaloneModelDocument?
     @State private var tab = StandaloneModelTab.mesh
     @State private var meshMode = MeshViewMode.textured
+    @State private var displayedMode = MeshViewMode.textured
     @State private var atlasMode = TextureAtlasViewMode.uvs
     @State private var atlas: TextureAtlasPresentation?
     @State private var atlasError: String?
@@ -65,7 +66,8 @@ struct StandaloneModelView: View {
             ZStack {
                 if let presentation = document.presentation {
                     Artifact3DViewer(
-                        presentation: presentation, openFeatures: { _ in }, controller: controller,
+                        presentation: presentation, displayMode: displayedMode, openFeatures: { _ in },
+                        controller: controller,
                         showGround: $showGround
                     )
                     .overlay(alignment: .bottomLeading) {
@@ -97,12 +99,14 @@ struct StandaloneModelView: View {
             changingMode = true
             defer { changingMode = false }
             do {
-                let geometry = try await StandaloneModelPreview.geometry(asset, mode: meshMode)
+                let geometry = try await StandaloneModelPreview.geometry(
+                    asset, mode: meshMode, density: document.presentation?.density)
                 try Task.checkCancellation()
                 for material in geometry.materials {
                     material.isDoubleSided = controller.view?.showBackFaces ?? true
                 }
                 scene.rootNode.childNode(withName: "artifact", recursively: false)?.geometry = geometry
+                displayedMode = meshMode
             } catch {}
         }
     }

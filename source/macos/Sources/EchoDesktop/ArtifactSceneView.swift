@@ -1,7 +1,9 @@
+import EchoDensity
 import EchoRendering
 import SceneKit
 
 final class ArtifactSceneView: SCNView {
+    weak var densityHover: TexelDensityHover?
     let renderObserver = SceneViewportRenderer()
     let exclusionOverlay = ExclusionSceneOverlay()
     let cropHandles = CropHandleInteraction()
@@ -45,6 +47,7 @@ final class ArtifactSceneView: SCNView {
     private var selectionOverlay: SCNNode?
 
     override func scrollWheel(with event: NSEvent) {
+        densityHover?.clear()
         if !cropBrush.active { super.scrollWheel(with: event) }
     }
 
@@ -84,6 +87,7 @@ final class ArtifactSceneView: SCNView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        densityHover?.clear()
         window?.makeFirstResponder(self)
         let location = convert(event.locationInWindow, from: nil)
         updateModifiers(event.modifierFlags)
@@ -197,6 +201,7 @@ final class ArtifactSceneView: SCNView {
     override func mouseMoved(with event: NSEvent) {
         updateModifiers(event.modifierFlags)
         pointerLocation = convert(event.locationInWindow, from: nil)
+        densityHover?.update(in: self, at: pointerLocation)
         if event.timestamp - restorationHoverTime >= 0.1 {
             restorationHoverTime = event.timestamp
             updateRestorationCameras(at: pointerLocation)
@@ -213,6 +218,7 @@ final class ArtifactSceneView: SCNView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        densityHover?.clear()
         pointerLocation = convert(event.locationInWindow, from: nil)
         toolTip = nil
         textureBrush.hideCursor()

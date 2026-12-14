@@ -4,6 +4,7 @@ import SwiftUI
 struct SceneViewport: NSViewRepresentable {
     let presentation: ArtifactPresentation
     @ObservedObject var controller: SceneViewportController
+    var inspectDensity = false
     var showGround = false
     var showBackFaces = true
     var selected: SparseSelection?
@@ -66,6 +67,7 @@ struct SceneViewport: NSViewRepresentable {
             view.renderObserver.lod = presentation.lod
             presentation.lod?.activate()
         }
+        view.densityHover = inspectDensity ? controller.densityHover : nil
         view.isPlaying = presentation.lod != nil
         if view.scene !== presentation.scene {
             let sameCoordinateFrame = view.artifactMetricScale == presentation.metricScale

@@ -1,3 +1,4 @@
+import EchoDensity
 import EchoRendering
 import Foundation
 
@@ -55,7 +56,8 @@ final class StandaloneModelReader: StandaloneModelReading {
         return ArtifactPresentation(
             title: url.lastPathComponent,
             detail: "\(asset.surface.faces.count.formatted()) triangles · GLB",
-            scene: scene, sceneIdentity: url.standardizedFileURL.path, metricScale: metadata?.referenced ?? false)
+            scene: scene, sceneIdentity: url.standardizedFileURL.path, metricScale: metadata?.referenced ?? false,
+            density: TexelDensity(surface: asset.surface, uvs: asset.uvs, texture: asset.image))
     }
     private func readMetadata(beside url: URL) -> ExportedModelMetadata? {
         let sidecar = url.deletingPathExtension().appendingPathExtension("geo.json")

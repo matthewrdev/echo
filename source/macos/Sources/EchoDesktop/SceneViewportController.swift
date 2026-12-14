@@ -1,9 +1,11 @@
+import EchoDensity
 import EchoRendering
 import SceneKit
 import SwiftUI
 
 @MainActor
 final class SceneViewportController: ObservableObject {
+    let densityHover = TexelDensityHover()
     let orientation = SceneOrientationState()
     weak var view: ArtifactSceneView?
     func orient(_ direction: SceneViewDirection) { view?.fitArtifact(direction: direction) }

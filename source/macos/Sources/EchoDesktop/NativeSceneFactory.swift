@@ -1,4 +1,5 @@
 import AppKit
+import EchoDensity
 import EchoRendering
 import SceneKit
 
@@ -6,7 +7,8 @@ final class NativeSceneFactory {
     func make(
         reconstruction: ReconstructionScene?, points: [CloudPoint], photos: [Photo], root: URL,
         surface: Surface? = nil, uvs: [[Double]] = [], texture: NSImage? = nil,
-        meshMode: MeshViewMode = .textured, photoPlanes: Bool = false, cloudGeometry: SCNGeometry? = nil
+        meshMode: MeshViewMode = .textured, density: TexelDensity? = nil, photoPlanes: Bool = false,
+        cloudGeometry: SCNGeometry? = nil
     ) -> SCNScene {
         let scene = SCNScene()
         scene.background.contents = NSColor.windowBackgroundColor
@@ -42,7 +44,8 @@ final class NativeSceneFactory {
         }
 
         if let surface {
-            let geometry = SurfaceGeometryBuilder().make(surface: surface, uvs: uvs, texture: texture, mode: meshMode)
+            let geometry = SurfaceGeometryBuilder().make(
+                surface: surface, uvs: uvs, texture: texture, mode: meshMode, density: density)
             let node = SCNNode(geometry: geometry)
             node.name = "artifact"
             scene.rootNode.addChildNode(node)
