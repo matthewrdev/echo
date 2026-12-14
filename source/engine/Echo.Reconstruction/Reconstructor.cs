@@ -13,9 +13,11 @@ public sealed class Reconstructor : IReconstructor
     private readonly IComputeService? compute;
     private readonly IPerformanceTrace? trace;
     private readonly int maximumWorkers;
+    private readonly IWorkPacing? pacing;
 
-    public Reconstructor(IBundleAdjuster bundleAdjuster, IVisualReconstructor visualReconstructor, IComputeService? compute = null, IPerformanceTrace? trace = null, int maximumWorkers = 0)
+    public Reconstructor(IBundleAdjuster bundleAdjuster, IVisualReconstructor visualReconstructor, IComputeService? compute = null, IPerformanceTrace? trace = null, int maximumWorkers = 0, IWorkPacing? pacing = null)
     {
+        this.pacing = pacing;
         this.bundleAdjuster = bundleAdjuster;
         this.visualReconstructor = visualReconstructor;
         this.compute = compute;
@@ -54,7 +56,7 @@ public sealed class Reconstructor : IReconstructor
 
         var photos = project.Images.Where(photo => photo.Enabled).ToDictionary(photo => photo.Id, StringComparer.Ordinal);
         var verified = ImagePairVerifier.VerifyAll(photos, pairs, WorkerCount(),
-            cancellation, compute, project.Settings.ComputeBackend);
+            cancellation, compute, project.Settings.ComputeBackend, pacing);
         var overlaps = CameraOverlapRefiner.Gather(established.Cameras, photos, verified, cancellation);
         var previous = CameraOverlapRefiner.Errors(overlaps, established.Cameras);
         if (!CameraOverlapRefiner.HasConflictingOverlaps(previous))
@@ -107,7 +109,7 @@ public sealed class Reconstructor : IReconstructor
         // threshold and implementation. Display flags alone are not authority.
         reporting.Report(new OperationProgress("Verify image geometry", "Verifying matched pairs"));
         pairs = ImagePairVerifier.VerifyAll(images, pairs, WorkerCount(),
-            cancellation, compute, project.Settings.ComputeBackend);
+            cancellation, compute, project.Settings.ComputeBackend, pacing);
 
         if (CanSeedNadirFromMetadata(priors))
         {

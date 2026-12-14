@@ -8,15 +8,16 @@ namespace Echo.Geometry;
 public static class ImagePairVerifier
 {
     public static List<ImagePair> VerifyAll(IReadOnlyDictionary<string, Photo> photos, IReadOnlyList<ImagePair> pairs,
-        int workers, CancellationToken cancellation, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto)
+        int workers, CancellationToken cancellation, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto, IWorkPacing? pacing = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(workers, 1);
         var verified = new ImagePair?[pairs.Count];
-        var options = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellation };
+        var options = new ParallelOptions { MaxDegreeOfParallelism = pacing?.LimitWorkers(workers) ?? workers, CancellationToken = cancellation };
         try
         {
             Parallel.For(0, pairs.Count, options, index =>
             {
+                pacing?.Checkpoint(cancellation);
                 var pair = pairs[index];
                 if (photos.TryGetValue(pair.A, out var left) && photos.TryGetValue(pair.B, out var right))
                 {

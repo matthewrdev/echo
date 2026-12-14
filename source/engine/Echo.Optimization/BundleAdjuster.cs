@@ -8,9 +8,11 @@ public sealed class BundleAdjuster : IBundleAdjuster
 {
     private readonly IPerformanceTrace? trace;
     private readonly IBundleLinearSolver solver;
+    private readonly IWorkPacing? pacing;
 
-    public BundleAdjuster(IBundleLinearSolver solver, IPerformanceTrace? trace = null)
+    public BundleAdjuster(IBundleLinearSolver solver, IPerformanceTrace? trace = null, IWorkPacing? pacing = null)
     {
+        this.pacing = pacing;
         this.solver = solver;
         this.trace = trace;
     }
@@ -231,6 +233,11 @@ public sealed class BundleAdjuster : IBundleAdjuster
             for (var trackIndex = 0; trackIndex < tracks.Count; trackIndex++)
             {
                 cancellation.ThrowIfCancellationRequested();
+                if (trackIndex % 256 == 0)
+                {
+                    pacing?.Checkpoint(cancellation);
+                }
+
                 var track = tracks[trackIndex];
                 var block = blocks[trackIndex];
                 block.Reset();
@@ -579,6 +586,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
         foreach (var pair in pairs)
         {
             cancellation.ThrowIfCancellationRequested();
+            pacing?.Checkpoint(cancellation);
             if (!cameraLookup.TryGetValue(pair.A, out var a) || !cameraLookup.TryGetValue(pair.B, out var b))
             {
                 continue;

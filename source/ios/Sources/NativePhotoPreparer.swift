@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 struct NativePhotoPreparer: Sendable {
     func prepare(
         project: CaptureProject, photos: [URL], directory: URL, target: String, settings: PhoneProcessingSettings,
-        polygon: ProcessingPolygon?, progress: @Sendable (Int, Int) -> Void
-    ) throws
+        polygon: ProcessingPolygon?, checkpoint: @Sendable () async throws -> Void,
+        progress: @Sendable (Int, Int) -> Void
+    ) async throws
         -> NativeAlignmentRequest
     {
         guard (3...settings.photoLimit).contains(photos.count) else {
@@ -17,6 +18,7 @@ struct NativePhotoPreparer: Sendable {
         var inputs: [NativePhotoInput] = []
         for photo in photos {
             try Task.checkCancellation()
+            try await checkpoint()
             let input = try autoreleasepool {
                 try preparePhoto(photo, directory: directory, dimension: settings.imageDimension)
             }

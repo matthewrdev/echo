@@ -89,6 +89,25 @@ public static unsafe class NativeExports
         }
     }
 
+    [UnmanagedCallersOnly(EntryPoint = "echo_mobile_set_duty")]
+    public static int SetDuty(nint handle, int percent)
+    {
+        if (handle == 0 || percent is < 0 or > 100)
+        {
+            return -1;
+        }
+
+        try
+        {
+            ((MobileProcessingJob)GCHandle.FromIntPtr(handle).Target!).SetDuty(percent);
+            return 0;
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
     [UnmanagedCallersOnly(EntryPoint = "echo_mobile_cancel")]
     public static int Cancel(nint handle)
     {

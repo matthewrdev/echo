@@ -15,11 +15,13 @@ public sealed class VisualReconstructor : IVisualReconstructor
     private readonly IComputeService? compute;
     private readonly IPerformanceTrace? trace;
     private readonly int maximumWorkers;
+    private readonly IWorkPacing? pacing;
 
     public VisualReconstructor(IBundleAdjuster bundleAdjuster,
         IComputeService? compute = null,
-        IPerformanceTrace? trace = null, int maximumWorkers = 0)
+        IPerformanceTrace? trace = null, int maximumWorkers = 0, IWorkPacing? pacing = null)
     {
+        this.pacing = pacing;
         this.bundleAdjuster = bundleAdjuster;
         this.compute = compute;
         this.trace = trace;
@@ -186,8 +188,14 @@ public sealed class VisualReconstructor : IVisualReconstructor
             };
             // Every candidate sees the same completed bundle. Merge in photo order
             // so worker scheduling cannot change the next triangulation pass.
+            if (pacing != null)
+            {
+                options.MaxDegreeOfParallelism = pacing.LimitWorkers(options.MaxDegreeOfParallelism);
+            }
+
             Parallel.For(0, candidates.Length, options, index =>
             {
+                pacing?.Checkpoint(cancellation);
                 poses[index] = CameraRegistrar.Register(candidates[index], registrationIndex, new Random(93), cancellation);
             });
 

@@ -16,9 +16,11 @@ public sealed class DepthEstimator : IDepthEstimator
     private readonly IDepthCostAccelerator[] accelerators;
     private readonly IComputeService? compute;
     private readonly IPerformanceTrace? trace;
+    private readonly IWorkPacing? pacing;
 
-    public DepthEstimator(IRasterImageService rasterImageService, IEnumerable<IDepthCostAccelerator> accelerators, IComputeService? compute = null, IPerformanceTrace? trace = null)
+    public DepthEstimator(IRasterImageService rasterImageService, IEnumerable<IDepthCostAccelerator> accelerators, IComputeService? compute = null, IPerformanceTrace? trace = null, IWorkPacing? pacing = null)
     {
+        this.pacing = pacing;
         this.rasterImageService = rasterImageService;
         this.accelerators = accelerators.ToArray();
         this.compute = compute;
@@ -217,6 +219,11 @@ public sealed class DepthEstimator : IDepthEstimator
             CancellationToken = cancellation,
             MaxDegreeOfParallelism = maxWorkers > 0 ? maxWorkers : Math.Max(1, Environment.ProcessorCount / 2)
         };
+        if (pacing != null)
+        {
+            options.MaxDegreeOfParallelism = pacing.LimitWorkers(options.MaxDegreeOfParallelism);
+        }
+
         var operation = prior == null ? "initial depth search" : "depth refinement and missing-depth search";
         var sampleCount = planeDepths.Length + (prior == null ? 0 : project.Settings.DepthRefinementSamples);
         var description = $"{levelLabel}, {operation}, {views.Length} neighbours, up to {sampleCount} samples/pixel";
@@ -251,6 +258,7 @@ public sealed class DepthEstimator : IDepthEstimator
             (batch, _, scratch) =>
         {
             cancellation.ThrowIfCancellationRequested();
+            pacing?.Checkpoint(cancellation);
             var y = margin + batch * rowsPerBatch;
             if (acceleration.Session != null)
             {

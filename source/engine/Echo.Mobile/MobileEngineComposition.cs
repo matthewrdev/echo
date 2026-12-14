@@ -45,13 +45,14 @@ public sealed class MobileEngineComposition
     public MobileProcessingJob Create(MobileAlignmentRequest request)
     {
         var policy = new MobileProcessingPolicy();
+        var pacing = new MobileWorkPacing();
         var trace = new PerformanceTraceService(captureProcessMetrics: !OperatingSystem.IsIOS());
         var device = new MetalComputeDevice();
         var compute = new ComputeService([device], trace);
         var depthAcceleration = new MetalDepthCostAccelerator(trace);
-        var bundle = new BundleAdjuster(new ManagedBundleLinearSolver(trace), trace);
-        var visual = new VisualReconstructor(bundle, compute, trace, maximumWorkers: MobileProcessingPolicy.MaximumWorkers);
-        var reconstruction = new Reconstructor(bundle, visual, compute, trace, maximumWorkers: MobileProcessingPolicy.MaximumWorkers);
+        var bundle = new BundleAdjuster(new ManagedBundleLinearSolver(trace), trace, pacing);
+        var visual = new VisualReconstructor(bundle, compute, trace, maximumWorkers: MobileProcessingPolicy.MaximumWorkers, pacing: pacing);
+        var reconstruction = new Reconstructor(bundle, visual, compute, trace, maximumWorkers: MobileProcessingPolicy.MaximumWorkers, pacing: pacing);
         var writes = new ArtifactWriteObserver();
         var files = new AtomicFileWriter(writes);
         var images = new RasterImageService(files);
@@ -67,8 +68,8 @@ public sealed class MobileEngineComposition
         var processor = new MobileAlignmentProcessor(policy, new ImagePairSelector(), trace, new FeatureMatcher(compute, trace), incremental, cache, stages, timing, compute);
         if (request.Target != "alignment")
         {
-            var depth = new DepthEstimator(images, [depthAcceleration], compute, trace);
-            var clouds = new CloudBuilder(images, new CloudExecutionPlanner(), writes, compute);
+            var depth = new DepthEstimator(images, [depthAcceleration], compute, trace, pacing);
+            var clouds = new CloudBuilder(images, new CloudExecutionPlanner(), writes, compute, pacing);
             var profiles = new TextureProfilePacker(new TextureProfileBuilder());
             var packer = new TexturePatchPacker(profiles, new TextureGapPacker([], profiles, compute, trace));
             var layout = new TextureLayoutPlanner(new TexturePatchBuilder(new TextureChartOrienter()), packer);
@@ -77,9 +78,9 @@ public sealed class MobileEngineComposition
                 new EdgeCollapse(), texture, exporter, stages,
                 new PoissonSurfaceReconstructor(new PoissonSurfaceCodec(), new MobilePoissonWorker(new EmbeddedPoissonWorker()), maximumDepth: 8),
                 new SurfaceDetailRefitter(), cache, timing, new PhotographSharpnessSource(images), new MobilePagingFactory(artifacts));
-            return new MobileProcessingJob(new MobileComputeProcessor(surface, compute, trace, traces, depthAcceleration, device), request);
+            return new MobileProcessingJob(new MobileComputeProcessor(surface, compute, trace, traces, depthAcceleration, device), request, pacing);
         }
 
-        return new MobileProcessingJob(new MobileComputeProcessor(processor, compute, trace, traces, depthAcceleration, device), request);
+        return new MobileProcessingJob(new MobileComputeProcessor(processor, compute, trace, traces, depthAcceleration, device), request, pacing);
     }
 }

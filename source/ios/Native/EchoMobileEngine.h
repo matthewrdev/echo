@@ -8,6 +8,7 @@ int32_t echo_mobile_version(void);
 intptr_t echo_mobile_create(const uint8_t *json, int32_t length);
 int32_t echo_mobile_status(intptr_t handle, uint8_t *destination, int32_t capacity);
 int32_t echo_mobile_pause(intptr_t handle, int32_t paused);
+int32_t echo_mobile_set_duty(intptr_t handle, int32_t percent);
 int32_t echo_mobile_cancel(intptr_t handle);
 int32_t echo_mobile_release(intptr_t handle);
 // Guidance handles belong to one serial camera queue. Grayscale input is width*height bytes.

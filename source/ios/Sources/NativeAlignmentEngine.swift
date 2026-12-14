@@ -3,6 +3,7 @@ import EchoDiagnostics
 import EchoMobile
 import EchoMobileEngine
 import Foundation
+import UIKit
 
 @MainActor
 final class NativeAlignmentEngine: ObservableObject {
@@ -18,7 +19,8 @@ final class NativeAlignmentEngine: ObservableObject {
     @Published private(set) var message = ""
     @Published private(set) var completed = 0
     @Published private(set) var total = 0
-    @Published private(set) var cooling = false
+    private var thermalPolicy = ProcessingThermalPolicy()
+    @Published private(set) var dutyPercent: Int32 = 100
     @Published private(set) var stage = "preparing"
     @Published private(set) var unit = "photos"
     @Published private(set) var startedAt: Date?
@@ -86,6 +88,8 @@ final class NativeAlignmentEngine: ObservableObject {
         activity = []
         lastActivity = ""
         cancellationReason = "Processing cancelled."
+        let previousIdleTimerState = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true
         working = true
         saved = nil
         total = 0
@@ -97,7 +101,8 @@ final class NativeAlignmentEngine: ObservableObject {
             ])
         operation = Task {
             defer {
-                cooling = false
+                UIApplication.shared.isIdleTimerDisabled = previousIdleTimerState
+                dutyPercent = 100
                 finishedAt = Date()
                 working = false
                 operation = nil
@@ -108,10 +113,11 @@ final class NativeAlignmentEngine: ObservableObject {
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 let preparer = self.preparer
-                let preparation = Task.detached {
-                    try preparer.prepare(
+                let preparation = Task.detached { [self] in
+                    try await preparer.prepare(
                         project: project, photos: photos, directory: directory, target: target, settings: settings,
                         polygon: polygon,
+                        checkpoint: { try await self.prepareCheckpoint() },
                         progress: { [weak self] completed, total in
                             Task { @MainActor in
                                 guard let self, self.working, self.stage == "preparing" else { return }
@@ -202,31 +208,51 @@ final class NativeAlignmentEngine: ObservableObject {
         operation?.cancel()
     }
 
+    private func updateThermalState() throws -> Int32 {
+        let device = ProcessInfo.processInfo
+        let duty = try thermalPolicy.duty(for: device.thermalState, at: device.systemUptime)
+        guard duty != dutyPercent else { return duty }
+        dutyPercent = duty
+        logger.info(
+            "processing.thermalChanged",
+            fields: ["paused": String(duty == 0), "stage": stage, "dutyPercent": String(duty)])
+        let description: String
+        switch duty {
+        case 0: description = "Pausing at the next checkpoint to cool."
+        case 100: description = "Resuming full speed."
+        default: description = "Processing at reduced speed to limit heat."
+        }
+        activity.append(ProcessingActivity(id: UUID(), date: Date(), stage: stage, message: description))
+        return duty
+    }
+
+    private func prepareCheckpoint() async throws {
+        var duty = try updateThermalState()
+        while duty == 0 {
+            try await Task.sleep(for: .milliseconds(200))
+            duty = try updateThermalState()
+        }
+        if duty < 100 {
+            try await Task.sleep(for: .milliseconds(Int(100 - duty) * 2))
+        }
+    }
+
     private func process(_ request: NativeAlignmentRequest) async throws {
         let json = try JSONEncoder().encode(request)
         let handle = json.withUnsafeBytes { bytes in
             echo_mobile_create(bytes.bindMemory(to: UInt8.self).baseAddress, Int32(bytes.count))
         }
         guard handle != 0 else { throw MobileError("The embedded Echo engine could not start this preview.") }
+        var appliedDuty: Int32 = 100
         do {
             while true {
                 try Task.checkCancellation()
-                let thermal = ProcessInfo.processInfo.thermalState
-                guard thermal != .critical else {
-                    throw MobileError(
-                        "Processing stopped at critical temperature. Your originals and earlier results are safe.")
-                }
-                let shouldPause = thermal == .serious
-                if shouldPause != cooling {
-                    logger.info("processing.thermalChanged", fields: ["paused": String(shouldPause), "stage": stage])
-                    cooling = shouldPause
-                    _ = echo_mobile_pause(handle, shouldPause ? 1 : 0)
-                    activity.append(
-                        ProcessingActivity(
-                            id: UUID(), date: Date(), stage: stage,
-                            message: shouldPause
-                                ? "Pausing at the next processing checkpoint to cool. Resumes automatically."
-                                : "Phone cooled; resuming processing."))
+                let duty = try updateThermalState()
+                if duty != appliedDuty {
+                    guard echo_mobile_set_duty(handle, duty) == 0 else {
+                        throw MobileError("Could not update processing speed.")
+                    }
+                    appliedDuty = duty
                 }
                 let status = try readStatus(handle)
                 report(status)

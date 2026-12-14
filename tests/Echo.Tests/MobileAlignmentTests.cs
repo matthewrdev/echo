@@ -26,6 +26,7 @@ public sealed class MobileAlignmentTests
         tests.Run("Mobile preview reconstructs reduced photos with Echo and saves compatible output", Reconstruct);
         tests.Run("Mobile preview rejects 41 photos before reading files", TooManyPhotos);
         tests.Run("Mobile preview rejects incomplete and oversized prepared images", InvalidInputs);
+        tests.Run("Thermal pacing reduces parallel work and supports cancellation", ThermalPacing);
         tests.Run("Mobile paused jobs can resume and cancel without deadlock", Pause);
         tests.Run("Mobile preview cancels without publishing a result", Cancel);
         tests.Run("Mobile higher detail settings reach the actual subsystem settings and reject unsafe limits", Settings);
@@ -459,6 +460,27 @@ public sealed class MobileAlignmentTests
         });
     }
 
+    private void ThermalPacing()
+    {
+        using var pacing = new MobileWorkPacing();
+        Check(pacing.LimitWorkers(2) == 2, "Nominal processing must use the requested worker count.");
+        pacing.SetDuty(65);
+        Check(pacing.LimitWorkers(2) == 1, "Warm processing must limit parallel work.");
+        pacing.SetDuty(0);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        try
+        {
+            pacing.Checkpoint(cancellation.Token);
+            throw new InvalidOperationException("A paused checkpoint returned before cancellation.");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            pacing.SetDuty(100);
+        }
+
+        Check(pacing.LimitWorkers(2) == 2, "Recovered processing did not restore the worker count.");
+    }
+
     private void Pause()
     {
         InDirectory(directory =>
@@ -468,8 +490,12 @@ public sealed class MobileAlignmentTests
             job.Pause(true);
             job.Start();
             Check(!job.IsFinished && !File.Exists(request.OutputPath), "Paused job published a result.");
-            job.Pause(false);
+            var remaining = job.RemainingBudget;
+            Thread.Sleep(50);
+            Check(job.RemainingBudget == remaining, "Cooling consumed the processing budget.");
+            job.SetDuty(65);
             Wait(job);
+            Check(job.RemainingBudget < remaining, "Reduced-speed processing did not restart the budget.");
             Check(job.Status().State == "completed", job.Status().Message);
             request.OutputPath = Path.Combine(directory, "cancelled.json");
             using var cancelled = composition.Create(request);

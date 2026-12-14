@@ -28,11 +28,12 @@ struct ProcessingProgressView: View {
                     ).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
-            if engine.cooling {
-                Label("Cooling phone · resumes automatically", systemImage: "thermometer.medium").foregroundStyle(
-                    .orange)
-                Text("The current work is preserved. Cooling time counts toward the run budget.").font(.caption)
-                    .foregroundStyle(.secondary)
+            if engine.dutyPercent == 0 {
+                Label("Paused to cool. Resumes automatically.", systemImage: "thermometer.medium")
+                    .foregroundStyle(.orange)
+            } else if engine.dutyPercent < 100 {
+                Label("Reducing speed to limit heat", systemImage: "thermometer.medium")
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             Text(engine.message).font(.subheadline).accessibilityIdentifier("engine-status")
             if engine.total > 0 {

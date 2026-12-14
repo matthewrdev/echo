@@ -21,9 +21,11 @@ public sealed class CloudBuilder : ICloudBuilder
     private readonly ICloudExecutionPlanner executionPlanner;
     private readonly IArtifactWriteObserver writes;
     private readonly IComputeService? compute;
+    private readonly IWorkPacing? pacing;
 
-    public CloudBuilder(IRasterImageService rasterImageService, ICloudExecutionPlanner executionPlanner, IArtifactWriteObserver writes, IComputeService? compute = null)
+    public CloudBuilder(IRasterImageService rasterImageService, ICloudExecutionPlanner executionPlanner, IArtifactWriteObserver writes, IComputeService? compute = null, IWorkPacing? pacing = null)
     {
+        this.pacing = pacing;
         this.rasterImageService = rasterImageService;
         this.executionPlanner = executionPlanner;
         this.writes = writes;
@@ -176,6 +178,8 @@ public sealed class CloudBuilder : ICloudBuilder
         for (var firstRow = 0; firstRow < view.Map.Height; firstRow += waveRows)
         {
             options.CancellationToken.ThrowIfCancellationRequested();
+            pacing?.Checkpoint(options.CancellationToken);
+            options.MaxDegreeOfParallelism = pacing?.LimitWorkers(plan.Workers) ?? plan.Workers;
             var activeBatches = Math.Min(plan.Workers, (view.Map.Height - firstRow + plan.RowsPerBatch - 1) / plan.RowsPerBatch);
             Parallel.For(0, activeBatches, options, slot =>
             {
