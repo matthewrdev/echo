@@ -52,7 +52,7 @@ struct ColourGradingEditor: View {
                 .help("Select a region to measure its colours. The grade still applies to the whole scan.")
                 if model.selectingRegion {
                     Text(
-                        "Paint around the region to measure. The outline extends through the cloud. Option-drag orbits."
+                        "Hold Option (Alt) and drag around the region to measure. The outline extends through the cloud. Drag to orbit."
                     )
                     .font(.caption).foregroundStyle(.secondary)
                 }

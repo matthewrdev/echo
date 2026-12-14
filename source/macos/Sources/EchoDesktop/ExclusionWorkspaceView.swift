@@ -139,7 +139,7 @@ struct ExclusionWorkspaceView: View {
     private var activeBrush: TextureBrushConfiguration? {
         guard editingTexture else { return nil }
         if restoringPhotos { return restorationModel.brush }
-        return textureModel.paintingEnabled && !textureModel.incompatible ? textureModel.brush : nil
+        return !textureModel.incompatible ? textureModel.brush : nil
     }
 
     private func loadCropRegions() {
@@ -177,7 +177,7 @@ struct ExclusionWorkspaceView: View {
                 Text("Brush diameter: \(Int(brushRadius * 2)) px").font(.caption)
                 Slider(value: $brushRadius, in: 2...80).accessibilityLabel("Crop brush radius")
                 Text(
-                    "Strokes form a convex outline through the full model depth. Option-drag orbits; Escape cancels the current stroke."
+                    "Hold Option (Alt) and drag to paint a convex outline through the full model depth. Drag to orbit. Escape cancels the stroke."
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }

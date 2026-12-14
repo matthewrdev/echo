@@ -4,7 +4,6 @@ import SwiftUI
 final class TexturePriorityEditorModel: ObservableObject {
     @Published var painting = TexturePriorityPainting(alignmentArtifact: "")
     @Published var brush = TextureBrushConfiguration()
-    @Published var paintingEnabled = true
     @Published var showHeatmap = true
     @Published private(set) var undoHistory: [TexturePriorityPainting] = []
     @Published private(set) var redoHistory: [TexturePriorityPainting] = []

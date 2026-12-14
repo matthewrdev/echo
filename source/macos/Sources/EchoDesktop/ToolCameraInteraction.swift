@@ -1,7 +1,7 @@
 import SceneKit
 
 @MainActor
-final class OptionCameraInteraction {
+final class ToolCameraInteraction {
     private let artifactOrbit = ArtifactOrbitInteraction()
     private var cameraControlEnabled = false
     private var previousMode: SCNInteractionMode = .orbitTurntable

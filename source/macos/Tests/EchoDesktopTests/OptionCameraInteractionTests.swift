@@ -6,65 +6,82 @@ import XCTest
 
 final class OptionCameraInteractionTests: XCTestCase {
     @MainActor
-    func testOptionDragOrbitsWithoutPaintingAndReleaseRestoresBrush() throws {
+    func testDragOrbitsAndOptionRequiresFreshClickToPaint() throws {
         let view = makeView()
         var strokes: [TexturePriorityStroke] = []
         view.textureBrush.finished = { strokes.append($0) }
         let start = centre(in: view)
         let destination = NSPoint(x: start.x + 60, y: start.y + 30)
         let originalCamera = view.pointOfView?.simdTransform
-        view.mouseMoved(with: try mouse(.mouseMoved, at: start))
+        view.mouseMoved(with: try mouse(.mouseMoved, at: start, modifiers: .option))
         let cursor = try XCTUnwrap(view.layer?.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
         XCTAssertFalse(cursor.isHidden)
-        view.flagsChanged(with: try modifiers(.option))
+        view.flagsChanged(with: try modifiers([]))
         XCTAssertTrue(cursor.isHidden)
-        view.mouseDown(with: try mouse(.leftMouseDown, at: start, modifiers: .option))
-        view.mouseDragged(with: try mouse(.leftMouseDragged, at: destination, modifiers: .option))
+        view.mouseDown(with: try mouse(.leftMouseDown, at: start))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: destination))
         XCTAssertNotEqual(view.pointOfView?.simdTransform, originalCamera)
         XCTAssertTrue(strokes.isEmpty)
-        view.flagsChanged(with: try modifiers([]))
+        view.flagsChanged(with: try modifiers(.option))
         XCTAssertFalse(cursor.isHidden)
         XCTAssertTrue(view.allowsCameraControl)
-        var releasedCamera = view.pointOfView?.simdTransform
-        view.mouseDragged(with: try mouse(.leftMouseDragged, at: start))
-        XCTAssertEqual(view.pointOfView?.simdTransform, releasedCamera)
-        view.flagsChanged(with: try modifiers(.option))
-        view.mouseDragged(with: try mouse(.leftMouseDragged, at: destination, modifiers: .option))
-        XCTAssertNotEqual(view.pointOfView?.simdTransform, releasedCamera)
+        var pausedCamera = view.pointOfView?.simdTransform
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: start, modifiers: .option))
+        XCTAssertEqual(view.pointOfView?.simdTransform, pausedCamera)
         view.flagsChanged(with: try modifiers([]))
-        releasedCamera = view.pointOfView?.simdTransform
-        view.mouseUp(with: try mouse(.leftMouseUp, at: start))
-        XCTAssertEqual(view.pointOfView?.simdTransform, releasedCamera)
-        XCTAssertTrue(strokes.isEmpty, "Releasing Option during a drag must not paint")
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: destination))
+        XCTAssertNotEqual(view.pointOfView?.simdTransform, pausedCamera)
+        view.flagsChanged(with: try modifiers(.option))
+        pausedCamera = view.pointOfView?.simdTransform
+        view.mouseUp(with: try mouse(.leftMouseUp, at: start, modifiers: .option))
+        XCTAssertEqual(view.pointOfView?.simdTransform, pausedCamera)
+        XCTAssertTrue(strokes.isEmpty, "Pressing Option during a drag must not paint")
         _ = view.snapshot()
         let point = centre(in: view)
         XCTAssertNotNil(view.textureBrush.sample(at: point, in: view))
-        view.mouseDown(with: try mouse(.leftMouseDown, at: point))
+        view.mouseDown(with: try mouse(.leftMouseDown, at: point, modifiers: .option))
         XCTAssertFalse(view.allowsCameraControl)
-        view.mouseUp(with: try mouse(.leftMouseUp, at: point))
+        view.mouseUp(with: try mouse(.leftMouseUp, at: point, modifiers: .option))
         XCTAssertEqual(strokes.count, 1)
-        XCTAssertEqual(view.pointOfView?.simdTransform, releasedCamera)
+        XCTAssertEqual(view.pointOfView?.simdTransform, pausedCamera)
         XCTAssertTrue(view.allowsCameraControl)
     }
 
     @MainActor
-    func testPressingOptionDuringPaintingCommitsStrokeAndImmediatelyNavigates() throws {
+    func testShiftDragPansWithoutPaintingCrop() throws {
+        let view = makeView()
+        view.textureBrush.configuration = nil
+        view.cropBrush.configuration = CropBrushConfiguration(radius: 14, mode: .include)
+        view.cropBrush.finished = { _ in XCTFail("Panning must not create a crop") }
+        let start = centre(in: view)
+        let destination = NSPoint(x: start.x + 50, y: start.y + 20)
+        let position = view.pointOfView?.simdPosition
+        let orientation = view.pointOfView?.simdOrientation
+        view.mouseDown(with: try mouse(.leftMouseDown, at: start, modifiers: .shift))
+        XCTAssertFalse(view.cropBrush.active)
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: destination, modifiers: .shift))
+        view.mouseUp(with: try mouse(.leftMouseUp, at: destination, modifiers: .shift))
+        XCTAssertNotEqual(view.pointOfView?.simdPosition, position)
+        XCTAssertEqual(view.pointOfView?.simdOrientation, orientation)
+        XCTAssertTrue(view.allowsCameraControl)
+    }
+
+    @MainActor
+    func testReleasingOptionCommitsStrokeAndResumesNavigation() throws {
         let view = makeView()
         var strokes: [TexturePriorityStroke] = []
         view.textureBrush.finished = { strokes.append($0) }
         let start = centre(in: view)
-        view.mouseDown(with: try mouse(.leftMouseDown, at: start))
+        view.mouseDown(with: try mouse(.leftMouseDown, at: start, modifiers: .option))
         let camera = view.pointOfView?.simdTransform
-        view.flagsChanged(with: try modifiers(.option))
+        view.flagsChanged(with: try modifiers([]))
         XCTAssertEqual(strokes.count, 1)
         XCTAssertEqual(strokes.first?.samples.count, 1)
         let destination = NSPoint(x: start.x + 50, y: start.y + 20)
-        view.mouseDragged(with: try mouse(.leftMouseDragged, at: destination, modifiers: .option))
-        view.mouseUp(with: try mouse(.leftMouseUp, at: destination, modifiers: .option))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: destination))
+        view.mouseUp(with: try mouse(.leftMouseUp, at: destination))
         XCTAssertNotEqual(view.pointOfView?.simdTransform, camera)
         XCTAssertEqual(strokes.count, 1)
-        XCTAssertTrue(view.allowsCameraControl)
-        view.flagsChanged(with: try modifiers([]))
         XCTAssertTrue(view.allowsCameraControl)
     }
 

@@ -229,7 +229,7 @@ final class PaintedCropTests: XCTestCase {
     private func event(_ type: NSEvent.EventType, at location: NSPoint) throws -> NSEvent {
         try XCTUnwrap(
             NSEvent.mouseEvent(
-                with: type, location: location, modifierFlags: [], timestamp: 0,
+                with: type, location: location, modifierFlags: .option, timestamp: 0,
                 windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     }
 }

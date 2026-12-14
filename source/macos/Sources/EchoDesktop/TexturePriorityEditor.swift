@@ -11,10 +11,8 @@ struct TexturePriorityEditor: View {
                 Text("Saved painting belongs to another alignment. Clear it to paint this run.")
                     .font(.callout).foregroundStyle(.orange)
             }
-            Picker("Interaction", selection: $model.paintingEnabled) {
-                Text("Paint").tag(true)
-                Text("Navigate").tag(false)
-            }.pickerStyle(.segmented)
+            Text("Hold Option (Alt) and drag to paint. Drag to orbit, Shift-drag to pan, or scroll to zoom.")
+                .font(.caption).foregroundStyle(.secondary)
             Picker("Priority", selection: $model.brush.weight) {
                 Text("High · 4×").tag(4.0)
                 Text("Raised · 2×").tag(2.0)
@@ -30,10 +28,6 @@ struct TexturePriorityEditor: View {
                 Label("More detail", systemImage: "circle.fill").foregroundStyle(.orange)
                 Label("Less detail", systemImage: "circle.fill").foregroundStyle(.blue)
             }.font(.caption)
-            Text(
-                "Drag to paint. Hold Alt/Option and drag to orbit; add Shift to pan. Release to return to painting. Scroll to zoom."
-            )
-            .font(.caption).foregroundStyle(.secondary)
             Text("The brush has a shallow depth and soft edge. Rotate the view to paint steep or hidden surfaces.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {

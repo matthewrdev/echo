@@ -70,7 +70,7 @@ final class TextureBrushInteraction {
     func moveCursor(to location: NSPoint, in view: ArtifactSceneView) {
         guard let configuration else {
             hideCursor()
-            if let restoration = view.restorationModel, restoration.paintingEnabled {
+            if view.restorationModel != nil {
                 NSCursor.operationNotAllowed.set()
             }
             return

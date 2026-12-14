@@ -3,6 +3,6 @@ enum ScenePointerInteraction {
     case tool
     case artifactOrbit
     case nativeCamera
-    case optionCamera
+    case toolCamera
     case finished
 }

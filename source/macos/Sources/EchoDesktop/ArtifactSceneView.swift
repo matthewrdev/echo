@@ -25,10 +25,19 @@ final class ArtifactSceneView: SCNView {
     var selection: ((SparseSelection?) -> Void)?
     private let cloudHighlight = CloudCameraHighlight()
     private let artifactOrbit = ArtifactOrbitInteraction()
-    private let optionCamera = OptionCameraInteraction()
+    private let toolCamera = ToolCameraInteraction()
     private var pointerInteraction = ScenePointerInteraction.idle
     private var pointerLocation = NSPoint.zero
     private var optionHeld = false
+    private var hasBrush: Bool {
+        cropBrush.configuration != nil || textureBrush.configuration != nil || restorationModel != nil
+    }
+
+    private var cameraOverride: Bool {
+        // Brushes require Option. Other tools, such as crop handles, use Option to bypass editing.
+        hasBrush ? !optionHeld : optionHeld
+    }
+
     private var mouseStart: NSPoint?
     private var highlighted: SparseSelection?
     private weak var highlightedScene: SCNScene?
@@ -80,13 +89,13 @@ final class ArtifactSceneView: SCNView {
         updateModifiers(event.modifierFlags)
         pointerLocation = location
         mouseStart = nil
-        if optionHeld {
-            pointerInteraction = .optionCamera
-            optionCamera.begin(at: location, modifiers: event.modifierFlags, in: self)
+        if cameraOverride {
+            pointerInteraction = .toolCamera
+            toolCamera.begin(at: location, modifiers: event.modifierFlags, in: self)
             return
         }
         updateRestorationCameras(at: location)
-        if let restorationModel, restorationModel.paintingEnabled {
+        if let restorationModel {
             // Resolve the source before the first stamp, including clicks without a preceding hover.
             textureBrush.configuration = restorationModel.brush
             guard textureBrush.configuration != nil else { return }
@@ -118,8 +127,8 @@ final class ArtifactSceneView: SCNView {
             if !cropBrush.drag(to: pointerLocation, in: self), !cropHandles.move(to: pointerLocation, in: self) {
                 _ = textureBrush.drag(to: pointerLocation, in: self)
             }
-        case .optionCamera:
-            optionCamera.drag(to: pointerLocation, in: self)
+        case .toolCamera:
+            toolCamera.drag(to: pointerLocation, in: self)
         case .artifactOrbit:
             artifactOrbit.drag(to: pointerLocation, in: self)
         case .nativeCamera:
@@ -138,17 +147,17 @@ final class ArtifactSceneView: SCNView {
         let held = modifiers.contains(.option)
         guard held != optionHeld else { return }
         optionHeld = held
-        if held {
+        if cameraOverride {
             mouseStart = nil
             if pointerInteraction == .artifactOrbit { artifactOrbit.end(in: self) }
             if pointerInteraction == .tool || pointerInteraction == .finished || pointerInteraction == .artifactOrbit {
                 if pointerInteraction == .tool { finishTool(at: pointerLocation) }
-                pointerInteraction = .optionCamera
-                optionCamera.begin(at: pointerLocation, modifiers: modifiers, in: self)
+                pointerInteraction = .toolCamera
+                toolCamera.begin(at: pointerLocation, modifiers: modifiers, in: self)
             }
-        } else if pointerInteraction == .optionCamera {
-            optionCamera.end(at: pointerLocation, in: self)
-            // A new click starts painting, so releasing Option during a drag never leaves an accidental mark.
+        } else if pointerInteraction == .toolCamera {
+            toolCamera.end(at: pointerLocation, in: self)
+            // Require a fresh click before editing so a camera drag never leaves a mark.
             pointerInteraction = .finished
         }
         updatePointerCursor()
@@ -163,11 +172,11 @@ final class ArtifactSceneView: SCNView {
 
     private func updatePointerCursor() {
         guard bounds.contains(pointerLocation) else { return }
-        if optionHeld {
+        if cameraOverride {
             toolTip = nil
             textureBrush.hideCursor()
             cropBrush.hideCursor()
-            if pointerInteraction == .optionCamera { NSCursor.closedHand.set() } else { NSCursor.openHand.set() }
+            if pointerInteraction == .toolCamera { NSCursor.closedHand.set() } else { NSCursor.openHand.set() }
         } else {
             cropHandles.hover(at: pointerLocation, in: self)
             textureBrush.moveCursor(to: pointerLocation, in: self)
@@ -188,7 +197,7 @@ final class ArtifactSceneView: SCNView {
     override func mouseMoved(with event: NSEvent) {
         updateModifiers(event.modifierFlags)
         pointerLocation = convert(event.locationInWindow, from: nil)
-        if !optionHeld, event.timestamp - restorationHoverTime >= 0.1 {
+        if event.timestamp - restorationHoverTime >= 0.1 {
             restorationHoverTime = event.timestamp
             updateRestorationCameras(at: pointerLocation)
         }
@@ -225,8 +234,8 @@ final class ArtifactSceneView: SCNView {
         case .tool:
             finishTool(at: location)
             return
-        case .optionCamera:
-            optionCamera.end(at: location, in: self)
+        case .toolCamera:
+            toolCamera.end(at: location, in: self)
             return
         case .idle, .finished:
             return

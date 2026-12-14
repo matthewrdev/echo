@@ -49,13 +49,8 @@ struct TextureRestorationEditor: View {
                 Image(nsImage: preview).resizable().scaledToFit().frame(maxWidth: .infinity)
                     .accessibilityLabel("Restoration source photograph")
             }
-            Picker(selection: $model.paintingEnabled) {
-                Text("Paint").tag(true)
-                Text("Navigate").tag(false)
-            } label: {
-                EmptyView()
-            }
-            .pickerStyle(.segmented).accessibilityLabel("Brush interaction")
+            Text("Hold Option (Alt) and drag to paint. Drag to orbit, Shift-drag to pan, or scroll to zoom.")
+                .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Text("Strength")
                 Spacer()

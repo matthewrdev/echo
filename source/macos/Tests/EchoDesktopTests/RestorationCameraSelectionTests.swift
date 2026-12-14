@@ -202,7 +202,7 @@ final class RestorationCameraSelectionTests: XCTestCase {
     private func mouse(_ type: NSEvent.EventType, at point: SCNVector3) throws -> NSEvent {
         try XCTUnwrap(
             NSEvent.mouseEvent(
-                with: type, location: NSPoint(x: point.x, y: point.y), modifierFlags: [], timestamp: 1,
+                with: type, location: NSPoint(x: point.x, y: point.y), modifierFlags: .option, timestamp: 1,
                 windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     }
 }

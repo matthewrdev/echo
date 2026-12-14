@@ -8,7 +8,6 @@ final class TextureRestorationEditorModel: ObservableObject {
     @Published private(set) var strokeActive = false
     @Published var strength = 1.0
     @Published var radius = 36.0
-    @Published var paintingEnabled = true
     @Published var showMask = true
     @Published private(set) var undoHistory: [TextureRestorationPainting] = []
     @Published private(set) var redoHistory: [TextureRestorationPainting] = []
@@ -19,7 +18,7 @@ final class TextureRestorationEditorModel: ObservableObject {
     var savedValue: TextureRestorationPainting? { painting.strokes.isEmpty ? nil : painting }
     var cameraIndex: Int? { visibleCameraIDs.firstIndex(of: sourceImageId) }
     var brush: TextureBrushConfiguration? {
-        guard paintingEnabled, !sourceImageId.isEmpty, !incompatible else { return nil }
+        guard !sourceImageId.isEmpty, !incompatible else { return nil }
         return TextureBrushConfiguration(radiusPixels: radius, weight: pow(4, strength))
     }
 
