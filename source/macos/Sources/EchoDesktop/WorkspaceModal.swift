@@ -12,9 +12,19 @@ struct WorkspaceModal: View {
             HStack {
                 Text(sheet.title).font(.title3.bold())
                 Spacer()
+                if sheet == .storage {
+                    Button("Refresh", systemImage: "arrow.clockwise") { workspace.loadStorage() }
+                        .disabled(!workspace.canEdit)
+                    Button("Clean up unused & old…", systemImage: "trash") { workspace.prepareDeletion(kind: .unused) }
+                        .disabled(!workspace.canEdit || workspace.storageInventory == nil)
+                    Button("Purge all generated results…", role: .destructive) {
+                        workspace.prepareDeletion(kind: .allGenerated)
+                    }
+                    .disabled(!workspace.canEdit || workspace.storageInventory == nil)
+                }
                 Button("Done") { workspace.sheet = nil }.keyboardShortcut(.cancelAction)
                     .disabled(sheet == .terrain && workspace.busy)
-            }.padding(16)
+            }.padding(.horizontal, 16).padding(.vertical, sheet == .storage ? 10 : 16)
             Divider()
             GeometryReader { bounds in
                 content.frame(width: bounds.size.width, height: bounds.size.height).clipped()
