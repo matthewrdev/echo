@@ -2,6 +2,14 @@ import Foundation
 
 struct ProcessingImpact {
     func firstChangedStage(from old: ProcessingSettings, to new: ProcessingSettings) -> PipelineStage? {
+        let old = old.effectiveSemanticSettings
+        let new = new.effectiveSemanticSettings
+        let oldMaterials = old.optimiseVegetation || old.recoverCliffDepth || old.excludeVegetationFromMatching
+        let newMaterials = new.optimiseVegetation || new.recoverCliffDepth || new.excludeVegetationFromMatching
+        let classificationChanged =
+            old.semanticMode != new.semanticMode
+            || (new.semanticMode == .lightweight && oldMaterials != newMaterials)
+            || (new.semanticMode.usesTiles && old.semanticResolutionDivisor != new.semanticResolutionDivisor)
         let features =
             old.computeBackend != new.computeBackend || old.scaleInvariantFeatures != new.scaleInvariantFeatures
             || old.featureWidth != new.featureWidth
@@ -13,7 +21,7 @@ struct ProcessingImpact {
         let matching =
             old.pairWindow != new.pairWindow || old.matchAllPairs != new.matchAllPairs
             || old.excludeVegetationFromMatching != new.excludeVegetationFromMatching
-            || (new.excludeVegetationFromMatching && old.semanticResolutionDivisor != new.semanticResolutionDivisor)
+            || (new.excludeVegetationFromMatching && classificationChanged)
             || old.gpsPairNeighbours != new.gpsPairNeighbours || old.matchRatioThreshold != new.matchRatioThreshold
             || old.matchDistanceThreshold != new.matchDistanceThreshold
             || old.frustumPairNeighbours != new.frustumPairNeighbours
@@ -26,7 +34,7 @@ struct ProcessingImpact {
         let newDirectMetal = new.depthBackend == "auto" || new.depthBackend == "metal"
         let depth =
             old.depthSuppressSky != new.depthSuppressSky || old.recoverCliffDepth != new.recoverCliffDepth
-            || old.semanticResolutionDivisor != new.semanticResolutionDivisor
+            || classificationChanged
             || oldDirectMetal != newDirectMetal || old.depthWidth != new.depthWidth
             || old.depthPlanes != new.depthPlanes
             || old.depthRefinementSamples != new.depthRefinementSamples || old.depthNeighbours != new.depthNeighbours

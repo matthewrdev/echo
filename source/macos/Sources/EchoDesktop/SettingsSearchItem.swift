@@ -33,6 +33,17 @@ struct SettingsSearchItem: Identifiable {
         if sceneGraphControl && (!sceneGraphEnabled || settings.processingKind != .lod) {
             return "Enable Scene graph in Echo Settings → Alpha features, then turn on Build a scene graph."
         }
+        let classificationControls: [ProcessingSettingsKey] = [
+            .depthSuppressSky, .textureSuppressSky, .textureSkyMarginPixels, .optimiseVegetation,
+            .vegetationTextureScale, .vegetationMeshToleranceMultiplier, .excludeVegetationFromMatching,
+            .recoverCliffDepth,
+        ]
+        if settings.semanticMode == .off && classificationControls.contains(key) {
+            return "Enable photo classification in Depth to edit this setting."
+        }
+        if key == .semanticResolutionDivisor && !settings.semanticMode.usesTiles {
+            return "Choose Lightweight or Full classification to adjust the tile resolution."
+        }
         switch key {
         case .processingKind where !sceneGraphEnabled && settings.processingKind != .lod:
             return "Enable Scene graph in Echo Settings → Alpha features to use this option."

@@ -84,6 +84,7 @@ struct StageSettingsEditor: View {
             case .matching:
                 Toggle("Exclude vegetation from matching", isOn: $settings.excludeVegetationFromMatching)
                     .settingsSearchTarget(.excludeVegetationFromMatching)
+                    .disabled(settings.semanticMode == .off)
                 Text(
                     "Skips confidently identified vegetation in automatic point matches, including the guided pass. "
                         + "Uses the same optional segmentation model as depth and mesh."
@@ -213,8 +214,10 @@ struct StageSettingsEditor: View {
                 Text(
                     "Chooses viewpoints that cover different parts of each photo. Adds views where needed, up to 12 or this minimum if higher, and updates coverage as depth refines."
                 ).font(.caption).foregroundStyle(.secondary)
+                SemanticResolutionSettings(settings: $settings)
                 Toggle("Exclude sky from depth", isOn: $settings.depthSuppressSky)
                     .settingsSearchTarget(.depthSuppressSky)
+                    .disabled(settings.semanticMode == .off)
                 Text(
                     "Removes confidently identified sky and clouds from depth maps, preserving uncertain skyline boundaries. Requires the optional 228 MB model from Hugging Face described below."
                 ).font(.caption).foregroundStyle(.secondary)
@@ -222,11 +225,11 @@ struct StageSettingsEditor: View {
                     settingLabel("Recover missing cliff detail", .recoverCliffDepth)
                 }
                 .settingsSearchTarget(.recoverCliffDepth)
+                .disabled(settings.semanticMode == .off)
                 Text(
                     "Searches small rock gaps using finer photographs and additional views. Requires two independent depth confirmations; existing samples stay fixed. Uses the same optional Hugging Face model as sky exclusion."
                 )
                 .font(.caption).foregroundStyle(.secondary)
-                SemanticResolutionSettings(settings: $settings)
                 ModelDependencyNotice()
                 Picker("Subject distance limit", selection: $settings.subjectDistanceMode) {
                     Text("Automatic").tag(SubjectDistanceMode.auto)
@@ -366,6 +369,7 @@ struct StageSettingsEditor: View {
                 ).font(.caption).foregroundStyle(.secondary)
                 Toggle("Optimise vegetation", isOn: $settings.optimiseVegetation)
                     .settingsSearchTarget(.optimiseVegetation)
+                    .disabled(settings.semanticMode == .off)
                 Text(
                     "Flattens small-scale vegetation relief into a coarse canopy and merges nearby foliage layers, keeping rock and uncertain boundaries fixed. With surface completion enabled, also fills supported vegetation gaps. Requires the optional 228 MB model download described below."
                 )
@@ -377,7 +381,7 @@ struct StageSettingsEditor: View {
                         value: $settings.vegetationMeshToleranceMultiplier, range: 1...4, step: 0.25
                     )
                     .settingsSearchTarget(.vegetationMeshToleranceMultiplier)
-                    .disabled(!settings.optimiseVegetation)
+                    .disabled(settings.semanticMode == .off || !settings.optimiseVegetation)
                     Text(
                         "Sets the canopy scale relative to the existing vegetation triangles, with the scan voxel size as a minimum. Higher values produce a coarser canopy with fewer triangles. Rock and uncertain material boundaries keep their detail."
                     )
@@ -461,7 +465,7 @@ struct StageSettingsEditor: View {
                         processingTimeWarning: warning(.vegetationTextureScale)
                     )
                     .settingsSearchTarget(.vegetationTextureScale)
-                    .disabled(!settings.optimiseVegetation)
+                    .disabled(settings.semanticMode == .off || !settings.optimiseVegetation)
                     Text(
                         "Defaults to 0.25, using about 6% as many texels per vegetation surface area before padding. Lower values reserve more space for rock; comparing additional layouts can add processing time. Uncertain faces retain full quality."
                     )
@@ -507,13 +511,14 @@ struct StageSettingsEditor: View {
                 ).font(.caption).foregroundStyle(.secondary)
                 Toggle("Reduce sky colour bleed", isOn: $settings.textureSuppressSky)
                     .settingsSearchTarget(.textureSuppressSky)
+                    .disabled(settings.semanticMode == .off)
                 if settings.textureSuppressSky || search.matches(.textureSkyMarginPixels) {
                     IntegerSettingSlider(
                         title: "Skyline safety margin (source px)", value: $settings.textureSkyMarginPixels,
                         range: 1...64
                     )
                     .settingsSearchTarget(.textureSkyMarginPixels)
-                    .disabled(!settings.textureSuppressSky)
+                    .disabled(settings.semanticMode == .off || !settings.textureSuppressSky)
                 }
                 Text(
                     "Detects smooth sky-coloured regions touching the top of a photo, then samples slightly inside the foreground near that edge. Start with 8 px. Larger margins can soften edge detail. This is a conservative heuristic; pale objects can be mistaken for sky and large projection errors need a geometry fix. Only Texture and Export are rebuilt."

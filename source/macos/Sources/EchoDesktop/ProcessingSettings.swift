@@ -44,7 +44,20 @@ struct ProcessingSettings: Codable {
     var recoverCliffDepth: Bool = false
     var depthSuppressSky: Bool = true
     /// Photo segmentation scale as 1:N of each photograph; 0 keeps the legacy fixed 1,280 px long edge.
+    var semanticMode: SemanticMode = .full
     var semanticResolutionDivisor = 2
+
+    var effectiveSemanticSettings: ProcessingSettings {
+        guard semanticMode == .off else { return self }
+        var result = self
+        result.excludeVegetationFromMatching = false
+        result.optimiseVegetation = false
+        result.depthSuppressSky = false
+        result.textureSuppressSky = false
+        result.recoverCliffDepth = false
+        return result
+    }
+
     var scaleInvariantFeatures: Bool = true
     var guidedAlignmentPass: Bool = true
     var detectLines: Bool = true
@@ -151,6 +164,7 @@ struct ProcessingSettings: Codable {
         recoverCliffDepth = try values.decodeIfPresent(Bool.self, forKey: .recoverCliffDepth) ?? false
         depthSuppressSky = try values.decodeIfPresent(Bool.self, forKey: .depthSuppressSky) ?? true
         // Settings saved before the ratio existed keep their fixed-size photo classification.
+        semanticMode = try values.decodeIfPresent(SemanticMode.self, forKey: .semanticMode) ?? .full
         semanticResolutionDivisor = try values.decodeIfPresent(Int.self, forKey: .semanticResolutionDivisor) ?? 0
         scaleInvariantFeatures = try values.decodeIfPresent(Bool.self, forKey: .scaleInvariantFeatures) ?? true
         guidedAlignmentPass = try values.decodeIfPresent(Bool.self, forKey: .guidedAlignmentPass) ?? true
@@ -257,6 +271,7 @@ struct ProcessingSettings: Codable {
         try values.encode(vegetationTextureScale, forKey: .vegetationTextureScale)
         try values.encode(recoverCliffDepth, forKey: .recoverCliffDepth)
         try values.encode(depthSuppressSky, forKey: .depthSuppressSky)
+        try values.encode(semanticMode, forKey: .semanticMode)
         try values.encode(semanticResolutionDivisor, forKey: .semanticResolutionDivisor)
         try values.encode(scaleInvariantFeatures, forKey: .scaleInvariantFeatures)
         try values.encode(guidedAlignmentPass, forKey: .guidedAlignmentPass)

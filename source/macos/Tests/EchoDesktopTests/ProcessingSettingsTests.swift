@@ -3,6 +3,42 @@ import XCTest
 @testable import EchoDesktop
 
 final class ProcessingSettingsTests: XCTestCase {
+    func testSemanticModes() throws {
+        let decoder = JSONDecoder()
+        let old = try decoder.decode(ProcessingSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(old.semanticMode, .full)
+        for mode in SemanticMode.allCases {
+            var settings = old
+            settings.semanticMode = mode
+            let data = try JSONEncoder().encode(settings)
+            XCTAssertEqual(try decoder.decode(ProcessingSettings.self, from: data).semanticMode, mode)
+            if mode != .full {
+                XCTAssertEqual(ProcessingImpact().firstChangedStage(from: old, to: settings), .depth)
+            }
+        }
+        var matching = old
+        matching.excludeVegetationFromMatching = true
+        var changed = matching
+        changed.semanticMode = .lightweight
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: matching, to: changed), .matching)
+        changed.semanticMode = .off
+        XCTAssertFalse(changed.effectiveSemanticSettings.optimiseVegetation)
+        XCTAssertNil(ProcessingImpact().firstChangedStage(from: changed.effectiveSemanticSettings, to: changed))
+    }
+
+    func testLightweightRefinementChangesSkyMaskWhenMaterialUseChanges() {
+        var sky = ProcessingSettings()
+        sky.semanticMode = .lightweight
+        sky.depthSuppressSky = true
+        sky.recoverCliffDepth = false
+        sky.excludeVegetationFromMatching = false
+        sky.optimiseVegetation = false
+        var materials = sky
+        materials.optimiseVegetation = true
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: sky, to: materials), .depth)
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: materials, to: sky), .depth)
+    }
+
     func testPhotoLinkingModes() throws {
         var settings = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
         XCTAssertEqual(settings.linkingMode, .smart)

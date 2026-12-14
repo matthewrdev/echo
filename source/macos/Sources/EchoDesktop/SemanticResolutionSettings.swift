@@ -4,6 +4,14 @@ struct SemanticResolutionSettings: View {
     @Binding var settings: ProcessingSettings
 
     var body: some View {
+        Picker("Photo classification mode", selection: $settings.semanticMode) {
+            Text("Off").tag(SemanticMode.off)
+            Text("Single pass").tag(SemanticMode.singlePass)
+            Text("Lightweight").tag(SemanticMode.lightweight)
+            Text("Full").tag(SemanticMode.full)
+        }
+        .settingsSearchTarget(.semanticMode)
+        Text(settings.semanticMode.explanation).font(.caption).foregroundStyle(.secondary)
         VStack(alignment: .leading, spacing: 6) {
             Text("Photo classification resolution")
             Picker("Photo classification resolution", selection: $settings.semanticResolutionDivisor) {
@@ -15,6 +23,7 @@ struct SemanticResolutionSettings: View {
             .settingsSearchTarget(.semanticResolutionDivisor)
             .pickerStyle(.segmented).labelsHidden()
         }
+        .disabled(!settings.semanticMode.usesTiles)
         Text(
             "Size at which each photograph is classified into sky, vegetation and rock. Finer ratios separate shrubs from rock and follow cliff edges more closely, at the cost of processing time. Legacy classifies every photograph at a fixed 1,280 px."
         )
