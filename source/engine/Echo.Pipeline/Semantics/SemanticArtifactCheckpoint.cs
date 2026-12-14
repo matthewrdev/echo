@@ -12,7 +12,7 @@ public sealed class SemanticArtifactCheckpoint
     {
         get; init;
     }
-    public bool Reused
+    public required SemanticMapSource Source
     {
         get; init;
     }

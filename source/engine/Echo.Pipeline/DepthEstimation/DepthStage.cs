@@ -42,7 +42,9 @@ public sealed class DepthStage : IPipelineStage
             : $"Subject distance: {subjectDistance.Source}.";
         context.ReportProgress(Name, subjectDescription);
         var plan = executionPlanner.Plan(project, scene.Cameras.Count, context.WorkingMemoryBytes, context.Resources.DepthMemoryBudgetMb);
-        var needsSemantics = project.Settings.DepthSuppressSky || project.Settings.OptimiseVegetation || project.Settings.RecoverCliffDepth;
+        var needsTextureSky = project.Settings.TextureSuppressSky && context.Run.Target is "texture" or "export";
+        var needsMaterials = project.Settings.OptimiseVegetation || project.Settings.RecoverCliffDepth;
+        var needsSemantics = project.Settings.DepthSuppressSky || needsMaterials || needsTextureSky;
         var steps = new List<string>();
         if (needsSemantics)
         {

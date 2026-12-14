@@ -68,6 +68,22 @@ public sealed class SemanticProbabilityPlanes
         }
     }
 
+    public void PopulateFrom(SemanticMap context)
+    {
+        for (var y = 0; y < Height; y++)
+        {
+            var v = (y + .5) / Height;
+            for (var x = 0; x < Width; x++)
+            {
+                var u = (x + .5) / Width;
+                var index = y * Width + x;
+                Sky[index] = SampleBilinear(context, context.Sky, u, v);
+                Vegetation[index] = SampleBilinear(context, context.Vegetation, u, v);
+                Rock[index] = SampleBilinear(context, context.Rock, u, v);
+            }
+        }
+    }
+
     public SemanticMap ToMap(string imageId)
     {
         var count = Vegetation.Length;

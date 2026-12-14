@@ -161,7 +161,7 @@ public sealed class ImageStageConcurrencyTests
         {
             var baseline = RunStages(store, 1, 0, null);
             var classifier = new TestSceneClassifier { VegetationProbability = 255 };
-            var semanticArtifacts = new SceneSemanticArtifacts(classifier, classifier, files, executor);
+            var semanticArtifacts = new SceneSemanticArtifacts(classifier, classifier, files, executor, new Echo.SceneSemantics.SemanticMapCache(store.PathFor("cache")));
             store.Edit(project => project.Settings.ExcludeVegetationFromMatching = true);
             var masked = RunStages(store, 1, 0, null, semanticArtifacts);
             Check(masked.Artifacts["features"] == baseline.Artifacts["features"], "Reuse unfiltered feature extraction");

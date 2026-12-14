@@ -14,6 +14,13 @@ public static class SemanticProbabilities
         }
 
         var map = new SemanticMap { ImageId = imageId, Width = width, Height = height, Vegetation = new byte[count], Rock = new byte[count], Sky = new byte[count] };
+        DecodeInto(map, logits);
+        return map;
+    }
+
+    internal static void DecodeInto(SemanticMap map, ReadOnlySpan<float> logits)
+    {
+        var count = map.Vegetation.Length;
         const int blockSize = 256;
         Span<float> maxima = stackalloc float[blockSize];
         Span<double> totals = stackalloc double[blockSize];
@@ -63,17 +70,21 @@ public static class SemanticProbabilities
             for (var pixel = 0; pixel < length; pixel++)
             {
                 var total = totals[pixel];
+                var destination = first + pixel;
                 if (double.IsFinite(total) && total > 0)
                 {
-                    var destination = first + pixel;
                     map.Vegetation[destination] = (byte)Math.Round(255 * vegetation[pixel] / total);
                     map.Rock[destination] = (byte)Math.Round(255 * rock[pixel] / total);
                     map.Sky[destination] = (byte)Math.Round(255 * Math.Exp(logits[2 * count + destination] - maxima[pixel]) / total);
                 }
+                else
+                {
+                    map.Vegetation[destination] = 0;
+                    map.Rock[destination] = 0;
+                    map.Sky[destination] = 0;
+                }
             }
         }
-
-        return map;
     }
 
     /// <summary>Bilinearly samples a probability plane; null outside the photograph.</summary>

@@ -79,6 +79,28 @@ public sealed class SemanticTileAccumulator
         return result;
     }
 
+    /// <summary>Blend only the outer feather of refined areas into the original whole-photo prediction.</summary>
+    public void ApplyRefinements(SemanticProbabilityPlanes coarse)
+    {
+        for (var index = 0; index < weights.Length; index++)
+        {
+            var weight = weights[index];
+            if (weight <= 0)
+            {
+                continue;
+            }
+
+            var retain = Math.Max(0, 1 - weight);
+            var scale = 1 / Math.Max(1, weight);
+            var contextRock = coarse.Rock[index];
+            coarse.Sky[index] = sky[index] * scale + retain * coarse.Sky[index];
+            coarse.Vegetation[index] = vegetation[index] * scale + retain * coarse.Vegetation[index];
+            var available = Math.Max(0, 1 - coarse.Sky[index] - coarse.Vegetation[index]);
+            var blended = rock[index] * scale + retain * contextRock;
+            coarse.Rock[index] = Math.Min(available, Math.Max(contextRock, blended));
+        }
+    }
+
     private float EdgeWeight(int position, int length, bool startsAtImageEdge, bool endsAtImageEdge)
     {
         var fromStart = startsAtImageEdge ? FeatherCells : position + 1;

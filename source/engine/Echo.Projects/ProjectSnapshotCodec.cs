@@ -20,6 +20,7 @@ public sealed class ProjectSnapshotCodec
     private const uint JointSolveMagic = 0x41525045; // EPRA (version 10)
     private const uint HoleRepairMagic = 0x42525045; // EPRB (version 11)
     private const uint SemanticResolutionMagic = 0x43525045; // EPRC (version 12)
+    private const uint SemanticModeMagic = 0x44525045; // EPRD (version 13)
     private readonly PhotoRecordCodec photos = new();
 
     public ProjectData Read(string path)
@@ -27,6 +28,13 @@ public sealed class ProjectSnapshotCodec
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         using var reader = new BinaryReader(stream);
         var magic = reader.ReadUInt32();
+        var hasSemanticMode = magic == SemanticModeMagic;
+        if (hasSemanticMode)
+        {
+            // EPRD extends EPRC with one trailing mode byte.
+            magic = SemanticResolutionMagic;
+        }
+
         if (magic is not (Magic or GpsPolygonMagic or CameraAccuracyMagic or LodMagic or LodBudgetMagic or PhotoRestorationMagic or IslandReuseMagic or PackingResolutionMagic or CatalogMagic or JointSolveMagic or HoleRepairMagic or SemanticResolutionMagic))
         {
             throw new InvalidDataException("Unsupported project snapshot.");
@@ -125,6 +133,15 @@ public sealed class ProjectSnapshotCodec
         // Earlier snapshots segmented photographs at the legacy fixed size.
         project.Settings.SemanticResolutionDivisor = magic == SemanticResolutionMagic ? reader.ReadInt32() : 0;
 
+        if (hasSemanticMode)
+        {
+            project.Settings.SemanticMode = (SemanticMode)reader.ReadByte();
+            if (!Enum.IsDefined(project.Settings.SemanticMode))
+            {
+                throw new InvalidDataException("Unsupported photo classification mode.");
+            }
+        }
+
         if (stream.Position != stream.Length)
         {
             throw new InvalidDataException("Unexpected project snapshot data.");
@@ -140,7 +157,8 @@ public sealed class ProjectSnapshotCodec
         var polygons = project.Settings.GpsPolygons;
         var hasPolygons = polygons is { Count: > 0 };
         var accuracyHints = project.Hints.Where(hint => hint.VerticalUncertaintyMetres.HasValue).ToArray();
-        var hasSemanticResolution = project.Settings.SemanticResolutionDivisor != 0;
+        var hasSemanticMode = project.Settings.SemanticMode != SemanticMode.Full;
+        var hasSemanticResolution = hasSemanticMode || project.Settings.SemanticResolutionDivisor != 0;
         var hasHoleRepair = hasSemanticResolution || !project.Settings.MeshCloseInteriorHoles
             || project.Settings.MeshMaximumHoleRadius != 0;
         var hasJointSolve = hasHoleRepair || project.Settings.TextureJointSolve
@@ -159,7 +177,7 @@ public sealed class ProjectSnapshotCodec
         var hasLodBudgets = project.Settings.LodTriangleBudgets != null;
         var hasLodSettings = hasRestoration || hasLodBudgets || project.Settings.ProcessingKind == ProcessingKind.Lod || project.Settings.LodDepth != 2
             || project.Settings.LodTextureSize != 2048;
-        writer.Write(hasSemanticResolution ? SemanticResolutionMagic : hasHoleRepair ? HoleRepairMagic : hasJointSolve ? JointSolveMagic : hasCatalog ? CatalogMagic : hasPackingResolution ? PackingResolutionMagic : hasReuseSettings ? IslandReuseMagic : hasRestoration ? PhotoRestorationMagic : hasLodBudgets ? LodBudgetMagic : hasLodSettings ? LodMagic : accuracyHints.Length > 0 ? CameraAccuracyMagic : hasPolygons ? GpsPolygonMagic : Magic);
+        writer.Write(hasSemanticMode ? SemanticModeMagic : hasSemanticResolution ? SemanticResolutionMagic : hasHoleRepair ? HoleRepairMagic : hasJointSolve ? JointSolveMagic : hasCatalog ? CatalogMagic : hasPackingResolution ? PackingResolutionMagic : hasReuseSettings ? IslandReuseMagic : hasRestoration ? PhotoRestorationMagic : hasLodBudgets ? LodBudgetMagic : hasLodSettings ? LodMagic : accuracyHints.Length > 0 ? CameraAccuracyMagic : hasPolygons ? GpsPolygonMagic : Magic);
         writer.Write(project.SchemaVersion);
         writer.Write(project.Id);
         writer.Write(project.Name);
@@ -247,6 +265,11 @@ public sealed class ProjectSnapshotCodec
         if (hasSemanticResolution)
         {
             writer.Write(project.Settings.SemanticResolutionDivisor);
+        }
+
+        if (hasSemanticMode)
+        {
+            writer.Write((byte)project.Settings.SemanticMode);
         }
     }
 }

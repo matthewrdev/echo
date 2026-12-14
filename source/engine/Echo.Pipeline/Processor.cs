@@ -97,6 +97,7 @@ public sealed class Processor : IProcessor
 
         textureOptions?.Apply(run.Snapshot.Settings);
         subjectDistanceOptions?.Apply(run.Snapshot.Settings);
+        run.Snapshot.Settings.ApplySemanticMode();
         run.Snapshot.Settings.Validate();
 
         var cancelFile = store.PathFor($"runs/{run.Id}/cancel");

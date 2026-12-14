@@ -1,3 +1,4 @@
+using Echo.SceneSemantics;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Runs;
@@ -23,6 +24,140 @@ public sealed class SemanticArtifactReuseTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Shared classifications rebind photo identity, preserve all planes and validate content", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "echo-shared-maps-" + Guid.NewGuid().ToString("N"));
+            var cache = new SemanticMapCache(root);
+            var hash = new string('a', 64);
+            var key = SemanticCacheKeys.Create(hash, "model", "cpu", "algorithm", 2)!;
+            var map = new SemanticMap { Width = 2, Height = 1, ImageId = "private-id", Sky = [1, 2], Rock = [3, 4], Vegetation = [5, 6] };
+            try
+            {
+                cache.Store(key, map, default);
+                var saved = cache.Read(key, "new", default)!;
+                Check(saved.ImageId == "new" && saved.Width == 2 && saved.Height == 1, "Rebind shared result");
+                Check(saved.Sky.SequenceEqual(map.Sky) && saved.Rock.SequenceEqual(map.Rock) && saved.Vegetation.SequenceEqual(map.Vegetation), "Preserve every probability");
+                Check(SemanticCacheKeys.Create("", "model", "cpu", "algorithm", 2) == null, "Missing source provenance");
+                Check(cache.Read(SemanticCacheKeys.Create(hash, "new", "cpu", "algorithm", 2)!, "new", default) == null, "Model change");
+                Check(cache.Read(SemanticCacheKeys.Create(hash, "model", "cpu", "next", 2)!, "new", default) == null, "Algorithm change");
+                Check(cache.Read(SemanticCacheKeys.Create(hash, "model", "gpu", "algorithm", 2)!, "new", default) == null, "Provider change");
+                Check(cache.Read(SemanticCacheKeys.Create(hash, "model", "cpu", "algorithm", 4)!, "new", default) == null, "Resolution change");
+
+                var path = Directory.GetFiles(root, "*.map", SearchOption.AllDirectories).Single();
+                var bytes = File.ReadAllBytes(path);
+                Check(bytes.AsSpan().IndexOf("private-id"u8) < 0, "Do not cache identifying metadata");
+                bytes[9] ^= 1;
+                File.WriteAllBytes(path, bytes);
+                Check(cache.Read(key, "new", default) == null, "Checksum must reject corruption");
+                File.WriteAllBytes(path, bytes[..5]);
+                Check(cache.Read(key, "new", default) == null, "Truncation is a cache miss");
+                try
+                {
+                    cache.Store(key, map, new CancellationToken(true));
+                    throw new InvalidOperationException("Cancelled cache write succeeded");
+                }
+                catch (OperationCanceledException)
+                {
+                    Check(File.ReadAllBytes(path).Length == 5, "Cancelled write left file untouched");
+                }
+
+                var written = 0;
+                for (var index = 1; written < 9; index++)
+                {
+                    var candidate = SemanticCacheKeys.Create(index.ToString("x64"), "model", "cpu", "algorithm", 2)!;
+                    if (candidate.Digest[..2] == key.Digest[..2])
+                    {
+                        cache.Store(candidate, map, default);
+                        written++;
+                    }
+                }
+
+                Check(Directory.GetFiles(root, "*.map", SearchOption.AllDirectories).Length == 8, "Bound each cache bucket");
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
+
+        tests.Run("Cross-project reuse creates an independent checkpoint without opening the model", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "echo-cross-project-" + Guid.NewGuid().ToString("N"));
+            var cachePath = Path.Combine(root, "cache");
+            var classifier = new TestSceneClassifier();
+            var artifacts = new SceneSemanticArtifacts(classifier, classifier, files, new OrderedWorkExecutor(), new SemanticMapCache(cachePath));
+            try
+            {
+                foreach (var name in new[] { "first", "second" })
+                {
+                    var store = stores.Open(Path.Combine(root, name));
+                    store.Init();
+                    store.Edit(project => project.Images.Add(new Photo { Id = name, Name = name, Source = name, Hash = name, SourceHash = new string('b', 64) }));
+                    var run = Run(store, artifacts);
+                    classifier.AllowProcessing = false;
+                    if (name == "second")
+                    {
+                        var log = PackedTestFiles.ReadEvents(store.PathFor($"runs/{run.Id}/events.bin"));
+                        Check(log.Any(record => record.GetRawText().Contains("Reused shared sky")), "Report shared reuse");
+                        Directory.Delete(cachePath, true);
+                        Run(store, artifacts);
+                    }
+                }
+
+                Check(classifier.ModelRequests == 1 && classifier.Classifications == 1, "Shared hit and subsequent project hit skip the model");
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
+
+        tests.Run("Semantic modes isolate checkpoints, preserve full results and skip disabled classification", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "echo-modes-" + Guid.NewGuid().ToString("N"));
+            var store = stores.Open(root);
+            store.Init();
+            try
+            {
+                var classifier = new TestSceneClassifier();
+                var artifacts = new SceneSemanticArtifacts(classifier, classifier, files, new OrderedWorkExecutor(), new SemanticMapCache(Path.Combine(root, "cache")));
+                store.Edit(project =>
+                {
+                    project.Images.Add(new Photo { Id = "photo", Name = "test", Source = "test", Hash = "test", SourceHash = new string('a', 64) });
+                    project.Settings.SemanticMode = SemanticMode.Off;
+                    project.Settings.RecoverCliffDepth = true;
+                    project.Settings.ExcludeVegetationFromMatching = true;
+                });
+                var off = Run(store, artifacts);
+                Check(!off.Artifacts.ContainsKey("semantics") && classifier.ModelRequests == 0, "Off skips loading the model");
+                var settings = off.Snapshot.Settings;
+                settings.ApplySemanticMode();
+                Check(!settings.DepthSuppressSky && !settings.TextureSuppressSky, "Off disables both sky consumers");
+                Check(!settings.RecoverCliffDepth && !settings.OptimiseVegetation && !settings.ExcludeVegetationFromMatching, "Off disables material consumers");
+                Check(store.Load().Settings.OptimiseVegetation, "Keep project preferences");
+                store.Edit(project => project.Settings.SemanticMode = SemanticMode.Full);
+                var full = Run(store, artifacts).Artifacts["semantics"];
+                store.Edit(project => project.Settings.SemanticMode = SemanticMode.SinglePass);
+                var single = Run(store, artifacts).Artifacts["semantics"];
+                store.Edit(project => project.Settings.SemanticMode = SemanticMode.Lightweight);
+                var adaptive = Run(store, artifacts).Artifacts["semantics"];
+                Check(single != full && adaptive != single && adaptive != full, "Separate mode identities");
+                store.Edit(project =>
+                {
+                    project.Settings.OptimiseVegetation = false;
+                    project.Settings.RecoverCliffDepth = false;
+                    project.Settings.ExcludeVegetationFromMatching = false;
+                });
+                Check(Run(store, artifacts).Artifacts["semantics"] != adaptive, "Material refinement changes adaptive identity");
+                store.Edit(project => project.Settings.SemanticMode = SemanticMode.Full);
+                Check(Run(store, artifacts).Artifacts["semantics"] == full && classifier.Classifications == 4, "Full checkpoint reused");
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
+
         tests.Run("Photo classifications reuse saved work without loading a model and report reuse accurately", () =>
         {
             var root = Path.Combine(Path.GetTempPath(), "echo-semantic-reuse-" + Guid.NewGuid().ToString("N"));
@@ -37,7 +172,7 @@ public sealed class SemanticArtifactReuseTests
                     project.Images.Add(new Photo { Id = "two", Name = "two.jpg", Hash = "two", SourceHash = "original", Source = "two.jpg" });
                 });
                 var classifier = new TestSceneClassifier();
-                var artifacts = new SceneSemanticArtifacts(classifier, classifier, files, new OrderedWorkExecutor());
+                var artifacts = new SceneSemanticArtifacts(classifier, classifier, files, new OrderedWorkExecutor(), new SemanticMapCache(Path.Combine(root, "cache")));
                 Run(store, artifacts);
                 Check(classifier.Classifications == 2 && classifier.ModelRequests == 1, "One session classifies both photos");
                 classifier.AllowProcessing = false;

@@ -7,17 +7,20 @@ namespace Echo.Pipeline.Semantics;
 
 public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
 {
+    private readonly ISemanticMapCache cache;
     private readonly ISemanticModelProvider modelProvider;
     private readonly ISceneSegmenter segmenter;
     private readonly IFileOperations files;
     private readonly IOrderedWorkExecutor workExecutor;
 
-    public SceneSemanticArtifacts(ISemanticModelProvider modelProvider, ISceneSegmenter segmenter, IFileOperations files, IOrderedWorkExecutor workExecutor)
+    public SceneSemanticArtifacts(ISemanticModelProvider modelProvider, ISceneSegmenter segmenter, IFileOperations files,
+        IOrderedWorkExecutor workExecutor, ISemanticMapCache cache)
     {
         this.modelProvider = modelProvider;
         this.segmenter = segmenter;
         this.files = files;
         this.workExecutor = workExecutor;
+        this.cache = cache;
     }
 
     public IReadOnlyDictionary<string, SemanticMap> Build(RunContext context, string progressStage = "depth")
@@ -25,8 +28,15 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
         var maps = new Dictionary<string, SemanticMap>();
         var units = new Dictionary<string, string>();
         var classified = 0;
+        var shared = 0;
         var backend = context.Run.Snapshot.Settings.ComputeBackend;
-        var resolutionDivisor = context.Run.Snapshot.Settings.SemanticResolutionDivisor;
+        var plan = new SemanticInferencePlan(context.Run.Snapshot.Settings);
+        if (plan.Mode == SemanticMode.Off)
+        {
+            return maps;
+        }
+
+        var resolutionDivisor = plan.ResolutionDivisor;
         var implementation = segmenter.GetImplementation(backend);
         ReportPurpose(context, progressStage);
         ISceneSegmentationSession? session = null;
@@ -39,7 +49,7 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
             {
                 var photo = context.Images[index];
                 context.Cancellation.ThrowIfCancellationRequested();
-                var reused = true;
+                var source = SemanticMapSource.Project;
                 SemanticMap? detected = null;
                 var inputs = new Dictionary<string, object?>
                 {
@@ -57,35 +67,39 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
 
                 var unit = context.Build("semantic-image", inputs, directory =>
                 {
-                    lock (sessionGate)
+                    var key = SemanticCacheKeys.Create(photo.SourceHash, modelProvider.Fingerprint, implementation, plan.AlgorithmVersion, resolutionDivisor);
+                    detected = key == null ? null : cache.Read(key, photo.Id, context.Cancellation);
+                    source = detected == null ? SemanticMapSource.Inference : SemanticMapSource.SharedCache;
+                    if (detected == null)
                     {
-                        if (session == null)
+                        detected = Detect(photo);
+                        if (key != null)
                         {
-                            var model = modelProvider.EnsureAvailable(context.Store.PathFor("models"), context.Cancellation,
-                                message => context.ReportProgress(progressStage, message));
-                            session = segmenter.Open(model, backend);
+                            cache.Store(key, detected, context.Cancellation);
                         }
                     }
 
-                    context.ReportProgress(progressStage, $"Detecting sky, vegetation and rock locally · {photo.Name}");
-                    detected = session.Segment(context.Store.PathFor(photo.Source), photo.Id, resolutionDivisor,
-                        context.Cancellation);
                     files.AtomicData(Path.Combine(directory, "semantics.json"), detected, context.Cancellation);
-                    reused = false;
-                }, algorithmVersion: "echo-semantic-upernet3-tiled-green");
+                }, algorithmVersion: plan.AlgorithmVersion);
                 return new SemanticArtifactCheckpoint
                 {
                     Unit = unit,
                     Map = detected ?? context.ReadData<SemanticMap>(context.Store.PathFor(unit + "/semantics.json")),
-                    Reused = reused
+                    Source = source
                 };
             }, (index, checkpoint) =>
             {
                 var photo = context.Images[index];
                 units.Add(photo.Id, checkpoint.Unit);
                 maps.Add(photo.Id, checkpoint.Map);
-                classified += checkpoint.Reused ? 0 : 1;
-                var action = checkpoint.Reused ? "Reused saved sky, vegetation and rock classification" : "Saved new sky, vegetation and rock classification";
+                classified += checkpoint.Source == SemanticMapSource.Inference ? 1 : 0;
+                shared += checkpoint.Source == SemanticMapSource.SharedCache ? 1 : 0;
+                var action = checkpoint.Source switch
+                {
+                    SemanticMapSource.Inference => "Saved new sky, vegetation and rock classification",
+                    SemanticMapSource.SharedCache => "Reused shared sky, vegetation and rock classification",
+                    _ => "Reused saved sky, vegetation and rock classification"
+                };
                 context.ReportProgress(progressStage, $"{action} · {photo.Name} · {maps.Count}/{context.Images.Count}",
                     maps.Count, context.Images.Count, unit: "images");
             }, context.Cancellation);
@@ -98,8 +112,25 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
         var artifact = context.Build("semantics", units, directory => files.AtomicJson(Path.Combine(directory, "units.json"), units),
             () => new ProcessingMetadata { SourceArtifacts = units.Values.ToList() });
         context.Publish("semantics", artifact);
-        context.ReportProgress(progressStage, $"Photo classification ready: {classified} processed locally, {maps.Count - classified} reused from this project's saved results.");
+        context.ReportProgress(progressStage, $"Photo classification ready: {classified} processed locally, {shared} reused from the local cache, {maps.Count - classified - shared} reused from this project's saved results.");
         return maps;
+
+        SemanticMap Detect(Photo photo)
+        {
+            lock (sessionGate)
+            {
+                if (session == null)
+                {
+                    var model = modelProvider.EnsureAvailable(context.Store.PathFor("models"), context.Cancellation,
+                        message => context.ReportProgress(progressStage, message));
+                    session = segmenter.Open(model, backend);
+                }
+            }
+
+            context.ReportProgress(progressStage, $"Detecting sky, vegetation and rock locally · {photo.Name}");
+            return session.Segment(context.Store.PathFor(photo.Source), photo.Id, plan,
+                context.Cancellation);
+        }
     }
 
     private void ReportPurpose(RunContext context, string progressStage)
@@ -115,6 +146,11 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
         if (settings.DepthSuppressSky)
         {
             reasons.Add("Exclude sky from depth");
+        }
+
+        if (settings.TextureSuppressSky && context.Run.Target is "texture" or "export")
+        {
+            reasons.Add("Reduce sky colour bleed");
         }
 
         if (settings.RecoverCliffDepth)

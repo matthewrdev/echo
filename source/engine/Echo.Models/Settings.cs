@@ -99,6 +99,22 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     /// 0 keeps the legacy fixed 1,280 px long edge used before the ratio existed.
     /// </summary>
     public int SemanticResolutionDivisor { get; set; } = 2;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public SemanticMode SemanticMode { get; set; } = SemanticMode.Full;
+
+    // Apply to the run snapshot only. The project retains the user's individual switches.
+    public void ApplySemanticMode()
+    {
+        if (SemanticMode == SemanticMode.Off)
+        {
+            ExcludeVegetationFromMatching = false;
+            DepthSuppressSky = false;
+            TextureSuppressSky = false;
+            RecoverCliffDepth = false;
+            OptimiseVegetation = false;
+        }
+    }
+
     public bool ScaleInvariantFeatures { get; set; } = true;
     public bool GuidedAlignmentPass { get; set; } = true;
     public bool DetectLines { get; set; } = true;
@@ -305,6 +321,7 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
             || VegetationMeshToleranceMultiplier is < 1 or > 4
             || !double.IsFinite(VegetationTextureScale)
             || VegetationTextureScale is < .25 or > 1
+            || !Enum.IsDefined(SemanticMode)
             || SemanticResolutionDivisor is not (0 or 1 or 2 or 4);
         var invalidSettings = invalidProcessing || invalidSemanticSettings || invalidAlignmentSettings
             || invalidLines

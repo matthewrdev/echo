@@ -112,6 +112,8 @@ public sealed class SemanticQualityTests
             Check(new Settings().SemanticResolutionDivisor == 2, "New projects segment at half resolution");
             Expect<EchoException>(new Settings { SemanticResolutionDivisor = 3 }.Validate);
 
+            Check(new Settings().SemanticMode == SemanticMode.Full, "Keep existing classification quality by default");
+            Expect<EchoException>(new Settings { SemanticMode = (SemanticMode)255 }.Validate);
             var directory = Path.Combine(Path.GetTempPath(), "echo-semantic-ratio-" + Guid.NewGuid().ToString("N"));
             var store = stores.Open(directory);
             store.Init("Semantic ratio");
@@ -119,8 +121,17 @@ public sealed class SemanticQualityTests
             {
                 foreach (var divisor in new[] { 0, 1, 2, 4 })
                 {
-                    store.Edit(project => project.Settings.SemanticResolutionDivisor = divisor);
-                    Check(store.Load().Settings.SemanticResolutionDivisor == divisor, "Segmentation ratio survives the binary snapshot");
+                    foreach (var mode in Enum.GetValues<SemanticMode>())
+                    {
+                        store.Edit(project =>
+                        {
+                            project.Settings.SemanticResolutionDivisor = divisor;
+                            project.Settings.SemanticMode = mode;
+                        });
+
+                        var saved = store.Load().Settings;
+                        Check(saved.SemanticResolutionDivisor == divisor && saved.SemanticMode == mode, "Classification settings survive snapshot");
+                    }
                 }
             }
             finally
@@ -128,6 +139,25 @@ public sealed class SemanticQualityTests
                 Directory.Delete(directory, true);
             }
         });
+        tests.Run("Adaptive semantic tiles preserve confident areas and refine material boundaries on demand", () =>
+        {
+            var planes = new SemanticProbabilityPlanes(32, 16);
+            Check(!SemanticRefinement.NeedsTile(planes, 0, 0, 16, true), "Clear negative tile skips inference");
+            planes.Rock[3] = 1;
+            Check(!SemanticRefinement.NeedsTile(planes, 0, 0, 16, false), "Ignore unused rock context");
+            Check(SemanticRefinement.NeedsTile(planes, 0, 0, 16, true), "Mixed rock tile");
+            planes.Sky[3] = .5f;
+            Check(SemanticRefinement.NeedsTile(planes, 0, 0, 16, false), "Uncertain sky");
+            planes.Sky.AsSpan().Fill(1);
+            Check(!SemanticRefinement.NeedsTile(planes, 16, 0, 16, false), "Uniform sky");
+            planes.Sky[31] = 0;
+            Check(SemanticRefinement.NeedsTile(planes, 16, 0, 16, false), "Hard boundary at right edge");
+            var tiles = new SemanticTileAccumulator(32, 16);
+            tiles.Add(new SemanticMap { Width = 16, Height = 16, Sky = new byte[256], Vegetation = new byte[256], Rock = new byte[256] }, 0, 0);
+            tiles.ApplyRefinements(planes);
+            Check(planes.Sky[0] == 0 && planes.Sky[15] == .875f && planes.Sky[16] == 1, "Only refine covered cells and feather edges");
+        });
+
         tests.Run("Overlapping semantic tiles blend without seams or gaps", () =>
         {
             var accumulator = new SemanticTileAccumulator(48, 32);
