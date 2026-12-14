@@ -1,4 +1,5 @@
 import EchoDensity
+import EchoMobile
 import SceneKit
 import SwiftUI
 
@@ -7,6 +8,8 @@ struct ReviewViewport: View {
     let onSelect: (String) -> Void
     var additionalControls: AnyView? = nil
     var profiler: ModelRenderingProfiler?
+    var measurementMetric: Bool?
+    @StateObject private var measurement = SurfaceDistance()
     var onMeasurePoint: ((SCNVector3) -> Void)?
     var onCropDrag: ((String, SCNVector3) -> Void)?
     @State private var snapshotRequest = 0
@@ -29,7 +32,7 @@ struct ReviewViewport: View {
         ReviewSceneView(
             scene: scene, angle: angle, zoom: zoom, reset: reset, onSelect: onSelect, profiler: profiler,
             display: display, snapshotRequest: snapshotRequest, onSnapshot: { snapshot = Image(uiImage: $0) },
-            onMeasurePoint: onMeasurePoint,
+            measurement: measurementMetric == nil ? nil : measurement, onMeasurePoint: onMeasurePoint,
             onCropDrag: onCropDrag, heatmap: heatmap, onFace: { selectedFace = $0 }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -50,7 +53,7 @@ struct ReviewViewport: View {
             applied = scale
         }
         .overlay(alignment: .topLeading) {
-            if let density, display.modelVisible,
+            if let density, display.modelVisible, !measurement.awaitingEnd,
                 display.mode == .textured || display.mode == .density
             {
                 ReviewDensityOverlay(
@@ -58,6 +61,15 @@ struct ReviewViewport: View {
                     selected: selectedFace, loading: scale != nil && applied != scale)
             }
         }
+        .overlay(alignment: .bottomLeading) {
+            if let measurementMetric {
+                SurfaceDistanceBadge(measurement, metric: measurementMetric).padding(.trailing, 76)
+            }
+        }
+        .onChange(of: display.modelVisible) { _, visible in
+            if !visible { measurement.clear() }
+        }
+        .onDisappear { measurement.clear() }
         .overlay(alignment: .bottomTrailing) {
             ViewThatFits(in: .vertical) {
                 controls.fixedSize(horizontal: false, vertical: true)

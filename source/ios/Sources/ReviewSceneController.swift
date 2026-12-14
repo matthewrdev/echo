@@ -4,6 +4,10 @@ import UIKit
 
 final class ReviewSceneController: NSObject, UIGestureRecognizerDelegate {
     var onSelect: (String) -> Void
+    weak var measurement: SurfaceDistance? {
+        didSet { hold.isEnabled = measurement != nil }
+    }
+    private lazy var hold = UILongPressGestureRecognizer(target: self, action: #selector(startDistance(_:)))
     var onMeasurePoint: ((SCNVector3) -> Void)?
     var onCropDrag: ((String, SCNVector3) -> Void)?
     private var cropDrag: CropHandleDrag?
@@ -35,6 +39,9 @@ final class ReviewSceneController: NSObject, UIGestureRecognizerDelegate {
         view.addGestureRecognizer(drag)
         view.addGestureRecognizer(pinch)
         let tap = UITapGestureRecognizer(target: self, action: #selector(select(_:)))
+        hold.isEnabled = measurement != nil
+        view.addGestureRecognizer(hold)
+        tap.require(toFail: hold)
         tap.require(toFail: drag)
         tap.require(toFail: pinch)
         view.addGestureRecognizer(tap)
@@ -241,8 +248,29 @@ final class ReviewSceneController: NSObject, UIGestureRecognizerDelegate {
         gesture.scale = 1
     }
 
+    @MainActor
+    @objc private func startDistance(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began, let view, let measurement,
+            measurement.pick(
+                at: gesture.location(in: view), in: view, artifactName: "review-artifact", starting: true,
+                backFaces: true)
+        else { return }
+        onSelect("")
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    @MainActor
     @objc private func select(_ gesture: UITapGestureRecognizer) {
         guard let view else { return }
+        if let measurement, measurement.awaitingEnd {
+            if measurement.pick(
+                at: gesture.location(in: view), in: view, artifactName: "review-artifact", starting: false,
+                backFaces: true)
+            {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+            return
+        }
         if let onMeasurePoint,
             let artifact = view.scene?.rootNode.childNode(withName: "review-artifact", recursively: false),
             let hit = view.hitTest(gesture.location(in: view), options: [.rootNode: artifact, .backFaceCulling: false])
@@ -268,6 +296,7 @@ final class ReviewSceneController: NSObject, UIGestureRecognizerDelegate {
                 }
             }
             if let name = closest?.name {
+                measurement?.clear()
                 onSelect(name)
                 return
             }

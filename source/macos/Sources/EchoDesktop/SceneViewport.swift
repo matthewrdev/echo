@@ -1,9 +1,11 @@
+import EchoMobile
 import SceneKit
 import SwiftUI
 
 struct SceneViewport: NSViewRepresentable {
     let presentation: ArtifactPresentation
     @ObservedObject var controller: SceneViewportController
+    let measurement: SurfaceDistance
     var inspectDensity = false
     var showGround = false
     var showBackFaces = true
@@ -47,6 +49,7 @@ struct SceneViewport: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: ArtifactSceneView, coordinator: ()) {
+        view.cancelMeasurementPress()
         view.renderObserver.lod?.stop()
         view.renderObserver.lod = nil
         view.isPlaying = false
@@ -67,9 +70,14 @@ struct SceneViewport: NSViewRepresentable {
             view.renderObserver.lod = presentation.lod
             presentation.lod?.activate()
         }
+        let toolActive =
+            selectSurfacePoint != nil || placeExclusion != nil || cropBrush != nil || textureBrush != nil
+            || restorationModel != nil
+        view.measurement = toolActive ? nil : measurement
         view.densityHover = inspectDensity ? controller.densityHover : nil
         view.isPlaying = presentation.lod != nil
         if view.scene !== presentation.scene {
+            view.cancelMeasurementPress()
             let sameCoordinateFrame = view.artifactMetricScale == presentation.metricScale
             let preserveCamera =
                 !presentation.sceneIdentity.isEmpty && view.artifactIdentity == presentation.sceneIdentity

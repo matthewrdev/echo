@@ -25,7 +25,9 @@ struct DesktopReviewDetailView: View {
                 ReviewViewport(
                     scene: scene,
                     onSelect: { id in selected = selected?.id == id ? nil : saved.review.photos.first { $0.id == id } },
-                    additionalControls: AnyView(viewerActions), profiler: profiler).id(ObjectIdentifier(scene))
+                    additionalControls: AnyView(viewerActions), profiler: profiler,
+                    measurementMetric: showModel ? EchoGlbMetadata(review: saved.review).scaleKnown : nil
+                ).id(ObjectIdentifier(scene))
             } else {
                 ProgressView("Loading 3D review…")
             }

@@ -1,4 +1,5 @@
 import EchoDensity
+import EchoMobile
 import EchoRendering
 import SceneKit
 import SwiftUI
@@ -25,6 +26,7 @@ struct Artifact3DViewer: View {
     var restorationModel: TextureRestorationEditorModel?
     var colourGrade: ColourGrade?
     @AppStorage("viewerShowBackFaces") private var showBackFaces = true
+    @StateObject private var measurement = SurfaceDistance()
     @State private var showTileSettings = false
     @State private var showSourceCamera = false
     @State private var selected: SparseSelection?
@@ -36,7 +38,7 @@ struct Artifact3DViewer: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 SceneViewport(
-                    presentation: presentation, controller: controller,
+                    presentation: presentation, controller: controller, measurement: measurement,
                     inspectDensity: presentation.density != nil && mode.usesAtlas, showGround: showGround,
                     showBackFaces: showBackFaces,
                     selected: selected,
@@ -54,6 +56,11 @@ struct Artifact3DViewer: View {
                 )
                 .onChange(of: presentation.id) {
                     controller.densityHover.clear()
+                    measurement.clear()
+                }
+                .onDisappear { measurement.clear() }
+                .overlay(alignment: .bottom) {
+                    SurfaceDistanceBadge(measurement, metric: presentation.metricScale)
                 }
                 .onChange(of: mode) { controller.densityHover.clear() }
                 .overlay(alignment: .topLeading) {

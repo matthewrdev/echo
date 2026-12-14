@@ -1,3 +1,4 @@
+import EchoMobile
 import SceneKit
 import SwiftUI
 
@@ -12,6 +13,7 @@ struct ReviewSceneView: UIViewRepresentable {
     var snapshotRequest = 0
     var onSnapshot: (UIImage) -> Void = { _ in }
 
+    var measurement: SurfaceDistance?
     var onMeasurePoint: ((SCNVector3) -> Void)?
     var onCropDrag: ((String, SCNVector3) -> Void)?
 
@@ -43,5 +45,7 @@ struct ReviewSceneView: UIViewRepresentable {
         context.coordinator.onSelect = onSelect
         context.coordinator.onCropDrag = onCropDrag
         context.coordinator.onMeasurePoint = onMeasurePoint
+        context.coordinator.measurement = measurement
+        view.accessibilityHint = measurement == nil ? nil : "Touch and hold the model to measure a distance."
     }
 }

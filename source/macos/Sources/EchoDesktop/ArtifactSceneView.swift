@@ -1,8 +1,12 @@
 import EchoDensity
+import EchoMobile
 import EchoRendering
 import SceneKit
 
 final class ArtifactSceneView: SCNView {
+    weak var measurement: SurfaceDistance?
+    private var measurementPress: Task<Void, Never>?
+    private var heldForMeasurement = false
     weak var densityHover: TexelDensityHover?
     let renderObserver = SceneViewportRenderer()
     let exclusionOverlay = ExclusionSceneOverlay()
@@ -47,11 +51,13 @@ final class ArtifactSceneView: SCNView {
     private var selectionOverlay: SCNNode?
 
     override func scrollWheel(with event: NSEvent) {
+        cancelMeasurementPress()
         densityHover?.clear()
         if !cropBrush.active { super.scrollWheel(with: event) }
     }
 
     override func magnify(with event: NSEvent) {
+        cancelMeasurementPress()
         if !cropBrush.active { super.magnify(with: event) }
     }
 
@@ -86,7 +92,26 @@ final class ArtifactSceneView: SCNView {
         needsInitialFit = false
     }
 
+    func cancelMeasurementPress() {
+        measurementPress?.cancel()
+        measurementPress = nil
+    }
+
+    private func scheduleMeasurement(at point: NSPoint) {
+        guard let measurement else { return }
+        measurementPress = Task { @MainActor [weak self, weak measurement] in
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard let self, let measurement, self.measurement === measurement,
+                self.mouseStart != nil, self.window != nil
+            else { return }
+            self.heldForMeasurement = measurement.pick(
+                at: point, in: self, artifactName: "artifact", starting: true, backFaces: self.showBackFaces)
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
+        cancelMeasurementPress()
+        heldForMeasurement = false
         densityHover?.clear()
         window?.makeFirstResponder(self)
         let location = convert(event.locationInWindow, from: nil)
@@ -115,6 +140,7 @@ final class ArtifactSceneView: SCNView {
         let nativePan =
             event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.control)
             || event.modifierFlags.contains(.command)
+        if !nativePan { scheduleMeasurement(at: location) }
         if !nativePan, artifactOrbit.begin(at: location, in: self) {
             pointerInteraction = .artifactOrbit
             return
@@ -126,6 +152,11 @@ final class ArtifactSceneView: SCNView {
     override func mouseDragged(with event: NSEvent) {
         updateModifiers(event.modifierFlags)
         pointerLocation = convert(event.locationInWindow, from: nil)
+        if heldForMeasurement { return }
+        if let start = mouseStart, hypot(pointerLocation.x - start.x, pointerLocation.y - start.y) >= 4 {
+            cancelMeasurementPress()
+            mouseStart = nil
+        }
         switch pointerInteraction {
         case .tool:
             if !cropBrush.drag(to: pointerLocation, in: self), !cropHandles.move(to: pointerLocation, in: self) {
@@ -218,6 +249,7 @@ final class ArtifactSceneView: SCNView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        cancelMeasurementPress()
         densityHover?.clear()
         pointerLocation = convert(event.locationInWindow, from: nil)
         toolTip = nil
@@ -227,6 +259,7 @@ final class ArtifactSceneView: SCNView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        cancelMeasurementPress()
         updateModifiers(event.modifierFlags)
         let location = convert(event.locationInWindow, from: nil)
         pointerLocation = location
@@ -250,7 +283,7 @@ final class ArtifactSceneView: SCNView {
         case .nativeCamera:
             super.mouseUp(with: event)
         }
-        guard let start = mouseStart, hypot(location.x - start.x, location.y - start.y) < 4
+        guard !heldForMeasurement, let start = mouseStart, hypot(location.x - start.x, location.y - start.y) < 4
         else { return }
         if let selectSurfacePoint {
             if let point = exclusionPoint(at: location) { selectSurfacePoint(point) }
@@ -260,6 +293,13 @@ final class ArtifactSceneView: SCNView {
             if let point = exclusionPoint(at: location) {
                 placeExclusion(point)
             }
+            return
+        }
+        if let measurement, measurement.awaitingEnd,
+            event.modifierFlags.intersection([.shift, .control, .command, .option]).isEmpty
+        {
+            measurement.pick(
+                at: location, in: self, artifactName: "artifact", starting: false, backFaces: showBackFaces)
             return
         }
         guard selection != nil else { return }
@@ -290,6 +330,10 @@ final class ArtifactSceneView: SCNView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, let measurement, measurement.start != nil {
+            measurement.clear()
+            return
+        }
         if !handleCameraKey(event) { super.keyDown(with: event) }
     }
 
