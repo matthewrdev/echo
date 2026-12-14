@@ -50,7 +50,7 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
         var features = timing.Run("features", () =>
         {
             var result = Extract(request, featureKeys, reuse, progress, cancellation);
-            stages.Features(request.InputDirectory, result, cancellation);
+            stages.Features(request.InputDirectory, result, cancellation, progress);
             return result;
         });
         var project = new ProjectData
@@ -73,12 +73,8 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
                 Camera = "mobile"
             }).ToList()
         };
-        var pairs = timing.Run("matching", () =>
-        {
-            var result = Match(request, project, features, featureKeys, reuse, progress, cancellation);
-            stages.Matches(request.InputDirectory, result, cancellation);
-            return result;
-        });
+        var pairs = timing.Run("matching", () => Match(request, project, features, featureKeys, reuse, progress, cancellation));
+
         // Positioning controls the reconstruction frame independently of pair selection.
         if (request.Settings.LocalReconstruction)
         {
@@ -113,7 +109,8 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
             throw new EchoException("Not enough overlap for a sparse preview. Add more angles or process this capture on the Mac.", 2);
         }
 
-        stages.Matches(request.InputDirectory, pairs, cancellation);
+        // Write only the final inspection data, after alignment has verified correspondences.
+        stages.Matches(request.InputDirectory, pairs, cancellation, progress);
         var preview = Preview(project, scene);
         preview.Reuse = reuse;
         if (request.Settings.LocalReconstruction)

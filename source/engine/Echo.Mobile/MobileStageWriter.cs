@@ -17,13 +17,15 @@ public sealed class MobileStageWriter
         this.exporter = exporter;
     }
 
-    public void Features(string directory, List<FeatureSet> features, CancellationToken cancellation)
+    public void Features(string directory, List<FeatureSet> features, CancellationToken cancellation, Action<MobileJobStatus> progress)
     {
         var path = Directory.CreateDirectory(Path.Combine(directory, "stages", "features")).FullName;
         using var paint = new SKPaint { Color = SKColors.Cyan, StrokeWidth = 1.5f, Style = SKPaintStyle.Stroke, IsAntialias = true };
-        foreach (var set in features)
+        for (var index = 0; index < features.Count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
+            progress(new MobileJobStatus("running", "Saving feature previews", index, features.Count, "features", "photos"));
+            var set = features[index];
             using var bitmap = images.Decode(Path.Combine(directory, set.ImageId + ".jpg"));
             using var canvas = new SKCanvas(bitmap);
             foreach (var feature in set.Features)
@@ -35,13 +37,15 @@ public sealed class MobileStageWriter
         }
     }
 
-    public void Matches(string directory, List<ImagePair> pairs, CancellationToken cancellation)
+    public void Matches(string directory, List<ImagePair> pairs, CancellationToken cancellation, Action<MobileJobStatus> progress)
     {
         var path = Directory.CreateDirectory(Path.Combine(directory, "stages", "matching")).FullName;
         using var paint = new SKPaint { Color = SKColors.Cyan.WithAlpha(170), StrokeWidth = 1, IsAntialias = true };
-        foreach (var pair in pairs)
+        for (var index = 0; index < pairs.Count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
+            progress(new MobileJobStatus("running", "Saving match previews", index, pairs.Count, "alignment", "pairs"));
+            var pair = pairs[index];
             using var a = images.Decode(Path.Combine(directory, pair.A + ".jpg"));
             using var b = images.Decode(Path.Combine(directory, pair.B + ".jpg"));
             using var combined = new SKBitmap(a.Width + b.Width, Math.Max(a.Height, b.Height));
