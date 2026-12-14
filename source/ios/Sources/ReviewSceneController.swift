@@ -15,6 +15,9 @@ final class ReviewSceneController: NSObject, UIGestureRecognizerDelegate {
     private var lastReset = 0
     private var initialTarget = SIMD3<Float>(repeating: 0)
     private var angle = ReviewViewAngle.perspective
+    var onFace: ((Int?) -> Void)?
+    private var surface: SCNGeometry?
+    private var inspectDensity = false
     private var texture: Any?
     private var lastSnapshot = 0
     private var needsInitialFit = true
@@ -49,9 +52,8 @@ final class ReviewSceneController: NSObject, UIGestureRecognizerDelegate {
         guard let view else { return }
         if view.scene !== scene {
             view.scene = scene
-            texture =
-                scene.rootNode.childNode(withName: "review-artifact", recursively: false)?.geometry?.firstMaterial?
-                .diffuse.contents
+            surface = scene.rootNode.childNode(withName: "review-artifact", recursively: false)?.geometry
+            texture = surface?.firstMaterial?.diffuse.contents
             view.pointOfView = scene.rootNode.childNode(withName: "review-camera", recursively: false)
             target =
                 scene.rootNode.childNode(withName: "review-orbit-target", recursively: false)?.simdPosition ?? .zero
@@ -115,12 +117,18 @@ final class ReviewSceneController: NSObject, UIGestureRecognizerDelegate {
         DispatchQueue.main.async { completion(image) }
     }
 
-    func apply(_ options: ReviewDisplayOptions) {
+    func apply(_ options: ReviewDisplayOptions, heatmap: SCNGeometry? = nil) {
         guard let root = view?.scene?.rootNode else { return }
         let model = root.childNode(withName: "review-artifact", recursively: false)
         model?.isHidden = !options.modelVisible
-        if let material = model?.geometry?.firstMaterial {
-            material.diffuse.contents = options.mode == .textured ? texture : UIColor.lightGray
+        let supportsDensity = (view?.scene as? ReviewScene)?.density != nil
+        inspectDensity =
+            supportsDensity && options.modelVisible && (options.mode == .density || options.mode == .textured)
+        let preview = options.mode == .density ? heatmap : nil
+        if supportsDensity, model?.geometry !== (preview ?? surface) { model?.geometry = preview ?? surface }
+        if preview == nil, let material = model?.geometry?.firstMaterial {
+            material.diffuse.contents =
+                options.mode == .textured || options.mode == .density ? texture : UIColor.lightGray
             material.lightingModel = options.mode == .solid ? .lambert : .constant
             material.fillMode = options.mode == .wireframe ? .lines : .fill
         }
@@ -264,7 +272,21 @@ final class ReviewSceneController: NSObject, UIGestureRecognizerDelegate {
                 return
             }
         }
+        if inspectDensity { inspect(at: gesture.location(in: view)) }
         onSelect("")
+    }
+
+    func inspect(at point: CGPoint) {
+        guard let view, let node = view.scene?.rootNode.childNode(withName: "review-artifact", recursively: false)
+        else { return }
+        let hit = view.hitTest(
+            point,
+            options: [
+                .rootNode: node, .ignoreChildNodes: true,
+                .backFaceCulling: false, .searchMode: SCNHitTestSearchMode.closest.rawValue,
+            ]
+        ).first
+        onFace?(hit?.node === node ? hit?.faceIndex : nil)
     }
 
     private func setAngle(yaw: Float, pitch: Float) {

@@ -4,7 +4,7 @@ import SceneKit
 import UIKit
 
 struct ReviewSceneFactory {
-    func make(review: DesktopReview, mesh: MobileMesh?, camerasVisible: Bool) throws -> SCNScene {
+    func make(review: DesktopReview, mesh: MobileMesh?, camerasVisible: Bool) throws -> ReviewScene {
         let scene = ReviewScene()
         if let mesh {
             let positions = SCNGeometrySource(

@@ -25,7 +25,7 @@ struct DesktopReviewDetailView: View {
                 ReviewViewport(
                     scene: scene,
                     onSelect: { id in selected = selected?.id == id ? nil : saved.review.photos.first { $0.id == id } },
-                    additionalControls: AnyView(viewerActions), profiler: profiler)
+                    additionalControls: AnyView(viewerActions), profiler: profiler).id(ObjectIdentifier(scene))
             } else {
                 ProgressView("Loading 3D review…")
             }
@@ -156,7 +156,12 @@ struct DesktopReviewDetailView: View {
             do {
                 let mesh = try await Task.detached { wantsMesh ? try MobileMeshReader().read(url) : nil }.value
                 try Task.checkCancellation()
-                scene = try ReviewSceneFactory().make(review: review, mesh: mesh, camerasVisible: showCameras)
+                let metric = EchoGlbMetadata(review: review).scaleKnown
+                let density = await Task.detached { mesh.flatMap { ReviewDensity(mesh: $0, metric: metric) } }.value
+                try Task.checkCancellation()
+                let loaded = try ReviewSceneFactory().make(review: review, mesh: mesh, camerasVisible: showCameras)
+                loaded.density = density
+                scene = loaded
                 message = nil
             } catch is CancellationError {
             } catch {

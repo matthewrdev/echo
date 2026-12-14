@@ -1,12 +1,30 @@
+import EchoDensity
 import SwiftUI
 
 struct ReviewDisplayControls: View {
     @Binding var options: ReviewDisplayOptions
 
+    var density: ReviewDensity?
+
     var body: some View {
         Menu {
             Picker("Surface", selection: $options.mode) {
-                ForEach(ReviewModelMode.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(ReviewModelMode.allCases.filter { $0 != .density || density != nil }) {
+                    Text($0.rawValue).tag($0)
+                }
+            }
+            if let density {
+                if options.mode == .density {
+                    Picker("Colour scale", selection: $options.automaticDensity) {
+                        Text("Absolute").tag(false)
+                        Text("Auto range").tag(true)
+                    }
+                }
+                if density.metric && (options.mode == .density || options.mode == .textured) {
+                    Picker("Density units", selection: $options.densityUnit) {
+                        ForEach(TexelDensityUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                }
             }
             Toggle("Model", isOn: $options.modelVisible)
             Toggle("Preview points", isOn: $options.pointsVisible)

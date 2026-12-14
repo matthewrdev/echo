@@ -15,6 +15,9 @@ struct ReviewSceneView: UIViewRepresentable {
     var onMeasurePoint: ((SCNVector3) -> Void)?
     var onCropDrag: ((String, SCNVector3) -> Void)?
 
+    var heatmap: SCNGeometry?
+    var onFace: ((Int?) -> Void)?
+
     func makeCoordinator() -> ReviewSceneController { ReviewSceneController(onSelect: onSelect) }
 
     func makeUIView(context: Context) -> SCNView {
@@ -34,7 +37,8 @@ struct ReviewSceneView: UIViewRepresentable {
         view.showsStatistics = profiler?.showStatistics ?? false
         view.rendersContinuously = (profiler?.recording ?? false) || (profiler?.showStatistics ?? false)
         context.coordinator.display(scene, angle: angle, zoom: zoom, reset: reset)
-        context.coordinator.apply(display)
+        context.coordinator.apply(display, heatmap: heatmap)
+        context.coordinator.onFace = onFace
         context.coordinator.snapshot(snapshotRequest, completion: onSnapshot)
         context.coordinator.onSelect = onSelect
         context.coordinator.onCropDrag = onCropDrag

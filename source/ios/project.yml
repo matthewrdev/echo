@@ -35,6 +35,8 @@ targets:
       - package: EchoMobile
         product: EchoMobile
       - package: EchoMobile
+        product: EchoDensity
+      - package: EchoMobile
         product: EchoQuickTransfer
       - package: EchoMobile
         product: EchoDiagnostics

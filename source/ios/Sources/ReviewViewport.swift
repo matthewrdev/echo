@@ -1,3 +1,4 @@
+import EchoDensity
 import SceneKit
 import SwiftUI
 
@@ -15,11 +16,21 @@ struct ReviewViewport: View {
     @State private var zoom = 0
     @State private var reset = 0
 
+    @State private var selectedFace: Int?
+    @State private var heatmap: SCNGeometry?
+    @State private var applied: TexelDensityScale?
+    private var density: ReviewDensity? { (scene as? ReviewScene)?.density }
+    private var scale: TexelDensityScale? {
+        guard let density, display.mode == .density else { return nil }
+        return display.automaticDensity ? .automatic(density.values.range) : .absolute
+    }
+
     var body: some View {
         ReviewSceneView(
             scene: scene, angle: angle, zoom: zoom, reset: reset, onSelect: onSelect, profiler: profiler,
             display: display, snapshotRequest: snapshotRequest, onSnapshot: { snapshot = Image(uiImage: $0) },
-            onMeasurePoint: onMeasurePoint, onCropDrag: onCropDrag
+            onMeasurePoint: onMeasurePoint,
+            onCropDrag: onCropDrag, heatmap: heatmap, onFace: { selectedFace = $0 }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("reconstruction-viewport")
@@ -27,6 +38,25 @@ struct ReviewViewport: View {
             display.pointsVisible = scene.rootNode.childNode(withName: "review-artifact", recursively: false) == nil
             display.camerasVisible =
                 scene.rootNode.childNode(withName: "review-cameras", recursively: false)?.isHidden == false
+        }
+        .task(id: scale) {
+            guard let scale, let density else {
+                applied = nil
+                heatmap = nil
+                return
+            }
+            guard let geometry = try? await density.geometry(scale: scale), !Task.isCancelled else { return }
+            heatmap = geometry
+            applied = scale
+        }
+        .overlay(alignment: .topLeading) {
+            if let density, display.modelVisible,
+                display.mode == .textured || display.mode == .density
+            {
+                ReviewDensityOverlay(
+                    density: density, scale: scale, unit: display.densityUnit,
+                    selected: selectedFace, loading: scale != nil && applied != scale)
+            }
         }
         .overlay(alignment: .bottomTrailing) {
             ViewThatFits(in: .vertical) {
@@ -50,7 +80,7 @@ struct ReviewViewport: View {
                 Image(systemName: "camera")
             }
             .accessibilityLabel("Share model image")
-            ReviewDisplayControls(options: $display)
+            ReviewDisplayControls(options: $display, density: density)
             Menu {
                 Button("Reset view") { reset += 1 }
                 Picker("View angle", selection: $angle) {
