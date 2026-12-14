@@ -31,7 +31,7 @@ final class AdaptiveWorkspaceTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 10), .completed)
         XCTAssertTrue(app.buttons["Process"].waitForExistence(timeout: 5))
         app.buttons["Process"].tap()
-        XCTAssertTrue(app.buttons["Use recommended starting settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Output, Textured model"].waitForExistence(timeout: 5))
         app.buttons["Process on Mac"].tap()
         XCTAssertTrue(app.buttons["Connect"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()

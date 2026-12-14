@@ -11,7 +11,7 @@ struct ProcessingProgressView: View {
     }
 
     var body: some View {
-        Section {
+        Group {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 HStack {
                     Text(
@@ -62,7 +62,7 @@ struct ProcessingProgressView: View {
             }
             if engine.working { Button("Cancel processing", role: .cancel) { engine.cancel() } }
         }
-        Section {
+        Group {
             DisclosureGroup("Activity log (\(engine.activity.count))") {
                 ForEach(engine.activity.reversed()) { entry in
                     VStack(alignment: .leading, spacing: 3) {

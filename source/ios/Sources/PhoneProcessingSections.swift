@@ -3,29 +3,28 @@ import SwiftUI
 
 struct PhoneProcessingSections: View {
     @Binding var settings: PhoneProcessingSettings
-    var includesQuality = true
+    @Binding var finalRefinement: Bool
+
     var body: some View {
         Group {
-            if includesQuality { PhoneQualitySection(settings: $settings) }
-            Section("Reconstruction mode") {
+            DisclosureGroup {
+                Picker("Processing", selection: $finalRefinement) {
+                    Text("Incremental").tag(false)
+                    Text("Final refinement").tag(true)
+                }.pickerStyle(.segmented).accessibilityIdentifier("processing-incremental-mode")
                 Picker("Positioning", selection: $settings.localReconstruction) {
                     Text("Geographic").tag(false)
                     Text("Local").tag(true)
                 }.pickerStyle(.segmented).accessibilityIdentifier("reconstruction-positioning")
                 Text(
                     settings.localReconstruction
-                        ? "Smart linking can use GPS to find overlapping photos. Image geometry determines the local model. Scale is arbitrary and GPS polygons are unavailable."
-                        : "Use GPS to reference the reconstruction and apply map polygons."
-                )
-                .font(.caption).foregroundStyle(.secondary)
-                Button("Quick model") { settings.applyQuickModel() }
-                    .accessibilityIdentifier("quick-model-preset")
-                Text(
-                    "Keeps detailed feature matching while limiting depth to 320 px, the mesh to 50,000 triangles and texture to 1K. Keeps your photo budget."
-                )
-                .font(.caption).foregroundStyle(.secondary)
+                        ? "Local ignores GPS for scale and placement. Distances are in model units and GPS cropping is off."
+                        : "Geographic uses photo GPS to place the model on the map and scale it in metres when the positions agree."
+                ).font(.footnote).foregroundStyle(.secondary)
+            } label: {
+                LabeledContent("Reconstruction", value: finalRefinement ? "Final refinement" : "Incremental")
             }
-            Section("Per-stage settings") {
+            DisclosureGroup("Per-stage settings") {
                 ForEach(MobilePipelineStage.allCases) { stage in
                     NavigationLink {
                         PhoneStageSettingsView(stage: stage, settings: $settings)
@@ -39,14 +38,12 @@ struct PhoneProcessingSections: View {
                     }
                 }
             }
-            Section("Capture & run budget") {
+            DisclosureGroup("Run limits") {
                 Stepper("Photo limit: \(settings.photoLimit)", value: $settings.photoLimit, in: 10...200, step: 10)
                 Picker("Time limit", selection: $settings.maximumSeconds) {
                     ForEach([300, 600, 900, 1200, 1800], id: \.self) { Text("\($0 / 60) minutes").tag($0) }
                 }
-                Text(
-                    "Global presets set a photo budget. Per-stage overrides keep the same input selection. You can edit the budget or refine the selected photos."
-                ).font(.caption).foregroundStyle(.secondary)
+                LabeledContent("Fusion memory", value: "\(settings.fusionMemoryBudgetMb) MB")
             }
         }
     }

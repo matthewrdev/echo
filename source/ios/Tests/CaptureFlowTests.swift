@@ -1,6 +1,39 @@
 import XCTest
 
 final class CaptureFlowTests: XCTestCase {
+    func testGuidedSettingsPreserveOutputBeyondAlignment() {
+        let app = XCUIApplication()
+        app.launch()
+        let name = "Output \(UUID().uuidString.prefix(6))"
+        app.buttons["New capture"].tap()
+        let field = app.alerts.textFields["Capture name"]
+        field.tap()
+        field.typeText(name)
+        app.alerts.buttons["Create"].tap()
+        findRow(app, named: name).tap()
+        app.buttons["Process"].tap()
+        XCTAssertTrue(app.staticTexts["processing-foreground-reminder"].waitForExistence(timeout: 5))
+        toggle("Output", in: app)
+        app.buttons["Sparse preview (Alignment)"].tap()
+        XCTAssertTrue(app.buttons["Process through Alignment"].exists)
+        app.buttons["Through Depth"].tap()
+        XCTAssertTrue(app.buttons["Process through Depth"].exists)
+        toggle("Output", in: app)
+        toggle("Quality", in: app)
+        let recommended = app.buttons["Use recommended starting settings"]
+        for _ in 0..<4 {
+            if recommended.isHittable { break }
+            app.swipeUp()
+        }
+        recommended.tap()
+        XCTAssertTrue(app.buttons["Process through Depth"].exists)
+        app.swipeDown()
+        toggle("Quality", in: app)
+        toggle("Output", in: app)
+        app.buttons["Textured model"].tap()
+        XCTAssertTrue(app.buttons["Reconstruct model"].exists)
+    }
+
     func testReconstructionPerformanceTracePersistsWhenFixtureInstalled() throws {
         let app = XCUIApplication()
         app.launch()
@@ -8,13 +41,10 @@ final class CaptureFlowTests: XCTestCase {
         guard fixture.exists else { throw XCTSkip("Install the overlapping photo fixture") }
         fixture.tap()
         app.buttons["Process"].tap()
-        let preset = app.buttons["quick-model-preset"]
-        for _ in 0..<5 {
-            if preset.isHittable { break }
-            app.swipeUp()
-        }
+        toggle("Reconstruction", in: app)
         app.buttons["Local"].tap()
-        preset.tap()
+        toggle("Quality", in: app)
+        app.buttons["quick-model-preset"].tap()
         app.buttons["Reconstruct model"].tap()
         XCTAssertTrue(app.buttons["Run information"].waitForExistence(timeout: 330))
         app.buttons["Run information"].tap()
@@ -159,10 +189,10 @@ final class CaptureFlowTests: XCTestCase {
         guard capture.exists else { throw XCTSkip("Install the Blue Lake capture") }
         capture.tap()
         app.buttons["Process"].tap()
+        toggle("Quality", in: app)
         app.buttons["processing-preset-low"].tap()
-        XCTAssertTrue(app.staticTexts["Global quality · Low"].waitForExistence(timeout: 5))
+        assertQuality("Low", in: app)
         XCTAssertTrue(app.buttons["Select photos (40 of 141)"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Global quality · Low"].waitForExistence(timeout: 5))
         app.buttons["Reconstruct model"].tap()
         let result = app.staticTexts["model-summary"]
         let finished = NSPredicate { _, _ in
@@ -193,12 +223,14 @@ final class CaptureFlowTests: XCTestCase {
         app.staticTexts[name].tap()
         XCTAssertFalse(app.buttons["Processing settings"].exists)
         app.buttons["Process"].tap()
+        toggle("Quality", in: app)
         app.buttons["processing-preset-ultra"].tap()
         app.buttons["Done"].tap()
         app.buttons["Process"].tap()
-        XCTAssertTrue(app.staticTexts["Global quality · Ultra"].waitForExistence(timeout: 5))
+        assertQuality("Ultra", in: app)
+        toggle("Quality", in: app)
         app.buttons["processing-preset-low"].tap()
-        XCTAssertTrue(app.staticTexts["Global quality · Low"].waitForExistence(timeout: 5))
+        assertQuality("Low", in: app)
         XCTAssertTrue(app.buttons["Reconstruct model"].exists)
         XCTAssertFalse(app.buttons["Reconstruct model"].isEnabled)
         app.buttons["Done"].tap()
@@ -206,7 +238,7 @@ final class CaptureFlowTests: XCTestCase {
         app.launch()
         app.staticTexts[name].tap()
         app.buttons["Process"].tap()
-        XCTAssertTrue(app.staticTexts["Global quality · Low"].waitForExistence(timeout: 5))
+        assertQuality("Low", in: app)
     }
 
     func testRunProcessingPresetPersistsWhenCaptureInstalled() throws {
@@ -216,13 +248,14 @@ final class CaptureFlowTests: XCTestCase {
         guard capture.exists else { throw XCTSkip("Install the room validation capture") }
         capture.tap()
         app.buttons["Process"].tap()
+        toggle("Quality", in: app)
         app.buttons["processing-preset-ultra"].tap()
         app.buttons["processing-preset-low"].tap()
-        XCTAssertTrue(app.staticTexts["Global quality · Low"].waitForExistence(timeout: 5))
+        assertQuality("Low", in: app)
         XCTAssertTrue(app.buttons["Reconstruct model"].isEnabled)
         app.buttons["Done"].tap()
         app.buttons["Process"].tap()
-        XCTAssertTrue(app.staticTexts["Global quality · Low"].waitForExistence(timeout: 5))
+        assertQuality("Low", in: app)
         XCTAssertTrue(app.buttons["Reconstruct model"].isEnabled)
     }
 
@@ -233,7 +266,9 @@ final class CaptureFlowTests: XCTestCase {
         guard capture.exists else { throw XCTSkip("Install the room GPU validation capture") }
         capture.tap()
         app.buttons["Process"].tap()
+        toggle("Reconstruction", in: app)
         app.buttons["Local"].tap()
+        toggle("Quality", in: app)
         app.buttons["processing-preset-ultra"].tap()
         app.buttons["Final refinement"].tap()
         let started = Date()
@@ -279,6 +314,7 @@ final class CaptureFlowTests: XCTestCase {
         guard capture.exists else { throw XCTSkip("Install the room GPU validation capture") }
         capture.tap()
         app.buttons["Process"].tap()
+        toggle("Reconstruction", in: app)
         app.buttons["Incremental"].tap()
         let started = Date()
         app.buttons["Reconstruct model"].tap()
@@ -315,7 +351,7 @@ final class CaptureFlowTests: XCTestCase {
         app.tabBars.buttons["Workflow"].tap()
         XCTAssertFalse(app.buttons["Object preview"].exists)
         app.buttons["Process"].tap()
-        app.swipeUp()
+        app.buttons["Run limits"].tap()
         XCTAssertTrue(app.staticTexts["Photo limit: 150"].waitForExistence(timeout: 5))
         let settings = XCTAttachment(screenshot: app.screenshot())
         settings.name = "Higher processing settings"
@@ -456,8 +492,9 @@ final class CaptureFlowTests: XCTestCase {
         app.tabBars.buttons["Workflow"].tap()
         app.buttons["Process"].tap()
         let started = Date()
-        app.buttons["Sparse preview"].tap()
-        app.buttons["Build Echo preview"].tap()
+        toggle("Output", in: app)
+        app.buttons["Sparse preview (Alignment)"].tap()
+        app.buttons["Process through Alignment"].tap()
         let result = app.staticTexts["review-summary"]
         XCTAssertTrue(app.buttons["Run information"].waitForExistence(timeout: 330))
         if app.buttons["Run information"].exists { app.buttons["Run information"].tap() }
@@ -485,7 +522,9 @@ final class CaptureFlowTests: XCTestCase {
         guard fixture.exists else { throw XCTSkip("Install the overlapping photo fixture") }
         fixture.tap()
         app.buttons["Process"].tap()
+        toggle("Reconstruction", in: app)
         app.buttons["Local"].tap()
+        toggle("Quality", in: app)
         app.buttons["quick-model-preset"].tap()
         XCTAssertTrue(app.buttons["Local"].isSelected)
         app.buttons["Reconstruct model"].tap()
@@ -522,8 +561,9 @@ final class CaptureFlowTests: XCTestCase {
         }
         fixture.tap()
         app.buttons["Process"].tap()
-        app.buttons["Sparse preview"].tap()
-        app.buttons["Build Echo preview"].tap()
+        toggle("Output", in: app)
+        app.buttons["Sparse preview (Alignment)"].tap()
+        app.buttons["Process through Alignment"].tap()
         let result = app.staticTexts["review-summary"]
         XCTAssertTrue(result.waitForExistence(timeout: 310), app.staticTexts["engine-status"].label)
         guard result.exists else { return }
@@ -548,8 +588,9 @@ final class CaptureFlowTests: XCTestCase {
         guard fixture.waitForExistence(timeout: 3) else { throw XCTSkip("Install the 50-photo cancellation fixture.") }
         fixture.tap()
         app.buttons["Process"].tap()
-        app.buttons["Sparse preview"].tap()
-        app.buttons["Build Echo preview"].tap()
+        toggle("Output", in: app)
+        app.buttons["Sparse preview (Alignment)"].tap()
+        app.buttons["Process through Alignment"].tap()
         let cancel = app.buttons["Cancel processing"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.tap()
@@ -557,7 +598,7 @@ final class CaptureFlowTests: XCTestCase {
         expectation(for: stopped, evaluatedWith: app.staticTexts["engine-status"])
         waitForExpectations(timeout: 30)
         if app.buttons["Run information"].exists { app.buttons["Run information"].tap() }
-        XCTAssertTrue(app.buttons["Build Echo preview"].isEnabled)
+        XCTAssertTrue(app.buttons["Process through Alignment"].isEnabled)
     }
 
     func testLargeCaptureUsesASelectableProcessingSubsetWhenFixtureInstalled() throws {
@@ -802,6 +843,15 @@ final class CaptureFlowTests: XCTestCase {
         map.name = "Capture map with saved GPS photographs"
         map.lifetime = .keepAlways
         add(map)
+    }
+
+    private func toggle(_ section: String, in app: XCUIApplication) {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", section + ",")).firstMatch.tap()
+    }
+
+    private func assertQuality(_ name: String, in app: XCUIApplication) {
+        let quality = app.buttons["Quality, " + name]
+        XCTAssertTrue(quality.waitForExistence(timeout: 5))
     }
 
     private func findRow(_ app: XCUIApplication, named name: String) -> XCUIElement {
