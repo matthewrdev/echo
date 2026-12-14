@@ -1,14 +1,13 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://api.mapbox.com; style-src 'unsafe-inline' https://api.mapbox.com; img-src data: blob: https://*.mapbox.com; connect-src https://*.mapbox.com; worker-src blob:; font-src https://*.mapbox.com;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://api.mapbox.com; style-src 'unsafe-inline' https://api.mapbox.com; img-src data: blob: https://*.mapbox.com; connect-src data: https://*.mapbox.com; worker-src blob:; font-src https://*.mapbox.com;">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.36.0/mapbox-gl.css" rel="stylesheet">
-<style>html,body,#map{margin:0;width:100%;height:100%;overflow:hidden}.mapboxgl-ctrl-bottom-right{bottom:var(--control-bottom,100px)}#box{position:absolute;border:2px solid #1686ff;background:#1686ff22;pointer-events:none;display:none;z-index:2}#status{position:absolute;left:12px;top:12px;background:#fff;color:#222;padding:8px;border-radius:6px;font:13px system-ui;z-index:1}</style>
-</head><body><div id="map" role="application" aria-label="Mapbox photo map"></div><div id="box"></div><div id="status">Loading map…</div>
+<style>html,body,#map{margin:0;width:100%;height:100%;overflow:hidden}.mapboxgl-ctrl-bottom-right{bottom:var(--control-bottom,100px)}#box{position:absolute;border:2px solid #1686ff;background:#1686ff22;pointer-events:none;display:none;z-index:2}</style>
+</head><body><div id="map" role="application" aria-label="Mapbox photo map"></div><div id="box"></div>
 <script>
 const post = body => window.webkit.messageHandlers.echoMap.postMessage(body);
 let styleReady = false;
 let map, scene, appliedIdentity, appliedStyle, appliedToken, start, imageSignature;
-let timeout = setTimeout(() => post({kind:'failed'}),30000);
 const coord = p => [p.longitude,p.latitude];
 const feature = (geometry,properties={}) => ({type:'Feature',geometry,properties});
 const collection = features => ({type:'FeatureCollection',features});
@@ -67,7 +66,7 @@ window.updateEchoMap=(token,next)=>{
   mapboxgl.accessToken=token;
   map=new mapboxgl.Map({container:'map',style:'mapbox://styles/mapbox/'+scene.style,center:[0,0],zoom:1,projection:'mercator',interactive:scene.interactive,boxZoom:false,attributionControl:true});
   if(scene.interactive) map.addControl(new mapboxgl.NavigationControl(),'bottom-right'); map.addControl(new mapboxgl.ScaleControl());
-  map.on('load',()=>{clearTimeout(timeout);document.getElementById('status').hidden=true;render();post({kind:'loaded'});});
+  map.on('load',()=>{render();post({kind:'loaded'});});
   map.on('style.load',()=>{styleReady=true;imageSignature=null;render();});
   map.on('error',e=>{if([401,403].includes(e.error?.status)) post({kind:'failed'});});
   map.on('moveend',()=>{const p=map.getCenter();post({kind:'center',coordinate:{latitude:p.lat,longitude:p.lng}});});
