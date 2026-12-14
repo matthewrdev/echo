@@ -120,6 +120,11 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
         {
             preview.Warnings.Add("Local reconstruction: GPS does not set position or scale. Distances are in arbitrary units.");
         }
+        else if (scene.Origin == null)
+        {
+            preview.Warnings.Add("GPS could not establish scale. Distances are in model units.");
+        }
+
         if (scene.Cameras.Count < project.Images.Count)
         {
             preview.Warnings.Add($"Incomplete alignment: {scene.Cameras.Count} of {project.Images.Count} photos registered. Unregistered photos do not contribute to the model.");
@@ -236,7 +241,7 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
                 Hash = photo.Hash,
                 Placed = placed.Contains(photo.Id)
             }).ToList(),
-            Warnings = ["Phone preview: reduced images, estimated calibration, arbitrary scale. Use desktop processing for final results.", .. scene.Warnings]
+            Warnings = ["On-device processing used reduced images and estimated camera calibration.", .. scene.Warnings]
         };
         result.PointPhotos = [];
         var count = Math.Min(20000, scene.Points.Count);

@@ -347,6 +347,7 @@ public sealed class MobileAlignmentTests
                 "Local mode must still use spatial metadata to find non-sequential pairs.");
             Check(links.Any(pair => pair.TryGetProperty("inliers", out var count) && count.ValueKind == JsonValueKind.Number && count.GetInt32() > 0),
                 "Matched pairs include geometric evidence.");
+            Check(!result.Warnings.Any(warning => warning.StartsWith("Phone preview: reduced images, estimated calibration, arbitrary scale.")), "The generic processing note must not assert a scale.");
             Check(result.Warnings.Any(warning => warning.StartsWith("Local reconstruction:")), "Local scale must be disclosed.");
             Check(request.Photos.All(photo => photo.Gps != null), "Local processing must preserve the source GPS metadata.");
             request.Polygon = new GpsPolygon();

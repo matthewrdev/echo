@@ -11,6 +11,15 @@ struct ReviewInformationView: View {
     let startRecording: () -> Void
     @Environment(\.dismiss) private var dismiss
 
+    // Earlier phone builds wrote this note even after a successful GPS fit.
+    static func processingNote(_ warning: String, georeferenced: Bool) -> String {
+        guard georeferenced,
+            warning
+                == "Phone preview: reduced images, estimated calibration, arbitrary scale. Use desktop processing for final results."
+        else { return warning }
+        return "On-device processing used reduced images and estimated camera calibration."
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -24,7 +33,8 @@ struct ReviewInformationView: View {
                     if let triangles = saved.review.triangleCount {
                         LabeledContent("Triangles", value: triangles.formatted())
                     }
-                    LabeledContent("Coordinates", value: saved.review.georeferenced ? "Georeferenced" : "Local")
+                    LabeledContent(
+                        "Coordinates", value: saved.review.georeferenced ? "Georeferenced · metres" : "Local")
                 }
                 Section("Processing") {
                     NavigationLink("Reconstruction stages") {
@@ -48,7 +58,10 @@ struct ReviewInformationView: View {
                     }
                     if let warnings = saved.review.warnings, !warnings.isEmpty {
                         DisclosureGroup("Processing notes") {
-                            ForEach(warnings, id: \.self) { Text($0).font(.caption) }
+                            ForEach(warnings, id: \.self) { warning in
+                                Text(Self.processingNote(warning, georeferenced: saved.review.georeferenced))
+                                    .font(.caption)
+                            }
                         }
                     }
                     DisclosureGroup("Viewer diagnostics") {
