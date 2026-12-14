@@ -5,6 +5,19 @@ namespace Echo.Rendering;
 public sealed record ModelRenderRequest(string Input, string Output, int Width = 1600, int Height = 1000,
     string View = "front", string Mode = "textured")
 {
+    public string? DensityScale
+    {
+        get; init;
+    }
+    public string? DensityUnit
+    {
+        get; init;
+    }
+    public bool? MetricScale
+    {
+        get; init;
+    }
+
     public bool RawMesh
     {
         get; init;
@@ -29,12 +42,28 @@ public sealed record ModelRenderRequest(string Input, string Output, int Width =
             throw new EchoException("--view must be front, back, left, right, top or oblique.", 2);
         }
 
-        if (Mode is not ("textured" or "solid" or "wireframe" or "normals"))
+        if (Mode is not ("textured" or "solid" or "wireframe" or "normals" or "density"))
         {
-            throw new EchoException("--mode must be textured, solid, wireframe or normals.", 2);
+            throw new EchoException("--mode must be textured, solid, wireframe, normals or density.", 2);
         }
 
-        if (RawMesh && Mode == "textured")
+        var densityOptions = DensityScale != null || DensityUnit != null;
+        if (Mode != "density" && densityOptions)
+        {
+            throw new EchoException("Density options require --mode density.", 2);
+        }
+
+        if (DensityScale is not (null or "absolute" or "auto"))
+        {
+            throw new EchoException("--density-scale must be absolute or auto.", 2);
+        }
+
+        if (DensityUnit is not (null or "m" or "cm" or "cm2" or "unit"))
+        {
+            throw new EchoException("--density-unit must be m, cm, cm2 or unit.", 2);
+        }
+
+        if (RawMesh && Mode is "textured" or "density")
         {
             throw new EchoException("Mesh preview mode must be solid, wireframe or normals.", 2);
         }

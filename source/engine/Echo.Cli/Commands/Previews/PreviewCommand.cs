@@ -21,10 +21,11 @@ public sealed class PreviewCommand : ICliCommand
     private readonly IRasterImageService images;
     private readonly IModelRenderer models;
     private readonly IPreviewPngWriter png;
+    private readonly IModelCameraReader cameraReader;
     private readonly ICommandOutput output;
 
     public PreviewCommand(IProjectStoreFactory stores, IStagePreviewArtifacts artifacts, IBulkArtifactStore bulk,
-        IRasterImageService images, IModelRenderer models, IPreviewPngWriter png, ICommandOutput output)
+        IRasterImageService images, IModelRenderer models, IPreviewPngWriter png, ICommandOutput output, IModelCameraReader cameraReader)
     {
         this.stores = stores;
         this.artifacts = artifacts;
@@ -33,6 +34,7 @@ public sealed class PreviewCommand : ICliCommand
         this.models = models;
         this.png = png;
         this.output = output;
+        this.cameraReader = cameraReader;
     }
 
     public IReadOnlyCollection<string> Names => ["preview"];
@@ -41,7 +43,7 @@ public sealed class PreviewCommand : ICliCommand
     [
         new("preview cameras",
             "--project PATH preview cameras STAGE [--run RUN_ID] [--camera IMAGE_ID]",
-            "List stage photos, saved alignment poses, and match pairs for matching. Stages are features through export."),
+            "List stage photos, saved poses and match pairs. Save a calibration object as JSON for --camera-file."),
         new("preview features", Syntax("features IMAGE_ID"),
             "Draw point, line and junction features over the source photograph."),
         new("preview matching", Syntax("matching IMAGE_ID IMAGE_ID", "--limit 250"),
@@ -54,11 +56,11 @@ public sealed class PreviewCommand : ICliCommand
             "Draw sampled dense points, optionally with camera frustums, or render from an aligned photo's pose."),
         new("preview fusion", Syntax("fusion", "--view x|y|z --slice VOXEL_INDEX | --camera IMAGE_ID"),
             "Draw a signed-distance slice or project sampled near-surface voxels from an aligned photo's pose."),
-        new("preview mesh", Syntax("mesh", ViewOptions + " | --camera IMAGE_ID", "--mode solid|wireframe|normals"),
+        new("preview mesh", Syntax("mesh", ViewOptions + " | --camera IMAGE_ID | --camera-file POSE.json", "--mode solid|wireframe|normals"),
             "Render the completed untextured mesh using macOS and Metal. Defaults to an oblique solid view."),
-        new("preview texture", Syntax("texture", ViewOptions + " | --camera IMAGE_ID", "--mode textured|solid|wireframe|normals"),
+        new("preview texture", Syntax("texture", ViewOptions + " | --camera IMAGE_ID | --camera-file POSE.json", "--mode textured|solid|wireframe|normals|density] [--density-scale absolute|auto] [--density-unit m|cm|cm2|unit"),
             "Render the textured surface using macOS and Metal."),
-        new("preview export", Syntax("export", ViewOptions + " | --camera IMAGE_ID", "--mode textured|solid|wireframe|normals"),
+        new("preview export", Syntax("export", ViewOptions + " | --camera IMAGE_ID | --camera-file POSE.json", "--mode textured|solid|wireframe|normals|density] [--density-scale absolute|auto] [--density-unit m|cm|cm2|unit"),
             "Render the saved GLB using macOS and Metal.")
     ];
 
@@ -77,7 +79,12 @@ public sealed class PreviewCommand : ICliCommand
             return 0;
         }
 
+        var cameraFile = args.Get("camera-file", null);
         var camera = cameraId == null ? null : ResolveCamera(store, run, cameraId);
+        if (cameraFile != null)
+        {
+            camera = cameraReader.Read(cameraFile);
+        }
         var path = Path.GetFullPath(args.Get("output", null) ?? throw new EchoException("--output FILE.png is required.", 2));
         var width = args.Int("width", 1600);
         var defaultHeight = camera == null ? 1000 : (int)Math.Clamp(
@@ -292,7 +299,11 @@ public sealed class PreviewCommand : ICliCommand
                 View(args), args.Get("mode", raw ? "solid" : "textured")!)
             {
                 RawMesh = raw,
-                Camera = camera
+                Camera = camera,
+                DensityScale = args.Get("density-scale", null),
+                DensityUnit = args.Get("density-unit", null),
+                MetricScale = stage == "texture" && args.Get("mode", null) == "density"
+                    ? artifacts.HasMetricScale(store, run) : null
             };
             var result = models.Render(request, cancellation.Token);
             output.Write(new
@@ -300,6 +311,7 @@ public sealed class PreviewCommand : ICliCommand
                 runId = run.Id,
                 stage,
                 camera = camera?.ImageId,
+                result.Density,
                 result.Output,
                 result.Width,
                 result.Height,
@@ -337,12 +349,20 @@ public sealed class PreviewCommand : ICliCommand
         var cameras = inputs.ImageIds.Where(id => cameraId == null || id == cameraId).Select(id =>
         {
             var photo = photos.GetValueOrDefault(id);
+            var pose = poses.GetValueOrDefault(id);
+            ModelCamera? calibration = null;
+            if (photo != null && pose != null)
+            {
+                calibration = CalibratedCamera(photo, pose);
+            }
+
             return new
             {
                 imageId = id,
                 photo?.Name,
                 cameraModel = photo?.Camera,
-                pose = poses.GetValueOrDefault(id)
+                pose,
+                calibration
             };
         });
         var pairs = inputs.Pairs?.Where(pair => cameraId == null || pair.A == cameraId || pair.B == cameraId)
@@ -362,10 +382,15 @@ public sealed class PreviewCommand : ICliCommand
         var photo = Photo(run, imageId);
         var pose = artifacts.Poses(store, run).FirstOrDefault(candidate => candidate.ImageId == imageId)
             ?? throw new EchoException($"Camera {imageId} has no aligned pose in run {run.Id}.", 2);
-        var focal = pose.FocalPixels > 0 ? pose.FocalPixels : photo.FocalPixels;
-        var camera = new ModelCamera(imageId, pose.Centre, pose.Rotation, focal, photo.Width, photo.Height);
+        var camera = CalibratedCamera(photo, pose);
         camera.Validate();
         return camera;
+    }
+
+    private ModelCamera CalibratedCamera(Photo photo, CameraPose pose)
+    {
+        var focal = pose.FocalPixels > 0 ? pose.FocalPixels : photo.FocalPixels;
+        return new ModelCamera(photo.Id, pose.Centre, pose.Rotation, focal, photo.Width, photo.Height);
     }
 
     private void ValidateArguments(Arguments args, string stage)
@@ -391,6 +416,8 @@ public sealed class PreviewCommand : ICliCommand
                 "view" => stage is "alignment" or "cloud" or "fusion" or "mesh" or "texture" or "export",
                 "camera" => stage is "cameras" or "alignment" or "cloud" or "fusion" or "mesh" or "texture" or "export",
                 "cameras" => stage is "alignment" or "cloud",
+                "camera-file" => stage is "mesh" or "texture" or "export",
+                "density-unit" or "density-scale" => stage is "texture" or "export",
                 "mode" => stage is "depth" or "mesh" or "texture" or "export",
                 "limit" => stage == "matching",
                 "slice" => stage == "fusion",
@@ -403,6 +430,12 @@ public sealed class PreviewCommand : ICliCommand
         }
 
         var presetView = args.Options.Keys.Any(option => option is "view" or "cameras" or "slice");
+        var cameraFileConflict = presetView || args.Options.ContainsKey("camera");
+        if (args.Options.ContainsKey("camera-file") && cameraFileConflict)
+        {
+            throw new EchoException("Choose one of --camera-file, --camera or --view.", 2);
+        }
+
         if (args.Options.ContainsKey("camera") && presetView)
         {
             throw new EchoException("Use --camera by itself or choose a preset view, camera overlay or slice.", 2);

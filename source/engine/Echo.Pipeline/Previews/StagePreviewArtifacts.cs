@@ -107,6 +107,17 @@ public sealed class StagePreviewArtifacts : IStagePreviewArtifacts
         return store.PathFor(StageFolder(run, "mesh") + "/mesh.ply");
     }
 
+    public bool HasMetricScale(IProjectStore store, RunData run)
+    {
+        if (!run.Artifacts.TryGetValue("alignment", out var folder))
+        {
+            return false;
+        }
+
+        var scene = json.Read<ReconstructionOverview>(store.PathFor(folder + "/scene.json"));
+        return scene.Origin != null && !scene.Frame.Contains("arbitrary", StringComparison.OrdinalIgnoreCase);
+    }
+
     public void WriteTextureModel(IProjectStore store, RunData run, string output)
     {
         var folder = StageFolder(run, "texture");

@@ -40,7 +40,7 @@ public sealed class RenderCommandTests
             });
             var projectBefore = File.ReadAllBytes(store.ProjectFile);
             var recording = new RecordingModelRenderer();
-            var command = new RenderCommand(stores, recording, output);
+            var command = new RenderCommand(stores, recording, output, new ModelCameraReader());
             var destination = store.PathFor("previews/rendered model.png");
             var arguments = parser.Parse(["--project", store.Root, "render", "--run", run, "--output", destination,
                 "--view", "oblique", "--mode", "normals", "--width", "1920", "--height", "1080"]);
@@ -56,7 +56,7 @@ public sealed class RenderCommandTests
             var destination = store.PathFor("preview.png");
             File.WriteAllText(model, "model");
             var recording = new RecordingModelRenderer();
-            var command = new RenderCommand(stores, recording, output);
+            var command = new RenderCommand(stores, recording, output, new ModelCameraReader());
             Reject(command, ["render", model, "--project", store.Root, "--output", destination]);
             Reject(command, ["render", model, "--run", "latest", "--output", destination]);
             Reject(command, ["render", model, "--output", destination, "--width", "8192", "--height", "8192"]);
@@ -64,6 +64,10 @@ public sealed class RenderCommandTests
             Reject(command, ["render", model, "--output", destination, "--height", "0"]);
             Reject(command, ["render", model, "--output", destination, "--view", "unknown"]);
             Reject(command, ["render", model, "--output", destination, "--mode", "unknown"]);
+            Reject(command, ["render", model, "--output", destination, "--density-scale", "auto"]);
+            Reject(command, ["render", model, "--output", destination, "--mode", "density", "--density-scale", "bad"]);
+            Reject(command, ["render", model, "--output", destination, "--mode", "density", "--density-unit", "bad"]);
+            Reject(command, ["render", model, "--output", destination, "--camera-file", model]);
             Reject(command, ["render", model, "--output", destination, "--yaw", "45"]);
             Reject(command, ["render", model, "--output", store.PathFor("preview.jpg")]);
             var run = Guid.NewGuid().ToString("N");
@@ -73,6 +77,25 @@ public sealed class RenderCommandTests
             Reject(command, ["render", model, "--output", destination]);
             Check(File.ReadAllText(destination) == "keep this image", "Existing output preserved");
             Check(recording.Request == null, "Invalid requests never start rendering");
+        }));
+
+        tests.Run("Density render forwards custom calibrated pose and scale", () => WithProject(store =>
+        {
+            var model = store.PathFor("model.glb");
+            var pose = store.PathFor("camera.json");
+            File.WriteAllText(model, "model");
+            File.WriteAllText(pose, """
+                {"centre":[1,2,3],"rotation":[1,0,0,0,1,0,0,0,1],"focalPixels":800,"photoWidth":1200,"photoHeight":900}
+                """);
+            var recording = new RecordingModelRenderer();
+            var command = new RenderCommand(stores, recording, output, new ModelCameraReader());
+            command.Execute(parser.Parse(["render", model, "--output", store.PathFor("sample.png"),
+                "--mode", "density", "--density-scale", "auto", "--density-unit", "cm2", "--camera-file", pose]));
+            Check(recording.Request is
+            {
+                Height: 1200, DensityScale: "auto", DensityUnit: "cm2",
+                Camera: { ImageId: "custom", FocalPixels: 800 }
+            }, "Pose and density options forwarded");
         }));
 
         tests.Run("Native renderer cancels its child and removes unpublished output", () =>

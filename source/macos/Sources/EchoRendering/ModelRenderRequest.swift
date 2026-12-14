@@ -7,6 +7,9 @@ package struct ModelRenderRequest: Codable {
     package let height: Int
     package let view: ModelRenderView
     package let mode: String
+    package let densityScale: String?
+    package let densityUnit: String?
+    package let metricScale: Bool?
     package let rawMesh: Bool?
     package let camera: CalibratedRenderCamera?
 
@@ -20,7 +23,7 @@ package struct ModelRenderRequest: Codable {
         guard URL(fileURLWithPath: input).pathExtension.lowercased() == inputExtension,
             FileManager.default.fileExists(atPath: input)
         else { throw ModelRenderError(message: "Render input must be an existing Echo model file.") }
-        guard rawMesh != true || meshMode != .textured else {
+        guard rawMesh != true || (meshMode != .textured && meshMode != .density) else {
             throw ModelRenderError(message: "A raw mesh preview requires solid, wireframe or normals mode.")
         }
         guard URL(fileURLWithPath: output).pathExtension.lowercased() == "png" else {
@@ -32,12 +35,14 @@ package struct ModelRenderRequest: Codable {
     }
 
     package var meshMode: MeshViewMode? {
-        MeshViewMode.allCases.first { $0.rawValue.lowercased() == mode }
+        if mode == "density" { return .density }
+        return MeshViewMode.allCases.first { $0.rawValue.lowercased() == mode }
     }
 
     package init(
         input: String, output: String, width: Int, height: Int, view: ModelRenderView, mode: String,
-        rawMesh: Bool? = nil, camera: CalibratedRenderCamera? = nil
+        rawMesh: Bool? = nil, camera: CalibratedRenderCamera? = nil, densityScale: String? = nil,
+        densityUnit: String? = nil, metricScale: Bool? = nil
     ) {
         self.input = input
         self.output = output
@@ -45,6 +50,9 @@ package struct ModelRenderRequest: Codable {
         self.height = height
         self.view = view
         self.mode = mode
+        self.densityScale = densityScale
+        self.densityUnit = densityUnit
+        self.metricScale = metricScale
         self.rawMesh = rawMesh
         self.camera = camera
     }

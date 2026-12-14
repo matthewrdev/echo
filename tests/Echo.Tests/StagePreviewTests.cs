@@ -74,6 +74,10 @@ public sealed class StagePreviewTests
             Check(entry.GetProperty("name").GetString() == "photo.jpg", "Photo ID resolves to the snapshot name");
             Check(entry.GetProperty("pose").GetProperty("focalPixels").GetDouble() == 50, "Recovered focal length");
 
+            var calibration = entry.GetProperty("calibration");
+            Check(calibration.GetProperty("photoWidth").GetInt32() == 100, "Calibration includes source width");
+            Check(calibration.GetProperty("photoHeight").GetInt32() == 80, "Calibration includes source height");
+
             var output = store.PathFor("camera.png");
             Check(cli.Run(["--project", root, "preview", "alignment", "--run", run.Id,
                 "--camera", imageId, "--width", "100", "--output", output]) == 0, "Camera preview succeeds");

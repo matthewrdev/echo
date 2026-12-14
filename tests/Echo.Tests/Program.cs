@@ -154,6 +154,7 @@ string[] groupOptions =
     "--telemetry",
     "--terrain-stitch",
     "--texture",
+    "--render",
     "--texture-charts",
     "--validation",
 ];
@@ -207,8 +208,8 @@ Run(provider.GetRequiredService<RunExchangeTests>().Run, "--exchange", "--gis");
 Run(provider.GetRequiredService<RunExchangeTests>().RunMetadataTests, "--glb-metadata", "--exchange");
 Run(provider.GetRequiredService<RunExchangeTests>().RunHandoffTests, "--gis");
 Run(provider.GetRequiredService<GisCommandTests>().Run, "--gis");
-Run(provider.GetRequiredService<RenderCommandTests>().Run);
-Run(provider.GetRequiredService<StagePreviewTests>().Run);
+Run(provider.GetRequiredService<RenderCommandTests>().Run, "--render");
+Run(provider.GetRequiredService<StagePreviewTests>().Run, "--render");
 Run(provider.GetRequiredService<PagingTests>().Run, "--mesh", "--paging");
 Run(provider.GetRequiredService<PagingSerializationTests>().Run, "--paging");
 Run(provider.GetRequiredService<MetadataTests>().Run);

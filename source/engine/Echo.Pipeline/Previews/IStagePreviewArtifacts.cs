@@ -13,6 +13,7 @@ public interface IStagePreviewArtifacts
     StageCameraInputs CameraInputs(IProjectStore store, RunData run, string stage);
     IReadOnlyList<CameraPose> Poses(IProjectStore store, RunData run);
     string FusionPath(IProjectStore store, RunData run);
+    bool HasMetricScale(IProjectStore store, RunData run);
     void WriteTextureModel(IProjectStore store, RunData run, string output);
     string ExportPath(IProjectStore store, RunData run);
     string MeshPath(IProjectStore store, RunData run);

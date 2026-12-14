@@ -7,6 +7,24 @@ import XCTest
 @testable import EchoDesktop
 
 final class ModelImageRendererTests: XCTestCase {
+    func testDensityStatisticsUseRequestedScaleAndUnits() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal device required") }
+        let file = try GlbAssetFixture().make(textureSource: 1)
+        let output = file.appendingPathExtension("png")
+        defer {
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: output)
+        }
+        let request = ModelRenderRequest(
+            input: file.path, output: output.path, width: 320, height: 200,
+            view: .front, mode: "density", densityScale: "auto", densityUnit: "cm2", metricScale: true)
+        let result = try XCTUnwrap(ModelImageRenderer().render(request).density)
+        XCTAssertEqual(result.unit, "texels/cm²")
+        XCTAssertEqual(result.validTriangles, 1)
+        XCTAssertEqual(result.ticks, [result.average])
+        XCTAssertEqual(result.scale, "auto")
+    }
+
     func testRendersExactDimensionsAndSelectedMaterialWithoutChangingModel() throws {
         guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal device required") }
         let file = try GlbAssetFixture().make(textureSource: 1)

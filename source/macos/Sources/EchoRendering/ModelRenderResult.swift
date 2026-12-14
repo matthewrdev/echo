@@ -7,5 +7,6 @@ package struct ModelRenderResult: Codable {
     package let mode: String
     package let vertices: Int
     package let triangles: Int
+    package let density: ModelDensityStatistics?
     package let cameraImageId: String?
 }

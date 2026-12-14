@@ -1,4 +1,5 @@
 import AppKit
+import EchoDensity
 import Metal
 import SceneKit
 
@@ -32,8 +33,20 @@ package final class ModelImageRenderer {
         let scene = SCNScene()
         let background = NSColor(calibratedRed: 0.075, green: 0.085, blue: 0.10, alpha: 1)
         scene.background.contents = background
+        var density: TexelDensity?
+        var statistics: ModelDensityStatistics?
+        var scale = TexelDensityScale.absolute
+        if request.meshMode == .density {
+            guard let measured = TexelDensity(surface: surface, uvs: uvs, texture: texture) else {
+                throw ModelRenderError(message: "No measurable textured triangles.")
+            }
+            density = measured
+            if request.densityScale == "auto" { scale = .automatic(measured.range) }
+            statistics = try ModelDensityStatistics(request: request, density: measured, scale: scale)
+        }
         let geometry = SurfaceGeometryBuilder().make(
-            surface: surface, uvs: uvs, texture: texture, mode: request.meshMode!)
+            surface: surface, uvs: uvs, texture: texture, mode: request.meshMode!, density: density, densityScale: scale
+        )
         scene.rootNode.addChildNode(SCNNode(geometry: geometry))
         let camera = SCNNode()
         camera.camera = SCNCamera()
@@ -58,7 +71,7 @@ package final class ModelImageRenderer {
         return ModelRenderResult(
             input: request.input, output: request.output, width: request.width, height: request.height,
             view: request.view, mode: request.mode, vertices: surface.vertices.count,
-            triangles: surface.faces.count, cameraImageId: request.camera?.imageId)
+            triangles: surface.faces.count, density: statistics, cameraImageId: request.camera?.imageId)
     }
 
     private func encode(_ image: NSImage, size: CGSize, viewport: CGSize, background: NSColor) throws -> Data {

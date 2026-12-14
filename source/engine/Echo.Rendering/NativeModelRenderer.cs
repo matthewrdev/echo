@@ -35,7 +35,8 @@ public sealed class NativeModelRenderer : IModelRenderer
                 Output = temporary
             }, RenderJsonContext.Default.ModelRenderRequest, RenderJsonContext.Default.ModelRenderResult, cancellation);
             cancellation.ThrowIfCancellationRequested();
-            var invalidResult = result.Input != request.Input || result.Output != temporary
+            var missingDensity = request.Mode == "density" && result.Density == null;
+            var invalidResult = missingDensity || result.Input != request.Input || result.Output != temporary
                 || result.Width != request.Width || result.Height != request.Height
                 || result.View != request.View || result.Mode != request.Mode
                 || result.CameraImageId != request.Camera?.ImageId

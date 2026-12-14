@@ -9,13 +9,15 @@ public sealed class RenderCommand : ICliCommand
 {
     private readonly IProjectStoreFactory stores;
     private readonly IModelRenderer renderer;
+    private readonly IModelCameraReader cameraReader;
     private readonly ICommandOutput output;
 
-    public RenderCommand(IProjectStoreFactory stores, IModelRenderer renderer, ICommandOutput output)
+    public RenderCommand(IProjectStoreFactory stores, IModelRenderer renderer, ICommandOutput output, IModelCameraReader cameraReader)
     {
         this.stores = stores;
         this.renderer = renderer;
         this.output = output;
+        this.cameraReader = cameraReader;
     }
 
     public IReadOnlyCollection<string> Names => ["render"];
@@ -23,22 +25,37 @@ public sealed class RenderCommand : ICliCommand
     public IReadOnlyList<CommandUsage> Usage =>
     [
         new("render",
-            "render FILE.glb --output NEW_FILE.png\n  echo --project PATH render --output NEW_FILE.png [--run RUN_ID]\n    [--width 1600 --height 1000] [--view front|back|left|right|top|oblique]\n    [--mode textured|solid|wireframe|normals]",
-            "Render an Echo-exported GLB to a new PNG using macOS and Metal. The project default is the latest run.\nMaximum size is 8192 per side and 16,777,216 pixels total."),
+            "render FILE.glb --output NEW_FILE.png\n  echo --project PATH render --output NEW_FILE.png [--run RUN_ID]\n    [--width 1600 --height 1000] [--view front|back|left|right|top|oblique | --camera-file POSE.json]\n    [--mode textured|solid|wireframe|normals|density] [--density-scale absolute|auto] [--density-unit m|cm|cm2|unit]",
+            "Render an Echo-exported GLB to a new PNG using macOS and Metal. The project default is the latest run.\nCamera JSON uses centre [x,y,z], row-major world-to-camera rotation [9] (right, down, forward), focalPixels, photoWidth, photoHeight and optional imageId. Density statistics cover the full model.\nMaximum size is 8192 per side and 16,777,216 pixels total."),
     ];
 
     public int Execute(Arguments arguments)
     {
-        var supported = new HashSet<string> { "project", "run", "output", "width", "height", "view", "mode", "json" };
+        var supported = new HashSet<string> { "project", "run", "output", "width", "height", "view", "mode", "json", "camera-file", "density-scale", "density-unit" };
         if (arguments.Options.Keys.Any(key => !supported.Contains(key)))
         {
             throw new EchoException("Unsupported render option. Use --help for render options.", 2);
         }
 
         var destination = arguments.Get("output", null) ?? throw new EchoException("--output FILE.png is required.", 2);
+        var cameraPath = arguments.Get("camera-file", null);
+        if (cameraPath != null && arguments.Options.ContainsKey("view"))
+        {
+            throw new EchoException("Choose either --view or --camera-file.", 2);
+        }
+
+        var camera = cameraPath == null ? null : cameraReader.Read(cameraPath);
+        var width = Dimension(arguments, "width", 1600);
+        var defaultHeight = camera == null ? 1000 : (int)Math.Clamp(
+            Math.Round((double)width * camera.PhotoHeight / camera.PhotoWidth), 1, 8192);
         var request = new ModelRenderRequest(ResolveInput(arguments), Path.GetFullPath(destination),
-            Dimension(arguments, "width", 1600), Dimension(arguments, "height", 1000),
-            arguments.Get("view", "front")!, arguments.Get("mode", "textured")!);
+            width, Dimension(arguments, "height", defaultHeight),
+            arguments.Get("view", "front")!, arguments.Get("mode", "textured")!)
+        {
+            Camera = camera,
+            DensityScale = arguments.Get("density-scale", null),
+            DensityUnit = arguments.Get("density-unit", null)
+        };
         request.Validate();
         using var cancellation = new CancellationTokenSource();
         ConsoleCancelEventHandler cancel = (_, eventArgs) =>
@@ -49,7 +66,16 @@ public sealed class RenderCommand : ICliCommand
         Console.CancelKeyPress += cancel;
         try
         {
-            output.Write(renderer.Render(request, cancellation.Token));
+            var result = renderer.Render(request, cancellation.Token);
+            if (camera != null)
+            {
+                result = result with
+                {
+                    View = "custom"
+                };
+            }
+
+            output.Write(result);
         }
         catch (OperationCanceledException)
         {
