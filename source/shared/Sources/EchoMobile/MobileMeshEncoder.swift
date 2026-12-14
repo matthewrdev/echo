@@ -24,7 +24,9 @@ public struct MobileMeshEncoder {
         }
         var binary = Data()
         var views: [[String: Any]] = []
-        for data in [mesh.positions, mesh.textureCoordinates, mesh.indices, mesh.texture] {
+        // Views follow the desktop export: normals sit before the texture, which stays last.
+        let normals = MobileMeshEditing.normals(mesh)
+        for data in [mesh.positions, mesh.textureCoordinates, mesh.indices, normals, mesh.texture] {
             views.append(["buffer": 0, "byteOffset": binary.count, "byteLength": data.count])
             binary.append(data)
             while !binary.count.isMultiple(of: 4) { binary.append(0) }
@@ -42,23 +44,26 @@ public struct MobileMeshEncoder {
             ],
             ["bufferView": 1, "componentType": 5126, "count": mesh.vertexCount, "type": "VEC2"],
             ["bufferView": 2, "componentType": 5125, "count": mesh.triangleCount * 3, "type": "SCALAR"],
+            ["bufferView": 3, "componentType": 5126, "count": mesh.vertexCount, "type": "VEC3"],
         ]
-        root["meshes"] = [
-            ["primitives": [["attributes": ["POSITION": 0, "TEXCOORD_0": 1], "indices": 2, "material": 0, "mode": 4]]]
-        ]
-        root["images"] = [["bufferView": 3, "mimeType": textureMimeType]]
+        let attributes = ["POSITION": 0, "NORMAL": 3, "TEXCOORD_0": 1]
+        root["meshes"] = [["primitives": [["attributes": attributes, "indices": 2, "material": 0, "mode": 4]]]]
+        root["images"] = [["bufferView": 4, "mimeType": textureMimeType]]
         root["textures"] = [["source": 0]]
+        // The atlas already holds the photographed light, so viewers draw it unshaded; the
+        // normals are exported for collision and hit testing.
         root["materials"] = [
             [
                 "pbrMetallicRoughness": ["baseColorTexture": ["index": 0], "metallicFactor": 0, "roughnessFactor": 1],
                 "doubleSided": true,
+                "extensions": ["KHR_materials_unlit": [String: Any]()],
             ]
         ]
         root["nodes"] = [["mesh": 0]]
         root["scenes"] = [["nodes": [0]]]
         root["scene"] = 0
         root.removeValue(forKey: "extensionsRequired")
-        root.removeValue(forKey: "extensionsUsed")
+        root["extensionsUsed"] = ["KHR_materials_unlit"]
         var json = try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
         while !json.count.isMultiple(of: 4) { json.append(32) }
         var output = Data()

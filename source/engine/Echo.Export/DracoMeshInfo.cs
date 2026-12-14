@@ -8,6 +8,7 @@ internal struct DracoMeshInfo
     public nint data;
     public int length;
     public int positionId;
+    public int normalId;
     public int uvId;
     public int vertices;
     public int triangles;

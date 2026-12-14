@@ -40,6 +40,8 @@ public sealed class ExportStage : IPipelineStage
         var inputs = new Dictionary<string, object?>
         {
             ["descriptionVersion"] = 4,
+            // Version 2 adds vertex normals and the unlit material to every GLB this stage writes.
+            ["glbProfileVersion"] = 2,
             ["texture"] = texture,
             ["meshPath"] = meshPath,
             ["alignment"] = alignment,

@@ -15,6 +15,7 @@ struct EchoDracoMeshInfo
     void *data;
     int32_t length;
     int32_t positionId;
+    int32_t normalId;
     int32_t uvId;
     int32_t vertices;
     int32_t triangles;
@@ -62,13 +63,16 @@ bool Measure(const draco::EncoderBuffer &encoded, EchoDracoMeshInfo &result)
 
     const auto &mesh = *decoded.value();
     const auto *position = mesh.GetNamedAttribute(draco::GeometryAttribute::POSITION);
+    const auto *normal = mesh.GetNamedAttribute(draco::GeometryAttribute::NORMAL);
     const auto *uv = mesh.GetNamedAttribute(draco::GeometryAttribute::TEX_COORD);
-    if (position == nullptr || uv == nullptr || mesh.num_points() == 0)
+    const bool complete = position != nullptr && normal != nullptr && uv != nullptr;
+    if (!complete || mesh.num_points() == 0)
     {
         return false;
     }
 
     result.positionId = position->unique_id();
+    result.normalId = normal->unique_id();
     result.uvId = uv->unique_id();
     result.vertices = mesh.num_points();
     result.triangles = mesh.num_faces();
@@ -117,8 +121,9 @@ bool Measure(const draco::EncoderBuffer &encoded, EchoDracoMeshInfo &result)
 }
 }
 
-extern "C" __attribute__((visibility("default"))) int echo_draco_encode(const float *positions, const float *uvs,
-    const uint32_t *indices, int32_t vertices, int32_t triangles, int32_t uvBits, EchoDracoMeshInfo *result)
+extern "C" __attribute__((visibility("default"))) int echo_draco_encode(const float *positions, const float *normals,
+    const float *uvs, const uint32_t *indices, int32_t vertices, int32_t triangles, int32_t uvBits,
+    EchoDracoMeshInfo *result)
 {
     *result = {};
     try
@@ -127,8 +132,9 @@ extern "C" __attribute__((visibility("default"))) int echo_draco_encode(const fl
         mesh.set_num_points(vertices);
         mesh.SetNumFaces(triangles);
         const int position = AddAttribute(mesh, draco::GeometryAttribute::POSITION, positions, 3);
+        const int normal = AddAttribute(mesh, draco::GeometryAttribute::NORMAL, normals, 3);
         const int uv = AddAttribute(mesh, draco::GeometryAttribute::TEX_COORD, uvs, 2);
-        if (position < 0 || uv < 0)
+        if (position < 0 || normal < 0 || uv < 0)
         {
             return 1;
         }
@@ -146,6 +152,7 @@ extern "C" __attribute__((visibility("default"))) int echo_draco_encode(const fl
         encoder.SetEncodingMethod(draco::MESH_EDGEBREAKER_ENCODING);
         encoder.SetSpeedOptions(5, 5);
         encoder.SetAttributeQuantization(position, 14);
+        encoder.SetAttributeQuantization(normal, 10);
         if (uvBits > 0)
         {
             encoder.SetAttributeQuantization(uv, uvBits);

@@ -79,6 +79,11 @@ internal sealed class TerrainTexturedGlbWriter
                         index = material,
                         texCoord = surface.TextureCoordinate
                     }
+                },
+                // Terrain imagery and wall atlases already hold their light; the normals serve collision.
+                extensions = new
+                {
+                    KHR_materials_unlit = new object()
                 }
             });
             var attributes = new Dictionary<string, int> { ["POSITION"] = positions, ["NORMAL"] = normals, ["TEXCOORD_0"] = terrainUv };
@@ -104,6 +109,7 @@ internal sealed class TerrainTexturedGlbWriter
         var root = new
         {
             asset,
+            extensionsUsed = new[] { "KHR_materials_unlit" },
             scene = 0,
             scenes = new[] { new { nodes = new[] { 0 } } },
             nodes = new[] { new { mesh = 0, name = "Echo stitched terrain" } },

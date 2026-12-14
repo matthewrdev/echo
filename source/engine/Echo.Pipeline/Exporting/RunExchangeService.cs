@@ -280,6 +280,16 @@ public sealed class RunExchangeService : IRunExchangeService
 
     private void WriteFromGlb(IProjectStore store, RunData run, string directory, MeshExportFormat format, string? savedGlb)
     {
+        // Draco compression adds normals and the unlit material itself. The other formats rebuild an
+        // export saved before Echo wrote them, while the textured mesh behind it is still saved.
+        var outdated = savedGlb != null && format != MeshExportFormat.GlbDraco && !glb.HasCurrentProfile(savedGlb)
+            && run.Artifacts.TryGetValue("texture", out var texture)
+            && File.Exists(store.PathFor(texture + "/texture.json"));
+        if (outdated)
+        {
+            savedGlb = null;
+        }
+
         var output = Path.Combine(directory, format == MeshExportFormat.Gltf ? "cliff.gltf" : "cliff.glb");
         var temporary = savedGlb == null && format != MeshExportFormat.Glb;
         var source = savedGlb ?? (temporary ? Path.Combine(directory, "source.glb") : output);

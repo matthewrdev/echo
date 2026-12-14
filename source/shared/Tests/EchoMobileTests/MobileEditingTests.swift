@@ -25,6 +25,24 @@ final class MobileEditingTests: XCTestCase {
         XCTAssertEqual(reopened.textureCoordinates, mesh.textureCoordinates)
         XCTAssertEqual(reopened.texture, mesh.texture)
         XCTAssertEqual(MobileMeshEditing.normals(mesh).count, mesh.vertexCount * 12)
+        let encoded = try Data(contentsOf: output)
+        let length = encoded.withUnsafeBytes {
+            Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self)))
+        }
+        let root = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded.subdata(in: 20..<(20 + length))) as? [String: Any])
+        let material = try XCTUnwrap((root["materials"] as? [[String: Any]])?.first)
+        XCTAssertNotNil((material["extensions"] as? [String: Any])?["KHR_materials_unlit"], "Edited models stay unlit")
+        XCTAssertEqual(root["extensionsUsed"] as? [String], ["KHR_materials_unlit"])
+        let primitives = (root["meshes"] as? [[String: Any]])?.first?["primitives"] as? [[String: Any]]
+        let normal = try XCTUnwrap((primitives?.first?["attributes"] as? [String: Int])?["NORMAL"])
+        let accessors = try XCTUnwrap(root["accessors"] as? [[String: Any]])
+        let views = try XCTUnwrap(root["bufferViews"] as? [[String: Any]])
+        let view = views[try XCTUnwrap(accessors[normal]["bufferView"] as? Int)]
+        let start = 28 + length + (try XCTUnwrap(view["byteOffset"] as? Int))
+        XCTAssertEqual(
+            encoded.subdata(in: start..<(start + mesh.vertexCount * 12)), MobileMeshEditing.normals(mesh),
+            "Edited models keep their vertex normals")
     }
 
     func testPendingJobSurvivesReopenAndRejectsMissingPhotos() throws {

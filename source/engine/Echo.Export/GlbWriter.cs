@@ -20,7 +20,7 @@ public sealed class GlbWriter : IGlbWriter
         Write(output, mesh, uvs, input);
     }
 
-    /// <summary>Writes mesh positions, UVs and the encoded texture stream as an atomic GLB artifact.</summary>
+    /// <summary>Writes mesh positions, normals, UVs and the encoded texture stream as an atomic GLB artifact.</summary>
     public void Write(string output, Surface mesh, IList<double[]> uvs, Stream texture)
     {
         if (mesh.Vertices.Count == 0 || mesh.Faces.Count == 0 || uvs.Count != mesh.Vertices.Count)
@@ -34,24 +34,28 @@ public sealed class GlbWriter : IGlbWriter
         }
 
         var textureLength = checked((int)(texture.Length - texture.Position));
-        var uvOffset = checked(mesh.Vertices.Count * 12);
-        var indexOffset = checked(uvOffset + uvs.Count * 8);
-        var imageOffset = checked(indexOffset + mesh.Faces.Count * 12);
-        var binaryLength = checked((imageOffset + textureLength + 3L) / 4 * 4);
-        var first = mesh.Vertices[0];
-        var minimum = new float[] { (float)first[0], (float)first[1], (float)first[2] };
-        var maximum = (float[])minimum.Clone();
+        var positions = new float[checked(mesh.Vertices.Count * 3)];
+        var filled = 0;
         foreach (var vertex in mesh.Vertices)
         {
             for (var axis = 0; axis < 3; axis++)
             {
-                var value = (float)vertex[axis];
-                minimum[axis] = Math.Min(minimum[axis], value);
-                maximum[axis] = Math.Max(maximum[axis], value);
+                positions[filled++] = (float)vertex[axis];
             }
         }
 
+        var minimum = new[] { positions[0], positions[1], positions[2] };
+        var maximum = (float[])minimum.Clone();
+        for (var index = 0; index < positions.Length; index++)
+        {
+            minimum[index % 3] = Math.Min(minimum[index % 3], positions[index]);
+            maximum[index % 3] = Math.Max(maximum[index % 3], positions[index]);
+        }
+
+        var normals = Normals(positions, mesh.Faces);
         var layout = new GlbBufferLayout(mesh.Vertices.Count, mesh.Faces.Count, textureLength, minimum, maximum);
+        var imageOffset = layout.ImageOffset;
+        var binaryLength = layout.BinaryLength;
         var json = GlbDocumentWriter.Create(layout);
         var padding = (4 - json.Length % 4) % 4;
         var totalLength = 12L + 8 + json.Length + padding + 8 + binaryLength;
@@ -76,11 +80,9 @@ public sealed class GlbWriter : IGlbWriter
 
             glb.Write((uint)binaryLength);
             glb.Write(0x004e4942u);
-            foreach (var vertex in mesh.Vertices)
+            foreach (var value in positions)
             {
-                glb.Write((float)vertex[0]);
-                glb.Write((float)vertex[1]);
-                glb.Write((float)vertex[2]);
+                glb.Write(value);
             }
 
             foreach (var uv in uvs)
@@ -96,12 +98,65 @@ public sealed class GlbWriter : IGlbWriter
                 glb.Write((uint)face[2]);
             }
 
+            foreach (var value in normals)
+            {
+                glb.Write(value);
+            }
+
             texture.CopyTo(stream);
             for (var i = imageOffset + (long)textureLength; i < binaryLength; i++)
             {
                 glb.Write((byte)0);
             }
         });
+    }
+
+    // Viewers draw the model unlit; the normals are exported for collision and hit testing.
+    private float[] Normals(float[] positions, IList<int[]> faces)
+    {
+        var vertices = (uint)(positions.Length / 3);
+        var builder = new VertexNormalBuilder(positions);
+        foreach (var face in faces)
+        {
+            var outside = (uint)face[0] >= vertices || (uint)face[1] >= vertices || (uint)face[2] >= vertices;
+            if (outside)
+            {
+                throw new EchoException("Invalid mesh/UV data.");
+            }
+
+            builder.Add(face[0], face[1], face[2]);
+        }
+
+        return builder.Build();
+    }
+
+    public bool HasCurrentProfile(string path)
+    {
+        using var stream = File.OpenRead(path);
+        using var reader = new BinaryReader(stream);
+        var validHeader = stream.Length >= 20 && reader.ReadUInt32() == 0x46546c67 && reader.ReadUInt32() == 2
+            && reader.ReadUInt32() == stream.Length;
+        if (!validHeader)
+        {
+            return false;
+        }
+
+        var jsonLength = reader.ReadInt32();
+        if (reader.ReadUInt32() != 0x4e4f534a || jsonLength < 2 || jsonLength > stream.Length - stream.Position)
+        {
+            return false;
+        }
+
+        using var document = JsonDocument.Parse(reader.ReadBytes(jsonLength));
+        var root = document.RootElement;
+        var hasNormals = root.TryGetProperty("meshes", out var meshes) && meshes.GetArrayLength() > 0
+            && meshes[0].TryGetProperty("primitives", out var primitives) && primitives.GetArrayLength() > 0
+            && primitives[0].TryGetProperty("attributes", out var attributes)
+            && attributes.TryGetProperty("NORMAL", out _);
+        var unlit = root.TryGetProperty("materials", out var materials) && materials.GetArrayLength() > 0
+            && materials[0].TryGetProperty("extensions", out var extensions)
+            && extensions.TryGetProperty("KHR_materials_unlit", out _);
+        return hasNormals && unlit;
     }
 
     private Dimensions ImageDimensions(byte[] data)

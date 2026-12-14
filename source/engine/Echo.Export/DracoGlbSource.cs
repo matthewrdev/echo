@@ -25,9 +25,11 @@ internal sealed class DracoGlbSource
 
         Primitive = primitives[0]!.AsObject();
         var attributes = Primitive["attributes"]!.AsObject();
-        var supportsMesh = attributes.Count == 2 && (Primitive["mode"]?.GetValue<int>() ?? 4) == 4;
+        // Exports saved before Echo wrote normals have one fewer attribute, accessor and view.
+        var normals = attributes.ContainsKey("NORMAL") ? 1 : 0;
+        var supportsMesh = attributes.Count == 2 + normals && (Primitive["mode"]?.GetValue<int>() ?? 4) == 4;
         var supportsImage = root["images"]!.AsArray().Count == 1 && root["buffers"]!.AsArray().Count == 1;
-        var supportsAccessors = accessors.Count == 3 && views.Count == 4;
+        var supportsAccessors = accessors.Count == 3 + normals && views.Count == 4 + normals;
         if (!supportsMesh || !supportsImage || !supportsAccessors || root.ContainsKey("extensionsRequired"))
         {
             throw new EchoException("Draco compression expects an uncompressed, textured Echo GLB.", 2);
@@ -91,6 +93,21 @@ internal sealed class DracoGlbSource
     }
 
     internal ReadOnlySpan<byte> ImageBytes() => View(Image["bufferView"]!.GetValue<int>());
+
+    /// <summary>Returns the normal accessor, declaring one for an export saved without normals.</summary>
+    internal JsonObject RequireNormal()
+    {
+        var attributes = Primitive["attributes"]!.AsObject();
+        if (attributes["NORMAL"] is JsonNode index)
+        {
+            return accessors[index.GetValue<int>()]!.AsObject();
+        }
+
+        var accessor = new JsonObject();
+        attributes["NORMAL"] = accessors.Count;
+        accessors.Add(accessor);
+        return accessor;
+    }
 
     private ReadOnlySpan<byte> View(int index)
     {
