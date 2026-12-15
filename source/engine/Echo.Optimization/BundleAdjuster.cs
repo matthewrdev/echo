@@ -1,4 +1,5 @@
 using Echo.Models;
+using Echo.Compute;
 using Echo.Telemetry;
 using Echo.Geometry;
 
@@ -8,10 +9,12 @@ public sealed class BundleAdjuster : IBundleAdjuster
 {
     private readonly IPerformanceTrace? trace;
     private readonly IBundleLinearSolver solver;
+    private readonly IComputeService? compute;
     private readonly IWorkPacing? pacing;
 
-    public BundleAdjuster(IBundleLinearSolver solver, IPerformanceTrace? trace = null, IWorkPacing? pacing = null)
+    public BundleAdjuster(IBundleLinearSolver solver, IPerformanceTrace? trace = null, IWorkPacing? pacing = null, IComputeService? compute = null)
     {
+        this.compute = compute;
         this.pacing = pacing;
         this.solver = solver;
         this.trace = trace;
@@ -243,18 +246,22 @@ public sealed class BundleAdjuster : IBundleAdjuster
         var h = new double[checked(parameter * parameter)];
         var b = new double[parameter];
         var delta = new double[parameter];
-        var transformedRows = new double[checked(parameter * 3)];
         var blocks = new PointBlock[tracks.Count];
         trace?.Measurement("Bundle cameras per solve", cameras.Count, "cameras");
         trace?.Measurement("Bundle tracks per solve", tracks.Count, "tracks");
         trace?.Measurement("Bundle observations per solve", tracks.Sum(track => (long)track.Observations.Count), "observations");
         trace?.Measurement("Bundle camera system dimension", parameter, "parameters");
         trace?.Measurement("Bundle dense matrix size", (long)parameter * parameter * sizeof(double), "bytes");
+        var lookup = new int[parameter];
         for (var i = 0; i < blocks.Length; i++)
         {
-            blocks[i] = new PointBlock();
+            blocks[i] = new PointBlock(tracks[i], cameraIndices, focalIndices, radialIndex, dimension, lookup);
         }
 
+        var limit = tracks.Count < 2048 ? 1 : Math.Min(6, Environment.ProcessorCount);
+        using var lease = compute?.Resources?.Schedule("Reduce bundle columns", parameter, 0, limit, cancellation);
+        var workers = lease?.Allocation.Workers ?? pacing?.LimitWorkers(limit) ?? limit;
+        var eliminator = new SchurEliminator(blocks, parameter, solver.UsesLowerTriangleOnly, workers, cancellation);
         for (var iteration = 0; iteration < project.Settings.BundleIterations; iteration++)
         {
             trace?.Measurement("Bundle attempted iterations", 1, "iterations");
@@ -273,8 +280,9 @@ public sealed class BundleAdjuster : IBundleAdjuster
                 var track = tracks[trackIndex];
                 var block = blocks[trackIndex];
                 block.Reset();
-                foreach (var observation in track.Observations)
+                for (var observationIndex = 0; observationIndex < track.Observations.Count; observationIndex++)
                 {
+                    var observation = track.Observations[observationIndex];
                     var ci = observation.Camera;
                     if (!Evaluate(photos[ci], cameras[ci], track.Point, evaluation))
                     {
@@ -327,7 +335,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
                         }
 
                         b[row] += weight * (ju[j] * ru + jv[j] * rv);
-                        ref var cross = ref block.GetCross(row);
+                        ref var cross = ref block.GetCross(observationIndex * dimension + j, row);
                         cross.X += weight * (ju[j] * pu[0] + jv[j] * pv[0]);
                         cross.Y += weight * (ju[j] * pu[1] + jv[j] * pv[1]);
                         cross.Z += weight * (ju[j] * pu[2] + jv[j] * pv[2]);
@@ -414,39 +422,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             }
 
             reporting.Report(new OperationProgress("Eliminate bundle points", "Reducing the camera system"), iteration);
-            foreach (var block in blocks)
-            {
-                for (var i = 0; i < 3; i++)
-                {
-                    block.H[i * 3 + i] += lambda * Math.Max(1e-5, block.H[i * 3 + i]);
-                }
-
-                Inverse3(block.H, block.Inverse);
-                var cross = block.Cross;
-                for (var row = 0; row < cross.Length; row++)
-                {
-                    var term = cross[row];
-                    var transformed = transformedRows.AsSpan(row * 3, 3);
-                    var inverse = block.Inverse;
-                    transformed[0] = inverse[0] * term.X + inverse[1] * term.Y + inverse[2] * term.Z;
-                    transformed[1] = inverse[3] * term.X + inverse[4] * term.Y + inverse[5] * term.Z;
-                    transformed[2] = inverse[6] * term.X + inverse[7] * term.Y + inverse[8] * term.Z;
-                    b[term.Key] -= Dot(transformed, block.B);
-                }
-
-                foreach (var column in cross)
-                {
-                    var offset = column.Key * parameter;
-                    var matrixColumn = h.AsSpan(offset, parameter);
-                    var transformed = transformedRows.AsSpan(0, cross.Length * 3);
-                    for (var row = 0; row < cross.Length; row++)
-                    {
-                        var index = row * 3;
-                        matrixColumn[cross[row].Key] -= transformed[index] * column.X
-                            + transformed[index + 1] * column.Y + transformed[index + 2] * column.Z;
-                    }
-                }
-            }
+            eliminator.Reduce(blocks, lambda, h, b);
 
             reporting.Report(new OperationProgress("Solve bundle camera system", "Solving camera increments"), iteration);
             trace?.Measurement($"Bundle {solver.Implementation} solves", 1, "solves");
@@ -924,8 +900,6 @@ public sealed class BundleAdjuster : IBundleAdjuster
             }
         }
     }
-
-    private double Dot(ReadOnlySpan<double> leftVector, ReadOnlySpan<double> rightVector) => leftVector[0] * rightVector[0] + leftVector[1] * rightVector[1] + leftVector[2] * rightVector[2];
 
     private void Multiply(ReadOnlySpan<double> matrix, ReadOnlySpan<double> vector, Span<double> result)
     {

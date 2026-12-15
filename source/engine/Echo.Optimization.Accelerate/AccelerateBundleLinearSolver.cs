@@ -16,6 +16,7 @@ public sealed class AccelerateBundleLinearSolver : IBundleLinearSolver
         available = Probe();
     }
 
+    public bool UsesLowerTriangleOnly => available;
     public string Implementation => available ? "accelerate-cholesky-v1" : fallback.Implementation;
 
     public unsafe bool TrySolve(int dimension, double[] matrix, double[] rightHandSide, double[] solution, CancellationToken cancellation)

@@ -2,6 +2,7 @@ namespace Echo.Optimization;
 
 public interface IBundleLinearSolver
 {
+    bool UsesLowerTriangleOnly => false;
     string Implementation
     {
         get;
