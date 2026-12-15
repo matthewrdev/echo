@@ -98,7 +98,7 @@ public sealed class CloudBuilder : ICloudBuilder
         {
             for (var slot = 0; slot < batches.Length; slot++)
             {
-                batches[slot] = new CloudRowBatch(maximumWidth * plan.RowsPerBatch);
+                batches[slot] = new CloudRowBatch(maximumWidth * plan.RowsPerBatch, maximumWidth);
             }
 
             if (views.Length > 0)
@@ -203,10 +203,25 @@ public sealed class CloudBuilder : ICloudBuilder
             for (var slot = 0; slot < activeBatches; slot++)
             {
                 var batch = batches[slot];
-                for (var sample = 0; sample < batch.Count; sample++)
+                var accepted = batch.Samples.AsSpan(0, batch.Count);
+                if (cloud.Samples is PagedList<DenseSample> paged)
                 {
-                    cloud.Samples.Add(batch.Samples[sample]);
-                    previewSamples?.Add(batch.Samples[sample]);
+                    paged.AddRange(accepted);
+                }
+                else
+                {
+                    foreach (var sample in accepted)
+                    {
+                        cloud.Samples.Add(sample);
+                    }
+                }
+
+                if (previewSamples != null)
+                {
+                    foreach (var sample in accepted)
+                    {
+                        previewSamples.Add(sample);
+                    }
                 }
 
                 cloud.InputSamples += batch.InputSamples;
@@ -232,9 +247,21 @@ public sealed class CloudBuilder : ICloudBuilder
             cancellation.ThrowIfCancellationRequested();
             var offset = y * view.Map.Width;
             ReadOnlySpan<SKColor> rowColours = colours.AsSpan(offset, view.Map.Width);
+            ReadOnlySpan<float> depths;
+            if (view.Map.Samples == null)
+            {
+                depths = view.Map.Depth.AsSpan(offset, view.Map.Width);
+            }
+            else
+            {
+                var row = batch.DepthRow.AsSpan(0, view.Map.Width);
+                view.Map.ReadDepth(offset, row);
+                depths = row;
+            }
+
             for (var x = 0; x < view.Map.Width; x++)
             {
-                var depth = view.Map.DepthAt(offset + x);
+                var depth = depths[x];
                 if (!(depth > 0) || !float.IsFinite(depth))
                 {
                     continue;

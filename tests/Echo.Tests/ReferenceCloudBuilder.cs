@@ -85,7 +85,7 @@ public sealed class ReferenceCloudBuilder : ICloudBuilder
         {
             for (var slot = 0; slot < batches.Length; slot++)
             {
-                batches[slot] = new CloudRowBatch(maximumWidth * plan.RowsPerBatch);
+                batches[slot] = new CloudRowBatch(maximumWidth * plan.RowsPerBatch, maximumWidth);
             }
 
             for (var index = 0; index < views.Length; index++)

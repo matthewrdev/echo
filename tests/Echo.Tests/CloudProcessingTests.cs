@@ -3,6 +3,9 @@ using Echo.DenseCloud;
 using Echo.Imaging;
 using Echo.Geometry;
 using Echo.Projects;
+using Echo.Storage.Artifacts;
+using Echo.Storage.Pages;
+using Echo.Storage.Records;
 using SkiaSharp;
 
 namespace Echo.Tests;
@@ -120,6 +123,42 @@ public sealed class CloudProcessingTests
             var plan = planner.Plan(settings, 8192, 8192);
             Check(plan.Workers > 1 && plan.RowsPerBatch >= 1, "Parallel work remains available");
             Check(plan.MaximumScratchBytes <= 64 * 1024 * 1024, "Worker scratch stays within its budget including pool rounding");
+        });
+        tests.Run("Paged cloud batches preserve ordered samples, missing depths and previews", () =>
+        {
+            var root = Directory.CreateTempSubdirectory("echo-cloud-bulk-");
+            try
+            {
+                var store = stores.Open(root.FullName);
+                store.Init();
+                var project = new ProjectData();
+                project.Settings.CloudBatchRows = 7;
+                project.Settings.CloudWorkerThreads = 2;
+                var scene = new ReconstructionScene();
+                var maps = MakePlane(store, project, scene);
+                maps[0].Depth[500] = float.NaN;
+                maps[1].Depth[200] = float.PositiveInfinity;
+                var reference = builder.Build(store, project, scene, maps, default);
+                using var session = new BulkDataSession(2 << 20, 8 << 20);
+                foreach (var map in maps)
+                {
+                    var depths = session.Open(store.PathFor(map.ImageId + ".bin"), new FloatRecordCodec(), writable: true);
+                    depths.AddRange(map.Depth);
+                    map.Samples = new PagedDepthSamples(depths, map.Confidence);
+                    map.Depth = [];
+                }
+
+                var output = session.Open(store.PathFor("points.bin"), new DenseRecordCodec(), writable: true);
+                DenseCloudReport? preview = null;
+                var cloud = builder.Build(store, project, scene, maps, default, preview: value => preview = value, samples: output);
+                Check(reference.InputSamples == cloud.InputSamples, "Bulk reads must preserve depth validity");
+                Check(reference.Samples.SequenceEqual(output), "Bulk writes must preserve every point and its ordering");
+                Check(preview?.RetainedSamples == output.Count, "Preview must include the last partial batch");
+            }
+            finally
+            {
+                root.Delete(true);
+            }
         });
         tests.Run("Cloud batches preserve ordered samples and publish progress only on the caller", () =>
         {
