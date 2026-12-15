@@ -63,6 +63,9 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
 
         var leftCount = left.Features.Count;
         var rightCount = right.Features.Count;
+        cancellation.ThrowIfCancellationRequested();
+        var spatial = new EpipolarFeatureIndex(right.Features);
+        var candidates = ArrayPool<int>.Shared.Rent(rightCount);
         var distances = ArrayPool<double>.Shared.Rent(rightCount + leftCount * 2);
         var indices = ArrayPool<int>.Shared.Rent(rightCount + leftCount);
         try
@@ -90,8 +93,10 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
                     continue;
                 }
 
-                for (var rightIndex = 0; rightIndex < rightCount; rightIndex++)
+                var count = spatial.Candidates(lineX, lineY, lineZ, limit, candidates);
+                for (var index = 0; index < count; index++)
                 {
+                    var rightIndex = candidates[index];
                     var other = right.Features[rightIndex];
                     if (Math.Abs(lineX * other.X + lineY * other.Y + lineZ) > limit)
                     {
@@ -105,7 +110,9 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
                         rightToLeft[rightIndex] = leftIndex;
                     }
 
-                    if (distance < leftBest[leftIndex])
+                    // Spatial traversal changes visit order. Keep the original first-index tie break.
+                    var earlierTie = distance == leftBest[leftIndex] && rightIndex < leftToRight[leftIndex];
+                    if (distance < leftBest[leftIndex] || earlierTie)
                     {
                         leftSecond[leftIndex] = leftBest[leftIndex];
                         leftBest[leftIndex] = distance;
@@ -144,6 +151,7 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
         {
             ArrayPool<double>.Shared.Return(distances);
             ArrayPool<int>.Shared.Return(indices);
+            ArrayPool<int>.Shared.Return(candidates);
         }
     }
 

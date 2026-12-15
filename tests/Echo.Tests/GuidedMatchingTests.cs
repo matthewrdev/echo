@@ -18,6 +18,33 @@ public sealed class GuidedMatchingTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Epipolar cells conservatively cover exact hits including vertical and boundary lines", () =>
+        {
+            var random = new Random(617);
+            var features = Enumerable.Range(0, 1500).Select(i => new Feature
+            {
+                X = random.Next(-4, 4000),
+                Y = random.Next(-4, 2700)
+            }).ToList();
+            var spatial = new EpipolarFeatureIndex(features);
+            var candidates = new int[features.Count];
+            for (var i = 0; i < 100; i++)
+            {
+                var a = i % 4 == 0 ? 0 : random.NextDouble() - .5;
+                var b = i % 4 == 1 ? 0 : random.NextDouble() - .5;
+                var c = -a * features[i].X - b * features[i].Y;
+                var limit = i % 2 == 0 ? 0 : 3;
+                var count = spatial.Candidates(a, b, c, limit, candidates);
+                var found = candidates.Take(count).ToHashSet();
+                Check(found.Count == count, "A spatial candidate was visited twice");
+                for (var j = 0; j < features.Count; j++)
+                {
+                    var distance = Math.Abs(a * features[j].X + b * features[j].Y + c);
+                    Check(distance > limit || found.Contains(j), "Index rejected a point in the epipolar band");
+                }
+            }
+        });
+
         tests.Run("Robust image geometry recovers limited overlap independently of GPS and focal priors", () =>
         {
             var truth = Matches(60);

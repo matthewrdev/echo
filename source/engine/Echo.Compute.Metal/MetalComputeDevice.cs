@@ -30,6 +30,8 @@ public sealed class MetalComputeDevice : IComputeDevice, IDisposable
         library = new MetalComputeLibrary(sources);
     }
 
+    public int MatchingConcurrency => SessionSlots;
+
     public string GetImplementation(ComputeOperation operation) => library.Implementation(operation);
 
     public IComputeSession? Open(CancellationToken cancellation, long memoryBudgetBytes) =>

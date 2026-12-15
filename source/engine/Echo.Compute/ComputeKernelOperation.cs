@@ -8,7 +8,8 @@ internal static class ComputeKernelOperation
         {
             ComputeKernel.GaussianHorizontal or ComputeKernel.GaussianVertical => ComputeOperation.Features,
             ComputeKernel.DescriptorPairs or ComputeKernel.DescriptorLeft or ComputeKernel.DescriptorRight
-                or ComputeKernel.DescriptorTiles or ComputeKernel.DescriptorTileLeft or ComputeKernel.DescriptorTileRight => ComputeOperation.Matching,
+                or ComputeKernel.DescriptorTiles or ComputeKernel.GuidedDescriptorTiles
+                or ComputeKernel.DescriptorTileLeft or ComputeKernel.DescriptorTileRight => ComputeOperation.Matching,
             ComputeKernel.EpipolarCandidates or ComputeKernel.EpipolarCounts or ComputeKernel.TriangulatePairs
                 or ComputeKernel.EpipolarPartialCounts or ComputeKernel.EpipolarReduceCounts => ComputeOperation.Alignment,
             ComputeKernel.DepthFilter => ComputeOperation.Depth,

@@ -42,18 +42,25 @@ internal static class AcceleratedDescriptorMatcher
             }
         }
 
-        var fixedBytes = (long)(left.Length + right.Length) * length * sizeof(float)
+        var fixedBytes = ((long)left.Length + right.Length) * length * sizeof(float)
             + (long)left.Length * 32 + (long)right.Length * 16
             + (lines.Length + (long)pixels.Length) * sizeof(float) + 4096;
-        var rightTiles = (right.Length + 15) / 16;
-        var rows = Math.Min(512, left.Length);
-        long TileBytes(int rowCount) => (long)((rowCount + 15) / 16) * rightTiles * 16 * 24;
-        while (rows > 1 && TileBytes(rows) > compute.MemoryBudgetBytes - fixedBytes)
+        var rightTiles = 1 + (right.Length - 1) / 16;
+        var batch = new DescriptorBatchPlan(left.Length, right.Length, fixedBytes, compute.MemoryBudgetBytes,
+            compute.MaximumBufferBytes, compute.MatchingConcurrency);
+        var largestInput = (long)Math.Max(left.Length, right.Length) * Math.Max(4, length) * sizeof(float);
+        if (batch.Rows == 0 || largestInput > compute.MaximumBufferBytes)
         {
-            rows = Math.Max(1, rows / 2);
+            if (settings.ComputeBackend == ComputeBackend.Metal)
+            {
+                throw new ComputeException("A descriptor tile row exceeds the Metal buffer or session budget.");
+            }
+
+            return null;
         }
 
-        var workingBytes = fixedBytes + TileBytes(rows);
+        var rows = batch.Rows;
+        var workingBytes = batch.WorkingBytes;
         if (!compute.CanAllocate(workingBytes, settings.ComputeBackend))
         {
             return null;
@@ -83,13 +90,16 @@ internal static class AcceleratedDescriptorMatcher
             session.Allocate(3, checked(left.Length * 4 * sizeof(float)));
             session.Allocate(4, checked(right.Length * 2 * sizeof(float)));
             Span<int> parameters = stackalloc int[] { left.Length, right.Length, length, reverse ? 1 : 0, 0, 0, guided ? 1 : 0 };
+            compute.Resources?.Measure("Descriptor row capacity", rows, "rows");
+            compute.Resources?.Measure("Descriptor batches per pair", 1 + (left.Length - 1) / rows, "batches");
             for (var first = 0; first < left.Length; first += rows)
             {
                 cancellation.ThrowIfCancellationRequested();
                 var count = Math.Min(rows, left.Length - first);
                 parameters[4] = first;
                 parameters[5] = count;
-                session.Dispatch(ComputeKernel.DescriptorTiles, checked((count + 15) / 16 * rightTiles * 256), parameters);
+                var kernel = guided && !reverse ? ComputeKernel.GuidedDescriptorTiles : ComputeKernel.DescriptorTiles;
+                session.Dispatch(kernel, checked((count + 15) / 16 * rightTiles * 256), parameters);
                 session.Dispatch(ComputeKernel.DescriptorTileLeft, count, parameters);
                 session.Dispatch(ComputeKernel.DescriptorTileRight, right.Length, parameters);
                 // Submit before the generic safety drain. Two queued submissions retain

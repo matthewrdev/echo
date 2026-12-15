@@ -6,6 +6,7 @@ public interface IComputeService
 {
     Echo.Resources.ResourceSession? Resources => null;
     long MaximumBufferBytes => Resources?.Hardware.MaximumBufferBytes ?? int.MaxValue;
+    int MatchingConcurrency => 1;
     string GetImplementation(ComputeOperation operation);
     long MemoryBudgetBytes
     {

@@ -36,5 +36,6 @@ public enum ComputeKernel
     LodBoundaryCount,
     LodBoundaryMark,
     EpipolarPartialCounts,
-    EpipolarReduceCounts
+    EpipolarReduceCounts,
+    GuidedDescriptorTiles
 }

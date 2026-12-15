@@ -101,6 +101,9 @@ public sealed class AlignmentStage : IPipelineStage
         }, algorithmVersion: "echo-alignment-initial14-registration-qr1", sources: pairUnits);
 
         var recoveryUnits = project.Settings.GuidedAlignmentPass ? RecoverPairs(context, pairUnits, loadedPairs, LoadPair, progress) : [];
+        // The next checkpoint has its own progress scope. Close the parent operation
+        // here so reconciliation, calibration and the final solve do not count as matching.
+        context.Trace.EndOperation();
         var hasSurveyPoints = project.Hints.Any(hint => hint.Enabled && hint.Type is "ground-control" or "survey-check");
         var alignment = context.Build(Name, new Dictionary<string, object?>
         {

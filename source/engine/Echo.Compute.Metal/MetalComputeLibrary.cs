@@ -23,6 +23,8 @@ internal sealed class MetalComputeLibrary
 
     private string Fingerprint(IReadOnlyDictionary<string, string> sources, ComputeOperation operation)
     {
+        // GuidedDescriptors skips invalid lane loads only. It retains the predicate,
+        // compensated distance and reduction order of 01Descriptors.
         // EpipolarReduction preserves the conservative predicate and exact integer
         // counts of 07Epipolar; its temporary layout does not change geometry.
         // Integer-only LOD boundary indexing preserves every CPU boundary flag,

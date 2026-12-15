@@ -26,6 +26,8 @@ public sealed class ComputeService : IComputeService
         this.logger = logger ?? NullLogger<ComputeService>.Instance;
     }
 
+    public int MatchingConcurrency => devices.Length == 0 ? 1 : devices[0].MatchingConcurrency;
+
     public string GetImplementation(ComputeOperation operation) => string.Join(";", devices.Select(device => device.GetImplementation(operation)));
 
     public ResourceSession? Resources => planner?.Current;

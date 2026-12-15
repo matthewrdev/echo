@@ -9,6 +9,7 @@ internal static class MetalComputeKernel
             ComputeKernel.DescriptorPairs => "descriptor_pairs",
             ComputeKernel.DescriptorLeft => "descriptor_left",
             ComputeKernel.DescriptorRight => "descriptor_right",
+            ComputeKernel.GuidedDescriptorTiles => "guided_descriptor_tiles",
             ComputeKernel.DescriptorTiles => "descriptor_tiles",
             ComputeKernel.DescriptorTileLeft => "descriptor_tile_left",
             ComputeKernel.DescriptorTileRight => "descriptor_tile_right",

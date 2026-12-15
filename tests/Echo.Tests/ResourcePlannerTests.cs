@@ -1,4 +1,5 @@
 using Echo.Compute;
+using Echo.Matching;
 using Echo.Mobile;
 using Echo.Models;
 using Echo.Resources;
@@ -18,6 +19,21 @@ public sealed class ResourcePlannerTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Descriptor batches share session memory, respect separate buffers and cover partial tiles", () =>
+        {
+            const int rowBytes = 2 * 16 * 24;
+            Check(new DescriptorBatchPlan(16, 100000000, 0, long.MaxValue, int.MaxValue, 1).Rows == 0,
+                "Reject rows that overflow the batch byte count");
+            var shared = new DescriptorBatchPlan(51, 19, 128, 2 * (128 + 2 * rowBytes), 4096, 2);
+            Check(shared == new DescriptorBatchPlan(32, 128 + 2 * rowBytes), "Spend only one session's share");
+            Check(new DescriptorBatchPlan(51, 19, 128, 128 + rowBytes, 4096, 2).Rows == 16, "Borrow both slots for one row");
+            Check(new DescriptorBatchPlan(51, 19, 128, 128 + rowBytes - 1, 4096, 2).Rows == 0, "Reject oversized row");
+            Check(new DescriptorBatchPlan(51, 19, 128, 100000, 512, 2).Rows == 16, "Respect float4 buffer cap");
+            Check(new DescriptorBatchPlan(51, 19, 128, 100000, 511, 2).Rows == 0, "Minimum tile must fit");
+            Check(new DescriptorBatchPlan(6001, 6000, 7000000, 1L << 30, int.MaxValue, 2).Rows == 6001,
+                "A roomy session should include the entire tail");
+        });
+
         tests.Run("Shared resource sizing honours nested CPU work, batch costs and item tails", () =>
         {
             var request = new ResourceRequest("fixture", 500, 100, 10, 2, 8, 256);
