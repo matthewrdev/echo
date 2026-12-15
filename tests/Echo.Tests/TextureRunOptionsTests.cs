@@ -61,7 +61,7 @@ public sealed class TextureRunOptionsTests
         store.Init("Packing resolution");
         try
         {
-            Check(store.Load().Settings.TexturePackingDivisor == 2, "New projects default to half-resolution packing");
+            Check(store.Load().Settings.TexturePackingDivisor == 0, "Balanced projects use automatic packing");
             foreach (var divisor in new[] { 0, 1, 2, 4 })
             {
                 var value = divisor == 0 ? "auto" : $"1:{divisor}";

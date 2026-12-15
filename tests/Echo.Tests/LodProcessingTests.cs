@@ -422,6 +422,8 @@ public sealed class LodProcessingTests
                 new Settings { TextureJointSolve = false, TexturePackingDivisor = 0, SemanticResolutionDivisor = 0, ProcessingKind = ProcessingKind.Lod, FaceLimit = 1000, LodTriangleBudgets = [100, 400, 1000] }
             })
             {
+                settings.SemanticMode = SemanticMode.Full;
+                settings.TextureReuseIslands = true;
                 using (var stream = File.Create(path))
                 {
                     codec.Write(stream, new ProjectData { Settings = settings });
@@ -434,6 +436,8 @@ public sealed class LodProcessingTests
                 var expectedMagic = settings.LodTriangleBudgets != null ? "EPR5" : settings.LodDepth == 2 ? "EPR1" : "EPR4";
                 Check(System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(path), 0, 4) == expectedMagic,
                     "Automatic-packing snapshots must retain their legacy format.");
+                Check(restored.SemanticMode == SemanticMode.Full && restored.TextureReuseIslands,
+                    "Snapshots predating classification and island settings must preserve their implicit behaviour.");
                 Check(restored.TexturePackingDivisor == 0, "Legacy snapshots must retain automatic packing.");
             }
         }
@@ -628,6 +632,7 @@ public sealed class LodProcessingTests
                 project.Images = [new Photo { Id = "a", Name = "a.png", Source = "source.png", Width = 128, Height = 128, FocalPixels = 64 }];
                 project.Settings.ComputeBackend = ComputeBackend.Cpu;
                 project.Settings.OptimiseVegetation = false;
+                project.Settings.TextureJointSolve = true;
                 project.Settings.TextureSuppressSky = false;
                 project.Settings.TextureSize = 256;
                 project.Settings.LodTextureSize = 1024;

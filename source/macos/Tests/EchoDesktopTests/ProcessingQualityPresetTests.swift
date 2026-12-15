@@ -5,6 +5,26 @@ import XCTest
 @testable import EchoDesktop
 
 final class ProcessingQualityPresetTests: XCTestCase {
+    func testNewProjectsUseBalancedAndPresetsControlClassification() {
+        let defaults = ProcessingSettings()
+        XCTAssertTrue(ProcessingQualityPreset.balanced.matches(defaults))
+        XCTAssertFalse(defaults.optimiseVegetation)
+        let presets = ProcessingQualityPreset.allCases
+        var custom = defaults
+        custom.semanticMode = .off
+        custom.semanticResolutionDivisor = 1
+        let applied = presets.map { $0.applying(to: custom) }
+        XCTAssertEqual(applied.map(\.semanticMode), [.lightweight, .lightweight, .full])
+        XCTAssertEqual(applied.map(\.semanticResolutionDivisor), [4, 2, 2])
+        XCTAssertEqual(applied.map(\.optimiseVegetation), [false, false, true])
+        custom = defaults
+        custom.semanticMode = .full
+        XCTAssertFalse(ProcessingQualityPreset.balanced.matches(custom))
+        custom = defaults
+        custom.semanticResolutionDivisor = 4
+        XCTAssertFalse(ProcessingQualityPreset.balanced.matches(custom))
+    }
+
     func testFastUsesRequestedBudgetsAndSkipsExpensiveOptionalWork() {
         let settings = ProcessingQualityPreset.fast.applying(to: ProcessingSettings())
         XCTAssertEqual(settings.faceLimit, 200_000)
@@ -46,7 +66,8 @@ final class ProcessingQualityPresetTests: XCTestCase {
         original.processingMemoryBudgetMb = 8192
         original.fusionVoxelSize = 0.2
         let managed: Set<String> = [
-            "depthWidth", "depthPlanes", "depthRefinementSamples", "depthNeighbours", "fusionVoxelSize",
+            "semanticMode", "semanticResolutionDivisor", "depthWidth", "depthPlanes", "depthRefinementSamples",
+            "depthNeighbours", "fusionVoxelSize",
             "fusionDetailMultiplier", "faceLimit", "textureSize", "lodTextureSize", "lodTriangleBudgets",
             "meshCompleteSurface", "meshCloseHull", "optimiseVegetation", "vegetationTextureScale",
             "textureJointSolve", "texturePackingDivisor", "textureReuseIslands",

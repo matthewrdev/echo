@@ -8,6 +8,9 @@ internal static class ProjectModelCodec
 {
     internal static Settings ReadSettings(BinaryReader reader) => new()
     {
+        // Later snapshot extensions override these implicit legacy values.
+        SemanticMode = SemanticMode.Full,
+        TextureReuseIslands = true,
         ExclusionRegions = reader.ReadArray(() => ReadExclusionRegion(reader)).ToList(),
         ColourGrade = reader.ReadBoolean() ? ReadColourGrade(reader) : null,
         TexturePriority = reader.ReadBoolean() ? ReadTexturePriorityPainting(reader) : null,

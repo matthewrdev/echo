@@ -38,7 +38,7 @@ public sealed class ProjectCatalogTests
         tests.Run("Default artefact input selections survive binary snapshots", DefaultSelectionsRoundTrip);
         tests.Run("Map crop polygons become reusable project areas without dropping saved regions", MapPolygons);
         tests.Run("Map crop imports preserve exclusions and replace the default artefact boundary", MapPolygonModes);
-        tests.Run("Joint texture solving defaults on and preserves immutable legacy snapshots", JointSolvePersistence);
+        tests.Run("Balanced settings disable joint solving and preserve immutable legacy snapshots", JointSolvePersistence);
         tests.Run("Missing joint texture JSON fields preserve legacy project and artefact settings", JointSolveJson);
         tests.Run("Disabling joint texture solving preserves legacy cache inputs and algorithm identities", JointSolveFingerprints);
     }
@@ -76,6 +76,8 @@ public sealed class ProjectCatalogTests
             store.Edit(project =>
             {
                 project.Settings.TextureJointSolve = false;
+                project.Settings.TexturePackingDivisor = 2;
+                project.Settings.SemanticMode = SemanticMode.Full;
                 project.Settings.SemanticResolutionDivisor = 0;
             });
             var original = File.ReadAllBytes(store.ProjectFile);
@@ -92,13 +94,19 @@ public sealed class ProjectCatalogTests
     {
         InProject(store =>
         {
-            Check(new Settings().TextureJointSolve && store.Load().Settings.TextureJointSolve,
-                "New settings and new projects enable joint solving");
-            Check(BitConverter.ToUInt32(File.ReadAllBytes(store.ProjectFile)) == 0x43525045,
+            var defaults = store.Load().Settings;
+            Check(!new Settings().TextureJointSolve && !defaults.TextureJointSolve, "Balanced disables joint solving");
+            Check(defaults.SemanticMode == SemanticMode.Lightweight && defaults.SemanticResolutionDivisor == 2,
+                "Balanced uses half-resolution adaptive classification");
+            Check(!defaults.OptimiseVegetation && defaults.FusionDetailMultiplier == .5, "Balanced surface settings");
+            Check(defaults.FaceLimit == 400000 && defaults.TextureSize == 4096, "Balanced output budgets");
+            Check(!defaults.TextureReuseIslands && defaults.TexturePackingDivisor == 0, "Balanced texture layout");
+            Check(BitConverter.ToUInt32(File.ReadAllBytes(store.ProjectFile)) == 0x44525045,
                 "New projects use the latest versioned snapshot extension");
             store.Edit(project =>
             {
                 project.Settings.TextureJointSolve = false;
+                project.Settings.SemanticMode = SemanticMode.Full;
                 project.Settings.SemanticResolutionDivisor = 0;
             });
             var legacy = store.Load();
@@ -119,7 +127,7 @@ public sealed class ProjectCatalogTests
                 {
                     Id = "joint",
                     Name = "Joint",
-                    Settings = new Settings()
+                    Settings = new Settings { TextureJointSolve = true }
                 });
             });
             var selected = store.Load();
@@ -393,7 +401,7 @@ public sealed class ProjectCatalogTests
             Check(application.Run(["--project", store.Root, "run", "start", "--target", "features", "--events", "none"]) == 0,
                 "Default artefact starts successfully");
             var normal = store.GetRun();
-            Check(normal.Snapshot.Settings.TextureSize == 8192 && normal.Snapshot.Catalog.ActiveArtifactId == "default",
+            Check(normal.Snapshot.Settings.TextureSize == 4096 && normal.Snapshot.Catalog.ActiveArtifactId == "default",
                 "Default artefact inherits saved project settings");
             Check(normal.Artifacts["features"] == small.Artifacts["features"], "Artefacts reuse identical image feature work");
             Check(original.SequenceEqual(File.ReadAllBytes(store.ProjectFile)), "Artefact runs never modify the project catalogue");

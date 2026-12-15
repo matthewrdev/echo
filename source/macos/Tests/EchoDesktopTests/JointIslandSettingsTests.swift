@@ -3,8 +3,8 @@ import XCTest
 @testable import EchoDesktop
 
 final class JointIslandSettingsTests: XCTestCase {
-    func testNewSettingsEnableJointSolvingAndLegacySettingsPreservePreviousBehavior() throws {
-        XCTAssertTrue(ProcessingSettings().textureJointSolve)
+    func testBalancedAndLegacySettingsDisableJointSolving() throws {
+        XCTAssertFalse(ProcessingSettings().textureJointSolve)
         let legacy = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
         XCTAssertFalse(legacy.textureJointSolve)
         let encoded = try XCTUnwrap(
@@ -42,6 +42,7 @@ final class JointIslandSettingsTests: XCTestCase {
 
     func testProcessingWarningIsShownOnlyWhenJointSolvingIsEnabled() {
         var settings = ProcessingSettings()
+        settings.textureJointSolve = true
         XCTAssertNotNil(ProcessingTimeWarnings(settings: settings).message(for: .textureJointSolve))
         settings.textureJointSolve = false
         XCTAssertNil(ProcessingTimeWarnings(settings: settings).message(for: .textureJointSolve))

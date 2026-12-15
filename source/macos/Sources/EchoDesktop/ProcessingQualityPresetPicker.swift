@@ -45,7 +45,7 @@ struct ProcessingQualityPresetPicker: View {
             }
             Text(
                 selected?.summary
-                    ?? "Your quality settings are customised. Choose a preset to replace its depth, fusion, mesh and texture options."
+                    ?? "Your quality settings are customised. Choose a preset to replace its classification, depth, fusion, mesh and texture options."
             )
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             DisclosureGroup("Preset details", isExpanded: $showDetails) {
@@ -64,7 +64,7 @@ struct ProcessingQualityPresetPicker: View {
                         "Depth is limited by source photo resolution. Auto fusion adapts to scene scale and available memory. Triangle budgets are targets; topology can limit simplification."
                     )
                     Text(
-                        "Presets keep your alignment settings, crop, depth bounds, hardware budgets and colour edits. Measurement hulls and extra vegetation texture searches are off in all three."
+                        "Presets keep your alignment settings, crop, depth bounds, hardware budgets and colour edits. Only Detailed enables vegetation optimisation. All three disable measurement hulls."
                     )
                     if settings.processingKind == .lod {
                         Text(

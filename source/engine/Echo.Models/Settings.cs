@@ -88,7 +88,7 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     public ProcessingMemoryMode ProcessingMemoryMode { get; set; } = ProcessingMemoryMode.Paged;
     public int ProcessingMemoryBudgetMb { get; set; } = 0;
     public int ProcessingDiskBudgetMb { get; set; } = 0;
-    public bool OptimiseVegetation { get; set; } = true;
+    public bool OptimiseVegetation { get; set; } = false;
     public double VegetationMeshToleranceMultiplier { get; set; } = 2.5;
     public double VegetationTextureScale { get; set; } = .25;
     public bool RecoverCliffDepth { get; set; } = false;
@@ -100,7 +100,7 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     /// </summary>
     public int SemanticResolutionDivisor { get; set; } = 2;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public SemanticMode SemanticMode { get; set; } = SemanticMode.Full;
+    public SemanticMode SemanticMode { get; set; } = SemanticMode.Lightweight;
 
     // Apply to the run snapshot only. The project retains the user's individual switches.
     public void ApplySemanticMode()
@@ -151,7 +151,7 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     public double CloudDepthTolerance { get; set; } = .01;
     public double CloudReprojectionTolerancePixels { get; set; } = 1.5;
     public double CloudMinimumParallaxDegrees { get; set; } = .5;
-    public double FusionDetailMultiplier { get; set; } = 1;
+    public double FusionDetailMultiplier { get; set; } = .5;
     public int FusionMemoryBudgetMb { get; set; } = 0;
     public double FusionVoxelSize { get; set; } = 0;
     public bool FusionAllowCoarserResolution { get; set; } = false;
@@ -165,9 +165,9 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     public int TextureChartFaces { get; set; } = 512;
     public double TextureChartAngle { get; set; } = 60;
     public int TextureGutter { get; set; } = 4;
-    public int TexturePackingDivisor { get; set; } = 2;
-    public bool TextureJointSolve { get; set; } = true;
-    public bool TextureReuseIslands { get; set; } = true;
+    public int TexturePackingDivisor { get; set; } = 0;
+    public bool TextureJointSolve { get; set; } = false;
+    public bool TextureReuseIslands { get; set; } = false;
     public int TextureReuseColourTolerance { get; set; } = 3;
     public int TextureReuseVariationTolerance { get; set; } = 6;
     public bool ExportValidate { get; set; } = true;
@@ -185,8 +185,8 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     public double DepthFar { get; set; } = 100;
     public SubjectDistanceMode SubjectDistanceMode { get; set; } = SubjectDistanceMode.Auto;
     public double SubjectDistanceLimit { get; set; } = 200;
-    public int TextureSize { get; set; } = 8192;
-    public int FaceLimit { get; set; } = 2000000;
+    public int TextureSize { get; set; } = 4096;
+    public int FaceLimit { get; set; } = 400000;
     public bool MeshCompleteSurface { get; set; } = true;
     public bool MeshCloseInteriorHoles { get; set; } = true;
     public double MeshMaximumHoleRadius { get; set; } = 0;
@@ -196,8 +196,15 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
 
     void System.Text.Json.Serialization.IJsonOnDeserializing.OnDeserializing()
     {
-        // Preserve settings saved before joint solving and vegetation texture budgeting existed.
-        // Newly constructed projects use the current defaults.
+        // Missing fields in saved JSON retain their historical meanings.
+        // Full was omitted when serializing the zero-valued classification mode.
+        SemanticMode = SemanticMode.Full;
+        OptimiseVegetation = true;
+        FusionDetailMultiplier = 1;
+        TexturePackingDivisor = 2;
+        TextureReuseIslands = true;
+        TextureSize = 8192;
+        FaceLimit = 2000000;
         TextureJointSolve = false;
         VegetationTextureScale = 1;
         SemanticResolutionDivisor = 0;

@@ -38,13 +38,13 @@ struct ProcessingSettings: Codable {
     var processingMemoryMode: ProcessingMemoryMode = .paged
     var processingMemoryBudgetMb: Int = 0
     var processingDiskBudgetMb: Int = 0
-    var optimiseVegetation: Bool = true
+    var optimiseVegetation: Bool = false
     var vegetationMeshToleranceMultiplier: Double = 2.5
     var vegetationTextureScale: Double = 0.25
     var recoverCliffDepth: Bool = false
     var depthSuppressSky: Bool = true
     /// Photo segmentation scale as 1:N of each photograph; 0 keeps the legacy fixed 1,280 px long edge.
-    var semanticMode: SemanticMode = .full
+    var semanticMode: SemanticMode = .lightweight
     var semanticResolutionDivisor = 2
 
     var effectiveSemanticSettings: ProcessingSettings {
@@ -114,7 +114,7 @@ struct ProcessingSettings: Codable {
     var cloudDepthTolerance: Double = 0.01
     var cloudReprojectionTolerancePixels: Double = 1.5
     var cloudMinimumParallaxDegrees: Double = 0.5
-    var fusionDetailMultiplier: Double = 1
+    var fusionDetailMultiplier: Double = 0.5
     var fusionMemoryBudgetMb: Int = 0
     var fusionVoxelSize: Double = 0
     var fusionAllowCoarserResolution: Bool = false
@@ -122,11 +122,11 @@ struct ProcessingSettings: Codable {
     var fusionIslandMinimumSizePercent: Double = 0.1
     var textureSuppressSky: Bool = true
     var textureSkyMarginPixels: Int = 8
-    var textureSize: Int = 8192
+    var textureSize: Int = 4096
     var textureSeamBlendPixels: Int = 4
     var textureColourEnhancement: Double = 0.5
     var textureJpegQuality: Int = 92
-    var faceLimit: Int = 2_000_000
+    var faceLimit: Int = 400_000
     var meshCloseInteriorHoles: Bool = true
     var meshMaximumHoleRadius: Double = 0
     var meshCompleteSurface: Bool = true
@@ -135,14 +135,15 @@ struct ProcessingSettings: Codable {
     var meshIslandMinimumAreaPercent: Double = 0.1
     var textureChartFaces: Int = 512
     var textureChartAngle: Double = 60
-    var textureJointSolve = true
+    var textureJointSolve = false
     var textureGutter: Int = 4
-    var texturePackingDivisor = 2
-    var textureReuseIslands = true
+    var texturePackingDivisor = 0
+    var textureReuseIslands = false
     var textureReuseColourTolerance = 3
     var textureReuseVariationTolerance = 6
     var exportValidate: Bool = true
 
+    // Balanced starts from these new-project values. Decoding preserves legacy defaults.
     init() {}
 
     init(from decoder: Decoder) throws {

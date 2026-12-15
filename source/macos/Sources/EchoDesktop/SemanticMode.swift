@@ -15,7 +15,7 @@ enum SemanticMode: String, Codable, CaseIterable {
         case .lightweight:
             "Classify each photo once, then refine uncertain areas and boundaries in selected tiles. Small features may be missed."
         case .full:
-            "Classify every tile at the selected resolution and use a whole-photo pass for rock context."
+            "Classify every tile at the selected resolution. Add a whole-photo pass for rock context when material classification is needed."
         }
     }
 }

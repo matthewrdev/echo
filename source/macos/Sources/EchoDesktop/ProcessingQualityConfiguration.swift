@@ -1,24 +1,26 @@
 struct ProcessingQualityConfiguration: Equatable {
-    var depthWidth = 2048
-    var depthPlanes = 96
-    var depthRefinementSamples = 9
-    var depthNeighbours = 3
-    var fusionVoxelSize = 0.0
-    var fusionDetailMultiplier = 0.5
-    var faceLimit = 1_000_000
-    var textureSize = 8192
-    var lodTextureSize = 2048
-    var meshCompleteSurface = true
-    var meshCloseHull = false
-    var optimiseVegetation = true
-    var vegetationTextureScale = 0.25
-    var textureJointSolve = false
-    var texturePackingDivisor = 0
-    var textureReuseIslands = false
+    var semanticMode: SemanticMode
+    var semanticResolutionDivisor: Int
+    var depthWidth: Int
+    var depthPlanes: Int
+    var depthRefinementSamples: Int
+    var depthNeighbours: Int
+    var fusionVoxelSize: Double
+    var fusionDetailMultiplier: Double
+    var faceLimit: Int
+    var textureSize: Int
+    var lodTextureSize: Int
+    var meshCompleteSurface: Bool
+    var meshCloseHull: Bool
+    var optimiseVegetation: Bool
+    var vegetationTextureScale: Double
+    var textureJointSolve: Bool
+    var texturePackingDivisor: Int
+    var textureReuseIslands: Bool
 
-    init() {}
-
-    init(settings: ProcessingSettings) {
+    init(settings: ProcessingSettings = ProcessingSettings()) {
+        semanticMode = settings.semanticMode
+        semanticResolutionDivisor = settings.semanticResolutionDivisor
         depthWidth = settings.depthWidth
         depthPlanes = settings.depthPlanes
         depthRefinementSamples = settings.depthRefinementSamples
@@ -39,6 +41,8 @@ struct ProcessingQualityConfiguration: Equatable {
 
     func applying(to settings: ProcessingSettings) -> ProcessingSettings {
         var result = settings
+        result.semanticMode = semanticMode
+        result.semanticResolutionDivisor = semanticResolutionDivisor
         result.depthWidth = depthWidth
         result.depthPlanes = depthPlanes
         result.depthRefinementSamples = depthRefinementSamples

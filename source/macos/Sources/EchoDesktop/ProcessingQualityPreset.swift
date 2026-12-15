@@ -9,6 +9,7 @@ enum ProcessingQualityPreset: String, CaseIterable, Identifiable {
         var result = ProcessingQualityConfiguration()
         switch self {
         case .fast:
+            result.semanticResolutionDivisor = 4
             result.depthWidth = 1024
             result.depthPlanes = 64
             result.depthRefinementSamples = 5
@@ -17,11 +18,11 @@ enum ProcessingQualityPreset: String, CaseIterable, Identifiable {
             result.textureSize = 2048
             result.lodTextureSize = 1024
             result.meshCompleteSurface = false
-            result.optimiseVegetation = false
         case .balanced:
-            result.faceLimit = 400_000
-            result.textureSize = 4096
+            break
         case .detailed:
+            result.semanticMode = .full
+            result.optimiseVegetation = true
             result.depthWidth = 4096
             result.depthPlanes = 128
             result.depthRefinementSamples = 13
@@ -41,13 +42,13 @@ enum ProcessingQualityPreset: String, CaseIterable, Identifiable {
         switch self {
         case .fast:
             return
-                "Quick previews with coarser depth and an observed surface. Skips inferred completion and extra texture layout searches."
+                "Quick previews with quarter-resolution Lightweight classification, coarser depth and observed surfaces only."
         case .balanced:
             return
-                "Everyday processing with finer depth and inferred surface completion. Keeps expensive texture layout searches off."
+                "Everyday processing with half-resolution Lightweight classification and inferred surface completion. Vegetation optimisation is off."
         case .detailed:
             return
-                "Finer depth and a larger mesh budget. Enables joint UV solving and island reuse; takes more time and memory."
+                "Half-resolution Full classification, vegetation optimisation and finer depth. Joint UV solving and island reuse take more time and memory."
         }
     }
 

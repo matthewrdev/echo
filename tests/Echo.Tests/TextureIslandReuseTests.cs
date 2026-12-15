@@ -87,6 +87,13 @@ public sealed class TextureIslandReuseTests
         {
             var store = stores.Open(folder);
             store.Init("Reuse");
+            Check(!store.Load().Settings.TextureReuseIslands, "Balanced disables island reuse");
+            store.Edit(project =>
+            {
+                project.Settings.SemanticMode = SemanticMode.Full;
+                project.Settings.SemanticResolutionDivisor = 0;
+                project.Settings.TextureReuseIslands = true;
+            });
             var legacy = store.Load();
             Check(legacy.Settings.TextureReuseIslands && legacy.Settings.TextureReuseColourTolerance == 3
                 && legacy.Settings.TextureReuseVariationTolerance == 6, "Old snapshots adopt conservative enabled defaults");

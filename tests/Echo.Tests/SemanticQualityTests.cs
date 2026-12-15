@@ -112,7 +112,7 @@ public sealed class SemanticQualityTests
             Check(new Settings().SemanticResolutionDivisor == 2, "New projects segment at half resolution");
             Expect<EchoException>(new Settings { SemanticResolutionDivisor = 3 }.Validate);
 
-            Check(new Settings().SemanticMode == SemanticMode.Full, "Keep existing classification quality by default");
+            Check(new Settings().SemanticMode == SemanticMode.Lightweight, "New projects use adaptive classification");
             Expect<EchoException>(new Settings { SemanticMode = (SemanticMode)255 }.Validate);
             var directory = Path.Combine(Path.GetTempPath(), "echo-semantic-ratio-" + Guid.NewGuid().ToString("N"));
             var store = stores.Open(directory);

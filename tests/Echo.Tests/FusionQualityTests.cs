@@ -193,6 +193,7 @@ public sealed class FusionQualityTests
         tests.Run("Fusion resolution is independent of the final triangle budget", () =>
         {
             var fixture = new FusionFixture();
+            fixture.Project.Settings.FusionDetailMultiplier = 1;
             var resources = new FusionResourcePlan(64 * 1024 * 1024, 100000);
             fixture.Project.Settings.FaceLimit = 1;
             var first = fusion.Fuse(fixture.Project, fixture.Scene, fixture.Maps, fixture.Cloud, resources, default);
@@ -269,6 +270,7 @@ public sealed class FusionQualityTests
         tests.Run("Fusion detail increases resolution while resource estimates remain bounded", () =>
         {
             var fixture = new FusionFixture();
+            fixture.Project.Settings.FusionDetailMultiplier = 1;
             var resources = new FusionResourcePlan(25600000, 100000);
             var normal = FusionGridBuilder.Build(fixture.Views, fixture.Cloud, fixture.Project.Settings, resources, default);
             var detailed = FusionGridBuilder.Build(fixture.Views, fixture.Cloud, new Settings { FusionDetailMultiplier = 4 }, resources, default);

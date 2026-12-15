@@ -56,7 +56,7 @@ public sealed class ReconstructionValidationTests
             fixture.Limits[QualityMetric.TextureCoverageFraction] = new MetricBounds(double.NaN, 1);
             Expect<InvalidDataException>(() => QualityGate.Validate(fixture.Limits));
         });
-        tests.Run("New processing defaults retain the reviewed reconstruction quality settings", () =>
+        tests.Run("Balanced keeps reviewed reconstruction settings except vegetation and output budgets", () =>
         {
             string[] fields = ["depthSuppressSky", "textureSuppressSky", "optimiseVegetation", "recoverCliffDepth",
                 "bundleIterations", "gpsPairNeighbours", "frustumPairNeighbours",
@@ -65,13 +65,21 @@ public sealed class ReconstructionValidationTests
                 "cloudReprojectionTolerancePixels", "cloudMinimumParallaxDegrees", "fusionIslandMode",
                 "faceLimit", "meshCompleteSurface", "meshIslandMode", "textureSize"];
             using var defaults = JsonDocument.Parse(json.Encode(new Settings()));
+            using var legacy = JsonDocument.Parse(json.Encode(JsonSerializer.Deserialize<Settings>("{}", json.Options)!));
             foreach (var name in new[] { "can-lolo", "northern-buttress", "je-taime" })
             {
                 var fixture = json.Read<ReconstructionCase>(Path.Combine(AppContext.BaseDirectory, "Fixtures", "reconstruction", name + ".json"));
                 using var reviewed = JsonDocument.Parse(json.Encode(fixture.Settings));
                 foreach (var field in fields)
                 {
-                    Check(defaults.RootElement.GetProperty(field).GetRawText() == reviewed.RootElement.GetProperty(field).GetRawText(),
+                    var expected = reviewed.RootElement.GetProperty(field).GetRawText();
+                    Check(legacy.RootElement.GetProperty(field).GetRawText() == expected, $"Legacy {field} changed");
+                    if (field is "optimiseVegetation" or "faceLimit" or "textureSize")
+                    {
+                        continue;
+                    }
+
+                    Check(defaults.RootElement.GetProperty(field).GetRawText() == expected,
                         $"{field} must retain the reviewed {name} quality setting");
                 }
             }

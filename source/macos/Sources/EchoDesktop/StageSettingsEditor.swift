@@ -403,7 +403,7 @@ struct StageSettingsEditor: View {
                     .disabled(!settings.textureReuseIslands)
                 }
                 Text(
-                    "On by default. Matching colours and small texture patterns share atlas space, including rotated matches, freeing detail for other surfaces. Defaults: 3 levels for average colour matching and 6 for detail tolerance, on a 0–255 scale. Higher values allow more visible differences. High-priority islands stay unique. Reuse is skipped with photo restoration or lens flare correction, or when packing would reduce texture density."
+                    "Off by default. Matching colours and small texture patterns share atlas space, including rotated matches, freeing detail for other surfaces. Defaults: 3 levels for average colour matching and 6 for detail tolerance, on a 0–255 scale. Higher values allow more visible differences. High-priority islands stay unique. Reuse is skipped with photo restoration or lens flare correction, or when packing would reduce texture density."
                 )
                 .font(.caption).foregroundStyle(.secondary)
                 Toggle(isOn: $settings.textureCorrectLensFlare) {

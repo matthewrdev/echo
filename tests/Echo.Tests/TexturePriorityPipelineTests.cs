@@ -38,6 +38,7 @@ public sealed class TexturePriorityPipelineTests
                 {
                     project.Settings.ComputeBackend = ComputeBackend.Cpu;
                     project.Settings.OptimiseVegetation = false;
+                    project.Settings.TextureReuseIslands = true;
                     project.Settings.TextureSize = 256;
                 });
                 files.AtomicData(store.PathFor("artifacts/alignment/test/scene.json"), new ReconstructionScene());
@@ -106,7 +107,7 @@ public sealed class TexturePriorityPipelineTests
                     throw new Exception("Packing resolution must preserve upstream geometry.");
                 }
 
-                store.Edit(project => project.Settings.TexturePackingDivisor = 2);
+                store.Edit(project => project.Settings.TexturePackingDivisor = 0);
                 if (Bake(store).Artifacts["texture"] != original.Artifacts["texture"])
                 {
                     throw new Exception("Restoring default packing must recover the original texture checkpoint.");

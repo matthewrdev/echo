@@ -23,6 +23,7 @@ internal sealed class VegetationHoleRepairFixture
 
     public VegetationHoleRepairFixture()
     {
+        Project.Settings.OptimiseVegetation = true;
         foreach (var id in new[] { "left", "middle", "right" })
         {
             Project.Images.Add(new Photo { Id = id, Width = 32, Height = 32, FocalPixels = 32 });

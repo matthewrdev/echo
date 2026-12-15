@@ -71,7 +71,7 @@ final class ProcessingSettingsTests: XCTestCase {
     func testPackingResolutionRoundTripAndTextureInvalidation() throws {
         let original = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
         XCTAssertEqual(original.texturePackingDivisor, 2)
-        XCTAssertEqual(ProcessingSettings().texturePackingDivisor, 2)
+        XCTAssertEqual(ProcessingSettings().texturePackingDivisor, 0)
         for divisor in [0, 1, 4] {
             var changed = original
             changed.texturePackingDivisor = divisor
@@ -173,14 +173,14 @@ final class ProcessingSettingsTests: XCTestCase {
     func testLodLevelBudgetsRoundTripAndInvalidateMesh() throws {
         var original = ProcessingSettings()
         original.processingKind = .lod
-        XCTAssertEqual(original.effectiveLodTriangleBudgets, [125_000, 500_000, 2_000_000])
+        XCTAssertEqual(original.effectiveLodTriangleBudgets, [25_000, 100_000, 400_000])
         var changed = original
         changed.lodTriangleBudgets = [200_000, 600_000, 1_500_000]
         let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(changed))
         XCTAssertEqual(restored.effectiveLodTriangleBudgets, changed.effectiveLodTriangleBudgets)
         XCTAssertEqual(ProcessingImpact().firstChangedStage(from: original, to: restored), .mesh)
         changed.lodDepth = 3
-        XCTAssertEqual(changed.effectiveLodTriangleBudgets, [200_000, 600_000, 1_500_000, 2_000_000])
+        XCTAssertEqual(changed.effectiveLodTriangleBudgets, [200_000, 600_000, 1_500_000, 1_500_000])
     }
 
     func testWorkingMeshBudgetRecalculatesStoredLodLevels() throws {
@@ -210,8 +210,8 @@ final class ProcessingSettingsTests: XCTestCase {
 
         settings.recalculateLodTriangleBudgets()
 
-        XCTAssertEqual(settings.faceLimit, 2_000_000)
-        XCTAssertEqual(settings.effectiveLodTriangleBudgets, [31_250, 125_000, 500_000, 2_000_000])
+        XCTAssertEqual(settings.faceLimit, 400_000)
+        XCTAssertEqual(settings.effectiveLodTriangleBudgets, [6_250, 25_000, 100_000, 400_000])
         let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(settings))
         XCTAssertNil(restored.lodTriangleBudgets)
         XCTAssertEqual(restored.effectiveLodTriangleBudgets, settings.effectiveLodTriangleBudgets)
@@ -221,7 +221,7 @@ final class ProcessingSettingsTests: XCTestCase {
         var settings = ProcessingSettings()
         settings.lodTriangleBudgets = [200_000, 600_000, 1_500_000]
 
-        settings.workingMeshTriangleBudget = 2_000_000
+        settings.workingMeshTriangleBudget = 400_000
 
         XCTAssertEqual(settings.lodTriangleBudgets, [200_000, 600_000, 1_500_000])
     }
@@ -247,7 +247,9 @@ final class ProcessingSettingsTests: XCTestCase {
             let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
             let reviewed = try XCTUnwrap(fixture["settings"] as? [String: Any])
             for field in fields {
-                XCTAssertEqual(defaults[field] as? NSObject, reviewed[field] as? NSObject, "\(name): \(field)")
+                if !["optimiseVegetation", "faceLimit", "textureSize"].contains(field) {
+                    XCTAssertEqual(defaults[field] as? NSObject, reviewed[field] as? NSObject, "\(name): \(field)")
+                }
                 XCTAssertEqual(missing[field] as? NSObject, reviewed[field] as? NSObject, "Missing \(field)")
             }
         }
@@ -376,7 +378,7 @@ final class ProcessingSettingsTests: XCTestCase {
     }
 
     func testSemanticSettingsInvalidateTheirConsumers() {
-        let original = ProcessingSettings()
+        let original = ProcessingQualityPreset.detailed.applying(to: ProcessingSettings())
         let impact = ProcessingImpact()
         var changed = original
         changed.recoverCliffDepth = true

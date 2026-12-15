@@ -33,7 +33,11 @@ public sealed class JsonDecodingTests
             Check(new Settings().VegetationTextureScale == .25,
                 "New projects reserve more texture space for cliffs");
             Check(settings.TexturePackingDivisor == 2 && settings.TextureChartFaces == 512,
-                "Default packing is 1:2 with bounded chart sizes");
+                "Legacy packing is 1:2 with bounded chart sizes");
+            Check(settings.SemanticMode == SemanticMode.Full && settings.FusionDetailMultiplier == 1,
+                "Omitted legacy fields retain Full classification and original fusion detail");
+            Check(json.Clone(new Settings()).SemanticMode == SemanticMode.Lightweight,
+                "Cloning a Balanced project preserves adaptive classification");
             var saved = Read<Settings>("""{"vegetationTextureScale":0.65,"texturePackingDivisor":0,"fusionVoxelSize":0.1,"fusionIslandMode":"off","meshIslandMode":"off"}""");
             var restored = json.Clone(saved);
             var explicitQualityPreserved = restored.VegetationTextureScale == .65 && restored.TexturePackingDivisor == 0
