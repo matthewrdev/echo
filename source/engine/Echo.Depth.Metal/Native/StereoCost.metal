@@ -58,6 +58,17 @@ kernel void stereo_cost(
         {
             continue;
         }
+
+        // The centre must be a valid bilinear sample for the whole patch to contribute.
+        float centreU = px / pz * view[18] + view[19] * 0.5f;
+        float centreV = py / pz * view[18] + view[20] * 0.5f;
+        bool insideWidth = centreU >= 0 && centreU < view[19] - 1;
+        bool insideHeight = centreV >= 0 && centreV < view[20] - 1;
+        if (!insideWidth || !insideHeight)
+        {
+            continue;
+        }
+
         float columnsX[5];
         float columnsY[5];
         float columnsZ[5];
@@ -73,7 +84,9 @@ kernel void stereo_cost(
         float dot = 0;
         bool valid = true;
         int sampleIndex = 0;
-        for (int row = -2; row <= 2 && valid; row++)
+        // Fixed loop bounds let Metal schedule the entire patch. Each sample
+        // still checks its bounds, and one invalid value rejects the neighbour.
+        for (int row = -2; row <= 2; row++)
         {
             float distance = row * depth;
             float downX = view[15] * distance;
@@ -85,11 +98,7 @@ kernel void stereo_cost(
                 float u = (columnsX[column] + downX) / qz * view[18] + view[19] * 0.5f;
                 float v = (columnsY[column] + downY) / qz * view[18] + view[20] * 0.5f;
                 float value = qz > 0 ? sample_gray(gray, as_type<uint>(view[21]), int(view[19]), int(view[20]), u, v) : NAN;
-                if (!isfinite(value))
-                {
-                    valid = false;
-                    break;
-                }
+                valid = valid && isfinite(value);
                 sum += value;
                 squared += value * value;
                 dot += job[7 + sampleIndex++] * value;

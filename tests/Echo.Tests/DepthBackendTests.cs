@@ -529,6 +529,7 @@ public sealed class DepthBackendTests
         var expected = new float[samples.Length * hypotheses.Length];
         Check(session.Calculate(default, samples, expected, default) == expected.Length, "Incomplete reference batch");
         Check(expected.Count(float.IsFinite) > expected.Length / 2, "Batch fixture needs valid costs");
+        VerifyProjectedPatchBounds(session, samples[0]);
         var independent = samples.Select(sample => sample with { Hypotheses = sample.Hypotheses.ToArray() }).ToArray();
         var expanded = new float[expected.Length];
         Check(session.Calculate(default, independent, expanded, default) == expanded.Length, "Incomplete expanded batch");
@@ -570,6 +571,26 @@ public sealed class DepthBackendTests
             Check(compactCosts.Select(BitConverter.SingleToInt32Bits).SequenceEqual(separateCosts.Select(BitConverter.SingleToInt32Bits)),
                 "Replacing shared global planes changed an in-flight batch");
         });
+    }
+
+    private void VerifyProjectedPatchBounds(IDepthCostSession session, DepthSearchSample sample)
+    {
+        // A 32-pixel image supports bilinear samples in [0, 31). At y=29
+        // the centre is visible but the final patch row is outside the image.
+        int[] rows = [-1, 1, 2, 28, 29, 31];
+        var samples = rows.Select(y => sample with { Ray = new V3(0, (y - 16.0) / 32, 1) }).ToArray();
+        var planes = sample.Hypotheses.Length;
+        var costs = new float[samples.Length * planes];
+        Check(session.Calculate(default, samples, costs, default) == costs.Length, "Incomplete border batch");
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var supported = rows[i] is 2 or 28;
+            foreach (var cost in costs.AsSpan(i * planes, planes))
+            {
+                Check(supported ? float.IsFinite(cost) : float.IsPositiveInfinity(cost),
+                    $"Projected patch at row {rows[i]} has incorrect stereo support");
+            }
+        }
     }
 
     private void CheckFastScene(IProjectStore store, ProjectData project, ReconstructionScene scene)
