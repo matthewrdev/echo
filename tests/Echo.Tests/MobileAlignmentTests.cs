@@ -426,6 +426,17 @@ public sealed class MobileAlignmentTests
         Check(stages.Select(span => span.GetProperty("stage").GetString()).SequenceEqual(preview.CompletedStages),
             "Trace must retain every completed stage in processing order, including reused work.");
         Check(stages.All(span => span.GetProperty("durationMilliseconds").GetDouble() > 0), "Missing measured stage durations.");
+        var measurements = trace.RootElement.GetProperty("measurements").EnumerateArray().ToArray();
+        if (measurements.Any(item => item.GetProperty("name").GetString() == "Bundle attempted iterations"))
+        {
+            foreach (var operation in new[] { "Verify bundle pairs workers", "Reduce bundle columns workers" })
+            {
+                var workers = measurements.Where(item => item.GetProperty("name").GetString() == operation).ToArray();
+                Check(workers.Length > 0 && workers.All(item => item.GetProperty("maximum").GetDouble() <= MobileProcessingPolicy.MaximumWorkers),
+                    $"{operation} must use the mobile worker budget.");
+            }
+        }
+
         var elapsed = summary.GetProperty("durationMilliseconds").GetDouble();
         var stageTime = stages.Sum(span => span.GetProperty("durationMilliseconds").GetDouble());
         Check(elapsed >= stageTime, "Sequential stage durations cannot exceed total elapsed time.");

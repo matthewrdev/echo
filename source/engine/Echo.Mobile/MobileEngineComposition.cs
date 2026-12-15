@@ -51,7 +51,7 @@ public sealed class MobileEngineComposition
         var planner = new Echo.Resources.ProcessingResourcePlanner([new MetalHardwareProbe()]);
         var compute = new ComputeService([device], trace, planner: planner);
         var depthAcceleration = new MetalDepthCostAccelerator(trace);
-        var bundle = new BundleAdjuster(new ManagedBundleLinearSolver(trace), trace, pacing);
+        var bundle = new BundleAdjuster(new ManagedBundleLinearSolver(trace), trace, pacing, compute);
         var visual = new VisualReconstructor(bundle, compute, trace, maximumWorkers: MobileProcessingPolicy.MaximumWorkers, pacing: pacing);
         var reconstruction = new Reconstructor(bundle, visual, compute, trace, maximumWorkers: MobileProcessingPolicy.MaximumWorkers, pacing: pacing);
         var writes = new ArtifactWriteObserver();
