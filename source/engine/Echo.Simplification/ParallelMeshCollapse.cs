@@ -12,6 +12,23 @@ internal static class ParallelMeshCollapse
         double detailTolerance, IReadOnlyList<double>? tolerances, WorkBuffers? work, Action<OperationProgress>? progress,
         int regionCount, int workers, IReadOnlyList<bool>? lockedVertices = null, Echo.Resources.ResourceSession? resources = null)
     {
+        return TryReduce(simplifier, source, target, cancellation, detailTolerance, tolerances, work, progress,
+            regionCount, workers, lockedVertices, resources, null) ?? throw new InvalidOperationException("Initial reduction failed.");
+    }
+
+    internal static Surface? TryFinish(EdgeCollapse simplifier, JoinedMesh input, int target, CancellationToken cancellation,
+        double detailTolerance, WorkBuffers? work, Action<OperationProgress>? progress, int regionCount, int workers,
+        Echo.Resources.ResourceSession? resources)
+    {
+        progress?.Invoke(new OperationProgress("Finish mesh regions", $"Releasing old seams across {regionCount} shifted regions…"));
+        return TryReduce(simplifier, input.Surface, target, cancellation, detailTolerance, input.Tolerances, work, progress,
+            regionCount, workers, input.Locked, resources, input);
+    }
+
+    private static Surface? TryReduce(EdgeCollapse simplifier, Surface source, int target, CancellationToken cancellation,
+        double detailTolerance, IReadOnlyList<double>? tolerances, WorkBuffers? work, Action<OperationProgress>? progress,
+        int regionCount, int workers, IReadOnlyList<bool>? lockedVertices, Echo.Resources.ResourceSession? resources, JoinedMesh? inherited)
+    {
         cancellation.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfLessThan(regionCount, 2);
         ArgumentOutOfRangeException.ThrowIfLessThan(workers, 1);
@@ -40,7 +57,7 @@ internal static class ParallelMeshCollapse
         var targetAlreadyMet = source.Faces.Count <= target && detailTolerance == 0 && tolerances == null;
         if (targetAlreadyMet || source.Vertices.Count == 0)
         {
-            return source;
+            return inherited == null ? source : null;
         }
 
         using var scratch = work?.CreateScope(preferResident: true);
@@ -74,15 +91,27 @@ internal static class ParallelMeshCollapse
         var extent = maximum[longest] - origin;
         if (!double.IsFinite(extent) || extent <= 0)
         {
-            return simplifier.ReduceCore(source, target, cancellation, detailTolerance, tolerances, work, progress);
+            return inherited == null
+                ? simplifier.ReduceCore(source, target, cancellation, detailTolerance, tolerances, work, progress, lockedVertices)
+                : null;
         }
 
         using var cuts = new PooledBuffer<double>(regionCount + 1);
         var partitionAxis = CollapsePartitions.Plan(positions, longest, minimum, maximum, cuts.Span, cancellation);
+        if (inherited != null)
+        {
+            // Keep the cut order and shift through the previous seam. The
+            // choice must be independent of memory pressure and worker count.
+            for (var index = 1; index < regionCount; index++)
+            {
+                cuts[index] += (cuts[index + 1] - cuts[index]) / 3;
+            }
+        }
+
         using var regions = new PooledBuffer<CollapseRegion>(regionCount);
         for (var index = 0; index < regionCount; index++)
         {
-            regions[index] = new CollapseRegion(scratch?.CreateScope(), tolerances != null);
+            regions[index] = new CollapseRegion(scratch?.CreateScope(), tolerances != null, inherited != null);
         }
 
         using var ownerBuffer = scratch == null ? new PooledBuffer<int>(source.Vertices.Count, -1) : null;
@@ -107,6 +136,7 @@ internal static class ParallelMeshCollapse
             var cut = cuts.Span[1..regionCount].BinarySearch(centre);
             var region = cut < 0 ? ~cut : cut + 1;
             regions[region].Faces.Add(face);
+            regions[region].InputUnchanged?.Add(inherited!.Unchanged[indexed]);
             var regionMinimum = cuts[region];
             var regionMaximum = cuts[region + 1];
             var faceMinimum = Math.Min(Math.Min(a, b), c);
@@ -199,8 +229,9 @@ internal static class ParallelMeshCollapse
         resources ??= work?.Resources;
         // Paged region scratch is charged to the cache by WorkBuffers.
         // Reserve CPU lanes here, then schedule variable-size regions within that pool.
-        using var admission = resources?.TryAcquire(new Echo.Resources.ResourceRequest("Simplification", regionCount, 0, workers), cancellation);
-        var maximumWorkers = admission?.Allocation.Workers ?? (resources == null ? Math.Min(workers, regionCount) : 1);
+        // The shifted pass runs inside the original worker lease.
+        using var admission = inherited != null ? null : resources?.TryAcquire(new Echo.Resources.ResourceRequest("Simplification", regionCount, 0, workers), cancellation);
+        var maximumWorkers = admission?.Allocation.Workers ?? (resources == null || inherited != null ? Math.Min(workers, regionCount) : 1);
         var availableMemory = scratch?.AvailableMemoryBytes ?? resources?.AvailableBytes
             ?? Echo.Resources.ResourceSizing.AvailableHostBytes();
         using var estimates = new PooledBuffer<long>(regionCount);
@@ -276,9 +307,14 @@ internal static class ParallelMeshCollapse
             var retry = attempt != 0;
             using var joinWork = scratch?.CreateScope();
             var joined = new JoinedMesh(regions, source.Vertices.Count, tolerances != null, lockedVertices,
-                joinWork, cancellation, progress, conflicts.Span, retry ? null : seams);
+                joinWork, cancellation, progress, conflicts.Span, retry || inherited != null ? null : seams, inherited != null);
             if (joined.Intersects)
             {
+                if (inherited != null)
+                {
+                    return null;
+                }
+
                 joinWork?.Dispose();
                 if (!retry)
                 {
@@ -337,7 +373,26 @@ internal static class ParallelMeshCollapse
 
             regions.Span.Clear();
 
-            if (!retry)
+            // A restored slab can bring millions of unprocessed faces back
+            // into the serial finish. Repartition once, retaining accumulated
+            // error and edit history. Reject the entire sweep on conflict.
+            var shiftedRegions = CollapsePartitions.RegionCount(joined.Surface.Faces.Count);
+            var detailLimited = detailTolerance > 0 || joined.Tolerances != null;
+            var substantialWork = restored.Span.Contains(true) || (!detailLimited && joined.Surface.Faces.Count > 2L * target);
+            var canShift = inherited == null && shiftedRegions >= 2;
+            if (canShift && substantialWork)
+            {
+                var shifted = TryFinish(simplifier, joined, target, cancellation, detailTolerance, work, progress,
+                    shiftedRegions, maximumWorkers, resources);
+                if (shifted != null)
+                {
+                    return shifted;
+                }
+
+                progress?.Invoke(new OperationProgress("Finish mesh regions", "Shifted regions conflicted. Finishing the previous join."));
+            }
+
+            if (!retry && inherited == null)
             {
                 return Finish(joined, null);
             }
@@ -352,6 +407,11 @@ internal static class ParallelMeshCollapse
             }
 
             break;
+        }
+
+        if (inherited != null)
+        {
+            return null;
         }
 
         progress?.Invoke(new OperationProgress("Verify mesh regions", $"{fallback} Retrying the original surface with a shared collision index…"));
@@ -383,7 +443,7 @@ internal static class ParallelMeshCollapse
             {
                 recovery.Start();
                 var position = conflicts.Span[..index].Count(true);
-                ReduceRegion(index, true, update => recovery.Report(position, update));
+                ReduceRegion(index, true, update => recovery.Report(position, update), localRetry ? seams[index] : null);
                 recovery.Complete();
             });
         }
@@ -404,7 +464,7 @@ internal static class ParallelMeshCollapse
                 initialVertices: joined.States, validation: validation);
         }
 
-        void ReduceRegion(int index, bool retry, Action<OperationProgress>? report)
+        void ReduceRegion(int index, bool retry, Action<OperationProgress>? report, SeamConflicts? seam = null)
         {
             var region = regions[index];
             // Error-limited local passes must not spend an equal face quota on
@@ -422,13 +482,16 @@ internal static class ParallelMeshCollapse
                 interiorMinimum[index], interiorMaximum[index], boundary);
             if (retry)
             {
-                region.PrepareRetry(constraint, cancellation, localRetry ? seams[index] : null);
+                region.PrepareRetry(constraint, cancellation, seam);
             }
 
+            var initial = inherited == null ? null :
+                new RecordListView<int, Vertex>(region.OriginalVertices, original => inherited.States[original]);
             region.Reduced = simplifier.ReduceCore(region.Surface, faceTarget, cancellation, detailTolerance,
                 (IReadOnlyList<double>?)region.Tolerances, region.Work, report,
                 (IReadOnlyList<bool>)region.Locked, region.OutputVertices, region.OutputTolerances, outputStates: region.OutputStates,
-                regionConstraint: constraint, outputUnchangedFaces: region.UnchangedFaces);
+                regionConstraint: constraint, outputUnchangedFaces: region.UnchangedFaces,
+                initialVertices: initial, inputUnchangedFaces: (IReadOnlyList<bool>?)region.InputUnchanged);
         }
     }
 

@@ -4,7 +4,7 @@ namespace Echo.Simplification;
 
 // Surface contracts use arrays; keep partition storage in compact value records
 // and materialise only the record requested by the simplifier.
-internal sealed class RecordListView<TRecord, TValue> : IList<TValue>
+internal sealed class RecordListView<TRecord, TValue> : IList<TValue>, IReadOnlyList<TValue>
 {
     private readonly IList<TRecord> records;
     private readonly Func<TRecord, TValue> convert;

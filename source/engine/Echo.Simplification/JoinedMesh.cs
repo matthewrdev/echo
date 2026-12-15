@@ -35,7 +35,7 @@ internal sealed class JoinedMesh
 
     public JoinedMesh(IReadOnlyList<CollapseRegion> regions, int vertexCount, bool hasTolerances,
         IReadOnlyList<bool>? lockedVertices, WorkBuffers? scratch, CancellationToken cancellation,
-        Action<OperationProgress>? progress, Span<bool> conflicts, SeamConflicts[]? seams = null)
+        Action<OperationProgress>? progress, Span<bool> conflicts, SeamConflicts[]? seams = null, bool inherited = false)
     {
         var regionCount = regions.Count;
         progress?.Invoke(new OperationProgress("Join mesh regions", "Joining fixed shared boundaries by original vertex identity…", 0, regionCount, "regions"));
@@ -78,10 +78,10 @@ internal sealed class JoinedMesh
                     joinedTolerances?.Add(region.OutputTolerances![index]);
                     joinedLocked?.Add(lockedVertices![original]);
                 }
-                else
+                else if (!inherited)
                 {
-                    // A protected seam vertex occurs in several regions. Each
-                    // contributes different source faces to its error metric.
+                    // Only the first partition contributes partial quadrics.
+                    // Later partitions already share the complete error metric.
                     var state = joinedStates[mapped];
                     var contribution = region.OutputStates[index];
                     state.PlaneCount += contribution.PlaneCount;

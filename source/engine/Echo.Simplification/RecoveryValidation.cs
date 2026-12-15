@@ -8,7 +8,13 @@ internal sealed class RecoveryValidation
         Workers = workers;
     }
 
-    public IReadOnlyList<bool> Unchanged { get; }
-    public int Workers { get; }
+    public IReadOnlyList<bool> Unchanged
+    {
+        get;
+    }
+    public int Workers
+    {
+        get;
+    }
     public bool Intersects { get; set; } = true;
 }

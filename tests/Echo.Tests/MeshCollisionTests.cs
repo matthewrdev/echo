@@ -92,6 +92,47 @@ public sealed class MeshCollisionTests
                 }
             }
         });
+        tests.Run("Shifted finishing preserves source locks and geometry across worker counts", () =>
+        {
+            var region = new CollapseRegion(null, true);
+            const int width = 21;
+            for (var y = 0; y < width; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var a = y * width + x;
+                    region.Vertices.Add(new V3(x, y, 0));
+                    region.OriginalVertices.Add(a);
+                    region.Tolerances!.Add(a == 180 ? 0 : .01);
+                    if (x < width - 1 && y < width - 1)
+                    {
+                        region.Faces.Add(new FaceVertices(a, a + 1, a + width));
+                        region.Faces.Add(new FaceVertices(a + width, a + 1, a + width + 1));
+                    }
+                }
+            }
+
+            var collapse = new EdgeCollapse();
+            region.RestoreOriginal(collapse, default);
+            var locks = new bool[region.Vertices.Count];
+            locks[220] = true;
+            var input = new JoinedMesh([region], locks.Length, true, locks, null, default, null, new bool[1]);
+            Surface Finish(int workers)
+            {
+                return ParallelMeshCollapse.TryFinish(collapse, input, region.Faces.Count, default, 0, null, null, 4, workers, null)
+                    ?? throw new InvalidOperationException("Planar sweep was rejected");
+            }
+
+            var serial = Finish(1);
+            var parallel = Finish(4);
+            Check(parallel.Faces.Count < region.Faces.Count, "No edges collapsed");
+            Check(SimplificationGeometry.Vertices(serial).SequenceEqual(SimplificationGeometry.Vertices(parallel)), "Vertex mismatch");
+            Check(SimplificationGeometry.Faces(serial).SequenceEqual(SimplificationGeometry.Faces(parallel)), "Face mismatch");
+            Check(SimplificationGeometry.Vertices(parallel).Contains(region.Vertices[220]), "Lost lock across the shifted join");
+            Check(SimplificationGeometry.Vertices(parallel).Contains(region.Vertices[180]), "Lost zero tolerance across the shifted join");
+            Check(!RegionCollisionValidation.HasEditedIntersections(parallel, new bool[parallel.Faces.Count], default, null),
+                "Shifted sweep introduced a crossing");
+        });
         tests.Run("Local protection leaves unrelated faces along the same seam free", () =>
         {
             var region = new CollapseRegion(null, false);

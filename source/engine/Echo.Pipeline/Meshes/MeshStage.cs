@@ -91,7 +91,7 @@ public sealed class MeshStage : IPipelineStage
             ["meshMaximumHoleRadius"] = project.Settings.MeshMaximumHoleRadius,
             ["closeHull"] = project.Settings.MeshCompleteSurface && project.Settings.MeshCloseHull,
             ["exclusionRegions"] = project.Settings.ExclusionRegions,
-            ["simplificationVersion"] = 14,
+            ["simplificationVersion"] = 15,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Mesh),
             ["photographSelectionVersion"] = 4,
