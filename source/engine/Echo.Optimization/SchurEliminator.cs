@@ -34,6 +34,15 @@ internal sealed class SchurEliminator
         }
     }
 
+    // Assembly and elimination never overlap. Reuse only the prefix needed for
+    // one batch. Prepare overwrites every active term before Accumulate reads it.
+    internal Span<double> AssemblyScratch(int length)
+    {
+        var prefix = transformed.AsSpan(0, Math.Min(transformed.Length, length));
+        var values = System.Runtime.InteropServices.MemoryMarshal.Cast<BundleCrossTerm, double>(prefix);
+        return values[..Math.Min(length, values.Length)];
+    }
+
     public void Reduce(PointBlock[] blocks, double lambda, double[] matrix, double[] rhs)
     {
         for (var i = 0; i < blocks.Length; i++)

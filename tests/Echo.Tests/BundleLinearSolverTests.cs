@@ -17,6 +17,7 @@ public sealed class BundleLinearSolverTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Parallel bundle assembly preserves serial camera and point systems across batches", VerifyAssembly);
         tests.Run("Parallel Schur columns preserve full serial lower entries with missing observations", VerifySchur);
         tests.Run("Track camera conflicts survive bit boundaries and large surveys", () =>
         {
@@ -88,6 +89,57 @@ public sealed class BundleLinearSolverTests
         });
 
         tests.Run("Accelerate bundle refinement preserves reconstruction quality", CompareReconstruction);
+    }
+
+    private void VerifyAssembly()
+    {
+        int[][] poses = [[-1, -1, -1, -1, -1, -1], [0, -1, 1, 2, 3, 4], [5, 6, 7, 8, 9, 10]];
+        int[] focal = [11, 11, 11];
+        var photos = poses.Select(_ => new Photo { Width = 1000, Height = 800, FocalPixels = 700 }).ToArray();
+        var cameras = poses.Select((_, i) => new CameraPose { Centre = [i, 0, 0], FocalPixels = 700 }).ToList();
+        var tracks = Enumerable.Range(0, 2113).Select(i => new Track
+        {
+            Point = new V3(i * .001, 1, 8 + i % 3),
+            Observations = [new Observation(2, [433, 514]), new Observation(0, [552, 484]), new Observation(1, [462, 511])]
+        }).ToList();
+
+        foreach (var width in new[] { 7, 9 })
+        {
+            var size = width + 5;
+            var lens = width == 9 ? new RadialLens(.07, -.05) : default;
+            PointBlock[] Blocks() => tracks.Select(track => new PointBlock(track, poses, focal, 12, width, new int[size])).ToArray();
+            var left = Blocks();
+            var right = Blocks();
+            var full = new SchurEliminator(left, size, false, 1, default);
+            var lower = new SchurEliminator(right, size, true, 4, default);
+            var serial = new BundleAssembler(photos, cameras, tracks, left, poses, focal, 12, width, full, false, 1, null, default);
+            var parallel = new BundleAssembler(photos, cameras, tracks, right, poses, focal, 12, width, lower, true, 4, null, default);
+            foreach (var depth in new[] { 0, 9, 0 })
+            {
+                cameras[1].Centre[2] = depth;
+                var matrix = new double[size * size];
+                var actual = new double[matrix.Length];
+                var rhs = new double[size];
+                var result = new double[size];
+                serial.Assemble(lens, matrix, rhs);
+                parallel.Assemble(lens, actual, result);
+                Check(rhs.Any(value => value != 0) && rhs.SequenceEqual(result), "Camera residuals changed");
+                for (var i = 0; i < tracks.Count; i++)
+                {
+                    Check(left[i].H.SequenceEqual(right[i].H) && left[i].B.SequenceEqual(right[i].B), "Point system changed");
+                    Check(left[i].Cross.ToArray().SequenceEqual(right[i].Cross.ToArray()), "Cross terms changed");
+                }
+
+                full.Reduce(left, .001, matrix, rhs);
+                lower.Reduce(right, .001, actual, result);
+                Check(rhs.SequenceEqual(result), "Reused scratch changed the Schur residual");
+                for (var column = 0; column < size; column++)
+                {
+                    var start = column * size + column;
+                    Check(matrix.AsSpan(start, size - column).SequenceEqual(actual.AsSpan(start, size - column)), "Camera system changed");
+                }
+            }
+        }
     }
 
     private void VerifySchur()

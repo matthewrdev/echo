@@ -235,8 +235,6 @@ public sealed class BundleAdjuster : IBundleAdjuster
         Span<int> indices = stackalloc int[dimension];
         Span<double> ju = stackalloc double[dimension];
         Span<double> jv = stackalloc double[dimension];
-        Span<double> pu = stackalloc double[3];
-        Span<double> pv = stackalloc double[3];
         reporting.Report(new OperationProgress("Evaluate bundle cost", "Measuring initial reprojection error"));
         var cost = Cost();
         var oldPoints = new V3[tracks.Count];
@@ -262,6 +260,9 @@ public sealed class BundleAdjuster : IBundleAdjuster
         using var lease = compute?.Resources?.Schedule("Reduce bundle columns", parameter, 0, limit, cancellation);
         var workers = lease?.Allocation.Workers ?? pacing?.LimitWorkers(limit) ?? limit;
         var eliminator = new SchurEliminator(blocks, parameter, solver.UsesLowerTriangleOnly, workers, cancellation);
+        var assembler = new BundleAssembler(photos, cameras, tracks, blocks, cameraIndices, focalIndices, radialIndex,
+            dimension, eliminator, solver.UsesLowerTriangleOnly, workers, pacing, cancellation);
+        trace?.Measurement("Bundle assembly workers", workers, "workers");
         for (var iteration = 0; iteration < project.Settings.BundleIterations; iteration++)
         {
             trace?.Measurement("Bundle attempted iterations", 1, "iterations");
@@ -269,87 +270,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             cancellation.ThrowIfCancellationRequested();
             h.AsSpan().Clear();
             b.AsSpan().Clear();
-            for (var trackIndex = 0; trackIndex < tracks.Count; trackIndex++)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                if (trackIndex % 256 == 0)
-                {
-                    pacing?.Checkpoint(cancellation);
-                }
-
-                var track = tracks[trackIndex];
-                var block = blocks[trackIndex];
-                block.Reset();
-                for (var observationIndex = 0; observationIndex < track.Observations.Count; observationIndex++)
-                {
-                    var observation = track.Observations[observationIndex];
-                    var ci = observation.Camera;
-                    if (!Evaluate(photos[ci], cameras[ci], track.Point, evaluation))
-                    {
-                        continue;
-                    }
-
-                    var scale = 1000.0 / photos[ci].Width;
-                    if (calibrate)
-                    {
-                        indices[7] = radialIndex;
-                        indices[8] = radialIndex + 1;
-                        evaluation.ApplyLens(lens, cameras[ci].FocalPixels, scale, ju, jv);
-                    }
-
-                    var ru = (observation.Pixel[0] - evaluation.U) * scale;
-                    var rv = (observation.Pixel[1] - evaluation.V) * scale;
-                    var error = Math.Sqrt(ru * ru + rv * rv);
-                    var weight = Math.Min(1, 3 / Math.Max(error, 1e-9));
-                    cameraIndices[ci].AsSpan().CopyTo(indices);
-                    indices[6] = focalIndices[ci];
-                    for (var j = 0; j < 6; j++)
-                    {
-                        ju[j] = evaluation.CameraU[j] * scale;
-                        jv[j] = evaluation.CameraV[j] * scale;
-                    }
-
-                    ju[6] = evaluation.FocalU * scale;
-                    jv[6] = evaluation.FocalV * scale;
-                    for (var j = 0; j < 3; j++)
-                    {
-                        pu[j] = evaluation.PointU[j] * scale;
-                        pv[j] = evaluation.PointV[j] * scale;
-                    }
-
-                    for (var j = 0; j < 3; j++)
-                    {
-                        block.B[j] += weight * (pu[j] * ru + pv[j] * rv);
-                        for (var k = 0; k < 3; k++)
-                        {
-                            block.H[j * 3 + k] += weight * (pu[j] * pu[k] + pv[j] * pv[k]);
-                        }
-                    }
-
-                    for (var j = 0; j < indices.Length; j++)
-                    {
-                        var row = indices[j];
-                        if (row < 0)
-                        {
-                            continue;
-                        }
-
-                        b[row] += weight * (ju[j] * ru + jv[j] * rv);
-                        ref var cross = ref block.GetCross(observationIndex * dimension + j, row);
-                        cross.X += weight * (ju[j] * pu[0] + jv[j] * pv[0]);
-                        cross.Y += weight * (ju[j] * pu[1] + jv[j] * pv[1]);
-                        cross.Z += weight * (ju[j] * pu[2] + jv[j] * pv[2]);
-
-                        for (var k = 0; k < indices.Length; k++)
-                        {
-                            if (indices[k] >= 0)
-                            {
-                                h[indices[k] * parameter + row] += weight * (ju[j] * ju[k] + jv[j] * jv[k]);
-                            }
-                        }
-                    }
-                }
-            }
+            assembler.Assemble(lens, h, b);
 
             if (scene.Origin != null && control.Count == 0)
             {
@@ -379,7 +300,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             foreach (var observation in control)
             {
                 var ci = observation.Camera;
-                if (!Evaluate(photos[ci], cameras[ci], observation.Position, evaluation))
+                if (!evaluation.Project(photos[ci], cameras[ci], observation.Position))
                 {
                     continue;
                 }
@@ -813,64 +734,6 @@ public sealed class BundleAdjuster : IBundleAdjuster
         }
 
         return tracks;
-    }
-
-    private bool Evaluate(Photo photo, CameraPose camera, V3 point, Evaluation evaluation)
-    {
-        var rotation = camera.Rotation;
-        ReadOnlySpan<double> inverse = stackalloc double[9]
-        {
-            rotation[0], rotation[3], rotation[6],
-            rotation[1], rotation[4], rotation[7],
-            rotation[2], rotation[5], rotation[8]
-        };
-        var delta = point - new V3(camera.Centre);
-        var p = new V3(
-            inverse[0] * delta.X + inverse[1] * delta.Y + inverse[2] * delta.Z,
-            inverse[3] * delta.X + inverse[4] * delta.Y + inverse[5] * delta.Z,
-            inverse[6] * delta.X + inverse[7] * delta.Y + inverse[8] * delta.Z);
-        if (p.Z <= .001)
-        {
-            return false;
-        }
-
-        var f = CameraGeometry.Focal(photo, camera);
-        ReadOnlySpan<double> u = stackalloc double[3] { f / p.Z, 0, -f * p.X / (p.Z * p.Z) };
-        ReadOnlySpan<double> v = stackalloc double[3] { 0, f / p.Z, -f * p.Y / (p.Z * p.Z) };
-        var pu = evaluation.PointU.AsSpan();
-        var pv = evaluation.PointV.AsSpan();
-        pu.Clear();
-        pv.Clear();
-        for (var i = 0; i < 3; i++)
-        {
-            for (var j = 0; j < 3; j++)
-            {
-                pu[i] += u[j] * inverse[j * 3 + i];
-                pv[i] += v[j] * inverse[j * 3 + i];
-            }
-        }
-
-        ReadOnlySpan<double> skew = stackalloc double[9] { 0, -p.Z, p.Y, p.Z, 0, -p.X, -p.Y, p.X, 0 };
-        var cu = evaluation.CameraU.AsSpan();
-        var cv = evaluation.CameraV.AsSpan();
-        cu.Clear();
-        cv.Clear();
-        for (var i = 0; i < 3; i++)
-        {
-            cu[i] = -pu[i];
-            cv[i] = -pv[i];
-            for (var j = 0; j < 3; j++)
-            {
-                cu[i + 3] += u[j] * skew[j * 3 + i];
-                cv[i + 3] += v[j] * skew[j * 3 + i];
-            }
-        }
-
-        evaluation.U = f * p.X / p.Z + photo.Width * .5;
-        evaluation.V = f * p.Y / p.Z + photo.Height * .5;
-        evaluation.FocalU = f * p.X / p.Z;
-        evaluation.FocalV = f * p.Y / p.Z;
-        return true;
     }
 
     private V3? Project(Photo photo, CameraPose camera, V3 point, RadialLens lens)
