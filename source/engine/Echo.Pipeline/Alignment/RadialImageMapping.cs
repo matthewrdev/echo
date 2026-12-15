@@ -5,7 +5,39 @@ namespace Echo.Pipeline.Alignment;
 
 internal static class RadialImageMapping
 {
-    internal static SKBitmap Remap(SKBitmap source, LensCalibration calibration, CancellationToken cancellation)
+    internal static RadialSample[] Prepare(LensCalibration calibration, CancellationToken cancellation)
+    {
+        var samples = new RadialSample[checked(calibration.Width * calibration.Height)];
+        for (var row = 0; row < calibration.Height; row++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var y = (row + .5 - calibration.Height * .5) / calibration.RectifiedFocalPixels;
+            for (var col = 0; col < calibration.Width; col++)
+            {
+                samples[row * calibration.Width + col] = Sample(calibration, col, y);
+            }
+        }
+
+        return samples;
+    }
+
+    private static RadialSample Sample(LensCalibration calibration, int col, double y)
+    {
+        var width = calibration.Width;
+        var height = calibration.Height;
+        var focal = calibration.RectifiedFocalPixels;
+        var x = (col + .5 - width * .5) / focal;
+        var scale = calibration.FocalPixels * calibration.Lens.Scale(x * x + y * y);
+        var u = Math.Clamp(x * scale + width * .5 - .5, 0, width - 1);
+        var v = Math.Clamp(y * scale + height * .5 - .5, 0, height - 1);
+        var left = Math.Min((int)u, width - 2);
+        var top = Math.Min((int)v, height - 2);
+        var dx = u - left;
+        var dy = v - top;
+        return new RadialSample(left, top, dx, dy);
+    }
+
+    internal static SKBitmap Remap(SKBitmap source, LensCalibration calibration, CancellationToken cancellation, RadialSample[]? mapping = null)
     {
         var width = calibration.Width;
         var height = calibration.Height;
@@ -27,15 +59,10 @@ internal static class RadialImageMapping
                 var y = (row + .5 - height * .5) / focal;
                 for (var col = 0; col < width; col++)
                 {
-                    var x = (col + .5 - width * .5) / focal;
-                    var scale = calibration.FocalPixels * calibration.Lens.Scale(x * x + y * y);
-                    var u = Math.Clamp(x * scale + width * .5 - .5, 0, width - 1);
-                    var v = Math.Clamp(y * scale + height * .5 - .5, 0, height - 1);
-                    var left = Math.Min((int)u, width - 2);
-                    var top = Math.Min((int)v, height - 2);
-                    var dx = u - left;
-                    var dy = v - top;
-                    var offset = top * source.RowBytes + left * 4;
+                    var sample = mapping == null ? Sample(calibration, col, y) : mapping[row * width + col];
+                    var dx = sample.Dx;
+                    var dy = sample.Dy;
+                    var offset = sample.Top * source.RowBytes + sample.Left * 4;
                     var target = row * output.RowBytes + col * 4;
                     for (var channel = 0; channel < 4; channel++)
                     {

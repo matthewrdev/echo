@@ -89,6 +89,9 @@ public sealed class RadialCalibrationTests
         }
 
         using var result = RadialImageMapping.Remap(input, calibration, default);
+        var mapping = RadialImageMapping.Prepare(calibration, default);
+        using var mapped = RadialImageMapping.Remap(input, calibration, default, mapping);
+        Check(result.GetPixelSpan().SequenceEqual(mapped.GetPixelSpan()), "Shared mapping changed interpolation or rounding");
         foreach (var x in new[] { 0, 45, 100, 170, 199 })
         {
             var pixel = result.GetPixel(x, 12);

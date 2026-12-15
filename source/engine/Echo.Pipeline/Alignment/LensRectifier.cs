@@ -17,11 +17,18 @@ public sealed class LensRectifier : ILensRectifier
 
     public void Rectify(RunContext context, string directory, ReconstructionScene scene, LensCalibration calibration)
     {
+        context.Trace.EndOperation();
+        context.Trace.Operation(new OperationProgress("Rectify photographs", "Applying shared lens calibration"));
         var photos = context.Images.ToDictionary(photo => photo.Id);
         var count = scene.Cameras.Count;
         var bytes = checked(16L * calibration.Width * calibration.Height);
-        using var lease = context.Allocation?.Schedule("Rectify photographs", count, bytes, 4, context.Cancellation);
-        var workers = lease?.Allocation.Workers ?? ResourceSizing.Workers(count, 4, bytesPerWorker: bytes, availableBytes: context.WorkingMemoryBytes);
+        var available = context.Allocation?.AvailableBytes ?? context.WorkingMemoryBytes;
+        var mapBytes = checked(24L * calibration.Width * calibration.Height);
+        const int limit = 6;
+        var shared = available >= mapBytes + bytes * limit && mapBytes <= int.MaxValue ? mapBytes : 0;
+        using var lease = context.Allocation?.Schedule("Rectify photographs", count, bytes, limit, context.Cancellation, sharedBytes: shared);
+        var workers = lease?.Allocation.Workers ?? ResourceSizing.Workers(count, limit, bytesPerWorker: bytes, availableBytes: available - shared);
+        var mapping = shared == 0 ? null : RadialImageMapping.Prepare(calibration, context.Cancellation);
         var options = new ParallelOptions { CancellationToken = context.Cancellation, MaxDegreeOfParallelism = workers };
         var hashes = new string[count];
         Parallel.For(0, count, options, index =>
@@ -29,7 +36,7 @@ public sealed class LensRectifier : ILensRectifier
             var photo = photos[scene.Cameras[index].ImageId];
             var path = Path.Combine(directory, $"rectified-{index}.jpg");
             using var bitmap = SKBitmap.Decode(context.Store.PathFor(photo.Source)) ?? throw new EchoException("Unable to decode " + photo.Name);
-            using var corrected = RadialImageMapping.Remap(bitmap, calibration, context.Cancellation);
+            using var corrected = RadialImageMapping.Remap(bitmap, calibration, context.Cancellation, mapping);
             using var encoded = corrected.Encode(SKEncodedImageFormat.Jpeg, 98) ?? throw new EchoException("Unable to rectify " + photo.Name);
             hashes[index] = files.AtomicWrite(path, encoded.SaveTo) ?? files.HashFile(path);
         });
