@@ -147,6 +147,9 @@ internal static class TetrahedralSurface
         {
             Span<Grid> offsets = stackalloc Grid[8];
             SetOffsets(offsets);
+            var bricks = new SparseCornerBlocks(stackalloc Grid[SparseCornerBlocks.Capacity],
+                stackalloc ulong[SparseCornerBlocks.Capacity],
+                stackalloc float[SparseCornerBlocks.Capacity * SparseCornerBlocks.Sites]);
             var end = Math.Min(count, (block + 1) * blockSize);
             for (var cell = block * blockSize; cell < end; cell++)
             {
@@ -156,7 +159,8 @@ internal static class TetrahedralSurface
                 {
                     var offset = offsets[corner];
                     var position = key.Add(offset.X, offset.Y, offset.Z);
-                    if (!samples.TryGetValue(position, out var value) || !float.IsFinite(value))
+                    var value = bricks.Read(samples, position);
+                    if (!float.IsFinite(value))
                     {
                         signs = 0;
                         break;

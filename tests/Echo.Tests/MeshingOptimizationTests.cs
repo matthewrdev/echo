@@ -32,6 +32,26 @@ public sealed class MeshingOptimizationTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Sparse corner blocks handle negative coordinates, holes and eviction", () =>
+        {
+            var bricks = new SparseCornerBlocks(stackalloc Grid[SparseCornerBlocks.Capacity],
+                stackalloc ulong[SparseCornerBlocks.Capacity],
+                stackalloc float[SparseCornerBlocks.Capacity * SparseCornerBlocks.Sites]);
+            var samples = new Dictionary<Grid, float>();
+            for (var i = -130; i < 130; i++)
+            {
+                samples.Add(new Grid(i, -1, -1), i);
+            }
+
+            for (var i = 129; i >= -130; i--)
+            {
+                var site = new Grid(i, -1, -1);
+                Check(bricks.Read(samples, site) == i && bricks.Read(samples, site) == i, "Wrong signed brick lookup");
+                Check(float.IsNaN(bricks.Read(samples, new Grid(i, -2, -1))), "A missing corner was invented");
+                Check(bricks.Read(samples, site.Add(64, 0, 0)) == i + 64 || i + 64 >= 130, "Aliased an evicted brick");
+                Check(bricks.Read(samples, site) == i, "Eviction lost a corner");
+            }
+        });
         tests.Run("Parallel corner gathering preserves ordered welds across partial batches and missing samples", () =>
         {
             var samples = new Dictionary<Grid, float>();
