@@ -358,6 +358,28 @@ public sealed class MeshCollisionTests
             RegionCollisionValidation.HasIntersections(source, [first, second], default, null, null, [false, false], conflicts);
             Check(conflicts[0] && conflicts[1], "Both edited slabs must participate in recovery");
         });
+        tests.Run("Frozen collapse tree validates current slots before output compaction", () =>
+        {
+            var original = new Surface
+            {
+                Vertices = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [.2, .2, -1], [.2, .8, -1], [.2, .2, 1]],
+                Faces = [[0, 1, 2], [3, 4, 5]]
+            };
+            var source = new SurfaceCollapseTriangleSource(original);
+            var vertices = SimplificationGeometry.Vertices(original).Select(point => new Vertex { Position = point }).ToList();
+            var faces = SimplificationGeometry.Faces(original).ToList();
+            bool[] removed = [false, false];
+            using var guard = new CollapseCollisionGuard(vertices, faces, removed, default, null, null, null, false);
+            var preserved = new RecoveryValidation([true, true], 2);
+            Check(!guard.HasEditedIntersections(source, preserved, default), "Rejected a preserved contact");
+            Check(guard.HasEditedIntersections(source, new RecoveryValidation([false, true], 2), default), "Lost an inherited edit");
+            vertices[5] = new Vertex { Position = new V3(.2, .2, 2) };
+            guard.Rebuild(default);
+            Check(guard.HasEditedIntersections(source, preserved, default), "Missed a moved face");
+            removed[0] = true;
+            guard.Rebuild(default);
+            Check(!guard.HasEditedIntersections(source, preserved, default), "Kept a deleted face");
+        });
         tests.Run("Parallel recovery validation checks the final partial block against preserved geometry", () =>
         {
             var surface = new Surface();

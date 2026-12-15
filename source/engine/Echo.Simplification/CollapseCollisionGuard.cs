@@ -61,5 +61,22 @@ internal sealed class CollapseCollisionGuard : IDisposable
         index = new MutableTriangleIndex(source, cancellation, work);
     }
 
+    // No more edits are permitted during this pass. Slots still correspond to
+    // original faces, so the refitted tree and preservation flags agree.
+    public bool HasEditedIntersections(SurfaceCollapseTriangleSource original, RecoveryValidation validation,
+        CancellationToken cancellation)
+    {
+        return RegionCollisionValidation.AnyIntersection(source.Count, validation.Workers, cancellation, face =>
+        {
+            if (source.Read(face) is not { } current)
+            {
+                return false;
+            }
+
+            var unchanged = validation.Unchanged[face] && current == original.Read(face);
+            return !unchanged && index.IntersectsFace(face);
+        });
+    }
+
     public void Dispose() => index.Dispose();
 }

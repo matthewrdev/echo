@@ -339,17 +339,16 @@ internal static class ParallelMeshCollapse
 
             if (!retry)
             {
-                return Finish(joined, work, null);
+                return Finish(joined, null);
             }
 
             // Only publish a recovered mesh after checking every edited face
             // against the full result, including within-region pairs.
-            IList<bool> preserved = joinWork?.List(new BoolRecordCodec()) ?? new List<bool>();
-            var recovered = Finish(joined, joinWork, preserved);
-            progress?.Invoke(new OperationProgress("Verify mesh regions", "Validating all edited faces after regional recovery…"));
-            if (!RegionCollisionValidation.HasEditedIntersections(recovered, (IReadOnlyList<bool>)preserved, cancellation, joinWork, maximumWorkers))
+            var validation = new RecoveryValidation(joined.Unchanged, maximumWorkers);
+            var recovered = Finish(joined, validation);
+            if (!validation.Intersects)
             {
-                return SimplificationGeometry.Copy(recovered, work, cancellation);
+                return recovered;
             }
 
             break;
@@ -389,20 +388,20 @@ internal static class ParallelMeshCollapse
             });
         }
 
-        Surface Finish(JoinedMesh joined, WorkBuffers? output, IList<bool>? preserved)
+        Surface Finish(JoinedMesh joined, RecoveryValidation? validation)
         {
             var finished = joined.Surface.Faces.Count <= target && detailTolerance == 0 && joined.Tolerances == null;
-            if (finished && preserved == null)
+            if (finished && validation == null)
             {
-                return SimplificationGeometry.Copy(joined.Surface, output, cancellation);
+                return SimplificationGeometry.Copy(joined.Surface, work, cancellation);
             }
 
             progress?.Invoke(new OperationProgress("Finish mesh regions",
                 $"Applying the global detail and face limits to {joined.Surface.Faces.Count:N0} joined triangles (target {target:N0})."));
             IList<int> outputVertices = scratch?.List(new IntRecordCodec()) ?? new List<int>();
             return simplifier.ReduceCore(joined.Surface, target, cancellation, detailTolerance, joined.Tolerances,
-                output, progress, lockedVertices: joined.Locked, outputVertices: outputVertices,
-                initialVertices: joined.States, outputUnchangedFaces: preserved, inputUnchangedFaces: preserved == null ? null : joined.Unchanged);
+                work, progress, lockedVertices: joined.Locked, outputVertices: outputVertices,
+                initialVertices: joined.States, validation: validation);
         }
 
         void ReduceRegion(int index, bool retry, Action<OperationProgress>? report)

@@ -70,7 +70,8 @@ public sealed class EdgeCollapse : IEdgeCollapse
         IReadOnlyList<bool>? lockedVertices = null, IList<int>? outputVertices = null, IList<double>? outputTolerances = null,
         IReadOnlyList<Vertex>? initialVertices = null, IList<Vertex>? outputStates = null,
         IList<double[]>? textureCoordinates = null, CollapseRegionConstraint? regionConstraint = null,
-        IList<bool>? outputUnchangedFaces = null, IReadOnlyList<bool>? inputUnchangedFaces = null, bool captureOnly = false)
+        IList<bool>? outputUnchangedFaces = null, IReadOnlyList<bool>? inputUnchangedFaces = null, bool captureOnly = false,
+        RecoveryValidation? validation = null)
     {
         cancellation.ThrowIfCancellationRequested();
         if (!double.IsFinite(detailTolerance) || detailTolerance < 0)
@@ -844,6 +845,20 @@ public sealed class EdgeCollapse : IEdgeCollapse
         }
 
         updates.Complete(remaining);
+        if (validation != null)
+        {
+            progress?.Invoke(new OperationProgress("Verify mesh regions", "Validating all edited faces after regional recovery…"));
+            // An empty initial queue means no face was edited here. Validate
+            // the joined input directly in that case, before compacting IDs.
+            validation.Intersects = collisions == null
+                ? RegionCollisionValidation.HasEditedIntersections(sourceMesh, validation.Unchanged, cancellation, work, validation.Workers)
+                : collisions.HasEditedIntersections(new SurfaceCollapseTriangleSource(sourceMesh), validation, cancellation);
+            if (validation.Intersects)
+            {
+                return sourceMesh;
+            }
+        }
+
         updates.Start(SimplificationPhase.Output, faces.Count, "triangles");
         var validatingRecovery = inputUnchangedFaces != null && outputUnchangedFaces != null;
         var result = validatingRecovery

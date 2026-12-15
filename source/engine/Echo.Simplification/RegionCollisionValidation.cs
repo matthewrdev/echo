@@ -138,8 +138,13 @@ internal static class RegionCollisionValidation
         // The tree is immutable for this entire pass. Use Morton ordering for
         // large complete surfaces. Queries share no mutable traversal state.
         using var index = new MutableTriangleIndex(source, cancellation, work, null, source.Count >= 65536);
+        return AnyIntersection(source.Count, workers, cancellation, face => !unchanged[face] && index.IntersectsFace(face));
+    }
+
+    internal static bool AnyIntersection(int count, int workers, CancellationToken cancellation, Func<int, bool> intersects)
+    {
         const int blockSize = 4096;
-        var blocks = (source.Count + blockSize - 1L) / blockSize;
+        var blocks = (count + blockSize - 1L) / blockSize;
         var options = new ParallelOptions
         {
             CancellationToken = cancellation,
@@ -148,11 +153,11 @@ internal static class RegionCollisionValidation
         var result = Parallel.For(0, (int)blocks, options, (block, state) =>
         {
             var start = block * blockSize;
-            var end = start + Math.Min(blockSize, source.Count - start);
+            var end = start + Math.Min(blockSize, count - start);
             for (var face = start; face < end && !state.IsStopped; face++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (!unchanged[face] && index.IntersectsFace(face))
+                if (intersects(face))
                 {
                     state.Stop();
                 }
