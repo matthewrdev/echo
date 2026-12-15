@@ -40,6 +40,7 @@ namespace Echo.Infrastructure;
 [JsonSerializable(typeof(FeatureSet))]
 [JsonSerializable(typeof(ImagePair))]
 [JsonSerializable(typeof(ReconstructionScene))]
+[JsonSerializable(typeof(LensCalibration))]
 [JsonSerializable(typeof(ReconstructionOverview))]
 [JsonSerializable(typeof(DepthMap))]
 [JsonSerializable(typeof(DenseCloudReport))]

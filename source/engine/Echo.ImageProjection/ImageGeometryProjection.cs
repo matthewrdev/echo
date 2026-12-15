@@ -39,6 +39,8 @@ internal sealed class ImageGeometryProjection : IImageGeometryProjection
         }
 
         var scene = json.Read<ReconstructionOverview>(store.PathFor(alignment + "/scene.json"));
+        var calibrationPath = store.PathFor(alignment + "/calibration.json");
+        var calibration = File.Exists(calibrationPath) ? json.Read<LensCalibration>(calibrationPath) : null;
         var photo = ResolvePhoto(request, run, scene);
         ValidateDocument(request.Document, photo);
         var meshPath = ResolveMesh(store, run, mesh);
@@ -49,9 +51,9 @@ internal sealed class ImageGeometryProjection : IImageGeometryProjection
         }
 
         using var raycaster = raycasters.Create(surface, cancellation);
-        var resolved = ResolveCamera(request, store, run, scene, photo, raycaster, cancellation);
-        var projected = ImageGeometrySampler.Project(request, photo, resolved, raycaster, cancellation);
-        var reviews = ResolveReviews(request, run, scene, projected, raycaster, cancellation);
+        var resolved = ResolveCamera(request, store, run, scene, photo, raycaster, cancellation, calibration);
+        var projected = ImageGeometrySampler.Project(request, photo, resolved, raycaster, cancellation, request.ImageId == null ? null : calibration);
+        var reviews = ResolveReviews(request, run, scene, projected, raycaster, cancellation, calibration);
         var file = run.Artifacts.TryGetValue("export", out var export) ? store.PathFor(export + "/cliff.glb") : null;
         var checksum = File.Exists(file) ? files.HashFile(file!) : null;
         return new ImageGeometryResult("echo-image-geometry", 1, run.Id, scene.Frame, meshPath, checksum,
@@ -60,7 +62,7 @@ internal sealed class ImageGeometryProjection : IImageGeometryProjection
 
     private List<ImageProjectionReview> ResolveReviews(ImageGeometryRequest request, RunData run,
         ReconstructionOverview scene, IReadOnlyList<ProjectedImageFeature> features, IMeshRaycaster mesh,
-        CancellationToken cancellation)
+        CancellationToken cancellation, LensCalibration? calibration)
     {
         var reviews = new List<ImageProjectionReview>();
         foreach (var imageId in request.ReviewImageIds.Distinct(StringComparer.Ordinal))
@@ -72,7 +74,7 @@ internal sealed class ImageGeometryProjection : IImageGeometryProjection
                 throw new EchoException($"Review image '{imageId}' has no saved camera pose in the selected run.", 2);
             }
 
-            reviews.Add(ImageProjectionReviewBuilder.Build(image, pose, features, mesh, cancellation));
+            reviews.Add(ImageProjectionReviewBuilder.Build(image, pose, features, mesh, cancellation, calibration));
         }
 
         return reviews;
@@ -200,7 +202,7 @@ internal sealed class ImageGeometryProjection : IImageGeometryProjection
     }
 
     private RegistrationResult ResolveCamera(ImageGeometryRequest request, IProjectStore store, RunData run,
-        ReconstructionOverview scene, Photo photo, IMeshRaycaster mesh, CancellationToken cancellation)
+        ReconstructionOverview scene, Photo photo, IMeshRaycaster mesh, CancellationToken cancellation, LensCalibration? calibration)
     {
         if (request.ImageId != null)
         {
@@ -216,7 +218,7 @@ internal sealed class ImageGeometryProjection : IImageGeometryProjection
         }
 
         var external = new ExternalRegistrationRequest(store, run, scene, photo, photo.Source,
-            request.Document.ControlPoints, request.ReferenceImageIds, request.FocalPixels, mesh);
+            request.Document.ControlPoints, request.ReferenceImageIds, request.FocalPixels, mesh, calibration);
         return registration.Register(external, cancellation);
     }
 }

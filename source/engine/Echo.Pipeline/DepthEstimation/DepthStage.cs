@@ -31,7 +31,7 @@ public sealed class DepthStage : IPipelineStage
 
     public void Execute(RunContext context)
     {
-        var project = context.Run.Snapshot;
+        var project = context.ProcessingProject;
         var store = context.Store;
         var cancellation = context.Cancellation;
         var alignment = context.Artifact("alignment");

@@ -38,7 +38,7 @@ public sealed class DoctorCommand : ICliCommand
             metadataReady = true,
             surveyExports = survey.Inspect(),
             backend = "C# CPU; no external photogrammetry engine",
-            limitations = new[] { "No lens calibration", "No 500-photo performance validation yet" }
+            limitations = new[] { "Automatic radial calibration requires one well-supported camera group without pixel or survey constraints", "No 500-photo performance validation yet" }
         });
         return 0;
     }

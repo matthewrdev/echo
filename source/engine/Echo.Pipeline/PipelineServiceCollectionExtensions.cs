@@ -65,6 +65,7 @@ public static class PipelineServiceCollectionExtensions
 
         services.AddSingleton<IPipelineStage, FeatureStage>();
         services.AddSingleton<IPipelineStage, MatchingStage>();
+        services.AddSingleton<ILensRectifier, LensRectifier>();
         services.AddSingleton<IPipelineStage, AlignmentStage>();
         services.AddSingleton<IPipelineStage, DepthStage>();
         services.AddSingleton<IPipelineStage, DenseCloudStage>();

@@ -9,6 +9,9 @@ public interface IBundleAdjuster
         get;
     }
 
+    RadialLens RefineRadial(ProjectData project, ReconstructionScene scene, IReadOnlyList<ImagePair> pairs,
+        CancellationToken cancellation, Action<OperationProgress>? progress = null);
+
     void Refine(ProjectData project,
         ReconstructionScene scene,
         IReadOnlyList<ImagePair> pairs,

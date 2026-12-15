@@ -86,6 +86,7 @@ public sealed class RunContext : IDisposable
         Resources = resources;
         Memory = memory;
         this.telemetry = telemetry;
+        ProcessingProject = run.Snapshot;
         Images = run.Snapshot.Images
             .Where(image => image.Enabled)
             .OrderBy(image => image.CapturedAt)
@@ -332,7 +333,37 @@ public sealed class RunContext : IDisposable
     }
     public IReadOnlyList<Photo> Images
     {
-        get;
+        get; private set;
+    }
+
+    public ProjectData ProcessingProject
+    {
+        get; private set;
+    }
+
+    internal void UseRectifiedImages(string alignment)
+    {
+        var path = Store.PathFor(alignment + "/calibration.json");
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        // Keep the persisted run snapshot and subsequent source validation in original image coordinates.
+        var calibration = jsonCodec.Read<LensCalibration>(path);
+        ProcessingProject = jsonCodec.Clone(Run.Snapshot);
+        var photos = ProcessingProject.Images.ToDictionary(photo => photo.Id);
+        for (var i = 0; i < calibration.ImageIds.Count; i++)
+        {
+            var id = calibration.ImageIds[i];
+            var photo = photos[id];
+            photo.Source = $"{alignment}/rectified-{i}.jpg";
+            photo.SourceHash = calibration.SourceHashes[id];
+            photo.FocalPixels = calibration.RectifiedFocalPixels;
+            photo.FocalSource = "Joint radial calibration, rectified image";
+        }
+
+        Images = Images.Select(photo => photos[photo.Id]).ToList();
     }
 
     public string Artifact(string stage) => Run.Artifacts[stage];

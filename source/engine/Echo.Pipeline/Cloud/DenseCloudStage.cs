@@ -40,7 +40,7 @@ public sealed class DenseCloudStage : IPipelineStage
             var maps = LoadDepthMaps(context, depthUnits);
             var names = context.Run.Snapshot.Images.ToDictionary(image => image.Id, image => image.Name);
             var cloud = cloudBuilder.Build(
-                context.Store, context.Run.Snapshot, context.Scene(), maps, context.Cancellation,
+                context.Store, context.ProcessingProject, context.Scene(), maps, context.Cancellation,
                 progress => context.ReportOperation(Name, new OperationProgress(
                     $"Dense cloud validation · {names[progress.ImageId]}",
                     $"Image {progress.ImageNumber:N0} of {progress.TotalImages:N0} · {progress.RetainedPoints:N0} points accepted",

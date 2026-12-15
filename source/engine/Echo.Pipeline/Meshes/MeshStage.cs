@@ -71,7 +71,7 @@ public sealed class MeshStage : IPipelineStage
 
     public void Execute(RunContext context)
     {
-        var project = context.Run.Snapshot;
+        var project = context.ProcessingProject;
         var store = context.Store;
         var cancellation = context.Cancellation;
         var alignment = context.Artifact("alignment");
@@ -167,7 +167,7 @@ public sealed class MeshStage : IPipelineStage
     private Surface SimplifyVegetationBeforeBudget(RunContext context, Surface surface, MeshGeometryBuffers buffers,
         CloudSemanticIndex? cloudLabels, double voxelSize, MeshProgress progress)
     {
-        var project = context.Run.Snapshot;
+        var project = context.ProcessingProject;
         if (cloudLabels == null)
         {
             return surface;
@@ -202,7 +202,7 @@ public sealed class MeshStage : IPipelineStage
     private CloudSemanticIndex? LoadCloudSemantics(RunContext context, ReconstructionScene scene,
         IReadOnlyDictionary<string, SemanticMap> semantics, double voxelSize)
     {
-        var project = context.Run.Snapshot;
+        var project = context.ProcessingProject;
         if (!project.Settings.OptimiseVegetation || semantics.Count == 0)
         {
             return null;
@@ -269,7 +269,7 @@ public sealed class MeshStage : IPipelineStage
     private void Prepare(RunContext context, string dir, MeshProgress progress)
     {
         using var preparedWork = context.Work?.CreateScope();
-        var project = context.Run.Snapshot;
+        var project = context.ProcessingProject;
         var store = context.Store;
         var cancellation = context.Cancellation;
         var scene = context.Scene();

@@ -30,7 +30,7 @@ public sealed class TileMeshProcessing : ITileMeshProcessing
     public void Write(RunContext context, string directory, Surface surface, IReadOnlyList<DepthMap> maps,
         MeshDepthContext depthContext, Action<OperationProgress>? progress = null, string? preparedMesh = null)
     {
-        var project = context.Run.Snapshot;
+        var project = context.ProcessingProject;
         var report = progress ?? (update => context.ReportOperation("mesh", update));
         var settings = project.Settings;
         var scene = context.Scene();

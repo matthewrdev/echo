@@ -44,7 +44,7 @@ public sealed class TextureStage : IPipelineStage
             return;
         }
 
-        var project = context.Run.Snapshot;
+        var project = context.ProcessingProject;
         var store = context.Store;
         var cancellation = context.Cancellation;
         var progress = new TextureProgress(project.Settings, update => context.ReportOperation(Name, update));

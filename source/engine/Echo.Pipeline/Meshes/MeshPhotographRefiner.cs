@@ -36,7 +36,7 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
 
     public IReadOnlyDictionary<string, PhotographSharpnessMap> Refine(RunContext context, string directory, Action<OperationProgress> progress, string? geometryDirectory = null)
     {
-        var project = context.Run.Snapshot;
+        var project = context.ProcessingProject;
         var cancellation = context.Cancellation;
         var scene = context.Scene();
         var photos = project.Images.ToDictionary(photo => photo.Id);

@@ -27,11 +27,12 @@ public sealed class AlignmentStage : IPipelineStage
     private readonly IMatchArtifactStore matchArtifacts;
     private readonly ISurveyControl surveyControl;
     private readonly IComputeService compute;
+    private readonly ILensRectifier rectifier;
 
     public AlignmentStage(IFileOperations fileOperations, IJsonCodec jsonCodec, IReconstructor reconstructor, IPlyWriter plyWriter,
         IGuidedFeatureMatcher guidedMatcher, IBundleAdjuster bundleAdjuster, IImageWorkPlanner workPlanner,
         IOrderedWorkExecutor workExecutor, IFeatureSetCacheFactory cacheFactory, IAlignmentPreviewWriter previewWriter, IMatchArtifactStore matchArtifacts,
-        ISurveyControl surveyControl, IComputeService compute)
+        ISurveyControl surveyControl, IComputeService compute, ILensRectifier rectifier)
     {
         this.fileOperations = fileOperations;
         this.jsonCodec = jsonCodec;
@@ -46,6 +47,7 @@ public sealed class AlignmentStage : IPipelineStage
         this.matchArtifacts = matchArtifacts;
         this.surveyControl = surveyControl;
         this.compute = compute;
+        this.rectifier = rectifier;
     }
 
     public string Name => "alignment";
@@ -102,7 +104,7 @@ public sealed class AlignmentStage : IPipelineStage
         var hasSurveyPoints = project.Hints.Any(hint => hint.Enabled && hint.Type is "ground-control" or "survey-check");
         var alignment = context.Build(Name, new Dictionary<string, object?>
         {
-            ["algorithmVersion"] = hasSurveyPoints ? 12 : 11,
+            ["algorithmVersion"] = hasSurveyPoints ? 14 : 13,
             ["bundleSolver"] = bundleAdjuster.SolverImplementation,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Alignment),
@@ -192,6 +194,13 @@ public sealed class AlignmentStage : IPipelineStage
                 fileOperations.AtomicJson(Path.Combine(directory, "survey-control.json"), survey);
             }
 
+            var baseline = scene ?? initialScene;
+            if (!hasSurveyPoints && RadialCalibrationPolicy.CanFit(project, baseline))
+            {
+                var calibrated = Calibrate(context, directory, baseline, acceptedRecovery ?? LoadPairs(), progress);
+                scene = calibrated ?? scene;
+            }
+
             progress.Begin(AlignmentPhase.SaveAlignment, "Saving the verified alignment…");
             fileOperations.AtomicJson(Path.Combine(directory, "recovery.json"), new
             {
@@ -211,8 +220,41 @@ public sealed class AlignmentStage : IPipelineStage
             }
 
             progress.Report(new OperationProgress("Save alignment", "Cameras and sparse points saved.", 3, 3, "files"));
-        }, algorithmVersion: "echo-0.1.0-bundle8-accelerate1", sources: [initial, .. recoveryUnits]);
+        }, algorithmVersion: "echo-0.1.0-bundle9-radial1-accelerate1", sources: [initial, .. recoveryUnits]);
         context.Publish(Name, alignment);
+        context.UseRectifiedImages(alignment);
+    }
+
+    private ReconstructionScene? Calibrate(RunContext context, string directory, ReconstructionScene baseline,
+        IReadOnlyList<ImagePair> pairs, AlignmentProgress progress)
+    {
+        var project = context.Run.Snapshot;
+        var candidate = CopyForBundle(baseline);
+        context.ReportProgress(Name, "Refining shared focal length and radial lens distortion.");
+        RadialLens lens;
+        try
+        {
+            lens = bundleAdjuster.RefineRadial(project, candidate, pairs, context.Cancellation, progress.Report);
+        }
+        catch (EchoException error) when (error.ExitCode == 5)
+        {
+            context.ReportProgress(Name, $"Retaining the verified alignment after radial refinement failed. {error.Message}");
+            return null;
+        }
+
+        var photo = context.Images.First(image => image.Id == candidate.Cameras[0].ImageId);
+        var calibration = RadialCalibrationPolicy.Assess(photo, baseline, candidate, lens);
+        if (calibration == null)
+        {
+            context.ReportProgress(Name, "Retaining the verified alignment after checking radial fit and track support.");
+            return null;
+        }
+
+        context.ReportProgress(Name, $"Rectifying photographs with k1={lens.K1:G6}, k2={lens.K2:G6}.");
+        rectifier.Rectify(context, directory, candidate, calibration);
+        candidate.Warnings.RemoveAll(text => text.Contains("no lens-distortion calibration", StringComparison.OrdinalIgnoreCase));
+        candidate.Warnings.Add("Camera poses and image measurements refer to the rectified photographs in the alignment artifact.");
+        return candidate;
     }
 
     private ReconstructionScene CopyForBundle(ReconstructionScene scene) => new()

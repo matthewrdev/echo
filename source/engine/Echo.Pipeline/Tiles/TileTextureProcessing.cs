@@ -90,7 +90,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         var meshDirectory = context.Store.PathFor(meshPath);
         var manifest = json.Read<TileManifest>(Path.Combine(meshDirectory, "tiles.json"));
         var scene = context.Scene();
-        var project = json.Clone(context.Run.Snapshot);
+        var project = json.Clone(context.ProcessingProject);
         var surface = context.ReadData<Surface>(Path.Combine(meshDirectory, "mesh.json"));
         var progress = new TileTextureProgress(manifest.Root, project.Settings, update => context.ReportOperation("texture", update));
         progress.Shared(new OperationProgress("Shared exposure", "Solving photographic colour corrections for the hierarchy…"));

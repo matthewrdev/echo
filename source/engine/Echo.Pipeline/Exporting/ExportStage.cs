@@ -28,7 +28,7 @@ public sealed class ExportStage : IPipelineStage
 
     public void Execute(RunContext context)
     {
-        var project = context.Run.Snapshot;
+        var project = context.ProcessingProject;
         var images = context.Images;
         var store = context.Store;
         var alignment = context.Artifact("alignment");

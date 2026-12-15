@@ -173,6 +173,7 @@ Run(provider.GetRequiredService<ProcessingAllocationTests>().Run, "--processing-
 Run(provider.GetRequiredService<CloudResidencyTests>().Run, "--cloud-overlap", "--processing-allocations");
 Run(provider.GetRequiredService<CloudOverlapTests>().Run, "--cloud-overlap");
 Run(provider.GetRequiredService<EpipolarReductionTests>().Run, "--alignment-performance");
+Run(provider.GetRequiredService<RadialCalibrationTests>().Run, "--alignment-performance", "--bundle-solver");
 Run(provider.GetRequiredService<BundleLinearSolverTests>().Run, "--alignment-performance", "--bundle-solver");
 Run(provider.GetRequiredService<MobilePagingTests>().Run, "--mobile");
 Run(provider.GetRequiredService<MobileAlignmentTests>().Run, "--mobile");

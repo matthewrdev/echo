@@ -7,7 +7,7 @@ namespace Echo.ImageProjection;
 internal static class ImageGeometrySampler
 {
     public static List<ProjectedImageFeature> Project(ImageGeometryRequest request, Photo photo, RegistrationResult camera,
-        IMeshRaycaster mesh, CancellationToken cancellation)
+        IMeshRaycaster mesh, CancellationToken cancellation, LensCalibration? calibration)
     {
         var results = new List<ProjectedImageFeature>(request.Document.Features.Count);
         const int maximumSamples = 1_000_000;
@@ -30,7 +30,7 @@ internal static class ImageGeometrySampler
                     throw new EchoException("The geometry exceeds one million samples. Increase --sample-step.", 2);
                 }
 
-                var direction = CameraGeometry.Rotate(pose.Rotation, CameraGeometry.Ray(photo, pixel, pose));
+                var direction = CameraGeometry.Rotate(pose.Rotation, CameraGeometry.Ray(photo, calibration?.Rectify(pixel) ?? pixel, pose));
                 var hit = mesh.FirstHit(origin, direction, minimumDepth);
                 var discontinuity = IsDiscontinuity(previous, hit, request.MaximumJump);
                 var breakBefore = previous == null || hit == null || discontinuity;

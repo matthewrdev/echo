@@ -29,6 +29,26 @@ public sealed class BundleAdjuster : IBundleAdjuster
         Action<ReconstructionScene>? checkpoint = null, Action<OperationProgress>? progress = null,
         IReadOnlySet<string>? groundControlIds = null, Func<bool>? previewRequested = null)
     {
+        Solve(project, scene, pairs, cancellation, checkpoint, progress, groundControlIds, previewRequested, false);
+    }
+
+    public RadialLens RefineRadial(ProjectData project, ReconstructionScene scene, IReadOnlyList<ImagePair> pairs,
+        CancellationToken cancellation, Action<OperationProgress>? progress = null)
+    {
+        var common = scene.Cameras.Select(camera => camera.FocalPixels).Order().ElementAt(scene.Cameras.Count / 2);
+        foreach (var camera in scene.Cameras)
+        {
+            camera.FocalPixels = common;
+        }
+
+        return Solve(project, scene, pairs, cancellation, null, progress, null, null, true);
+    }
+
+    private RadialLens Solve(ProjectData project, ReconstructionScene scene, IReadOnlyList<ImagePair> pairs,
+        CancellationToken cancellation, Action<ReconstructionScene>? checkpoint, Action<OperationProgress>? progress,
+        IReadOnlySet<string>? groundControlIds, Func<bool>? previewRequested, bool calibrate)
+    {
+        var lens = default(RadialLens);
         var reporting = new BundleProgress(progress, trace, project.Settings.BundleIterations);
         var cameras = scene.Cameras;
         var imageLookup = new Dictionary<string, Photo>(project.Images.Count, StringComparer.Ordinal);
@@ -130,6 +150,18 @@ public sealed class BundleAdjuster : IBundleAdjuster
             focalIndices[i] = index;
         }
 
+        var radialIndex = parameter;
+        var dimension = calibrate ? 9 : 7;
+        if (calibrate)
+        {
+            if (groups.Count != 1 || control.Count != 0)
+            {
+                throw new EchoException("Radial calibration requires one camera group without survey constraints.", 5);
+            }
+
+            parameter += 2;
+        }
+
         var lambda = .001;
         var priorWeight = 1.0 / 100;
         double Cost()
@@ -139,7 +171,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             {
                 foreach (var observation in track.Observations)
                 {
-                    var p = CameraGeometry.ProjectPoint(photos[observation.Camera], cameras[observation.Camera], track.Point);
+                    var p = Project(photos[observation.Camera], cameras[observation.Camera], track.Point, lens);
                     if (p == null)
                     {
                         cost += 100000;
@@ -197,9 +229,9 @@ public sealed class BundleAdjuster : IBundleAdjuster
         }
 
         var evaluation = new Evaluation();
-        Span<int> indices = stackalloc int[7];
-        Span<double> ju = stackalloc double[7];
-        Span<double> jv = stackalloc double[7];
+        Span<int> indices = stackalloc int[dimension];
+        Span<double> ju = stackalloc double[dimension];
+        Span<double> jv = stackalloc double[dimension];
         Span<double> pu = stackalloc double[3];
         Span<double> pv = stackalloc double[3];
         reporting.Report(new OperationProgress("Evaluate bundle cost", "Measuring initial reprojection error"));
@@ -250,6 +282,13 @@ public sealed class BundleAdjuster : IBundleAdjuster
                     }
 
                     var scale = 1000.0 / photos[ci].Width;
+                    if (calibrate)
+                    {
+                        indices[7] = radialIndex;
+                        indices[8] = radialIndex + 1;
+                        evaluation.ApplyLens(lens, cameras[ci].FocalPixels, scale, ju, jv);
+                    }
+
                     var ru = (observation.Pixel[0] - evaluation.U) * scale;
                     var rv = (observation.Pixel[1] - evaluation.V) * scale;
                     var error = Math.Sqrt(ru * ru + rv * rv);
@@ -478,6 +517,12 @@ public sealed class BundleAdjuster : IBundleAdjuster
             }
 
             reporting.Report(new OperationProgress("Evaluate bundle update", "Checking reprojection improvement"), iteration);
+            var previousLens = lens;
+            if (calibrate)
+            {
+                lens = new RadialLens(lens.K1 + delta[radialIndex], lens.K2 + delta[radialIndex + 1]);
+            }
+
             var nextCost = Cost();
             if (double.IsFinite(nextCost) && nextCost < cost)
             {
@@ -489,7 +534,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
                 var previewDue = iteration % 5 == 4 && checkpoint != null;
                 if (previewDue && (previewRequested?.Invoke() ?? true))
                 {
-                    UpdateScene(scene, tracks, photos);
+                    UpdateScene(scene, tracks, photos, lens);
                     checkpoint!(scene);
                 }
 
@@ -500,6 +545,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             }
             else
             {
+                lens = previousLens;
                 trace?.Measurement("Bundle rejected updates", 1, "iterations");
                 for (var i = 0; i < cameras.Count; i++)
                 {
@@ -516,10 +562,10 @@ public sealed class BundleAdjuster : IBundleAdjuster
         }
 
         reporting.Report(new OperationProgress("Finalize bundle tracks", "Removing inconsistent observations"));
-        report.FinalUntrimmedMedianError = MedianError(tracks, photos, cameras);
+        report.FinalUntrimmedMedianError = MedianError(tracks, photos, cameras, lens);
         foreach (var track in tracks)
         {
-            track.Observations = track.Observations.Where(o => Error(track.Point, o, photos, cameras) < 4).ToList();
+            track.Observations = track.Observations.Where(o => Error(track.Point, o, photos, cameras, lens) < 4).ToList();
         }
 
         tracks = tracks.Where(t => t.Observations.Count >= 3).ToList();
@@ -530,18 +576,20 @@ public sealed class BundleAdjuster : IBundleAdjuster
 
         report.Tracks = tracks.Count;
         report.Observations = tracks.Sum(t => t.Observations.Count);
-        report.FinalMedianError = MedianError(tracks, photos, cameras);
+        report.FinalMedianError = MedianError(tracks, photos, cameras, lens);
         report.MaximumCameraMovementMetres = cameras.Select((c, i) => (new V3(c.Centre) - new V3(initial[i].Centre)).Length).Max();
         foreach (var camera in cameras)
         {
             camera.Source += "; joint bundle adjustment";
         }
 
-        UpdateScene(scene, tracks, photos);
+        UpdateScene(scene, tracks, photos, lens);
         if (checkpoint != null && (previewRequested?.Invoke() ?? true))
         {
             checkpoint(scene);
         }
+
+        return lens;
     }
 
     private List<BundleControlObservation> BuildControlObservations(ProjectData project, ReconstructionScene scene,
@@ -809,9 +857,23 @@ public sealed class BundleAdjuster : IBundleAdjuster
         return true;
     }
 
-    private double Error(V3 point, Observation observation, Photo[] photos, List<CameraPose> cameras)
+    private V3? Project(Photo photo, CameraPose camera, V3 point, RadialLens lens)
     {
-        var p = CameraGeometry.ProjectPoint(photos[observation.Camera], cameras[observation.Camera], point);
+        var pinhole = CameraGeometry.ProjectPoint(photo, camera, point);
+        if (pinhole is not { } projected || lens == default)
+        {
+            return pinhole;
+        }
+
+        var x = projected.X - photo.Width * .5;
+        var y = projected.Y - photo.Height * .5;
+        var factor = lens.Scale((x * x + y * y) / CameraGeometry.Square(camera.FocalPixels));
+        return new V3(photo.Width * .5 + factor * x, photo.Height * .5 + factor * y, projected.Z);
+    }
+
+    private double Error(V3 point, Observation observation, Photo[] photos, List<CameraPose> cameras, RadialLens lens = default)
+    {
+        var p = Project(photos[observation.Camera], cameras[observation.Camera], point, lens);
         if (p == null)
         {
             return double.PositiveInfinity;
@@ -820,13 +882,13 @@ public sealed class BundleAdjuster : IBundleAdjuster
         return Math.Sqrt(Math.Pow(p.Value.X - observation.Pixel[0], 2) + Math.Pow(p.Value.Y - observation.Pixel[1], 2)) * 1000 / photos[observation.Camera].Width;
     }
 
-    private double MedianError(List<Track> tracks, Photo[] photos, List<CameraPose> cameras)
+    private double MedianError(List<Track> tracks, Photo[] photos, List<CameraPose> cameras, RadialLens lens = default)
     {
-        var values = tracks.SelectMany(t => t.Observations.Select(o => Error(t.Point, o, photos, cameras))).Order().ToArray();
+        var values = tracks.SelectMany(t => t.Observations.Select(o => Error(t.Point, o, photos, cameras, lens))).Order().ToArray();
         return values.Length == 0 ? 0 : values[values.Length / 2];
     }
 
-    private void UpdateScene(ReconstructionScene scene, List<Track> tracks, Photo[] photos)
+    private void UpdateScene(ReconstructionScene scene, List<Track> tracks, Photo[] photos, RadialLens lens)
     {
         scene.Points.Clear();
         var visible = new List<Observation>();
@@ -835,7 +897,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             visible.Clear();
             foreach (var observation in track.Observations)
             {
-                if (Error(track.Point, observation, photos, scene.Cameras) < 4)
+                if (Error(track.Point, observation, photos, scene.Cameras, lens) < 4)
                 {
                     visible.Add(observation);
                 }
@@ -857,7 +919,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
                     ImageB = photos[b.Camera].Id,
                     PixelA = a.Pixel,
                     PixelB = b.Pixel,
-                    Error = Error(track.Point, b, photos, scene.Cameras) * photos[b.Camera].Width / 1000
+                    Error = Error(track.Point, b, photos, scene.Cameras, lens) * photos[b.Camera].Width / 1000
                 });
             }
         }

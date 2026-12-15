@@ -7,7 +7,7 @@ namespace Echo.ImageProjection;
 internal static class ImageProjectionReviewBuilder
 {
     public static ImageProjectionReview Build(Photo image, CameraPose pose, IReadOnlyList<ProjectedImageFeature> features,
-        IMeshRaycaster mesh, CancellationToken cancellation)
+        IMeshRaycaster mesh, CancellationToken cancellation, LensCalibration? calibration)
     {
         var camera = new CameraProjector(image, pose);
         var origin = new V3(pose.Centre);
@@ -26,17 +26,24 @@ internal static class ImageProjectionReviewBuilder
 
                 var point = new V3(sample.Position);
                 var projected = camera.Project(point);
-                if (projected is not { } pixel || !InFrame(pixel, image))
+                if (projected is not { } pixel)
                 {
                     samples.Add(null);
                     continue;
                 }
 
                 double[] coordinates = [pixel.X, pixel.Y];
+                var original = calibration?.OriginalPixel(coordinates) ?? coordinates;
+                if (!InFrame(original, image))
+                {
+                    samples.Add(null);
+                    continue;
+                }
+
                 var ray = CameraGeometry.Rotate(pose.Rotation, CameraGeometry.Ray(image, coordinates, pose));
                 var hit = mesh.FirstHit(origin, ray);
                 var distance = hit != null ? (double?)(hit.Value.Position - point).Length : null;
-                samples.Add(new ImageProjectionReviewSample(coordinates, distance));
+                samples.Add(new ImageProjectionReviewSample(original, distance));
             }
 
             result.Add(new ImageProjectionReviewFeature(feature.Id, samples));
@@ -45,6 +52,6 @@ internal static class ImageProjectionReviewBuilder
         return new ImageProjectionReview(image.Id, image.Width, image.Height, result);
     }
 
-    private static bool InFrame(V3 pixel, Photo image) =>
-        pixel.X >= 0 && pixel.X < image.Width && pixel.Y >= 0 && pixel.Y < image.Height;
+    private static bool InFrame(double[] pixel, Photo image) =>
+        pixel[0] >= 0 && pixel[0] < image.Width && pixel[1] >= 0 && pixel[1] < image.Height;
 }

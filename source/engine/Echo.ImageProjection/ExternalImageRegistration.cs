@@ -111,7 +111,7 @@ internal sealed class ExternalImageRegistration : IExternalImageRegistration
             var verified = ImagePairVerifier.Verify(request.Photo, photo, pair, cancellation, compute, options.ComputeBackend);
             foreach (var match in verified.Matches)
             {
-                var hit = FirstHit(request.Mesh, photo, pose, match.B);
+                var hit = FirstHit(request.Mesh, photo, pose, request.Calibration?.Rectify(match.B) ?? match.B);
                 if (hit is not { } surface)
                 {
                     continue;
