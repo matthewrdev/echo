@@ -171,6 +171,7 @@ public sealed class VisualReconstructor : IVisualReconstructor
         scene.Unplaced.Clear();
         var registered = scene.Cameras.Select(camera => camera.ImageId).ToHashSet(StringComparer.Ordinal);
 
+        var cache = new BundleTrackCache();
         var registrationPass = 0;
         while (registered.Count < photos.Count)
         {
@@ -221,7 +222,7 @@ public sealed class VisualReconstructor : IVisualReconstructor
             SparseTriangulator.Build(scene, photos, pairs, cancellation, working.Settings.ComputeBackend,
                 null, compute, trace, progress);
             // Registration gets the latest estimates, but bundle constraints always use imported calibration.
-            bundleAdjuster.Refine(project, scene, pairs, cancellation, null, progress);
+            bundleAdjuster.Refine(project, scene, pairs, cancellation, null, progress, cache: cache);
             UpdateCalibrations(photos, calibrationGroups, scene.Cameras);
         }
 
@@ -230,7 +231,7 @@ public sealed class VisualReconstructor : IVisualReconstructor
             return null;
         }
 
-        bundleAdjuster.Refine(project, scene, pairs, cancellation, null, progress);
+        bundleAdjuster.Refine(project, scene, pairs, cancellation, null, progress, cache: cache);
         foreach (var id in photos.Keys)
         {
             if (!registered.Contains(id))

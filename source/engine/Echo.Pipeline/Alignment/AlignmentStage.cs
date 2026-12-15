@@ -141,6 +141,7 @@ public sealed class AlignmentStage : IPipelineStage
             var recoveredPairs = ApplyRecoveredPairs(context, pairs, recoveryUnits);
             AlignmentRecoveryAssessment? assessment = null;
             IReadOnlyList<ImagePair>? acceptedRecovery = null;
+            var trackCache = new BundleTrackCache();
             var scene = repaired;
             if (recoveredPairs > 0)
             {
@@ -154,7 +155,7 @@ public sealed class AlignmentStage : IPipelineStage
                 try
                 {
                     progress.Begin(AlignmentPhase.RefineRecovery, "Refining cameras and points with validated recovered matches…");
-                    bundleAdjuster.Refine(project, scene, validated, context.Cancellation, context.Headless ? null : Preview, progress.Report, previewRequested: WantsPreview);
+                    bundleAdjuster.Refine(project, scene, validated, context.Cancellation, context.Headless ? null : Preview, progress.Report, previewRequested: WantsPreview, cache: trackCache);
                     progress.Begin(AlignmentPhase.AssessRecovery, "Comparing the recovered solution with the initial alignment…");
                     assessment = AlignmentRecoveryEvaluator.Evaluate(established, scene);
                     if (assessment.Accepted)
@@ -200,7 +201,7 @@ public sealed class AlignmentStage : IPipelineStage
             var baseline = scene ?? initialScene;
             if (!hasSurveyPoints && RadialCalibrationPolicy.CanFit(project, baseline))
             {
-                var calibrated = Calibrate(context, directory, baseline, acceptedRecovery ?? LoadPairs(), progress);
+                var calibrated = Calibrate(context, directory, baseline, acceptedRecovery ?? LoadPairs(), progress, trackCache);
                 scene = calibrated ?? scene;
             }
 
@@ -229,7 +230,7 @@ public sealed class AlignmentStage : IPipelineStage
     }
 
     private ReconstructionScene? Calibrate(RunContext context, string directory, ReconstructionScene baseline,
-        IReadOnlyList<ImagePair> pairs, AlignmentProgress progress)
+        IReadOnlyList<ImagePair> pairs, AlignmentProgress progress, BundleTrackCache trackCache)
     {
         var project = context.Run.Snapshot;
         var candidate = CopyForBundle(baseline);
@@ -237,7 +238,7 @@ public sealed class AlignmentStage : IPipelineStage
         RadialLens lens;
         try
         {
-            lens = bundleAdjuster.RefineRadial(project, candidate, pairs, context.Cancellation, progress.Report);
+            lens = bundleAdjuster.RefineRadial(project, candidate, pairs, context.Cancellation, progress.Report, trackCache);
         }
         catch (EchoException error) when (error.ExitCode == 5)
         {

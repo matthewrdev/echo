@@ -10,7 +10,7 @@ public interface IBundleAdjuster
     }
 
     RadialLens RefineRadial(ProjectData project, ReconstructionScene scene, IReadOnlyList<ImagePair> pairs,
-        CancellationToken cancellation, Action<OperationProgress>? progress = null);
+        CancellationToken cancellation, Action<OperationProgress>? progress = null, BundleTrackCache? cache = null);
 
     void Refine(ProjectData project,
         ReconstructionScene scene,
@@ -18,5 +18,5 @@ public interface IBundleAdjuster
         CancellationToken cancellation,
         Action<ReconstructionScene>? checkpoint = null,
         Action<OperationProgress>? progress = null,
-        IReadOnlySet<string>? groundControlIds = null, Func<bool>? previewRequested = null);
+        IReadOnlySet<string>? groundControlIds = null, Func<bool>? previewRequested = null, BundleTrackCache? cache = null);
 }

@@ -30,13 +30,13 @@ public sealed class BundleAdjuster : IBundleAdjuster
         IReadOnlyList<ImagePair> pairs,
         CancellationToken cancellation,
         Action<ReconstructionScene>? checkpoint = null, Action<OperationProgress>? progress = null,
-        IReadOnlySet<string>? groundControlIds = null, Func<bool>? previewRequested = null)
+        IReadOnlySet<string>? groundControlIds = null, Func<bool>? previewRequested = null, BundleTrackCache? cache = null)
     {
-        Solve(project, scene, pairs, cancellation, checkpoint, progress, groundControlIds, previewRequested, false);
+        Solve(project, scene, pairs, cancellation, checkpoint, progress, groundControlIds, previewRequested, false, cache);
     }
 
     public RadialLens RefineRadial(ProjectData project, ReconstructionScene scene, IReadOnlyList<ImagePair> pairs,
-        CancellationToken cancellation, Action<OperationProgress>? progress = null)
+        CancellationToken cancellation, Action<OperationProgress>? progress = null, BundleTrackCache? cache = null)
     {
         var common = scene.Cameras.Select(camera => camera.FocalPixels).Order().ElementAt(scene.Cameras.Count / 2);
         foreach (var camera in scene.Cameras)
@@ -44,12 +44,12 @@ public sealed class BundleAdjuster : IBundleAdjuster
             camera.FocalPixels = common;
         }
 
-        return Solve(project, scene, pairs, cancellation, null, progress, null, null, true);
+        return Solve(project, scene, pairs, cancellation, null, progress, null, null, true, cache);
     }
 
     private RadialLens Solve(ProjectData project, ReconstructionScene scene, IReadOnlyList<ImagePair> pairs,
         CancellationToken cancellation, Action<ReconstructionScene>? checkpoint, Action<OperationProgress>? progress,
-        IReadOnlySet<string>? groundControlIds, Func<bool>? previewRequested, bool calibrate)
+        IReadOnlySet<string>? groundControlIds, Func<bool>? previewRequested, bool calibrate, BundleTrackCache? cache)
     {
         var lens = default(RadialLens);
         var reporting = new BundleProgress(progress, trace, project.Settings.BundleIterations);
@@ -106,7 +106,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
         }
 
         reporting.Report(new OperationProgress("Build bundle tracks", "Linking multi-view observations"));
-        var tracks = BuildTracks(photos, cameras, pairs, cancellation);
+        var tracks = BuildTracks(photos, cameras, pairs, cancellation, cache);
         if (tracks.Count < 20)
         {
             throw new EchoException($"Only {tracks.Count} consistent multi-image tracks. More overlap or stronger features are needed for joint camera refinement.", 5);
@@ -599,24 +599,55 @@ public sealed class BundleAdjuster : IBundleAdjuster
         return result;
     }
 
-    private List<Track> BuildTracks(Photo[] photos, List<CameraPose> cameras, IReadOnlyList<ImagePair> pairs, CancellationToken cancellation)
+    private List<Track> BuildTracks(Photo[] photos, List<CameraPose> cameras, IReadOnlyList<ImagePair> pairs, CancellationToken cancellation, BundleTrackCache? cache)
     {
         var cameraLookup = cameras.Select((c, i) => new
         {
             c.ImageId,
             Index = i
         }).ToDictionary(c => c.ImageId, c => c.Index);
-        var links = new List<Link>();
-        foreach (var pair in pairs)
+        var verified = new List<Match>?[pairs.Count];
+        var limit = Math.Min(6, Environment.ProcessorCount);
+        using (var lease = compute?.Resources?.Schedule("Verify bundle pairs", pairs.Count, 0, limit, cancellation))
+        {
+            var workers = lease?.Allocation.Workers ?? pacing?.LimitWorkers(limit) ?? limit;
+            var options = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellation };
+            Parallel.For(0, pairs.Count, options, index =>
+            {
+                pacing?.Checkpoint(cancellation);
+                var pair = pairs[index];
+                if (cameraLookup.TryGetValue(pair.A, out var a) && cameraLookup.TryGetValue(pair.B, out var b))
+                {
+                    var threshold = Math.Max(photos[a].Width, photos[b].Width) / 1000.0;
+                    verified[index] = PairGeometryVerificationCache.Inliers(pair, threshold, cancellation);
+                }
+            });
+        }
+
+        var topology = cache?.Find(photos, verified);
+        if (topology == null)
+        {
+            topology = ConnectTracks(pairs, cameraLookup, verified, cancellation);
+            cache?.Store(photos, verified, topology);
+        }
+
+        return TriangulateTracks(photos, cameras, topology, cancellation);
+    }
+
+    private List<Observation[]> ConnectTracks(IReadOnlyList<ImagePair> pairs, Dictionary<string, int> cameraLookup,
+        List<Match>?[] verified, CancellationToken cancellation)
+    {
+        var links = new List<Link>(verified.Sum(matches => matches?.Count ?? 0));
+        for (var index = 0; index < pairs.Count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
-            pacing?.Checkpoint(cancellation);
-            if (!cameraLookup.TryGetValue(pair.A, out var a) || !cameraLookup.TryGetValue(pair.B, out var b))
+            if (verified[index] is not { } matches)
             {
                 continue;
             }
 
-            var matches = PairGeometryVerificationCache.Inliers(pair, Math.Max(photos[a].Width, photos[b].Width) / 1000.0, cancellation);
+            var a = cameraLookup[pairs[index].A];
+            var b = cameraLookup[pairs[index].B];
             foreach (var match in matches)
             {
                 links.Add(new Link
@@ -639,7 +670,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
 
         var nodes = new List<Observation>();
         var parents = new List<int>();
-        var sets = new List<HashSet<int>?>();
+        var sets = new List<TrackCameraSet?>();
         var lookup = new Dictionary<ObservationKey, int>();
         int Add(Observation observation)
         {
@@ -696,33 +727,42 @@ public sealed class BundleAdjuster : IBundleAdjuster
             }
 
             parents[b] = a;
-            var combined = sets[a] ??= [nodes[a].Camera];
+            var combined = sets[a] ??= new TrackCameraSet(cameraLookup.Count, nodes[a].Camera);
             if (sets[b] is { } merged)
             {
-                combined.UnionWith(merged);
+                combined.MergeDisjoint(merged);
             }
             else
             {
-                combined.Add(nodes[b].Camera);
+                combined.AddDisjoint(nodes[b].Camera);
             }
 
             sets[b] = null;
         }
 
+        var topology = new List<Observation[]>();
+        foreach (var group in Enumerable.Range(0, nodes.Count).GroupBy(Root))
+        {
+            if (group.Count() >= 3)
+            {
+                topology.Add(group.Select(i => nodes[i]).ToArray());
+            }
+        }
+
+        return topology;
+    }
+
+    private List<Track> TriangulateTracks(Photo[] photos, List<CameraPose> cameras, List<Observation[]> topology, CancellationToken cancellation)
+    {
         var tracks = new List<Track>();
         Span<double> h = stackalloc double[9];
         Span<double> rhs = stackalloc double[3];
         Span<double> inverse = stackalloc double[9];
         Span<double> position = stackalloc double[3];
         Span<double> ray = stackalloc double[3];
-        foreach (var group in Enumerable.Range(0, nodes.Count).GroupBy(Root))
+        foreach (var observations in topology)
         {
-            var observations = group.Select(i => nodes[i]).ToList();
-            if (observations.Count < 3)
-            {
-                continue;
-            }
-
+            cancellation.ThrowIfCancellationRequested();
             h.Clear();
             rhs.Clear();
             foreach (var o in observations)
