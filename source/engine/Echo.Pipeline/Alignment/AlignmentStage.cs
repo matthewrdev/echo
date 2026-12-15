@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Echo.Compute;
 using Echo.Infrastructure;
 using Echo.Matching;
@@ -364,11 +365,16 @@ public sealed class AlignmentStage : IPipelineStage
             ["matchDistanceThreshold"] = settings.MatchDistanceThreshold
         }, directory =>
         {
+            var start = Stopwatch.GetTimestamp();
             var left = cache.Read(context.Store.PathFor(features[leftId] + "/features.json"), context.Cancellation);
             var right = cache.Read(context.Store.PathFor(features[rightId] + "/features.json"), context.Cancellation);
             var pair = saved ?? loadPair();
-            var recovered = guidedMatcher.Recover(left, right, pair.Matches, settings, threshold, context.Cancellation, guidedCache);
+            context.Trace.Measurement("Guided input loading", Stopwatch.GetElapsedTime(start).TotalMilliseconds, "ms");
+            var recovered = guidedMatcher.Recover(left, right, pair.Matches, settings, threshold, context.Cancellation, guidedCache,
+                (name, elapsed) => context.Trace.Measurement(name, elapsed, "ms"));
+            start = Stopwatch.GetTimestamp();
             fileOperations.AtomicJson(Path.Combine(directory, "pair.json"), recovered ?? new ImagePair { A = pair.A, B = pair.B });
+            context.Trace.Measurement("Guided pair write", Stopwatch.GetElapsedTime(start).TotalMilliseconds, "ms");
         }, sources: [initialPair, features[leftId], features[rightId]]);
     }
 

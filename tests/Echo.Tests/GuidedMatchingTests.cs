@@ -134,6 +134,10 @@ public sealed class GuidedMatchingTests
 
             var cache = new GuidedFeatureCache();
             var expected = files.Hash(recovered);
+            var timings = new Dictionary<string, double>();
+            var measured = guided.Recover(left, right, seed, new Settings(), 1, default, cache, timings.Add);
+            Check(files.Hash(measured!) == expected, "Timing must preserve guided recovery");
+            Check(timings.Count == 4 && timings.Values.All(value => value >= 0), "Missing guided phase timings");
             Parallel.For(0, 4, _ =>
             {
                 var parallel = guided.Recover(left, right, seed, new Settings(), 1, default, cache);

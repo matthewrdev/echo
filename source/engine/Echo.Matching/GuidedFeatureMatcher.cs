@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Buffers;
 using System.Runtime.InteropServices;
 using Echo.Models;
@@ -18,15 +19,21 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
     }
 
     public ImagePair? Recover(FeatureSet left, FeatureSet right, IReadOnlyList<Match> initialMatches, Settings settings,
-        double thresholdPixels, CancellationToken cancellation, GuidedFeatureCache? cache = null)
+        double thresholdPixels, CancellationToken cancellation, GuidedFeatureCache? cache = null,
+        Action<string, double>? milliseconds = null)
     {
+        var start = Stopwatch.GetTimestamp();
         var seed = FundamentalMatrixEstimator.Estimate(initialMatches, thresholdPixels, cancellation, compute, settings.ComputeBackend);
+        milliseconds?.Invoke("Guided seed estimation", Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         if (seed == null || seed.Inliers.Count < 20)
         {
             return null;
         }
 
-        var candidates = Search(left, right, seed.Matrix, settings, thresholdPixels * 2, cancellation, cache);
+        start = Stopwatch.GetTimestamp();
+        var candidates = Search(left, right, seed.Matrix, settings, thresholdPixels * 2, cancellation, cache, out var accelerated);
+        milliseconds?.Invoke(accelerated ? "Guided accelerated search" : "Guided CPU search", Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        start = Stopwatch.GetTimestamp();
         // The seed stays independent of the guided search. New correspondences must
         // also survive a fresh robust model, rather than being accepted by the guide.
         var unique = new HashSet<MatchPixelKey>(candidates.Count + seed.Inliers.Count);
@@ -43,7 +50,10 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
             }
         }
 
+        milliseconds?.Invoke("Guided candidate merge", Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        start = Stopwatch.GetTimestamp();
         var verified = FundamentalMatrixEstimator.Estimate(candidates, thresholdPixels, cancellation, compute, settings.ComputeBackend);
+        milliseconds?.Invoke("Guided independent verification", Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         if (verified == null || verified.Inliers.Count <= seed.Inliers.Count)
         {
             return null;
@@ -53,9 +63,10 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
     }
 
     private List<Match> Search(FeatureSet left, FeatureSet right, ReadOnlySpan<double> matrix, Settings settings,
-        double thresholdPixels, CancellationToken cancellation, GuidedFeatureCache? cache = null)
+        double thresholdPixels, CancellationToken cancellation, GuidedFeatureCache? cache, out bool usedAccelerator)
     {
         var accelerated = GuidedDescriptorCompute.TrySearch(compute, left, right, matrix, settings, thresholdPixels, cancellation, cache);
+        usedAccelerator = accelerated != null;
         if (accelerated != null)
         {
             return accelerated;
