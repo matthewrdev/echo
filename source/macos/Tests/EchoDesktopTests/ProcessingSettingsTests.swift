@@ -6,20 +6,20 @@ final class ProcessingSettingsTests: XCTestCase {
     func testSemanticModes() throws {
         let decoder = JSONDecoder()
         let old = try decoder.decode(ProcessingSettings.self, from: Data("{}".utf8))
-        XCTAssertEqual(old.semanticMode, .full)
+        XCTAssertEqual(old.semanticMode, .lightweight)
         for mode in SemanticMode.allCases {
             var settings = old
             settings.semanticMode = mode
             let data = try JSONEncoder().encode(settings)
             XCTAssertEqual(try decoder.decode(ProcessingSettings.self, from: data).semanticMode, mode)
-            if mode != .full {
+            if mode != old.semanticMode {
                 XCTAssertEqual(ProcessingImpact().firstChangedStage(from: old, to: settings), .depth)
             }
         }
         var matching = old
         matching.excludeVegetationFromMatching = true
         var changed = matching
-        changed.semanticMode = .lightweight
+        changed.semanticMode = .full
         XCTAssertEqual(ProcessingImpact().firstChangedStage(from: matching, to: changed), .matching)
         changed.semanticMode = .off
         XCTAssertFalse(changed.effectiveSemanticSettings.optimiseVegetation)

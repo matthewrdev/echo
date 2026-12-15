@@ -422,7 +422,7 @@ public sealed class LodProcessingTests
                 new Settings { TextureJointSolve = false, TexturePackingDivisor = 0, SemanticResolutionDivisor = 0, ProcessingKind = ProcessingKind.Lod, FaceLimit = 1000, LodTriangleBudgets = [100, 400, 1000] }
             })
             {
-                settings.SemanticMode = SemanticMode.Full;
+                settings.SemanticMode = SemanticMode.Lightweight;
                 settings.TextureReuseIslands = true;
                 using (var stream = File.Create(path))
                 {
@@ -436,7 +436,7 @@ public sealed class LodProcessingTests
                 var expectedMagic = settings.LodTriangleBudgets != null ? "EPR5" : settings.LodDepth == 2 ? "EPR1" : "EPR4";
                 Check(System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(path), 0, 4) == expectedMagic,
                     "Automatic-packing snapshots must retain their legacy format.");
-                Check(restored.SemanticMode == SemanticMode.Full && restored.TextureReuseIslands,
+                Check(restored.SemanticMode == SemanticMode.Lightweight && restored.TextureReuseIslands,
                     "Snapshots predating classification and island settings must preserve their implicit behaviour.");
                 Check(restored.TexturePackingDivisor == 0, "Legacy snapshots must retain automatic packing.");
             }

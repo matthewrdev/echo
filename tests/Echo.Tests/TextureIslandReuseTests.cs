@@ -90,7 +90,7 @@ public sealed class TextureIslandReuseTests
             Check(!store.Load().Settings.TextureReuseIslands, "Balanced disables island reuse");
             store.Edit(project =>
             {
-                project.Settings.SemanticMode = SemanticMode.Full;
+                project.Settings.SemanticMode = SemanticMode.Lightweight;
                 project.Settings.SemanticResolutionDivisor = 0;
                 project.Settings.TextureReuseIslands = true;
             });

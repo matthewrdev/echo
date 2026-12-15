@@ -77,16 +77,34 @@ public sealed class ProjectCatalogTests
             {
                 project.Settings.TextureJointSolve = false;
                 project.Settings.TexturePackingDivisor = 2;
-                project.Settings.SemanticMode = SemanticMode.Full;
+                project.Settings.SemanticMode = SemanticMode.Lightweight;
                 project.Settings.SemanticResolutionDivisor = 0;
             });
             var original = File.ReadAllBytes(store.ProjectFile);
             Check(BitConverter.ToUInt32(original) == 0x38525045, "Default catalogue should retain EPR8 compatibility");
             var loaded = store.Load();
+            Check(loaded.Settings.SemanticMode == SemanticMode.Lightweight, "Legacy snapshots use adaptive classification");
             Check(loaded.Catalog.Artifacts.Single().Id == "default", "Old projects need a default artefact");
             using var stream = new MemoryStream();
             new ProjectSnapshotCodec().Write(stream, loaded);
             Check(original.SequenceEqual(stream.ToArray()), "Reading an old project must not change its serialized settings");
+            // EPRC had the same scaled settings as EPRD, without its trailing mode byte.
+            loaded.Settings.SemanticResolutionDivisor = 2;
+            using var scaled = new MemoryStream();
+            new ProjectSnapshotCodec().Write(scaled, loaded);
+            var legacy = scaled.ToArray()[..^1];
+            legacy[3] = (byte)'C';
+            var path = store.PathFor("legacy-scaled.bin");
+            File.WriteAllBytes(path, legacy);
+            var settings = new ProjectSnapshotCodec().Read(path).Settings;
+            Check(settings.SemanticMode == SemanticMode.Lightweight && settings.SemanticResolutionDivisor == 2,
+                "Legacy scaled classification preserves resolution and uses Lightweight");
+
+            foreach (var mode in Enum.GetValues<SemanticMode>())
+            {
+                store.Edit(project => project.Settings.SemanticMode = mode);
+                Check(store.Load().Settings.SemanticMode == mode, $"Project snapshot lost {mode} classification");
+            }
         });
     }
 
@@ -106,7 +124,7 @@ public sealed class ProjectCatalogTests
             store.Edit(project =>
             {
                 project.Settings.TextureJointSolve = false;
-                project.Settings.SemanticMode = SemanticMode.Full;
+                project.Settings.SemanticMode = SemanticMode.Lightweight;
                 project.Settings.SemanticResolutionDivisor = 0;
             });
             var legacy = store.Load();

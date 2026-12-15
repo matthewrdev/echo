@@ -157,9 +157,10 @@ public sealed class ProjectSnapshotCodec
         var polygons = project.Settings.GpsPolygons;
         var hasPolygons = polygons is { Count: > 0 };
         var accuracyHints = project.Hints.Where(hint => hint.VerticalUncertaintyMetres.HasValue).ToArray();
-        var hasSemanticMode = project.Settings.SemanticMode != SemanticMode.Full;
-        var hasSemanticResolution = hasSemanticMode || project.Settings.SemanticResolutionDivisor != 0;
-        var hasHoleRepair = hasSemanticResolution || !project.Settings.MeshCloseInteriorHoles
+        // Only fixed-size Lightweight projects can use the pre-resolution formats.
+        // Always write the mode for scaled projects and for explicit Full.
+        var hasSemanticMode = project.Settings.SemanticMode != SemanticMode.Lightweight || project.Settings.SemanticResolutionDivisor != 0;
+        var hasHoleRepair = hasSemanticMode || !project.Settings.MeshCloseInteriorHoles
             || project.Settings.MeshMaximumHoleRadius != 0;
         var hasJointSolve = hasHoleRepair || project.Settings.TextureJointSolve
             || project.Catalog.Artifacts.Any(artifact => artifact.Settings?.TextureJointSolve == true);
@@ -177,7 +178,7 @@ public sealed class ProjectSnapshotCodec
         var hasLodBudgets = project.Settings.LodTriangleBudgets != null;
         var hasLodSettings = hasRestoration || hasLodBudgets || project.Settings.ProcessingKind == ProcessingKind.Lod || project.Settings.LodDepth != 2
             || project.Settings.LodTextureSize != 2048;
-        writer.Write(hasSemanticMode ? SemanticModeMagic : hasSemanticResolution ? SemanticResolutionMagic : hasHoleRepair ? HoleRepairMagic : hasJointSolve ? JointSolveMagic : hasCatalog ? CatalogMagic : hasPackingResolution ? PackingResolutionMagic : hasReuseSettings ? IslandReuseMagic : hasRestoration ? PhotoRestorationMagic : hasLodBudgets ? LodBudgetMagic : hasLodSettings ? LodMagic : accuracyHints.Length > 0 ? CameraAccuracyMagic : hasPolygons ? GpsPolygonMagic : Magic);
+        writer.Write(hasSemanticMode ? SemanticModeMagic : hasHoleRepair ? HoleRepairMagic : hasJointSolve ? JointSolveMagic : hasCatalog ? CatalogMagic : hasPackingResolution ? PackingResolutionMagic : hasReuseSettings ? IslandReuseMagic : hasRestoration ? PhotoRestorationMagic : hasLodBudgets ? LodBudgetMagic : hasLodSettings ? LodMagic : accuracyHints.Length > 0 ? CameraAccuracyMagic : hasPolygons ? GpsPolygonMagic : Magic);
         writer.Write(project.SchemaVersion);
         writer.Write(project.Id);
         writer.Write(project.Name);
@@ -262,13 +263,9 @@ public sealed class ProjectSnapshotCodec
             writer.Write(project.Settings.MeshMaximumHoleRadius);
         }
 
-        if (hasSemanticResolution)
-        {
-            writer.Write(project.Settings.SemanticResolutionDivisor);
-        }
-
         if (hasSemanticMode)
         {
+            writer.Write(project.Settings.SemanticResolutionDivisor);
             writer.Write((byte)project.Settings.SemanticMode);
         }
     }

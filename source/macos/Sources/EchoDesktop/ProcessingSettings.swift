@@ -165,7 +165,7 @@ struct ProcessingSettings: Codable {
         recoverCliffDepth = try values.decodeIfPresent(Bool.self, forKey: .recoverCliffDepth) ?? false
         depthSuppressSky = try values.decodeIfPresent(Bool.self, forKey: .depthSuppressSky) ?? true
         // Settings saved before the ratio existed keep their fixed-size photo classification.
-        semanticMode = try values.decodeIfPresent(SemanticMode.self, forKey: .semanticMode) ?? .full
+        semanticMode = try values.decodeIfPresent(SemanticMode.self, forKey: .semanticMode) ?? .lightweight
         semanticResolutionDivisor = try values.decodeIfPresent(Int.self, forKey: .semanticResolutionDivisor) ?? 0
         scaleInvariantFeatures = try values.decodeIfPresent(Bool.self, forKey: .scaleInvariantFeatures) ?? true
         guidedAlignmentPass = try values.decodeIfPresent(Bool.self, forKey: .guidedAlignmentPass) ?? true

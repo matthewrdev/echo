@@ -99,7 +99,8 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     /// 0 keeps the legacy fixed 1,280 px long edge used before the ratio existed.
     /// </summary>
     public int SemanticResolutionDivisor { get; set; } = 2;
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+
+    // Full is zero and must be written explicitly. Omitted modes use Lightweight.
     public SemanticMode SemanticMode { get; set; } = SemanticMode.Lightweight;
 
     // Apply to the run snapshot only. The project retains the user's individual switches.
@@ -197,8 +198,6 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     void System.Text.Json.Serialization.IJsonOnDeserializing.OnDeserializing()
     {
         // Missing fields in saved JSON retain their historical meanings.
-        // Full was omitted when serializing the zero-valued classification mode.
-        SemanticMode = SemanticMode.Full;
         OptimiseVegetation = true;
         FusionDetailMultiplier = 1;
         TexturePackingDivisor = 2;
