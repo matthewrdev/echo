@@ -538,11 +538,18 @@ public sealed class EdgeCollapse : IEdgeCollapse
             var b = vertices[edge.B];
 
             var sharedCount = 0;
+            // Collect both vertex links while collecting their affected faces.
+            // Offer has already classified the endpoints. Boundary() below
+            // still handles a cache miss without changing the link order.
             affected.Clear();
+            neighboursA.Clear();
+            neighboursB.Clear();
             foreach (var face in adjacency.Faces(a.Id))
             {
                 affected.Add(face);
-                if (faces[face].Contains(b.Id))
+                var incident = faces[face];
+                incident.AddNeighbours(a.Id, neighboursA);
+                if (incident.Contains(b.Id))
                 {
                     if (sharedCount == shared.Length)
                     {
@@ -560,8 +567,15 @@ public sealed class EdgeCollapse : IEdgeCollapse
             }
 
             var commonFaces = shared[..sharedCount];
-            Neighbours(edge.A, neighboursA);
-            Neighbours(edge.B, neighboursB);
+            foreach (var face in adjacency.Faces(b.Id))
+            {
+                faces[face].AddNeighbours(b.Id, neighboursB);
+                if (!commonFaces.Contains(face))
+                {
+                    affected.Add(face);
+                }
+            }
+
             var sharedNeighbours = 0;
             var firstShared = -1;
             var secondShared = -1;
@@ -587,16 +601,6 @@ public sealed class EdgeCollapse : IEdgeCollapse
             if (Boundary(a.Id) && Boundary(b.Id) && sharedCount != 1)
             {
                 continue;
-            }
-
-            foreach (var face in adjacency.Faces(b.Id))
-            {
-                // The link check already found the one or two shared faces.
-                // Reuse that exact intersection instead of hashing both fans.
-                if (!commonFaces.Contains(face))
-                {
-                    affected.Add(face);
-                }
             }
 
             var replacementTextureVertex = textureVertices == null ? -1 :
@@ -713,7 +717,11 @@ public sealed class EdgeCollapse : IEdgeCollapse
             b.Removed = true;
             vertices[edge.A] = a;
             vertices[edge.B] = b;
-            if (remaining > 0 && remaining <= collisionRebuildAt)
+            // Near the end of a pass, keep refitting the live index rather
+            // than rebuilding millions of faces for a sparse residual queue.
+            // Reconsider on every commit in case local repricing grows it.
+            var rebuildDue = remaining > 0 && remaining <= collisionRebuildAt;
+            if (rebuildDue && queue.Count > remaining / 16)
             {
                 collisions.Rebuild(cancellation);
                 collisionRebuildAt = remaining / 2;

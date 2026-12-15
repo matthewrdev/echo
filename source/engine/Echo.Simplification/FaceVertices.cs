@@ -15,5 +15,23 @@ internal readonly record struct FaceVertices(
         _ => throw new ArgumentOutOfRangeException(nameof(corner))
     };
 
+    public void AddNeighbours(int vertex, LocalSet<int> neighbours)
+    {
+        if (A != vertex)
+        {
+            neighbours.Add(A);
+        }
+
+        if (B != vertex)
+        {
+            neighbours.Add(B);
+        }
+
+        if (C != vertex)
+        {
+            neighbours.Add(C);
+        }
+    }
+
     public FaceVertices Replace(int from, int to) => new(A == from ? to : A, B == from ? to : B, C == from ? to : C);
 }
