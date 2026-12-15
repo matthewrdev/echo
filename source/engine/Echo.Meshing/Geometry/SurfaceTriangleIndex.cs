@@ -91,7 +91,7 @@ internal sealed class SurfaceTriangleIndex : IMeshRaycaster
         return nodes.Count > 0 && HasOccluder(0, start, end);
     }
 
-    private bool HasOccluder(int index, V3 start, V3 end)
+    internal bool HasOccluder(int index, V3 start, V3 end)
     {
         var node = Node(index);
         if (!RayOverlaps(node, start, end - start, 0, 1))

@@ -116,7 +116,7 @@ public sealed class ComputePassTests
         }
 
         var layers = new Surface();
-        for (var layer = 0; layer < 100; layer++)
+        for (var layer = 0; layer < 1024; layer++)
         {
             var first = layers.Vertices.Count;
             layers.Vertices.Add([0, 0, layer]);
@@ -128,7 +128,7 @@ public sealed class ComputePassTests
         using var layeredIndex = new SurfaceTriangleIndex(layers, default);
         using var layered = SurfaceOcclusionPreparation.Open(compute, ComputeBackend.Metal, layeredIndex, default);
         var overflow = new bool[1];
-        layered!.Evaluate([new SurfaceRay(new V3(.2, .2, -1), new V3(.2, .2, 101))], overflow, default);
+        layered!.Evaluate([new SurfaceRay(new V3(.2, .2, -1), new V3(.2, .2, 1025))], overflow, default);
         Check(overflow[0], "Overflow failed to use exact CPU visibility");
     }
 

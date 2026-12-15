@@ -6,7 +6,7 @@ using Echo.Models;
 
 namespace Echo.Meshing.Visibility;
 
-// Metal finds a bounded set of possible blockers. Double precision CPU tests
+// Metal finds a bounded set of potentially intersecting leaves. Double precision CPU tests
 // retain endpoint and shared-edge semantics; overflowing queries use the CPU BVH.
 internal sealed class SurfaceOcclusionCompute : IDisposable
 {
@@ -109,8 +109,8 @@ internal sealed class SurfaceOcclusionCompute : IDisposable
                     var blocked = matchCount < 0 && index.HasOccluder(query.Start, query.End);
                     for (var match = 0; match < matchCount && !blocked; match++)
                     {
-                        var face = matches[ray * ResultStride + 1 + match];
-                        blocked = SurfaceTriangleIntersection.Crosses(query.Start, query.End, index.Triangle(face));
+                        var leaf = matches[ray * ResultStride + 1 + match];
+                        blocked = index.HasOccluder(leaf, query.Start, query.End);
                     }
 
                     results[ray] = blocked;

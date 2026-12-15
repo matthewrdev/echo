@@ -136,7 +136,7 @@ internal static class FaceViewEvaluation
                     }
                 });
 
-                if (occlusion != null)
+                if (occlusion is { UsesCpuOnly: false })
                 {
                     occlusion.Evaluate(rays.AsSpan(0, rayCount), hidden.AsSpan(0, rayCount), cancellation);
                 }

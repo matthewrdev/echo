@@ -15,7 +15,7 @@ internal static class SurfaceOcclusionPreparation
             return null;
         }
 
-        var bytes = checked(index.Nodes.Count * 32L + index.Order.Count * 4L);
+        var bytes = checked(index.Nodes.Count * 32L);
         // Vegetation shares its session with projection buffers. Keep its
         // original footprint and shrink dedicated packets on small budgets.
         const long bytesPerRay = (SurfaceOcclusionCompute.ResultStride + 8L) * sizeof(int);
@@ -69,18 +69,6 @@ internal static class SurfaceOcclusionPreparation
                 }
 
                 session.UploadRange<float>(7, start * 8, staging.AsSpan(0, count * 8));
-            }
-
-            for (var start = 0; start < index.Order.Count; start += staging.Length)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                var count = Math.Min(staging.Length, index.Order.Count - start);
-                for (var local = 0; local < count; local++)
-                {
-                    staging[local] = BitConverter.Int32BitsToSingle(index.Order[start + local]);
-                }
-
-                session.UploadRange<float>(7, index.Nodes.Count * 8 + start, staging.AsSpan(0, count));
             }
 
             return new SurfaceOcclusionCompute(session, index, origin, sharedSession == null, backend, packet, compute.Resources);

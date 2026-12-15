@@ -118,7 +118,6 @@ kernel void surface_occlusion(device int* output [[buffer(3)]], device const flo
     if (!isfinite(margin) || !all(isfinite(direction))) return;
     int pending[64], size = 1, count = 0;
     pending[0] = 0;
-    device const int* order = reinterpret_cast<device const int*>(tree + p[0] * 2);
     while (size > 0) {
         int node = pending[--size];
         float4 first = tree[node * 2], last = tree[node * 2 + 1];
@@ -142,8 +141,9 @@ kernel void surface_occlusion(device int* output [[buffer(3)]], device const flo
             if (size > 61) return;
             pending[size++] = right; pending[size++] = left;
         } else {
-            if (count + right >= p[1]) return;
-            for (int face = 0; face < right; face++) matches[1 + count++] = order[~left + face];
+            // Return one leaf per slot. The CPU already owns its face order.
+            if (count + 1 >= p[1]) return;
+            matches[1 + count++] = node;
         }
     }
     matches[0] = count;
