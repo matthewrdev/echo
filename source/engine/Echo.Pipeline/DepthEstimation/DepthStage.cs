@@ -69,8 +69,11 @@ public sealed class DepthStage : IPipelineStage
             context.BeginStep(Name, stepNames, stepIndex++, context.Images.Count);
         }
 
-        var semantics = needsSemantics
+        var sourceMaps = needsSemantics
             ? semanticArtifacts.Build(context) : new Dictionary<string, SemanticMap>();
+        using var planes = new SemanticPlaneLease(sourceMaps, context.Work, cancellation,
+            rock: project.Settings.RecoverCliffDepth, includeSky: project.Settings.DepthSuppressSky);
+        var semantics = planes.Maps;
         context.BeginStep(Name, stepNames, stepIndex++, scene.Cameras.Count);
         var plan = executionPlanner.Plan(project, scene.Cameras.Count, context.WorkingMemoryBytes, context.Resources.DepthMemoryBudgetMb);
         var cacheBytes = plan.DecodedImageCacheBytes;
