@@ -30,6 +30,40 @@ public sealed class PageFile : IDisposable
 
     internal PageCache Cache => cache;
 
+    // Accessed only under HotGate. A hit never acquires the session lock.
+    internal object HotGate { get; } = new();
+    private readonly CachedPage?[] hotPages = new CachedPage?[16];
+    private long hotHits;
+
+    internal long HotHits => Volatile.Read(ref hotHits);
+
+    internal CachedPage? FindHotPage(long index)
+    {
+        var page = hotPages[index & 15];
+        if (page == null || page.Address.Index != index)
+        {
+            return null;
+        }
+
+        hotHits++;
+        return page;
+    }
+
+    internal void Remember(CachedPage page) => hotPages[page.Address.Index & 15] = page;
+
+    internal long Forget(CachedPage page)
+    {
+        ref var entry = ref hotPages[page.Address.Index & 15];
+        if (entry == page)
+        {
+            entry = null;
+        }
+
+        var count = hotHits;
+        hotHits = 0;
+        return count;
+    }
+
     internal bool RetainReleasedBuffers
     {
         get; init;

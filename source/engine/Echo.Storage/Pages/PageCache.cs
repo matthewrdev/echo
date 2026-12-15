@@ -5,7 +5,8 @@ using Microsoft.Win32.SafeHandles;
 namespace Echo.Storage.Pages;
 
 // One cache is shared by every paged file in a processing session. No caller can
-// retain a cache page: access copies just the requested record under the lock.
+// retain a cache page. The session owns allocation and eviction. Repeated
+// accesses to one file only take its short copy lock, always last in lock order.
 public sealed class PageCache : IDisposable
 {
     private readonly object gate = new();
@@ -48,7 +49,8 @@ public sealed class PageCache : IDisposable
         {
             lock (gate)
             {
-                return new((pages.Count + spareBuffers.Count) * (long)pageSize + reservedMemory, peak, reads, writes, hits, misses, evictions, scratch);
+                var totalHits = hits + filePages.Keys.Sum(file => file.HotHits);
+                return new((pages.Count + spareBuffers.Count) * (long)pageSize + reservedMemory, peak, reads, writes, totalHits, misses, evictions, scratch);
             }
         }
     }
@@ -366,6 +368,19 @@ public sealed class PageCache : IDisposable
 
     internal void Read(PageFile file, long offset, Span<byte> destination)
     {
+        var position = (int)(offset % pageSize);
+        if (destination.Length <= pageSize - position)
+        {
+            lock (file.HotGate)
+            {
+                if (file.FindHotPage(offset / pageSize) is { } hot)
+                {
+                    hot.Bytes.AsSpan(position, destination.Length).CopyTo(destination);
+                    return;
+                }
+            }
+        }
+
         lock (gate)
         {
             while (!destination.IsEmpty)
@@ -373,7 +388,12 @@ public sealed class PageCache : IDisposable
                 var page = Get(file, offset / pageSize);
                 var start = (int)(offset % pageSize);
                 var count = Math.Min(destination.Length, pageSize - start);
-                page.Bytes.AsSpan(start, count).CopyTo(destination);
+                lock (file.HotGate)
+                {
+                    file.Remember(page);
+                    page.Bytes.AsSpan(start, count).CopyTo(destination);
+                }
+
                 destination = destination[count..];
                 offset += count;
             }
@@ -382,6 +402,20 @@ public sealed class PageCache : IDisposable
 
     internal void Write(PageFile file, long offset, ReadOnlySpan<byte> source)
     {
+        var position = (int)(offset % pageSize);
+        if (source.Length <= pageSize - position && offset <= file.Length - source.Length)
+        {
+            lock (file.HotGate)
+            {
+                if (file.FindHotPage(offset / pageSize) is { } hot)
+                {
+                    source.CopyTo(hot.Bytes.AsSpan(position));
+                    hot.Dirty = true;
+                    return;
+                }
+            }
+        }
+
         lock (gate)
         {
             GrowLocked(file, checked(offset + source.Length));
@@ -390,8 +424,13 @@ public sealed class PageCache : IDisposable
                 var start = (int)(offset % pageSize);
                 var count = Math.Min(source.Length, pageSize - start);
                 var page = Get(file, offset / pageSize, start == 0 && count == pageSize);
-                source[..count].CopyTo(page.Bytes.AsSpan(start, count));
-                page.Dirty = true;
+                lock (file.HotGate)
+                {
+                    file.Remember(page);
+                    source[..count].CopyTo(page.Bytes.AsSpan(start, count));
+                    page.Dirty = true;
+                }
+
                 source = source[count..];
                 offset += count;
             }
@@ -468,6 +507,11 @@ public sealed class PageCache : IDisposable
             }
             finally
             {
+                foreach (var page in recent)
+                {
+                    Detach(page);
+                }
+
                 recent.Clear();
                 pages.Clear();
                 filePages.Clear();
@@ -570,6 +614,7 @@ public sealed class PageCache : IDisposable
     private void RemovePage(LinkedListNode<CachedPage> node)
     {
         var page = node.Value;
+        Detach(page);
         pages.Remove(page.Address);
         recent.Remove(node);
         var owned = filePages[page.Address.File];
@@ -632,8 +677,20 @@ public sealed class PageCache : IDisposable
         }
     }
 
+    // Drain active copies before inspecting dirty state, releasing the session
+    // lock for disk I/O, or recycling a discarded temporary page.
+    private void Detach(CachedPage page)
+    {
+        var file = page.Address.File;
+        lock (file.HotGate)
+        {
+            hits += file.Forget(page);
+        }
+    }
+
     private void Flush(CachedPage page)
     {
+        Detach(page);
         if (!page.Dirty)
         {
             return;

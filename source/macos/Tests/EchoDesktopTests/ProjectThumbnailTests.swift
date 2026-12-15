@@ -6,6 +6,27 @@ import XCTest
 @testable import EchoDesktop
 
 final class ProjectThumbnailTests: XCTestCase {
+    func testLastProcessedIncludesResumedRunsWithoutMeshes() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let loader = ProjectThumbnailLoader(
+            scenes: NativeSceneFactory(), json: ArtifactJSONReader(), glb: GlbAssetReader())
+        let empty = await loader.savedRuns(root: root)
+        XCTAssertNil(empty.compactMap(\.lastProcessed).max())
+        try write(
+            root: root, path: "runs/new/run.json",
+            value: ["created": "2026-11-11T00:00:00Z", "artifacts": [:]])
+        try write(
+            root: root, path: "runs/resumed/run.json",
+            value: [
+                "created": "2026-11-10T00:00:00Z", "artifacts": [:],
+                "progress": ["updated": "2026-11-12T01:00:00.000000+01:00"],
+            ])
+        let runs = await loader.savedRuns(root: root)
+        XCTAssertEqual(runs.first?.lastProcessed, try Date("2026-11-11T00:00:00Z", strategy: .iso8601))
+        XCTAssertEqual(runs.compactMap(\.lastProcessed).max(), try Date("2026-11-12T00:00:00Z", strategy: .iso8601))
+    }
+
     func testFindsEarlierMeshAndInvalidatesRemovedArtifact() async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal device required") }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -27,13 +48,13 @@ final class ProjectThumbnailTests: XCTestCase {
             ])
         let loader = ProjectThumbnailLoader(
             scenes: NativeSceneFactory(), json: ArtifactJSONReader(), glb: GlbAssetReader())
-        let first = await loader.load(root: root)
+        let first = await loader.load(root: root, runs: loader.savedRuns(root: root))
         let image = try XCTUnwrap(first)
         XCTAssertEqual(image.size, NSSize(width: 240, height: 180))
-        let cached = await loader.load(root: root)
+        let cached = await loader.load(root: root, runs: loader.savedRuns(root: root))
         XCTAssertTrue(cached === image)
         try FileManager.default.removeItem(at: root.appendingPathComponent("artifacts/mesh/old/mesh.json"))
-        let removed = await loader.load(root: root)
+        let removed = await loader.load(root: root, runs: loader.savedRuns(root: root))
         XCTAssertNil(removed)
     }
 
@@ -67,7 +88,7 @@ final class ProjectThumbnailTests: XCTestCase {
             to: root.appendingPathComponent("artifacts/texture/saved/atlas.jpg"))
         let loader = ProjectThumbnailLoader(
             scenes: NativeSceneFactory(), json: ArtifactJSONReader(), glb: GlbAssetReader())
-        let loaded = await loader.load(root: root)
+        let loaded = await loader.load(root: root, runs: loader.savedRuns(root: root))
         let image = try XCTUnwrap(loaded)
         let rendered = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(image.tiffRepresentation)))
         let centre = try XCTUnwrap(rendered.colorAt(x: 120, y: 90)?.usingColorSpace(.deviceRGB))
@@ -82,7 +103,8 @@ final class ProjectThumbnailTests: XCTestCase {
         else { throw XCTSkip("Set thumbnail project and output to inspect a saved mesh") }
         let loader = ProjectThumbnailLoader(
             scenes: NativeSceneFactory(), json: ArtifactJSONReader(), glb: GlbAssetReader())
-        let loaded = await loader.load(root: URL(fileURLWithPath: project))
+        let root = URL(fileURLWithPath: project)
+        let loaded = await loader.load(root: root, runs: loader.savedRuns(root: root))
         let image = try XCTUnwrap(loaded)
         let bitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(image.tiffRepresentation)))
         try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: output))

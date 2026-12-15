@@ -16,6 +16,11 @@ public sealed class ProcessingTelemetryTracker
         this.reader = reader;
     }
 
+    public int? HighestThreadPriority
+    {
+        get; private set;
+    }
+
     public ProcessorProgress Sample(IReadOnlyList<int> processIds)
     {
         var now = Stopwatch.GetTimestamp();
@@ -44,6 +49,8 @@ public sealed class ProcessingTelemetryTracker
             LogicalProcessors = Environment.ProcessorCount,
             Threads = hasThreads ? current.Values.SelectMany(value => value.Threads!).ToList() : null
         };
+        // A registered child process must not mask the reconstruction process.
+        HighestThreadPriority = current.GetValueOrDefault(Environment.ProcessId)?.HighestThreadPriority;
         previous = current;
         sampledAt = now;
         return latest;

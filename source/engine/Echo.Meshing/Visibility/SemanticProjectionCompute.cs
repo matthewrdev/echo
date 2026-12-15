@@ -11,21 +11,23 @@ internal static class SemanticProjectionCompute
         IReadOnlyDictionary<string, Photo> photos, IReadOnlyDictionary<string, SemanticMap> semantics, V3 origin, CancellationToken cancellation)
     {
         var count = views.Sum(view => (long)semantics[view.Map.ImageId].Width * semantics[view.Map.ImageId].Height);
-        if (compute == null || count > Math.Min(32L * 1024 * 1024, compute.MemoryBudgetBytes / 8))
+        if (compute == null || count > compute.MaximumBufferBytes / 2)
         {
             return null;
         }
 
-        var session = DepthCompute.Open(compute, project.Settings.ComputeBackend, views, origin, cancellation);
+        var session = DepthCompute.Open(compute, project.Settings.ComputeBackend, views, origin, cancellation, count * 2 + views.Count * 16L);
         if (session == null)
         {
             return null;
         }
 
-        var pixels = ArrayPool<byte>.Shared.Rent(checked((int)count * 2));
+        var pixels = ArrayPool<byte>.Shared.Rent(65536);
         try
         {
+            session.Allocate(5, checked((int)count * 2));
             var metadata = new float[views.Count * 4];
+            var buffered = 0;
             var offset = 0;
             for (var i = 0; i < views.Count; i++)
             {
@@ -38,12 +40,23 @@ internal static class SemanticProjectionCompute
                 metadata[i * 4 + 3] = (float)photo.Width / photo.Height;
                 for (var pixel = 0; pixel < map.Width * map.Height; pixel++)
                 {
-                    pixels[offset++] = map.VegetationSamples[pixel];
-                    pixels[offset++] = map.RockSamples[pixel];
+                    pixels[buffered++] = map.VegetationSamples[pixel];
+                    pixels[buffered++] = map.RockSamples[pixel];
+                    offset += 2;
+                    if (buffered == pixels.Length)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        session.UploadRange<byte>(5, offset - buffered, pixels);
+                        buffered = 0;
+                    }
                 }
             }
 
-            session.Upload<byte>(5, pixels.AsSpan(0, offset));
+            if (buffered > 0)
+            {
+                session.UploadRange<byte>(5, offset - buffered, pixels.AsSpan(0, buffered));
+            }
+
             session.Upload<float>(6, metadata);
             return session;
         }

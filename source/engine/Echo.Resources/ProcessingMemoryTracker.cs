@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Echo.Storage.Resources;
+namespace Echo.Resources;
 
 // Owned by one run. Workers register explicitly so unrelated Echo processes
 // are never counted or stopped by another run's resource policy.

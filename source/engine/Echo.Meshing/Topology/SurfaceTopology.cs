@@ -17,8 +17,8 @@ public static class SurfaceTopology
         var main = SurfaceIslandTrimmer.Trim(source, IslandTrimMode.Main, 0, cancellation, scratch).Surface;
         var mesh = Weld(main, cancellation, scratch);
         var report = new SurfaceTopologyReport { MainHullFaces = mesh.Faces.Count };
-        var edges = new BinaryHashIndex<SurfaceEdge, BoundaryEdge>(mesh.Faces.Count,
-            new SurfaceEdgeRecordCodec(), new BoundaryEdgeRecordCodec(), scratch, cancellation);
+        var edges = new BinaryHashIndex<SurfaceEdge, RepairEdge>(mesh.Faces.Count,
+            new SurfaceEdgeRecordCodec(), new RepairEdgeRecordCodec(), scratch, cancellation);
         foreach (var boundary in SurfaceBoundaryLoops.Find(mesh, cancellation, scratch, repairEdges: edges, topology: report))
         {
             report.Boundaries.Add(Describe(mesh, boundary));

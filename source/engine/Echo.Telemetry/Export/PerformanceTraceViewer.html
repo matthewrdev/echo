@@ -38,6 +38,13 @@
 <p class="overview-note">Bars show when each step ran. Durations count overlapping intervals once and exclude gaps. Reused checkpoints are labelled; short steps have a minimum visible bar width.</p></div>
 <aside class="stage-detail" id="stage-detail" aria-label="Selected step details" aria-live="polite"></aside>
 </div></section>
+<section id="priority-panel" hidden>
+<div class="heading"><h2>Highest current thread priority</h2><span id="priority-range" class="muted"></span></div>
+<p class="note">Echo process on macOS, sampled about every five seconds. Higher values indicate higher scheduling priority. Blank intervals have no samples.</p>
+<svg id="priority-chart" role="img" aria-label="Scheduling priority over elapsed time" width="100%" height="104" viewBox="0 0 1000 104" preserveAspectRatio="none"></svg>
+<div id="priority-axis" class="substep-axis-labels muted"></div>
+<details><summary>Sample times and processing stages</summary><div class="table-scroll"><table id="priority-list"><thead><tr><th>Elapsed</th><th>Stage</th><th>Priority</th></tr></thead><tbody></tbody></table></div></details>
+</section>
 <details class="advanced" id="advanced"><summary>Detailed timeline and counters</summary>
 <section><div class="filters">
 <label>Stage<select id="stage"><option value="">All stages</option></select></label>
@@ -197,6 +204,27 @@ const number=value=>value==null?'—':fmt.format(value);
 function duration(value){if(value==null)return '—';if(value<1)return number(value*1000)+' µs';if(value<1000)return number(value)+' ms';if(value<60000)return number(value/1000)+' s';return Math.floor(value/60000)+'m '+number((value%60000)/1000)+'s';}
 function bytes(value){if(value==null)return '—';let index=0;const units=['B','KiB','MiB','GiB','TiB'];while(value>=1024&&index<units.length-1){value/=1024;index++;}return number(value)+' '+units[index];}
 function element(tag,text,parent){const node=document.createElement(tag);if(text!=null)node.textContent=text;if(parent)parent.appendChild(node);return node;}
+if(trace.prioritySamples?.length){
+ const points=trace.prioritySamples,body=$('priority-list').tBodies[0],plot=$('priority-chart');
+ let low=Infinity,high=-Infinity;
+ for(const point of points){
+  low=Math.min(low,point.highestThreadPriority);high=Math.max(high,point.highestThreadPriority);
+ }
+ $('priority-panel').hidden=false;
+ $('priority-range').textContent=number(points.length)+' samples · min '+low+' · max '+high;
+ const scale=1000/Math.max(1,summary.durationMilliseconds);
+ const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+ let line='';
+ for(const point of points){
+  const x=point.elapsedMilliseconds*scale,y=high===low?52:96-88*(point.highestThreadPriority-low)/(high-low);
+  line+='M'+x+' '+y+'h'+Math.min(5000*scale,1000-x);
+  const row=element('tr',null,body);
+  for(const value of [duration(point.elapsedMilliseconds),point.stage,point.highestThreadPriority])element('td',value,row);
+ }
+ path.setAttribute('d',line);
+ for(let tick=0;tick<=4;tick++)element('span',duration(summary.durationMilliseconds*tick/4),$('priority-axis'));
+ path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','3');plot.appendChild(path);
+}
 $('identity').textContent='Run '+summary.runId+' · Attempt '+summary.id+' · '+summary.startedAt;
 $('status').textContent=summary.status;
 const env=summary.environment;

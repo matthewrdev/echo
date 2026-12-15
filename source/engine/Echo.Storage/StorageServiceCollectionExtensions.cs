@@ -15,7 +15,6 @@ public static class StorageServiceCollectionExtensions
         services.AddSingleton<IFeatureArtifactStore, FeatureArtifactStore>();
         services.AddSingleton<IMatchArtifactStore, MatchArtifactStore>();
         services.AddSingleton<IMatchingIndexStore, MatchingIndexStore>();
-        services.AddSingleton<IProcessingResourcePlanner, ProcessingResourcePlanner>();
 
         return services;
     }

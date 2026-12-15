@@ -85,7 +85,7 @@ public sealed class CliffDepthRecovery : ICliffDepthRecovery
         var searched = 0;
         var recovered = 0;
         progress?.Invoke($"Searching bounded rock gaps with {fine.Width}px photographs and {views.Length} neighbours; preserving all original samples.");
-        Parallel.For(4, source.Height - 4, new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount) }, y =>
+        Parallel.For(4, source.Height - 4, new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = Echo.Resources.ResourceSizing.Workers(source.Height, 8, minimumItems: 16) }, y =>
         {
             Span<double> patch = stackalloc double[25];
             Span<double> costs = stackalloc double[33];

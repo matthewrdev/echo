@@ -91,7 +91,7 @@ public sealed class MeshStage : IPipelineStage
             ["meshMaximumHoleRadius"] = project.Settings.MeshMaximumHoleRadius,
             ["closeHull"] = project.Settings.MeshCompleteSurface && project.Settings.MeshCloseHull,
             ["exclusionRegions"] = project.Settings.ExclusionRegions,
-            ["simplificationVersion"] = 9,
+            ["simplificationVersion"] = 12,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Mesh),
             ["photographSelectionVersion"] = 4,
@@ -129,7 +129,7 @@ public sealed class MeshStage : IPipelineStage
             var progress = new MeshProgress(project.Settings, update => context.ReportOperation(Name, update));
             var prepared = context.Build(tiled ? "mesh-prepared" : "mesh",
                 GpsCropFingerprint.Apply(tiled ? preparedInputs : originalInputs, project.Settings.GpsPolygons),
-                folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface25-regional-recovery",
+                folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface27-regional-recovery",
                 sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
             var preparedDirectory = store.PathFor(prepared);
             // Sharpness refinement reads the immutable prepared geometry and writes
@@ -282,14 +282,13 @@ public sealed class MeshStage : IPipelineStage
         context.ReportProgress(Name, $"Processing RAM budget: {context.Resources.MemoryBytes / 1073741824.0:G4} GiB; shared page cache {context.Resources.CacheBytes / 1048576:N0} MiB. Storage mode: {context.Resources.Mode}.");
         var semantics = semanticUnits.ToDictionary(pair => pair.Key,
             pair => context.ReadData<SemanticMap>(store.PathFor(pair.Value + "/semantics.json")));
-        var maps = context.DepthMaps();
-        using var depthContext = new MeshDepthContext(project, scene, maps, preparedWork, cancellation);
+        var crop = new Echo.Geometry.RegionCropFilter(project.Settings.ExclusionRegions, project.Settings.GpsPolygons, scene.Origin);
         var volume = context.ReadData<FusedVolume>(store.PathFor(fusionPath + "/volume.json"));
         progress.Begin(MeshPhase.ExtractSurface);
         using var geometryBuffers = new MeshGeometryBuffers(preparedWork);
         var extracted = geometryBuffers.Replace(work => meshBuilder.Extract(volume, cancellation, work,
             message => context.ReportProgress(Name, message), progress.Report, project.Settings.ComputeBackend));
-        extracted = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(extracted, depthContext.Crop, cancellation, work));
+        extracted = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(extracted, crop, cancellation, work));
         var extractedFaces = extracted.Faces.Count;
         var cloudLabels = LoadCloudSemantics(context, scene, semantics, volume.VoxelSize);
         extracted = SimplifyVegetationBeforeBudget(context, extracted, geometryBuffers, cloudLabels, volume.VoxelSize, progress);
@@ -302,6 +301,10 @@ public sealed class MeshStage : IPipelineStage
         var observedFaceLimit = preserveObservedDetail ? extracted.Faces.Count : faceLimit;
         var reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(extracted, observedFaceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
         progress.Begin(MeshPhase.RepairObservedHoles);
+        // Leave the shared memory budget available to regional collapse until
+        // the first depth-dependent operation needs resident camera samples.
+        var maps = context.DepthMaps();
+        using var depthContext = new MeshDepthContext(project, scene, maps, preparedWork, cancellation);
         meshBuilder.FillHoles(project, scene, maps, reduced, volume.VoxelSize, cancellation, preparedWork, progress.Report, depthContext);
         reduced = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(reduced, depthContext.Crop, cancellation, work));
         if (!preserveObservedDetail && reduced.Faces.Count > faceLimit)
@@ -347,25 +350,26 @@ public sealed class MeshStage : IPipelineStage
                     project.Settings.MeshIslandMinimumAreaPercent, cancellation, work, progress.Report);
                 return completionTrimming.Surface;
             });
+            using var reference = new ObservedSurfaceIndex(observed, cancellation, observedWork);
             if (project.Settings.MeshCloseHull)
             {
-                PrepareMeasurementHull(context, dir, reconstructed, observed, cloudLabels, volume.VoxelSize, progress, preparedWork);
+                PrepareMeasurementHull(context, dir, reconstructed, reference, cloudLabels, volume.VoxelSize, progress, preparedWork);
             }
 
             // Spend the visible model's face budget on the scanned surface.
             // The optional measurement shell has its own reduction so requesting
             // it cannot change the visible model's geometry or available detail.
-            reconstructed = completionBuffers.Replace(work => SurfaceSupportFilter.Filter(reconstructed, observed,
+            reconstructed = completionBuffers.Replace(work => SurfaceSupportFilter.Filter(reconstructed, reference,
                 volume.VoxelSize * 24, cancellation, work, progress.Report));
             progress.Report(new OperationProgress("Restore observed detail", "Restoring observed detail on the completed surface…"));
-            reconstructed = completionBuffers.Replace(work => detailRefitter.Refit(reconstructed, observed, volume.VoxelSize * 6.5, cancellation, work));
+            reconstructed = completionBuffers.Replace(work => detailRefitter.Refit(reconstructed, reference, volume.VoxelSize * 6.5, cancellation, work));
             reconstructed = SimplifyVegetationBeforeBudget(context, reconstructed, completionBuffers, cloudLabels, volume.VoxelSize, progress);
             context.ReportProgress(Name, "Adapting the completed surface to its geometric detail…");
             reconstructed = completionBuffers.Replace(work => edgeCollapse.Reduce(reconstructed, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
             // A measurement shell may extend behind and below the scan. Retain it
             // separately; requesting closure must never disable visible-model evidence.
             context.ReportProgress(Name, "Restricting visible completion to the scanned neighbourhood…");
-            reduced = geometryBuffers.Replace(work => SurfaceSupportFilter.Filter(reconstructed, observed, volume.VoxelSize * 24, cancellation, work, progress.Report));
+            reduced = geometryBuffers.Replace(work => SurfaceSupportFilter.Filter(reconstructed, reference, volume.VoxelSize * 24, cancellation, work, progress.Report));
             context.ReportProgress(Name, "Checking completed surfaces against observed empty space…");
             facesBeforeVisibility = reduced.Faces.Count;
             reduced = geometryBuffers.Replace(work => SurfaceVegetationVisibilityFilter.Filter(reduced, project, scene, maps,
@@ -553,7 +557,7 @@ public sealed class MeshStage : IPipelineStage
         });
     }
 
-    private void PrepareMeasurementHull(RunContext context, string directory, Surface surface, Surface observed,
+    private void PrepareMeasurementHull(RunContext context, string directory, Surface surface, ObservedSurfaceIndex observed,
         CloudSemanticIndex? cloudLabels, double voxelSize, MeshProgress progress, Echo.Storage.Resources.WorkBuffers? work)
     {
         using var buffers = new MeshGeometryBuffers(work);

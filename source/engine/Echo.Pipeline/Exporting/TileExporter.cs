@@ -14,6 +14,7 @@ namespace Echo.Pipeline.Exporting;
 internal sealed class TileExporter : ITileExporter
 {
     private readonly IFileOperations files;
+    private readonly Echo.Resources.IProcessingResourcePlanner resources;
     private readonly IJsonCodec json;
     private readonly IGlbWriter glb;
     private readonly IGlbCompressor compressor;
@@ -22,8 +23,9 @@ internal sealed class TileExporter : ITileExporter
     private readonly ITextureSeamLeveler seamLeveler;
 
     public TileExporter(IFileOperations files, IJsonCodec json, IGlbWriter glb, IGlbCompressor compressor,
-        IEdgeCollapse simplifier, ITextureBaker baker, ITextureSeamLeveler seamLeveler)
+        IEdgeCollapse simplifier, ITextureBaker baker, ITextureSeamLeveler seamLeveler, Echo.Resources.IProcessingResourcePlanner resources)
     {
+        this.resources = resources;
         this.files = files;
         this.json = json;
         this.glb = glb;
@@ -124,10 +126,11 @@ internal sealed class TileExporter : ITileExporter
             var children = new TileNode[tile.Children.Count];
             if (level == 0)
             {
+                using var lease = resources.Current?.Schedule("Export sectors", children.Length, 0, 4, cancellation);
                 var workers = new ParallelOptions
                 {
                     CancellationToken = cancellation,
-                    MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount)
+                    MaxDegreeOfParallelism = lease?.Allocation.Workers ?? Echo.Resources.ResourceSizing.Workers(children.Length, 4)
                 };
                 Parallel.For(0, children.Length, workers, index =>
                 {
@@ -267,7 +270,7 @@ internal sealed class TileExporter : ITileExporter
         var workers = new ParallelOptions
         {
             CancellationToken = cancellation,
-            MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 4)
+            MaxDegreeOfParallelism = Echo.Resources.ResourceSizing.Workers(groups.Count, Math.Min(4, resources.Current?.AvailableWorkers ?? 4))
         };
 
         Parallel.For(0, groups.Count, workers, index =>

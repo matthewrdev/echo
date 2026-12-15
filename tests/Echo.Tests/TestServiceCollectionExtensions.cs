@@ -87,6 +87,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<PhotographSelectionTests>();
         services.AddSingleton<MeshPhotographRefinerTests>();
         services.AddSingleton<ProcessingEfficiencyTests>();
+        services.AddSingleton<ResourcePlannerTests>();
         services.AddSingleton<ProcessingMetadataTests>();
         services.AddSingleton<ProcessingSettingsTests>();
         services.AddSingleton<LodProcessingTests>();

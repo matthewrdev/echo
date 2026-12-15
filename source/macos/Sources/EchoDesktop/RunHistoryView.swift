@@ -33,7 +33,11 @@ struct RunHistoryView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(PipelineStage(rawValue: run.target)?.title ?? run.target).font(.headline)
-                        Text("\(run.created) · \(run.id.prefix(8))").font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Text(run.displayDate).font(.callout).layoutPriority(1)
+                            Text("· \(run.id.prefix(8))").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                        .help(run.created)
                     }
                     Spacer()
                     Text(run.status.capitalized)

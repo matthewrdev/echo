@@ -82,13 +82,7 @@ struct StageSettingsEditor: View {
                     "Corners and line junctions support alignment; line segments are for inspection only. Larger feature limits increase matching work quadratically."
                 ).font(.callout).foregroundStyle(.secondary)
             case .matching:
-                Toggle("Exclude vegetation from matching", isOn: $settings.excludeVegetationFromMatching)
-                    .settingsSearchTarget(.excludeVegetationFromMatching)
-                    .disabled(settings.semanticMode == .off)
-                Text(
-                    "Skips confidently identified vegetation in automatic point matches, including the guided pass. "
-                        + "Uses the same optional segmentation model as depth and mesh."
-                ).font(.caption).foregroundStyle(.secondary)
+                VegetationMatchingSettings(settings: $settings)
                 Picker(selection: $settings.linkingMode) {
                     ForEach(PhotoLinkingMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 } label: {
@@ -215,21 +209,8 @@ struct StageSettingsEditor: View {
                     "Chooses viewpoints that cover different parts of each photo. Adds views where needed, up to 12 or this minimum if higher, and updates coverage as depth refines."
                 ).font(.caption).foregroundStyle(.secondary)
                 SemanticResolutionSettings(settings: $settings)
-                Toggle("Exclude sky from depth", isOn: $settings.depthSuppressSky)
-                    .settingsSearchTarget(.depthSuppressSky)
-                    .disabled(settings.semanticMode == .off)
-                Text(
-                    "Removes confidently identified sky and clouds from depth maps, preserving uncertain skyline boundaries. Requires the optional 228 MB model from Hugging Face described below."
-                ).font(.caption).foregroundStyle(.secondary)
-                Toggle(isOn: $settings.recoverCliffDepth) {
-                    settingLabel("Recover missing cliff detail", .recoverCliffDepth)
-                }
-                .settingsSearchTarget(.recoverCliffDepth)
-                .disabled(settings.semanticMode == .off)
-                Text(
-                    "Searches small rock gaps using finer photographs and additional views. Requires two independent depth confirmations; existing samples stay fixed. Uses the same optional Hugging Face model as sky exclusion."
-                )
-                .font(.caption).foregroundStyle(.secondary)
+                SkyDepthSettings(settings: $settings)
+                CliffRecoverySettings(settings: $settings)
                 ModelDependencyNotice()
                 Picker("Subject distance limit", selection: $settings.subjectDistanceMode) {
                     Text("Automatic").tag(SubjectDistanceMode.auto)
@@ -367,26 +348,8 @@ struct StageSettingsEditor: View {
                 Text(
                     "Saves a separate inferred shell for volume measurement, including an unobserved back and bottom. Interior hole filling is controlled separately above. Select Inferred hull explicitly when measuring. Explicit crop cuts remain open in both surfaces."
                 ).font(.caption).foregroundStyle(.secondary)
-                Toggle("Optimise vegetation", isOn: $settings.optimiseVegetation)
-                    .settingsSearchTarget(.optimiseVegetation)
-                    .disabled(settings.semanticMode == .off)
-                Text(
-                    "Flattens small-scale vegetation relief into a coarse canopy and merges nearby foliage layers, keeping rock and uncertain boundaries fixed. With surface completion enabled, also fills supported vegetation gaps. Requires the optional 228 MB model download described below."
-                )
-                .font(.caption).foregroundStyle(.secondary)
+                VegetationMeshSettings(settings: $settings)
                 ModelDependencyNotice()
-                if settings.optimiseVegetation || search.matches(.vegetationMeshToleranceMultiplier) {
-                    DecimalSettingSlider(
-                        title: "Vegetation mesh tolerance multiplier",
-                        value: $settings.vegetationMeshToleranceMultiplier, range: 1...4, step: 0.25
-                    )
-                    .settingsSearchTarget(.vegetationMeshToleranceMultiplier)
-                    .disabled(settings.semanticMode == .off || !settings.optimiseVegetation)
-                    Text(
-                        "Sets the canopy scale relative to the existing vegetation triangles, with the scan voxel size as a minimum. Higher values produce a coarser canopy with fewer triangles. Rock and uncertain material boundaries keep their detail."
-                    )
-                    .font(.caption).foregroundStyle(.secondary)
-                }
                 IntegerSettingSlider(
                     title: settings.processingKind == .lod ? "Working mesh triangle budget" : "Triangle budget",
                     value: $settings.workingMeshTriangleBudget, range: 1...10_000_000,
@@ -458,19 +421,7 @@ struct StageSettingsEditor: View {
                 )
                 .settingsSearchTarget(.texturePriority)
                 .font(.caption).foregroundStyle(.secondary)
-                if settings.optimiseVegetation || search.matches(.vegetationTextureScale) {
-                    DecimalSettingSlider(
-                        title: "Vegetation texture scale", value: $settings.vegetationTextureScale, range: 0.25...1,
-                        step: 0.05,
-                        processingTimeWarning: warning(.vegetationTextureScale)
-                    )
-                    .settingsSearchTarget(.vegetationTextureScale)
-                    .disabled(settings.semanticMode == .off || !settings.optimiseVegetation)
-                    Text(
-                        "Defaults to 0.25, using about 6% as many texels per vegetation surface area before padding. Lower values reserve more space for rock; comparing additional layouts can add processing time. Uncertain faces retain full quality."
-                    )
-                    .font(.caption).foregroundStyle(.secondary)
-                }
+                VegetationTextureSettings(settings: $settings)
                 if settings.processingKind == .model || search.matches(.textureSize) {
                     VStack(alignment: .leading, spacing: 6) {
                         settingLabel("Atlas size (px)", .textureSize)
@@ -509,20 +460,7 @@ struct StageSettingsEditor: View {
                 Text(
                     "Softens colour transitions along photographic seams. The strip automatically narrows on small or thin islands to preserve their detail. This sets its maximum width; 0 disables it."
                 ).font(.caption).foregroundStyle(.secondary)
-                Toggle("Reduce sky colour bleed", isOn: $settings.textureSuppressSky)
-                    .settingsSearchTarget(.textureSuppressSky)
-                    .disabled(settings.semanticMode == .off)
-                if settings.textureSuppressSky || search.matches(.textureSkyMarginPixels) {
-                    IntegerSettingSlider(
-                        title: "Skyline safety margin (source px)", value: $settings.textureSkyMarginPixels,
-                        range: 1...64
-                    )
-                    .settingsSearchTarget(.textureSkyMarginPixels)
-                    .disabled(settings.semanticMode == .off || !settings.textureSuppressSky)
-                }
-                Text(
-                    "Detects smooth sky-coloured regions touching the top of a photo, then samples slightly inside the foreground near that edge. Start with 8 px. Larger margins can soften edge detail. This is a conservative heuristic; pale objects can be mistaken for sky and large projection errors need a geometry fix. Only Texture and Export are rebuilt."
-                ).font(.caption).foregroundStyle(.secondary)
+                SkyTextureSettings(settings: $settings)
                 Text(
                     "The atlas is square. Larger charts and wider angles reduce seams but can increase distortion. More pixels preserve detail; higher JPEG quality reduces compression loss and increases file size."
                 ).foregroundStyle(.secondary)

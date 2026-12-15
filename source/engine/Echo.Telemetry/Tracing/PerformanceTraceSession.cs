@@ -242,6 +242,11 @@ public sealed class PerformanceTraceSession : IDisposable
         }
     }
 
+    public void RecordPriority(string stage, int priority)
+    {
+        Measurement(stage, "Highest current thread priority", priority, "priority");
+    }
+
     public void RecordPhotoLinking(PhotoLinkingTrace linking)
     {
         lock (gate)

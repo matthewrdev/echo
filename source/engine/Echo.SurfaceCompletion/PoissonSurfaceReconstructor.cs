@@ -1,3 +1,4 @@
+using Echo.Resources;
 using Echo.Geometry;
 using Echo.Models;
 using Echo.Storage.Resources;

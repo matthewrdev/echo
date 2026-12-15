@@ -2,9 +2,14 @@ namespace Echo.Depth;
 
 internal static class DepthBatchSizing
 {
-    public static int Rows(int columns, int maximumPlanes)
+    public static int Rows(int columns, int maximumPlanes, int rows = int.MaxValue, int workers = 1,
+        long maximumBufferBytes = int.MaxValue)
     {
-        return Math.Clamp(SampleLimit(maximumPlanes) / Math.Max(1, columns), 1, 32);
+        // Fit one cost per hypothesis, leaving a share of the image for each worker.
+        var samples = Echo.Resources.ResourceSizing.Batch(SampleLimit(maximumPlanes),
+            maximumBufferBytes, checked(maximumPlanes * sizeof(float)), SampleLimit(maximumPlanes));
+        var share = 1 + (Math.Max(1, rows) - 1) / Math.Max(1, workers);
+        return Math.Clamp(samples / Math.Max(1, columns), 1, share);
     }
 
     public static long WorkerBytes(int maximumWidth, int maximumPlanes, int refinementPlanes)

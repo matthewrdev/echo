@@ -1,6 +1,6 @@
 using Echo.Models;
 
-namespace Echo.Storage.Resources;
+namespace Echo.Resources;
 
 public sealed record ProcessingResourcePlan(
     long MemoryBytes,
@@ -8,4 +8,7 @@ public sealed record ProcessingResourcePlan(
     long DiskBytes,
     long HeadroomBytes,
     ProcessingMemoryMode Mode,
-    int DepthMemoryBudgetMb);
+    int DepthMemoryBudgetMb)
+{
+    public long WorkingBytes => MemoryBytes - CacheBytes - HeadroomBytes;
+}

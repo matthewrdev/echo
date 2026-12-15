@@ -80,10 +80,13 @@ public sealed class MatchingStage : IPipelineStage
         }
 
         var plan = workPlanner.Matching(project.Settings, wanted.Count);
+        using var lease = context.Allocation?.Schedule("Match pairs", wanted.Count, plan.EstimatedBytesPerWorker,
+            plan.Workers, context.Cancellation, sharedBytes: plan.FeatureCacheBytes);
+        var workers = lease?.Allocation.Workers ?? plan.Workers;
         using var cache = cacheFactory.Create(plan.FeatureCacheBytes);
         var useDescriptorQueue = OperatingSystem.IsMacOS() && compute != null && project.Settings.ComputeBackend != ComputeBackend.Cpu;
-        using var descriptors = useDescriptorQueue && plan.Workers > 2 ? new MatchingDescriptorQueue(featureMatcher) : null;
-        workExecutor.Run(wanted.Count, plan.Workers, index => BuildPair(context, wanted[index], photos, featureUnits, cache, descriptors), (index, unit) =>
+        using var descriptors = useDescriptorQueue && workers > 2 ? new MatchingDescriptorQueue(featureMatcher) : null;
+        workExecutor.Run(wanted.Count, workers, index => BuildPair(context, wanted[index], photos, featureUnits, cache, descriptors), (index, unit) =>
         {
             var pair = wanted[index];
             pairUnits.Add(unit);

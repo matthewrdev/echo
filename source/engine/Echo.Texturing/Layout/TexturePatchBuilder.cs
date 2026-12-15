@@ -196,6 +196,12 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
         Action<int> progress)
     {
         var workerCount = workers?.Count(settings, regions.Count) ?? 1;
+        using var lease = workerCount > 1 ? workers?.Reserve(settings, workerCount, cancellation) : null;
+        if (workers?.UsesReservations == true)
+        {
+            workerCount = lease?.Allocation.Workers ?? 1;
+        }
+
         trace?.Measurement("Texture chart workers", workerCount, "workers");
         var patches = new List<TexturePatch>();
         if (workerCount == 1)

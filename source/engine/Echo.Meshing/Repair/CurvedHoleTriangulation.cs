@@ -10,7 +10,7 @@ namespace Echo.Meshing.Repair;
 
 internal static class CurvedHoleTriangulation
 {
-    public static List<int[]>? Fill(Surface mesh, List<int> loop, BinaryHashIndex<SurfaceEdge, BoundaryEdge> edges,
+    public static List<int[]>? Fill(Surface mesh, List<int> loop, BinaryHashIndex<SurfaceEdge, RepairEdge> edges,
         SurfaceTriangleIndex surface, CancellationToken cancellation, WorkBuffers? work = null, double qualityWeight = .02)
     {
         using var scratch = work?.CreateScope(preferResident: true);
@@ -35,7 +35,14 @@ internal static class CurvedHoleTriangulation
             {
                 var a = loop[index];
                 var b = loop[after[index]];
-                normals[index] = edges[new SurfaceEdge(Math.Min(a, b), Math.Max(a, b))].Normal;
+                var edge = edges[new SurfaceEdge(Math.Min(a, b), Math.Max(a, b))];
+                // Only the original open edges belong to a repair loop.
+                if (edge.Halfedge < 0)
+                {
+                    return null;
+                }
+
+                normals[index] = SurfaceBoundaryLoops.FaceNormal(reader, reader.Face(edge.Halfedge / 3)).Unit;
             }
 
             var pending = new PriorityQueue<int, double>();

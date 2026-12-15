@@ -34,7 +34,7 @@ public sealed class CloudSemanticAccumulator
 
     public void Add(DenseSample[] samples, int count, CancellationToken cancellation)
     {
-        var partitions = Math.Max(1, Math.Min(Environment.ProcessorCount, count / 65536));
+        var partitions = Echo.Resources.ResourceSizing.Workers(Math.Max(1, count / 65536));
         var options = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = partitions };
         Parallel.For(0, partitions, options, partition =>
         {

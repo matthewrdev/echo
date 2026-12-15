@@ -4,6 +4,8 @@ namespace Echo.Compute;
 
 public interface IComputeService
 {
+    Echo.Resources.ResourceSession? Resources => null;
+    long MaximumBufferBytes => Resources?.Hardware.MaximumBufferBytes ?? int.MaxValue;
     string GetImplementation(ComputeOperation operation);
     long MemoryBudgetBytes
     {

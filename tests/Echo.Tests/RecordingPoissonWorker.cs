@@ -1,3 +1,4 @@
+using Echo.Resources;
 using Echo.Storage.Resources;
 using Echo.SurfaceCompletion;
 

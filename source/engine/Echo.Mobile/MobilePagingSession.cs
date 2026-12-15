@@ -12,13 +12,13 @@ public sealed class MobilePagingSession : IDisposable
     private readonly string directory;
     private bool disposed;
 
-    public MobilePagingSession(BulkDataSession session, string directory)
+    public MobilePagingSession(BulkDataSession session, string directory, Echo.Resources.ResourceSession? resources = null)
     {
         this.session = session;
         this.directory = Path.Combine(directory, "paging-" + Guid.NewGuid().ToString("N"));
         try
         {
-            Work = new WorkBuffers(session, this.directory);
+            Work = new WorkBuffers(session, this.directory, resources: resources);
         }
         catch
         {

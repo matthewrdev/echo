@@ -1,3 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup><ProjectReference Include="../Echo.Models/Echo.Models.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../Echo.Resources/Echo.Resources.csproj" /></ItemGroup>
 </Project>

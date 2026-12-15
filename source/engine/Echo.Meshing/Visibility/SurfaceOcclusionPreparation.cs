@@ -16,7 +16,21 @@ internal static class SurfaceOcclusionPreparation
         }
 
         var bytes = checked(index.Nodes.Count * 32L + index.Order.Count * 4L);
-        var budget = bytes + SurfaceOcclusionCompute.BatchSize * (SurfaceOcclusionCompute.ResultStride + 8L) * sizeof(int);
+        // Vegetation shares its session with projection buffers. Keep its
+        // original footprint and shrink dedicated packets on small budgets.
+        const long bytesPerRay = (SurfaceOcclusionCompute.ResultStride + 8L) * sizeof(int);
+        var available = Math.Min(compute?.MemoryBudgetBytes ?? 0, compute?.Resources?.AvailableAcceleratorBytes ?? long.MaxValue) - bytes;
+        var bufferLimit = compute?.MaximumBufferBytes ?? int.MaxValue;
+        var limit = sharedSession == null ? SurfaceOcclusionCompute.BatchSize : 4096;
+        var packet = Echo.Resources.ResourceSizing.Batch(limit, Math.Min(available, bufferLimit), (int)bytesPerRay, limit);
+        if (packet == 0 || bytes > bufferLimit)
+        {
+            compute?.Resources?.Measure("Occlusion CPU insufficient buffer", bytes, "bytes");
+            return null;
+        }
+
+        compute?.Resources?.Measure("Occlusion packet", packet, "rays");
+        var budget = bytes + packet * bytesPerRay;
         var supported = compute != null && index.Nodes.Count > 0 && bytes <= int.MaxValue;
         if (!supported || !compute!.CanAllocate(budget, backend))
         {
@@ -69,7 +83,7 @@ internal static class SurfaceOcclusionPreparation
                 session.UploadRange<float>(7, index.Nodes.Count * 8 + start, staging.AsSpan(0, count));
             }
 
-            return new SurfaceOcclusionCompute(session, index, origin, sharedSession == null, backend);
+            return new SurfaceOcclusionCompute(session, index, origin, sharedSession == null, backend, packet, compute.Resources);
         }
         catch (ComputeException) when (backend == ComputeBackend.Auto)
         {

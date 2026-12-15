@@ -1,3 +1,4 @@
+using Echo.Resources;
 using Echo.Imaging;
 using Echo.Infrastructure;
 using Echo.Metadata;
@@ -21,6 +22,7 @@ services
     .AddInfrastructure()
     .AddMetadata()
     .AddProjects()
+    .AddResources()
     .AddStorage()
     .AddTelemetry()
     .AddMigrate();

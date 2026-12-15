@@ -15,7 +15,7 @@ internal static class FusionMemoryBudget
         // Use the same workstation capacity policy as the run and depth planners.
         // An explicit budget is independent of the resolution/detail multiplier.
         var budget = requestedMegabytes == 0
-            ? Math.Min(AutomaticMemoryBudget.ResolveBytes(availableBytes), 524287 * megabyte)
+            ? Math.Min(Echo.Resources.ResourceSizing.AutomaticBytes(availableBytes, 0, 0), 524287 * megabyte)
             : requestedMegabytes * megabyte;
         // Conservative scratch estimate for occupied/candidate hash sets, sorted
         // keys, output references and samples. Source maps/cloud are separate.

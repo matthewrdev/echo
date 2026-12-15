@@ -28,7 +28,7 @@ public static class TextureColourEnhancer
         var options = new ParallelOptions
         {
             CancellationToken = cancellation,
-            MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2)
+            MaxDegreeOfParallelism = Echo.Resources.ResourceSizing.Workers(atlas.Height, minimumItems: 64)
         };
         Parallel.For(0, atlas.Height, options, row =>
         {

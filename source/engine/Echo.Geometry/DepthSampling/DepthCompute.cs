@@ -7,7 +7,7 @@ namespace Echo.Geometry;
 public static class DepthCompute
 {
     public static IComputeSession? Open(IComputeService? compute, ComputeBackend backend, IReadOnlyList<DepthView> views,
-        V3 origin, CancellationToken cancellation)
+        V3 origin, CancellationToken cancellation, long additionalBytes = 0)
     {
         if (compute == null || views.Count == 0)
         {
@@ -21,10 +21,18 @@ public static class DepthCompute
         }
         // Leave room for jobs, output and native allocator overhead. Oversized
         // scenes retain the paged CPU path instead of forcing all maps into RAM.
-        if (length > Math.Min(80L * 1024 * 1024, compute.MemoryBudgetBytes / 8))
+        var bytes = length * sizeof(float);
+        var available = Math.Min(compute.MemoryBudgetBytes, compute.Resources?.AvailableAcceleratorBytes ?? long.MaxValue);
+        var required = bytes + views.Count * 96L + additionalBytes;
+        var placement = Echo.Resources.ResourceSizing.Place(bytes, bytes,
+            available - available / 4 - (required - bytes), compute.MaximumBufferBytes, banked: false, tiled: false);
+        if (placement.Mode == Echo.Resources.AcceleratorMode.Cpu)
         {
+            compute.Resources?.Measure("Depth projection CPU " + placement.Reason, required, "bytes");
             return null;
         }
+
+        compute.Resources?.Measure("Resident depth projection", required, "bytes");
 
         var session = compute.Open(backend, cancellation);
         if (session == null)

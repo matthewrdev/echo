@@ -11,10 +11,14 @@ public sealed class MobileComputeProcessor : IMobileProcessor, IDisposable
     private readonly IPerformanceTrace trace;
     private readonly IMobilePerformanceTraceWriter traces;
     private readonly IDisposable[] resources;
+    private readonly Echo.Resources.IProcessingResourcePlanner planner;
+    private readonly IWorkPacing pacing;
 
     public MobileComputeProcessor(IMobileProcessor processor, IComputeService compute, IPerformanceTrace trace,
-        IMobilePerformanceTraceWriter traces, params IDisposable[] resources)
+        IMobilePerformanceTraceWriter traces, Echo.Resources.IProcessingResourcePlanner planner, IWorkPacing pacing, params IDisposable[] resources)
     {
+        this.planner = planner;
+        this.pacing = pacing;
         this.processor = processor;
         this.compute = compute;
         this.trace = trace;
@@ -25,7 +29,10 @@ public sealed class MobileComputeProcessor : IMobileProcessor, IDisposable
     public MobilePreview Process(MobileAlignmentRequest request, Action<MobileJobStatus> progress, CancellationToken cancellation)
     {
         using var timing = trace.BeginRun(request.CaptureId, request.Target);
-        using var scope = compute.BeginScope(128L * 1024 * 1024);
+        var settings = request.Settings ?? throw new EchoException("Processing settings are required.", 2);
+        var plan = planner.PlanMobile(settings.FusionMemoryBudgetMb);
+        using var stage = planner.BeginStage(plan, request.Target, trace.Measurement, pacing, MobileProcessingPolicy.MaximumWorkers);
+        using var scope = compute.BeginScope(stage.AcceleratorBytes);
         progress(new MobileJobStatus("running", "Metal GPU enabled where available; CPU fallback is reported", Stage: "features"));
         var preview = processor.Process(request, update =>
         {

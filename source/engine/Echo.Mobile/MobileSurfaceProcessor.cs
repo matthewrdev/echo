@@ -142,7 +142,9 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
         DenseCloudData cloud, Action<MobileJobStatus> progress, CancellationToken cancellation, WorkBuffers work)
     {
         progress(new MobileJobStatus("running", "Fusing depth maps into a surface", Stage: "fusion"));
-        var resources = new FusionResourcePlan((long)request.Settings.FusionMemoryBudgetMb * 1024 * 1024, request.Settings.FusionSamples);
+        var requested = (long)request.Settings.FusionMemoryBudgetMb * 1024 * 1024;
+        var available = work.Resources?.AvailableBytes ?? requested;
+        var resources = new FusionResourcePlan(Math.Min(requested, available), request.Settings.FusionSamples);
         var volume = fusion.Fuse(capture.Project, capture.Scene, maps, cloud, resources, cancellation,
             operationProgress: update => progress(new MobileJobStatus("fusion", update)), work: work);
         stages.Fusion(request.InputDirectory, capture.Preview, volume, cancellation);
@@ -228,8 +230,12 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
             mesh = completion.Reconstruct(observed, capture.Scene, volume.VoxelSize, cancellation,
                 message => progress(new MobileJobStatus("running", message, Stage: "mesh")), work: work);
             mesh = SurfaceExclusionFilter.Filter(mesh, crop, cancellation, work);
-            mesh = SurfaceSupportFilter.Filter(mesh, observed, volume.VoxelSize * 24, cancellation, work);
-            mesh = detailRefitter.Refit(mesh, observed, volume.VoxelSize * 6.5, cancellation, work);
+            using (var reference = new ObservedSurfaceIndex(observed, cancellation, work))
+            {
+                mesh = SurfaceSupportFilter.Filter(mesh, reference, volume.VoxelSize * 24, cancellation, work);
+                mesh = detailRefitter.Refit(mesh, reference, volume.VoxelSize * 6.5, cancellation, work);
+            }
+
             mesh = simplification.Reduce(mesh, capture.Project.Settings.FaceLimit, cancellation, volume.VoxelSize * .15, work: work);
             mesh = SurfaceVisibilityFilter.Filter(mesh, capture.Project, capture.Scene, maps, cancellation, work: work);
             capture.Preview.Warnings.Add("Surface gaps were completed from surrounding observations; completed regions are inferred geometry.");

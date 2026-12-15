@@ -106,7 +106,9 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         var atlasSize = Math.Min(project.Settings.LodTextureSize, 4096);
         var largestTile = jobs.Max(job => (long)job.Tile.Triangles);
         var workerBytes = 256L * 1024 * 1024 + (long)atlasSize * atlasSize * 32 + maximumPhoto * 8 + largestTile * 512;
-        var workers = (int)Math.Clamp(context.WorkingMemoryBytes / Math.Max(1, workerBytes), 1, Math.Min(4, Environment.ProcessorCount));
+        using var admission = context.Allocation?.Schedule("Texture tiles", jobs.Count, workerBytes, jobs.Count, context.Cancellation);
+        var workers = admission?.Allocation.Workers ?? Echo.Resources.ResourceSizing.Workers(jobs.Count,
+            bytesPerWorker: workerBytes, availableBytes: context.WorkingMemoryBytes);
         Parallel.ForEach(jobs, new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = context.Cancellation }, job =>
         {
             var workerProject = json.Clone(project);

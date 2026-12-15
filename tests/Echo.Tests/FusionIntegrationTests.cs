@@ -127,6 +127,9 @@ public sealed class FusionIntegrationTests
         });
         tests.Run("Fusion integration budgets adapt to small scenes and select Metal only for large automatic batches", () =>
         {
+            var constrained = FusionIntegrationPlanning.Resolve(8L << 30, 512L << 20, maximumBufferBytes: 1L << 20);
+            Check(constrained.BatchCapacity == 65536 && constrained.DepthCapacity == 262144,
+                "Tiled integration exceeded the maximum device buffer");
             var small = FusionIntegrationPlanning.Resolve(8L << 30, 512L << 20, 1000, 8192);
             Check(small.BatchCapacity == 1024 && small.DepthCapacity == 8192, "Small scenes reserve oversized buffers");
             Check(small.SelectBackend(ComputeBackend.Auto) == ComputeBackend.Cpu, "Small automatic batches should use CPU");
@@ -156,6 +159,11 @@ public sealed class FusionIntegrationTests
             Check(resident.CheckpointCapacity >= resident.BatchCapacity * 8, "Disk checkpoints still track individual GPU batches");
             var tiled = FusionIntegrationPlanning.Resolve(8L << 30, 512L << 20, 31090597514, depths);
             Check(tiled.ResidentDepthCount == 0, "Low-memory sessions must use bounded tiles");
+            const long largeSurvey = 751L * 2048 * 1536;
+            var expanded = FusionIntegrationPlanning.Resolve(42L << 30, 10L << 30, 176160768, largeSurvey, 2048 * 1536);
+            Check(expanded.ResidentDepthCount == largeSurvey, "Five depth banks must fit without truncating total sample count");
+            var limited = FusionIntegrationPlanning.Resolve(42L << 30, 8L << 30, 176160768, largeSurvey, 2048 * 1536);
+            Check(limited.ResidentDepthCount == 0, "Extra storage slots must respect the compute budget");
             const long eagleDepths = 290L * 2048 * 1152;
             var banked = FusionIntegrationPlanning.Resolve(42L << 30, 10L << 30, 176160768, eagleDepths, 2048 * 1152);
             Check(banked.ResidentDepthCount == eagleDepths, "A depth set above 2 GiB must use resident banks");
@@ -516,7 +524,7 @@ public sealed class FusionIntegrationTests
             var before = counts.Sum(value => value.ReadSamples);
             var total = counts.Sum(value => value.Count);
             using var resident = new FusionBatchIntegrator(fixture.Views, .125, .01,
-                new FusionIntegrationPlan(1024, 64, total, ResidentBankCapacity: 2 * fixture.Views.Max(view => view.Map.SampleCount)), compute, ComputeBackend.Metal, default);
+                new FusionIntegrationPlan(1024, 64, total, ResidentBankCapacity: fixture.Views.Max(view => view.Map.SampleCount)), compute, ComputeBackend.Metal, default);
             Check(counts.Sum(value => value.ReadSamples) - before == total, "Depth maps should load exactly once");
             before = counts.Sum(value => value.ReadSamples);
             cells.CopyTo(resident.Cells, 0);

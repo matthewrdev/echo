@@ -2,9 +2,7 @@ using Echo.Geometry;
 using Echo.Meshing.Geometry;
 using Echo.Meshing.Visibility;
 using Echo.Models;
-using Echo.Storage.Pages;
 using Echo.Storage.Resources;
-using Echo.Storage;
 
 namespace Echo.Meshing.Photographs;
 
@@ -16,89 +14,48 @@ internal static class FaceViewEvaluation
         IReadOnlyDictionary<string, PhotographSharpnessMap>? sharpness = null, IReadOnlyList<bool>? inferredFaces = null,
         bool forCompletion = false)
     {
-        var bytesPerFace = checked(Math.Max(1, views.Count) * 81L + 128);
-        var batchSize = (int)Math.Max(1, Math.Min(256, 16L * 1024 * 1024 / bytesPerFace));
-        using var reservation = Reserve(work, bytesPerFace, ref batchSize);
-        var cullingSize = Math.Max(1, Math.Min(32, 4096 / Math.Max(1, views.Count)));
-        var options = new FaceViewCandidate[checked(batchSize * views.Count)];
-        var boundaryVisibility = new bool[options.Length];
-        var rays = new SurfaceRay[options.Length];
-        var raySlots = new int[options.Length];
-        var hidden = new bool[options.Length];
+        using var batch = new SpatialCameraBatch(selected.Length, views.Count, work);
+        var faceIndices = batch.Faces;
+        var offsets = batch.Offsets;
+        var cameras = batch.Cameras;
+        var capacity = cameras.Length;
+        var batchSize = faceIndices.Length;
+        var options = new FaceViewCandidate[capacity];
+        var boundaryVisibility = new bool[capacity];
+        var rays = new SurfaceRay[capacity];
+        var raySlots = new int[capacity];
+        var hidden = new bool[capacity];
+        var ends = new int[batchSize];
+        var rayOffsets = new int[batchSize];
+        var stage = work?.Resources;
+        using var lease = stage?.Schedule("Photographic visibility", batch.Faces.Length, 0, stage.WorkerLimit, cancellation);
         var parallel = new ParallelOptions
         {
             CancellationToken = cancellation,
-            MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2)
+            MaxDegreeOfParallelism = lease?.Allocation.Workers ?? Echo.Resources.ResourceSizing.Workers(batch.Faces.Length, minimumItems: 32)
         };
         var retained = new List<FaceViewCandidate>(views.Count);
         var triangles = new SurfaceTriangle[batchSize];
-        var faceIndices = new int[batchSize];
-        var visibleViews = new List<int>[(batchSize + cullingSize - 1) / cullingSize];
-        for (var group = 0; group < visibleViews.Length; group++)
-        {
-            visibleViews[group] = new List<int>(views.Count);
-        }
-        for (var first = 0; first < selected.Length;)
+        batch.Visit(visibility, views, selected, fallback, inferredFaces, cancellation, EvaluateBatch);
+
+        void EvaluateBatch(int count)
         {
             cancellation.ThrowIfCancellationRequested();
-            var count = 0;
-            while (first < selected.Length && count < batchSize)
-            {
-                var face = first++;
-                if (fallback && inferredFaces?[face] == true)
-                {
-                    continue;
-                }
-
-                if (!fallback || selected[face] < 0)
-                {
-                    faceIndices[count++] = face;
-                }
-            }
-
-            if (count == 0)
-            {
-                continue;
-            }
-
-            Array.Clear(options);
-            for (var group = 0; group * cullingSize < count; group++)
-            {
-                var minimum = new V3(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
-                var maximum = minimum * -1;
-                var end = Math.Min(count, (group + 1) * cullingSize);
-                for (var local = group * cullingSize; local < end; local++)
-                {
-                    var triangle = visibility.Triangle(faceIndices[local]);
-                    triangles[local] = triangle;
-                    var low = triangle.Minimum;
-                    var high = triangle.Maximum;
-                    minimum = new V3(Math.Min(minimum.X, low.X), Math.Min(minimum.Y, low.Y), Math.Min(minimum.Z, low.Z));
-                    maximum = new V3(Math.Max(maximum.X, high.X), Math.Max(maximum.Y, high.Y), Math.Max(maximum.Z, high.Z));
-                }
-
-                visibleViews[group].Clear();
-                for (var view = 0; view < views.Count; view++)
-                {
-                    if (views[view].Projection.MaySee(minimum, maximum))
-                    {
-                        visibleViews[group].Add(view);
-                    }
-                }
-            }
-
             Parallel.For(0, count, parallel, local =>
             {
                 var face = faceIndices[local];
-                var triangle = triangles[local];
+                var triangle = visibility.Triangle(face);
+                triangles[local] = triangle;
                 var centre = (triangle.A + triangle.B + triangle.C) / 3;
                 var area = (triangle.B - triangle.A).Cross(triangle.C - triangle.A).Length;
                 if (scales != null)
                 {
                     scales[face] = Math.Sqrt(area);
                 }
-                foreach (var view in visibleViews[local / cullingSize])
+                var slot = offsets[local];
+                for (var candidate = slot; candidate < offsets[local + 1]; candidate++)
                 {
+                    var view = cameras[candidate];
                     var footprint = FaceViewResolution.Measure(views[view], photos[view], triangle.A, triangle.B, triangle.C, area,
                         requireFullFootprint: !forCompletion);
                     var density = footprint.Density;
@@ -119,23 +76,45 @@ internal static class FaceViewEvaluation
                             }
                         }
 
-                        var slot = local * views.Count + view;
                         options[slot] = new FaceViewCandidate(view, score, density);
                         // Orienting a reconstruction normal needs a visible,
                         // depth-verified centre. Texture projection additionally
                         // requires visibility across the complete face footprint.
                         boundaryVisibility[slot] = !forCompletion && footprint.RequiresBoundaryVisibility;
+                        slot++;
                     }
                 }
+
+                ends[local] = slot;
             });
+
             // Reuse bounded ray buffers for each footprint sample. Check the
             // centre first, so occluded candidates never pay for boundary rays.
             // Subpixel triangles need only the central geometric visibility ray.
-            for (var sample = 0; sample < 4; sample++)
+            for (var sample = 0; sample < (forCompletion ? 1 : 4); sample++)
             {
                 var rayCount = 0;
                 for (var local = 0; local < count; local++)
                 {
+                    rayOffsets[local] = rayCount;
+                    for (var slot = offsets[local]; slot < ends[local]; slot++)
+                    {
+                        var needed = sample == 0 || boundaryVisibility[slot];
+                        if (needed && options[slot].Cost > 0)
+                        {
+                            rayCount++;
+                        }
+                    }
+                }
+
+                if (rayCount == 0)
+                {
+                    break;
+                }
+
+                Parallel.For(0, count, parallel, local =>
+                {
+                    var ray = rayOffsets[local];
                     var triangle = triangles[local];
                     var centre = (triangle.A + triangle.B + triangle.C) / 3;
                     var point = sample switch
@@ -145,22 +124,17 @@ internal static class FaceViewEvaluation
                         3 => FaceViewSelection.BoundarySample(triangle.C, centre),
                         _ => centre
                     };
-                    foreach (var view in visibleViews[local / cullingSize])
+                    for (var slot = offsets[local]; slot < ends[local]; slot++)
                     {
-                        var slot = local * views.Count + view;
-                        var needsSample = sample == 0 || boundaryVisibility[slot];
-                        if (options[slot].Cost > 0 && needsSample)
+                        var needed = sample == 0 || boundaryVisibility[slot];
+                        var option = options[slot];
+                        if (needed && option.Cost > 0)
                         {
-                            raySlots[rayCount] = slot;
-                            rays[rayCount++] = new SurfaceRay(views[view].Centre, point);
+                            raySlots[ray] = slot;
+                            rays[ray++] = new SurfaceRay(views[option.View].Centre, point);
                         }
                     }
-                }
-
-                if (rayCount == 0)
-                {
-                    break;
-                }
+                });
 
                 if (occlusion != null)
                 {
@@ -183,10 +157,17 @@ internal static class FaceViewEvaluation
             for (var local = 0; local < count; local++)
             {
                 var face = faceIndices[local];
-                retained.Clear();
-                foreach (var view in visibleViews[local / cullingSize])
+                if (candidates == null)
                 {
-                    var option = options[local * views.Count + view];
+                    selected[face] = Winner(options.AsSpan(offsets[local], ends[local] - offsets[local]));
+                    reporter.Increment();
+                    continue;
+                }
+
+                retained.Clear();
+                for (var slot = offsets[local]; slot < ends[local]; slot++)
+                {
+                    var option = options[slot];
                     if (option.Cost > 0)
                     {
                         retained.Add(option);
@@ -197,43 +178,45 @@ internal static class FaceViewEvaluation
                 if (retained.Count > 0)
                 {
                     selected[face] = retained[0].View;
-                    if (candidates != null)
+                    var best = retained[0].Cost;
+                    for (var option = 0; option < retained.Count; option++)
                     {
-                        var best = retained[0].Cost;
-                        for (var option = 0; option < retained.Count; option++)
+                        retained[option] = retained[option] with
                         {
-                            retained[option] = retained[option] with
-                            {
-                                Cost = -Math.Log(retained[option].Cost / best)
-                            };
-                        }
+                            Cost = -Math.Log(retained[option].Cost / best)
+                        };
                     }
                 }
 
-                candidates?.Set(face, retained);
+                candidates.Set(face, retained);
                 reporter.Increment();
             }
         }
     }
-    private static PageMemoryReservation? Reserve(WorkBuffers? work, long bytesPerFace, ref int count)
+
+    // Without seam optimisation only the highest ranked visible view is used.
+    // Match RetainDetail's threshold and deterministic tie break without sorting.
+    private static int Winner(ReadOnlySpan<FaceViewCandidate> options)
     {
-        if (work == null)
+        var density = 0d;
+        foreach (var option in options)
         {
-            return null;
-        }
-
-        while (count > 1)
-        {
-            var reservation = work.TryReserveMemory(count * bytesPerFace);
-            if (reservation != null)
+            if (option.Cost > 0)
             {
-                return reservation;
+                density = Math.Max(density, option.Density);
             }
-
-            count /= 2;
         }
 
-        return work.TryReserveMemory(bytesPerFace);
-    }
+        var best = new FaceViewCandidate(-1, 0, 0);
+        foreach (var option in options)
+        {
+            var eligible = option.Cost > 0 && option.Density >= density * .81;
+            if (eligible && option.CompareTo(best) < 0)
+            {
+                best = option;
+            }
+        }
 
+        return best.View;
+    }
 }

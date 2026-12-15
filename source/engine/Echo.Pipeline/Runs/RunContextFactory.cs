@@ -1,3 +1,4 @@
+using Echo.Resources;
 using Echo.Compute;
 using Echo.Infrastructure;
 using Echo.Models;

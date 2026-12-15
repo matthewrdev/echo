@@ -3,4 +3,5 @@
     <ProjectReference Include="../Echo.Models/Echo.Models.csproj" />
       <ProjectReference Include="../Echo.Telemetry/Echo.Telemetry.csproj" />
   </ItemGroup>
+  <ItemGroup><ProjectReference Include="../Echo.Resources/Echo.Resources.csproj" /></ItemGroup>
 </Project>

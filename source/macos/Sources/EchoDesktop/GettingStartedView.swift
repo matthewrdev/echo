@@ -96,19 +96,8 @@ struct GettingStartedView: View {
                                 Button {
                                     workspace.openRecent(project)
                                 } label: {
-                                    HStack(alignment: .top, spacing: 12) {
-                                        RecentProjectThumbnail(project: project, loader: workspace.projectThumbnails)
-                                        VStack(alignment: .leading, spacing: 5) {
-                                            Text(project.name).font(.headline)
-                                            Text(project.path).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                            Text(
-                                                "Opened \(project.lastOpened.formatted(.relative(presentation: .named)))"
-                                            )
-                                            .font(.caption2).foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                                    }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                                    RecentProjectLabel(project: project, loader: workspace.projectThumbnails)
+                                        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                                         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
                                         .contentShape(Rectangle())
                                 }.buttonStyle(.plain)

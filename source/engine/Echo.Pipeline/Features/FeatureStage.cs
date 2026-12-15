@@ -36,7 +36,9 @@ public sealed class FeatureStage : IPipelineStage
         var featureUnits = new Dictionary<string, string>();
         using var previews = context.Headless ? null : new ImagePreviewJournal(context, Name);
         var plan = workPlanner.Features(project.Settings, images);
-        workExecutor.Run(images.Count, plan.Workers, index => BuildImage(context, images[index]), (index, checkpoint) =>
+        using var lease = context.Allocation?.Schedule("Image features", images.Count, plan.EstimatedBytesPerWorker,
+            plan.Workers, cancellation, project.Settings.DetectLines ? 2 : 1);
+        workExecutor.Run(images.Count, lease?.Allocation.Workers ?? plan.Workers, index => BuildImage(context, images[index]), (index, checkpoint) =>
         {
             var image = images[index];
             featureUnits[image.Id] = checkpoint.Artifact;

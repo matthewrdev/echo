@@ -39,6 +39,8 @@ struct ProcessingSettingsView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         sectionButton(.quality)
                         searchResults(in: .quality)
+                        sectionButton(.sceneUnderstanding)
+                        searchResults(in: .sceneUnderstanding)
                         sectionButton(.images)
                         searchResults(in: .images)
                         if showCustom || searching {
@@ -173,6 +175,9 @@ struct ProcessingSettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(5)
                 }
+            case .sceneUnderstanding:
+                SceneUnderstandingSettings(settings: $draft)
+                    .disabled(!workspace.canEdit)
             case .images:
                 ImageSettingsView(workspace: workspace)
             case .stage(let stage):

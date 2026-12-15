@@ -1,3 +1,4 @@
+using Echo.Resources;
 using System.Diagnostics;
 using System.Text.Json;
 using Echo.Models;
@@ -36,6 +37,7 @@ public sealed class ProcessingTelemetryTests
             Check(measured.LogicalProcessors == Environment.ProcessorCount, "CPU capacity must match the processor count");
             if (OperatingSystem.IsMacOS())
             {
+                Check(tracker.HighestThreadPriority.HasValue, "Missing macOS thread priority");
                 var threads = measured.Threads ?? throw new InvalidOperationException("Thread sampling unavailable");
                 Check(threads.Count > 0, "macOS must report real thread samples");
                 Check(threads.Any(thread => thread.CpuPercent > 0), "The busy thread must report CPU activity");

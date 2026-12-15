@@ -9,7 +9,7 @@ namespace Echo.Meshing.Repair;
 internal static class PlanarEarTriangulation
 {
     public static List<int[]>? Fill(List<int> boundary, ReadOnlySpan<V3> source, V3 normal,
-        BinaryHashIndex<SurfaceEdge, BoundaryEdge> edges, CancellationToken cancellation)
+        BinaryHashIndex<SurfaceEdge, RepairEdge> edges, CancellationToken cancellation)
     {
         if (HoleBoundaryIntersections.Crosses(source, normal, cancellation))
         {

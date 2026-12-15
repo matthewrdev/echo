@@ -8,15 +8,22 @@ internal sealed class ParallelCollapseProgress
     private readonly object gate = new();
     private readonly Action<OperationProgress>? publish;
     private readonly long[] examined;
-    private readonly int workers;
+    private int workers;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private int finished;
 
-    public ParallelCollapseProgress(int regions, int workers, Action<OperationProgress>? publish)
+    public ParallelCollapseProgress(int regions, Action<OperationProgress>? publish)
     {
         examined = new long[regions];
-        this.workers = workers;
         this.publish = publish;
+    }
+
+    public void Start()
+    {
+        lock (gate)
+        {
+            workers++;
+        }
     }
 
     public void Report(int region, OperationProgress update)
@@ -39,6 +46,7 @@ internal sealed class ParallelCollapseProgress
     {
         lock (gate)
         {
+            workers--;
             finished++;
             Publish();
         }
@@ -52,7 +60,7 @@ internal sealed class ParallelCollapseProgress
             candidates += examined[index];
         }
         publish?.Invoke(new OperationProgress("Parallel edge collapse",
-            $"Simplifying {examined.Length} independent regions with {workers} CPU workers: {finished} regions complete; {candidates:N0} candidates examined.",
+            $"Simplifying {examined.Length} independent regions with {workers} active CPU workers: {finished} regions complete; {candidates:N0} candidates examined.",
             candidates, null, "candidates"));
         clock.Restart();
     }

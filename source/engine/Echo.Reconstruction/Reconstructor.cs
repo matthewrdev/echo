@@ -136,7 +136,7 @@ public sealed class Reconstructor : IReconstructor
 
     private int WorkerCount()
     {
-        var available = Math.Max(1, Environment.ProcessorCount - 2);
+        var available = Echo.Resources.ResourceSizing.BackgroundThreads(compute?.Resources?.AvailableWorkers ?? Echo.Resources.ResourceSizing.Processors());
         return maximumWorkers == 0 ? available : Math.Min(available, maximumWorkers);
     }
 

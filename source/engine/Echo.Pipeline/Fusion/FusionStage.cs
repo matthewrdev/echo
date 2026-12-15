@@ -84,7 +84,7 @@ public sealed class FusionStage : IPipelineStage
             ["computeImplementation"] = inputs["computeImplementation"],
             // Auto backend selection and checkpoint boundaries depend on budgets.
             ["memoryBudgetBytes"] = resources.MemoryBudgetBytes,
-            ["computeBudget"] = context.WorkingMemoryBytes / 4
+            ["computeBudget"] = context.ComputeBudgetBytes
         };
         string[] sources = [cloudPath, .. depthUnits, alignment];
         var fusionPath = context.Build("fusion", GpsCropFingerprint.Apply(inputs, project.Settings.GpsPolygons), dir =>

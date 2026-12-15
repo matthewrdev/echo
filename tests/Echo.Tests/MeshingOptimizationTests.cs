@@ -638,7 +638,7 @@ public sealed class MeshingOptimizationTests
                 }
 
                 var boundary = Enumerable.Range(0, count).ToList();
-                var edges = new BinaryHashIndex<SurfaceEdge, BoundaryEdge>(count, new SurfaceEdgeRecordCodec(), new BoundaryEdgeRecordCodec());
+                var edges = new BinaryHashIndex<SurfaceEdge, RepairEdge>(count, new SurfaceEdgeRecordCodec(), new RepairEdgeRecordCodec());
                 var actual = PlanarEarTriangulation.Fill(boundary, points, new V3(0, 0, 1), edges, default);
                 var expected = ReferenceEars(points);
                 Check(actual != null && actual.Count == expected.Count, "Ear count changed");

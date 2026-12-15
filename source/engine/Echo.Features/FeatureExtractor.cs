@@ -74,7 +74,7 @@ public sealed class FeatureExtractor : IFeatureExtractor
             Parallel.Invoke(new ParallelOptions
             {
                 CancellationToken = cancellation,
-                MaxDegreeOfParallelism = Math.Min(2, Environment.ProcessorCount)
+                MaxDegreeOfParallelism = Echo.Resources.ResourceSizing.Workers(2)
             },
                 () => DetectPoints(candidates, gray, width, height, settings, cancellation),
                 () =>

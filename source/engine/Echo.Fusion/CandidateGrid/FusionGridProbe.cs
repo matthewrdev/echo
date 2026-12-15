@@ -7,36 +7,63 @@ namespace Echo.Fusion;
 
 internal static class FusionGridProbe
 {
-    public static long MemoryBytes(int count) => SampleCount(count) * (long)Unsafe.SizeOf<DenseSample>();
+    public static long MemoryBytes(int count) => count * (long)Unsafe.SizeOf<PreparedFusionRay>();
 
-    private static int SampleCount(int count) => count < 131072 ? 0 : Math.Min(1048576, count / 8);
-
-    public static DenseCloudData? Sample(DenseCloudData cloud, CancellationToken cancellation)
+    public static int SampleCount(int points, long memoryBudget)
     {
-        var count = SampleCount(cloud.Samples.Count);
-        if (count == 0)
+        var affordable = memoryBudget / 32 / Unsafe.SizeOf<PreparedFusionRay>();
+        return points < 131072 ? 0 : (int)Math.Min(affordable, Math.Min(1048576, points / 8));
+    }
+
+    public static PreparedFusionRay[] Sample(DenseCloudData cloud, DepthView?[] sources, double tolerance,
+        int count, CancellationToken cancellation, PreparedFusionRay[]? previous = null)
+    {
+        var stride = previous == null ? 0 : count / previous.Length;
+        if (previous != null && (stride == 0 || count % previous.Length != 0))
         {
-            return null;
+            throw new ArgumentException("Expanded sample must contain every previous ray.", nameof(count));
         }
 
-        var samples = new DenseSample[count];
+        var samples = new PreparedFusionRay[count];
         for (var index = 0; index < count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
-            samples[index] = cloud.Samples[(int)(index * (long)cloud.Samples.Count / count)];
+            if (previous != null && index % stride == 0)
+            {
+                samples[index] = previous[index / stride];
+                continue;
+            }
+
+            var point = cloud.Samples[(int)(index * (long)cloud.Samples.Count / count)];
+            samples[index] = FusionRayCoverage.Prepare(point, sources, tolerance);
         }
 
-        return new DenseCloudData { ImageIds = cloud.ImageIds, Samples = samples };
+        return samples;
     }
 
-    public static bool Exceeds(DenseCloudData sample, DepthView?[] sources, double tolerance, double voxel,
-        long limit, FusionGridPlanningOptions options, CancellationToken cancellation, WorkBuffers? work)
+    public static bool Exceeds(PreparedFusionRay[] sample, double voxel, long limit,
+        FusionGridPlanningOptions options, CancellationToken cancellation, WorkBuffers? work)
     {
-        using var scratch = work?.CreateScope();
-        // This is an exact subset, including its extraction halo. It can prove
-        // an attempt cannot fit, but can never establish that the full grid fits.
-        var grid = FusionCandidatePlanner.Build(sample, sources, tolerance, voxel, limit, options,
-            cancellation, scratch, new FusionPlanningProgress(null));
-        return grid == null;
+        // Every sampled position contributes at most a 4 x 4 x 4 halo.
+        // Skip sorting if even completely disjoint halos cannot reject this
+        // spacing. This never establishes that the full cloud fits.
+        long remaining = limit / 64;
+        foreach (ref readonly var ray in sample.AsSpan())
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var steps = Math.Max(1, Math.Ceiling(ray.LongestAxis / voxel));
+            if (!double.IsFinite(steps) || steps > int.MaxValue)
+            {
+                return true;
+            }
+
+            remaining -= 2L * (long)steps + 1;
+            if (remaining < 0)
+            {
+                return FusionCandidatePlanner.Exceeds(sample, voxel, limit, options, cancellation, work);
+            }
+        }
+
+        return false;
     }
 }

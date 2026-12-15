@@ -67,6 +67,13 @@ final class ComputeSession {
     }
 
     func buffer(slot: Int, input: UnsafeRawPointer?, bytes: Int) throws {
+        // Storage slots above seven are bound explicitly, one bank per dispatch.
+        // Grow sequentially so a malformed slot cannot trigger a huge allocation.
+        if slot == buffers.count && bytes > 0 && bytes <= budget {
+            buffers.append(nil)
+            lengths.append(0)
+            lastUse.append(nil)
+        }
         guard buffers.indices.contains(slot), bytes >= 0 else {
             throw ComputeDevice.failure("Invalid buffer slot or length")
         }
@@ -149,7 +156,7 @@ final class ComputeSession {
                 usedSlots.insert(Int(slot))
             }
         } else {
-            for (index, buffer) in buffers.enumerated() {
+            for (index, buffer) in buffers.prefix(8).enumerated() {
                 encoder.setBuffer(buffer, offset: 0, index: index)
                 usedSlots.insert(index)
             }

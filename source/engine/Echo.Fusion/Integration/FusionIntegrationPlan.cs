@@ -5,7 +5,7 @@ namespace Echo.Fusion;
 internal readonly record struct FusionIntegrationPlan(
     int BatchCapacity,
     int DepthCapacity,
-    int ResidentDepthCount = 0,
+    long ResidentDepthCount = 0,
     int CheckpointCapacity = 0,
     int ResidentBankCapacity = int.MaxValue / sizeof(float))
 {

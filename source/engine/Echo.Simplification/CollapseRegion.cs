@@ -92,6 +92,33 @@ internal sealed class CollapseRegion
             }
         }
 
+        ResetOutput();
+    }
+
+    // Retain the original quadrics so the finishing pass can simplify these
+    // faces against their neighbours without recomputing other regions.
+    public void RestoreOriginal(EdgeCollapse simplifier, CancellationToken cancellation)
+    {
+        ResetOutput();
+        for (var index = 0; index < Vertices.Count; index++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            OutputVertices.Add(index);
+            OutputTolerances?.Add(Tolerances![index]);
+        }
+
+        for (var index = 0; index < Faces.Count; index++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            UnchangedFaces.Add(true);
+        }
+
+        Reduced = simplifier.ReduceCore(Surface, Faces.Count, cancellation, work: Work,
+            outputVertices: OutputVertices, outputStates: OutputStates, captureOnly: true);
+    }
+
+    private void ResetOutput()
+    {
         OutputVertices.Clear();
         OutputStates.Clear();
         OutputTolerances?.Clear();
@@ -101,16 +128,6 @@ internal sealed class CollapseRegion
             Release(Reduced.Vertices);
             Release(Reduced.Faces);
             Reduced = null;
-        }
-    }
-
-    public void ReleaseInputGeometry()
-    {
-        Release(Vertices);
-        Release(Faces);
-        if (Tolerances != null)
-        {
-            Release(Tolerances);
         }
     }
 

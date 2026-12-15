@@ -8,6 +8,7 @@ namespace Echo.Fusion;
 internal sealed class FusionBatchIntegrator : IDisposable
 {
     private readonly IReadOnlyList<DepthView> views;
+    private readonly Echo.Resources.ResourceSession? resources;
     private readonly V3 origin;
     private readonly double tolerance;
     private readonly double voxel;
@@ -26,6 +27,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(plan.BatchCapacity, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(plan.DepthCapacity, 4);
+        resources = compute?.Resources;
         this.views = views;
         this.voxel = voxel;
         this.tolerance = tolerance;
@@ -68,7 +70,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
                     gpu = new FusionCompute(session, plan, views.Count);
                     if (plan.ResidentDepthCount > 0)
                     {
-                        var capacity = Math.Min(262144, plan.ResidentDepthCount);
+                        var capacity = (int)Math.Min(262144, plan.ResidentDepthCount);
                         var staging = ArrayPool<float>.Shared.Rent(capacity);
                         try
                         {
@@ -80,6 +82,22 @@ internal sealed class FusionBatchIntegrator : IDisposable
                         }
                     }
                 }
+            }
+            catch (ComputeException) when (plan.ResidentDepthCount > 0 && session != null)
+            {
+                // The native device can have a smaller working set than the
+                // run planner. Retry with bounded Metal tiles before CPU fallback.
+                gpu?.Dispose();
+                gpu = null;
+                session.Dispose();
+                session = null;
+                cancellation.ThrowIfCancellationRequested();
+                resources?.Measure("Fusion resident to tiled", 1, "fallbacks");
+                progress?.Invoke("Resident depth storage unavailable. Streaming bounded depth tiles.");
+                OpenCompute(compute, plan with
+                {
+                    ResidentDepthCount = 0
+                }, preparationProgress);
             }
             catch (ComputeException) when (backend == ComputeBackend.Auto)
             {
@@ -141,6 +159,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
                 gpu = null;
                 session!.Dispose();
                 session = null;
+                resources?.Measure("Fusion Metal to CPU", 1, "fallbacks");
                 progress?.Invoke("Metal integration could not continue. Repeating the unfinished batch on CPU.");
             }
         }
@@ -153,7 +172,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
             Parallel.For(0, (count + 1023) / 1024, new ParallelOptions
             {
                 CancellationToken = cancellation,
-                MaxDegreeOfParallelism = Environment.ProcessorCount
+                MaxDegreeOfParallelism = resources?.WorkerLimit ?? Echo.Resources.ResourceSizing.Processors()
             }, block =>
             {
                 var first = block * 1024;

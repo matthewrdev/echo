@@ -183,7 +183,8 @@ public sealed class VisualReconstructor : IVisualReconstructor
             var poses = new CameraPose?[candidates.Length];
             var options = new ParallelOptions
             {
-                MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount - 2, 1, maximumWorkers == 0 ? 16 : Math.Min(16, maximumWorkers)),
+                MaxDegreeOfParallelism = Echo.Resources.ResourceSizing.Workers(candidates.Length,
+                    Math.Min(maximumWorkers == 0 ? 16 : maximumWorkers, compute?.Resources?.AvailableWorkers ?? int.MaxValue)),
                 CancellationToken = cancellation
             };
             // Every candidate sees the same completed bundle. Merge in photo order

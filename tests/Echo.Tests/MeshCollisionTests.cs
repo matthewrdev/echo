@@ -92,17 +92,34 @@ public sealed class MeshCollisionTests
                 }
             }
         });
-        tests.Run("Widespread region conflicts use the original surface", () =>
+        tests.Run("Restoring a region retains source constraints without collapsing faces", () =>
+        {
+            var region = new CollapseRegion(null, true);
+            region.Vertices.Add(new V3(0, 0, 0));
+            region.Vertices.Add(new V3(1, 0, 0));
+            region.Vertices.Add(new V3(0, 1, 0));
+            region.Faces.Add(new FaceVertices(0, 1, 2));
+            region.Tolerances!.Add(0);
+            region.Tolerances.Add(.1);
+            region.Tolerances.Add(.2);
+            region.RestoreOriginal(new EdgeCollapse(), default);
+            Check(region.OutputVertices.SequenceEqual(new[] { 0, 1, 2 }), "Original mapping lost");
+            Check(region.OutputTolerances!.SequenceEqual(region.Tolerances), "Tolerance lost");
+            Check(region.UnchangedFaces.Single() && region.OutputStates.All(state => state.PlaneCount == 1),
+                "Restored geometry needs original preservation flags and face quadrics");
+            Check(region.OutputStates[0][0] > 0, "Boundary constraints lost");
+        });
+        tests.Run("Widespread region conflicts get protected retries before fallback", () =>
         {
             var source = ContactSlabs();
             var updates = new List<OperationProgress>();
             var result = ParallelMeshCollapse.Reduce(new EdgeCollapse(), source, source.Faces.Count, default,
                 .01, null, null, updates.Add, 2, 1);
-            Check(updates.Any(update => update.Message.Contains("shared collision index", StringComparison.Ordinal)),
-                "A conflict spanning the whole mesh must take the fallback");
-            var expected = new EdgeCollapse().ReduceCore(source, source.Faces.Count, default, .01);
-            Check(result.Faces.SelectMany(face => face).SequenceEqual(expected.Faces.SelectMany(face => face)),
-                "Fallback changed face connectivity");
+            Check(updates.Count(update => update.Message.StartsWith("Retrying region ", StringComparison.Ordinal)) == 2,
+                "Both conflicting regions must receive a protected retry");
+            Check(!updates.Any(update => update.Message.Contains("shared collision index", StringComparison.Ordinal)),
+                "Recoverable conflicts must not restart the entire simplification");
+            Check(result.Faces.Count <= source.Faces.Count, "Recovery added geometry");
         });
         tests.Run("Wide collision traversal agrees with a direct scan after batched changes", () =>
         {
@@ -118,7 +135,7 @@ public sealed class MeshCollisionTests
             Span<byte> bytes = stackalloc byte[codec.Size];
             foreach (var count in new[] { -4, -2, 1, 6 })
             {
-                var node = new TriangleCollisionNode(new V3(-1e8, .25, -1e-8), new V3(.3, 1e9, 4), 98765, count, 42);
+                var node = new TriangleCollisionNode(new V3(-1e8, .25, -1e-8), new V3(.3, 1e9, 4), 98765, count, 42, 0x102030405060UL);
                 codec.Encode(node, bytes);
                 Check(codec.Decode(bytes) == node, "Collision node changed during paging");
             }

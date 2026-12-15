@@ -41,7 +41,6 @@ public sealed class DepthStage : IPipelineStage
             ? $"Subject distance limit: {subjectDistance.MaximumDistance:F2}; {subjectDistance.Source}; capture extent {subjectDistance.CaptureExtent:F2}, foreground depth {subjectDistance.ForegroundDepth:F2}, {subjectDistance.EvidenceCameras} evidence cameras (metres when georeferenced)."
             : $"Subject distance: {subjectDistance.Source}.";
         context.ReportProgress(Name, subjectDescription);
-        var plan = executionPlanner.Plan(project, scene.Cameras.Count, context.WorkingMemoryBytes, context.Resources.DepthMemoryBudgetMb);
         var needsTextureSky = project.Settings.TextureSuppressSky && context.Run.Target is "texture" or "export";
         var needsMaterials = project.Settings.OptimiseVegetation || project.Settings.RecoverCliffDepth;
         var needsSemantics = project.Settings.DepthSuppressSky || needsMaterials || needsTextureSky;
@@ -68,6 +67,19 @@ public sealed class DepthStage : IPipelineStage
         var semantics = needsSemantics
             ? semanticArtifacts.Build(context) : new Dictionary<string, SemanticMap>();
         context.BeginStep(Name, stepNames, stepIndex++, scene.Cameras.Count);
+        var plan = executionPlanner.Plan(project, scene.Cameras.Count, context.WorkingMemoryBytes, context.Resources.DepthMemoryBudgetMb);
+        var cacheBytes = plan.DecodedImageCacheBytes;
+        using var lease = context.Allocation?.Acquire(new Echo.Resources.ResourceRequest("Stereo depth",
+            plan.ConcurrentImages, plan.EstimatedBytesPerImage, plan.ConcurrentImages, plan.WorkersPerImage,
+            SharedBytes: cacheBytes), cancellation);
+        if (lease != null)
+        {
+            plan = plan with
+            {
+                ConcurrentImages = lease.Allocation.Workers
+            };
+        }
+
         var depthUnits = new string[scene.Cameras.Count];
         using var previews = context.Headless ? null : new ImagePreviewJournal(context, Name);
         var completed = 0;
@@ -78,7 +90,7 @@ public sealed class DepthStage : IPipelineStage
         var budgetMode = context.Resources.DepthMemoryBudgetMb == 0 ? "automatic" : "manual";
         context.ReportProgress(Name, $"Depth: {plan.ConcurrentImages} images concurrently, {plan.WorkersPerImage} CPU workers per image; estimated {plan.EstimatedBytesPerImage / 1024 / 1024:N0} MB per job; {budgetMode} memory budget {plan.MemoryBudgetBytes / 1024 / 1024:N0} MB.", 0, scene.Cameras.Count);
         using var evidenceWork = context.Work?.CreateScope(preferResident: true);
-        var prepareEvidence = evidenceWork != null || (long)scene.Points.Count * 32 <= plan.DecodedImageCacheBytes / 2;
+        var prepareEvidence = evidenceWork != null || (long)scene.Points.Count * 32 <= cacheBytes / 2;
         DepthSceneEvidence? evidence;
         using (context.Trace.Begin("Prepare sparse depth evidence", PerformanceSpanKind.Operation, PerformanceBackend.Cpu, Name))
         {
@@ -86,7 +98,7 @@ public sealed class DepthStage : IPipelineStage
         }
 
         var evidenceBytes = evidenceWork == null ? evidence?.StorageBytes ?? 0 : 0;
-        using var decodedImages = new DepthDecodedImageCache(plan.DecodedImageCacheBytes - evidenceBytes);
+        using var decodedImages = new DepthDecodedImageCache(cacheBytes - evidenceBytes);
         var options = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = plan.ConcurrentImages };
         var progressData = context.Data;
         Parallel.For(0, scene.Cameras.Count, options, index =>
@@ -177,6 +189,7 @@ public sealed class DepthStage : IPipelineStage
             }
         });
 
+        lease?.Dispose();
         var originalUnits = depthUnits;
         if (project.Settings.RecoverCliffDepth)
         {

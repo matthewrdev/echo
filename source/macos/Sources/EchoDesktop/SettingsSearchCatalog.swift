@@ -2,6 +2,9 @@ struct SettingsSearchCatalog {
     var items: [SettingsSearchItem] {
         [
             SettingsSearchItem(
+                actionID: "semanticModel", section: .sceneUnderstanding, title: "Model availability",
+                concepts: "semantic classification download cache offline model licensing attribution Hugging Face"),
+            SettingsSearchItem(
                 actionID: "processingOutputMode", section: .general, title: "Results during processing",
                 concepts:
                     "working artifacts artefacts live previews completed stages final results global default override"),
@@ -89,7 +92,8 @@ struct SettingsSearchCatalog {
                 concepts:
                     "keypoints corners descriptors feature count budget matching quadratic faster slow processing time"),
             SettingsSearchItem(
-                key: .excludeVegetationFromMatching, stage: .matching, title: "Exclude vegetation from matching",
+                key: .excludeVegetationFromMatching, section: .sceneUnderstanding,
+                title: "Exclude vegetation from matching",
                 concepts: "trees grass leaves foliage plants vegetation remove ignore mask segmentation matches"),
             SettingsSearchItem(
                 key: .matchAllPairs, stage: .matching, title: "Photo linking",
@@ -154,18 +158,18 @@ struct SettingsSearchCatalog {
                 concepts:
                     "depth stereo neighbours neighbors views comparisons coverage support faster slow processing time"),
             SettingsSearchItem(
-                key: .depthSuppressSky, stage: .depth, title: "Exclude sky from depth",
+                key: .depthSuppressSky, section: .sceneUnderstanding, title: "Exclude sky from depth",
                 concepts: "sky clouds remove mask segmentation skyline background noise"),
             SettingsSearchItem(
-                key: .semanticMode, stage: .depth, title: "Photo classification mode",
+                key: .semanticMode, section: .sceneUnderstanding, title: "Photo classification mode",
                 concepts: "semantic segmentation sky vegetation rock off lightweight adaptive single pass full"),
             SettingsSearchItem(
-                key: .semanticResolutionDivisor, stage: .depth, title: "Photo classification resolution",
+                key: .semanticResolutionDivisor, section: .sceneUnderstanding, title: "Photo classification resolution",
                 concepts:
                     "semantic segmentation classification vegetation shrubs bushes trees rock sky resolution ratio detail slow processing time"
             ),
             SettingsSearchItem(
-                key: .recoverCliffDepth, stage: .depth, title: "Recover missing cliff detail",
+                key: .recoverCliffDepth, section: .sceneUnderstanding, title: "Recover missing cliff detail",
                 concepts:
                     "rock rocks cliff holes gaps fill missing detail recover fine resolution sharper slow processing time"
             ),
@@ -245,12 +249,13 @@ struct SettingsSearchCatalog {
                 concepts:
                     "mesh fill holes close hull watertight shell volume measurement back bottom slow processing time"),
             SettingsSearchItem(
-                key: .optimiseVegetation, stage: .mesh, title: "Optimise vegetation",
+                key: .optimiseVegetation, section: .sceneUnderstanding, title: "Optimise vegetation",
                 concepts:
                     "mesh vegetation trees grass leaves foliage plants optimize segmentation simplify fill holes gaps canopy"
             ),
             SettingsSearchItem(
-                key: .vegetationMeshToleranceMultiplier, stage: .mesh, title: "Vegetation mesh tolerance multiplier",
+                key: .vegetationMeshToleranceMultiplier, section: .sceneUnderstanding,
+                title: "Vegetation mesh tolerance multiplier",
                 concepts: "mesh vegetation trees grass leaves foliage plants simplification tolerance detail"),
             SettingsSearchItem(
                 key: .faceLimit, stage: .mesh, title: "Triangle budget",
@@ -295,7 +300,7 @@ struct SettingsSearchCatalog {
                 key: .texturePriority, stage: .texture, title: "Painted texture priorities",
                 concepts: "texture priority priorities paint brush detail important areas rock resolution"),
             SettingsSearchItem(
-                key: .vegetationTextureScale, stage: .texture, title: "Vegetation texture scale",
+                key: .vegetationTextureScale, section: .sceneUnderstanding, title: "Vegetation texture scale",
                 concepts:
                     "texture vegetation trees grass leaves foliage plants scale budget resolution packing detail slow processing time"
             ),
@@ -323,10 +328,10 @@ struct SettingsSearchCatalog {
                 key: .textureSeamBlendPixels, stage: .texture, title: "Maximum seam softening (atlas px)",
                 concepts: "texture seams blend blending soften softening smooth transitions colour color stitching"),
             SettingsSearchItem(
-                key: .textureSuppressSky, stage: .texture, title: "Reduce sky colour bleed",
+                key: .textureSuppressSky, section: .sceneUnderstanding, title: "Reduce sky colour bleed",
                 concepts: "texture sky blue halo bleeding colour color edge foreground skyline"),
             SettingsSearchItem(
-                key: .textureSkyMarginPixels, stage: .texture, title: "Skyline safety margin (source px)",
+                key: .textureSkyMarginPixels, section: .sceneUnderstanding, title: "Skyline safety margin (source px)",
                 concepts: "texture sky blue halo bleeding margin pixels edge foreground skyline"),
             SettingsSearchItem(
                 key: .exportValidate, stage: .export, title: "Validate saved GLB",

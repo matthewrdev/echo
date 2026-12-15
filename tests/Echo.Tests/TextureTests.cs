@@ -76,6 +76,10 @@ public sealed class TextureTests
             TextureSeamSoftener.Apply(pixels, size, mesh, uvs, 0, default);
             Check(pixels.SequenceEqual(before), "Off is exactly byte preserving");
             TextureSeamSoftener.Apply(pixels, size, mesh, uvs, 4, default);
+            var reused = before.ToArray();
+            var topology = SurfaceTopologyBuilder.Build(mesh, default);
+            TextureSeamSoftener.Apply(reused, size, mesh, uvs, 4, default, topology: topology);
+            Check(reused.SequenceEqual(pixels), "Sharing welded topology changed seam pixels");
             // Sample inside the area/perimeter-limited strip of both small
             // islands; the next pixel is deliberately protected as interior.
             var difference = Math.Abs(pixels[16 * size + 40].Red - pixels[15 * size + 15].Red);

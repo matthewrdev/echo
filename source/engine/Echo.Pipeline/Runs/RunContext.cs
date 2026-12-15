@@ -1,3 +1,4 @@
+using Echo.Resources;
 using System.Diagnostics;
 using Echo.Compute;
 using Echo.Infrastructure;
@@ -150,7 +151,15 @@ public sealed class RunContext : IDisposable
     {
         get; private set;
     }
-    public long WorkingMemoryBytes => Resources.MemoryBytes - Resources.HeadroomBytes - Resources.CacheBytes;
+    public long WorkingMemoryBytes => Resources.WorkingBytes;
+    public ResourceSession? Allocation => resourcePlanner.Current;
+    public long ComputeBudgetBytes => Allocation?.AcceleratorBytes
+        ?? ResourceSizing.AcceleratorBudget(resourcePlanner.Hardware, WorkingMemoryBytes, Run.Target);
+
+    public ResourceSession BeginResources(string stage)
+    {
+        return resourcePlanner.BeginStage(Resources, stage, Trace.Measurement);
+    }
     public bool Paged => Resources.Mode == ProcessingMemoryMode.Paged;
     public BulkDataSession Data
     {
@@ -158,7 +167,7 @@ public sealed class RunContext : IDisposable
         {
             lock (resourceGate)
             {
-                return data ??= bulk.OpenSession(Resources.CacheBytes, Resources.DiskBytes);
+                return data ??= bulk.OpenSession(Resources.CacheBytes, resourcePlanner.ScratchBudget(Store.Root, Resources.DiskBytes));
             }
         }
     }
@@ -169,7 +178,7 @@ public sealed class RunContext : IDisposable
         {
             lock (resourceGate)
             {
-                return Paged ? work ??= new WorkBuffers(Data, ScratchDirectory) : null;
+                return Paged ? work ??= new WorkBuffers(Data, ScratchDirectory, resources: Allocation) : null;
             }
         }
     }
@@ -289,12 +298,19 @@ public sealed class RunContext : IDisposable
             if (Run.Progress != null && Environment.TickCount64 - lastResourceReport >= 5000)
             {
                 lastResourceReport = Environment.TickCount64;
+                var priority = telemetry.HighestThreadPriority;
+                if (priority.HasValue)
+                {
+                    traceSession?.RecordPriority(Run.Progress.Stage, priority.Value);
+                }
+
                 SaveTrace();
                 Run.Progress.Resources = usage;
                 SaveProgress(true);
                 Report("resourceProgress", new Dictionary<string, object?>
                 {
                     ["stage"] = Run.Progress.Stage,
+                    ["highestThreadPriority"] = priority,
                     ["resources"] = RunEventValues.Resources(usage)
                 });
             }
@@ -404,7 +420,7 @@ public sealed class RunContext : IDisposable
         }
 
         using var performance = Trace.Begin(stage, PerformanceSpanKind.Checkpoint, PerformanceBackend.Mixed, owner);
-        using var computeScope = compute?.BeginScope(Math.Max(4, WorkingMemoryBytes / 4));
+        using var computeScope = compute?.BeginScope(ComputeBudgetBytes);
         var reused = true;
         if (metadata == null)
         {

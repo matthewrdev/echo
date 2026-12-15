@@ -191,6 +191,7 @@ public sealed class Processor : IProcessor
         {
             logger.LogDebug("Starting processing stage {Stage}", stage.Name);
             context.PrepareStageResources(stage.Name);
+            using var resources = context.BeginResources(stage.Name);
             stage.Execute(context);
             context.ReleaseStageResources();
             span?.Complete();

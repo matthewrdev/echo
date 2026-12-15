@@ -1,3 +1,4 @@
+using Echo.Resources;
 using System.Diagnostics;
 using System.Globalization;
 using Echo.Models;

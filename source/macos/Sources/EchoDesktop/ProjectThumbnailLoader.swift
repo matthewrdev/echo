@@ -15,15 +15,17 @@ actor ProjectThumbnailLoader {
         self.glb = glb
     }
 
-    func load(root: URL) -> NSImage? {
-        guard !Task.isCancelled else { return nil }
+    func savedRuns(root: URL) -> [ProjectMeshRun] {
+        guard !Task.isCancelled else { return [] }
         let folders =
             (try? FileManager.default.contentsOfDirectory(
                 at: root.appendingPathComponent("runs"), includingPropertiesForKeys: nil)) ?? []
-        let runs = folders.compactMap { folder -> ProjectMeshRun? in
+        return folders.compactMap { folder -> ProjectMeshRun? in
             try? json.read(folder.appendingPathComponent("run.json"))
         }.sorted { $0.created > $1.created }
+    }
 
+    func load(root: URL, runs: [ProjectMeshRun]) -> NSImage? {
         for run in runs {
             for stage in ["export", "texture", "mesh"] {
                 guard !Task.isCancelled else { return nil }

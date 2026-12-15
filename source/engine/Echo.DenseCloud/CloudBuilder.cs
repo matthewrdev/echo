@@ -78,6 +78,17 @@ public sealed class CloudBuilder : ICloudBuilder
 
         using var supportWorkspace = new CloudSupportWorkspace(compute, project.Settings, views);
         var plan = executionPlanner.Plan(project.Settings, maximumWidth, maximumHeight);
+        var rowScratch = plan.MaximumScratchBytes / plan.Workers;
+        using var lease = compute?.Resources?.Schedule("Dense cloud", maximumHeight, rowScratch, plan.Workers, cancellation);
+        if (lease != null)
+        {
+            plan = plan with
+            {
+                Workers = lease.Allocation.Workers
+            };
+            compute?.Resources?.Measure("Cloud batch", plan.RowsPerBatch, "rows");
+        }
+
         var batches = new CloudRowBatch[plan.Workers];
         var previewSamples = preview == null ? null : new CloudPreviewSampler();
         var status = new CloudBuildProgress(views.Length, totalRows, progress, preview,

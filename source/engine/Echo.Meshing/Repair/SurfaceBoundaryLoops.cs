@@ -12,7 +12,7 @@ namespace Echo.Meshing.Repair;
 internal static class SurfaceBoundaryLoops
 {
     public static IEnumerable<SurfaceBoundaryLoop> Find(Surface mesh, CancellationToken cancellation, WorkBuffers? work = null, Action<OperationProgress>? progress = null,
-        BinaryHashIndex<SurfaceEdge, BoundaryEdge>? repairEdges = null, SurfaceTopologyReport? topology = null)
+        BinaryHashIndex<SurfaceEdge, RepairEdge>? repairEdges = null, SurfaceTopologyReport? topology = null, IList<int>? componentParents = null)
     {
         using var scratch = work?.CreateScope(preferResident: true);
         work = scratch;
@@ -22,8 +22,6 @@ internal static class SurfaceBoundaryLoops
         using var twinsBuffer = work == null ? new PooledBuffer<int>(halfedgeCount, -1) : null;
         IList<int> twins = work?.Filled(halfedgeCount, -1, new IntRecordCodec()) ?? twinsBuffer!;
         var edges = repairEdges == null ? new BinaryHashIndex<SurfaceEdge, int>(faceCount, new SurfaceEdgeRecordCodec(), new IntRecordCodec(), work, cancellation) : null;
-        using var normalsBuffer = work == null ? new PooledBuffer<V3>(faceCount) : null;
-        IList<V3> normals = work?.Filled(faceCount, default(V3), new V3RecordCodec()) ?? normalsBuffer!;
         using var faceBatch = new PooledBuffer<SurfaceTriangleVertices>(Math.Min(1024, faceCount));
         for (var first = 0; first < faceCount; first += faceBatch.Count)
         {
@@ -39,12 +37,14 @@ internal static class SurfaceBoundaryLoops
                 }
 
                 var face = faceBatch[relative];
-                var a = reader.Vertex(face.A);
-                var normal = (reader.Vertex(face.B) - a).Cross(reader.Vertex(face.C) - a);
-                normals[index] = normal.Unit;
+                if (componentParents != null)
+                {
+                    SurfaceExteriorBoundaries.Connect(componentParents, face);
+                }
+
                 if (topology != null)
                 {
-                    var area = normal.Length;
+                    var area = FaceNormal(reader, face).Length;
                     if (!double.IsFinite(area) || area <= 0)
                     {
                         topology.DegenerateFaces++;
@@ -62,16 +62,31 @@ internal static class SurfaceBoundaryLoops
                     var opposite = false;
                     if (repairEdges != null)
                     {
-                        found = repairEdges.AddOrUpdate(key, new BoundaryEdge(from, to, normals[index], 1, slot),
+                        found = repairEdges.AddOrUpdate(key, new RepairEdge(from, 1, slot),
                             static existing => existing with { Count = existing.Count + 1 }, out var existing);
                         other = existing.Halfedge;
                         opposite = existing.From == to;
-                        if (topology != null && found && existing.Count == 1 && existing.From == from)
+                        // Only the first three occurrences change the topology counts.
+                        // Count here to avoid rereading the entire paged edge index.
+                        if (topology != null)
                         {
-                            topology.WindingConflicts++;
+                            if (!found)
+                            {
+                                topology.BoundaryEdges++;
+                            }
+                            else if (existing.Count == 1)
+                            {
+                                topology.BoundaryEdges--;
+                                if (existing.From == from)
+                                {
+                                    topology.WindingConflicts++;
+                                }
+                            }
+                            else if (existing.Count == 2)
+                            {
+                                topology.NonManifoldEdges++;
+                            }
                         }
-
-
                     }
                     else
                     {
@@ -121,33 +136,18 @@ internal static class SurfaceBoundaryLoops
             }
         }
 
-        if (topology != null)
+        if (topology?.BoundaryEdges == 0)
         {
-            foreach (var edge in repairEdges!.Values)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                if (edge.Count == 1)
-                {
-                    topology.BoundaryEdges++;
-                }
-                else if (edge.Count > 2)
-                {
-                    topology.NonManifoldEdges++;
-                }
-            }
-
-            if (topology.BoundaryEdges == 0)
-            {
-                yield break;
-            }
+            yield break;
         }
 
-        using var visitedBuffer = work == null ? new PooledBuffer<bool>(twins.Count) : null;
-        IList<bool> visited = work?.Filled(twins.Count, false, new BoolRecordCodec()) ?? visitedBuffer!;
+        // Twin links are nonnegative. -1 is open, -2 is invalid. Once
+        // scanned, an open halfedge can store its own visited marker.
+        const int visited = -3;
         for (var start = 0; start < twins.Count; start++)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (twins[start] != -1 || visited[start])
+            if (twins[start] != -1)
             {
                 continue;
             }
@@ -156,12 +156,7 @@ internal static class SurfaceBoundaryLoops
             var current = start;
             do
             {
-                if (visited[current])
-                {
-                    break;
-                }
-
-                visited[current] = true;
+                twins[current] = visited;
                 boundary.Add(current);
                 current = Next(current);
                 var steps = 0;
@@ -199,8 +194,9 @@ internal static class SurfaceBoundaryLoops
                         for (var index = first; index < path.Count; index++)
                         {
                             var edge = path[index];
-                            normal += normals[edge / 3];
-                            vertices.Add(reader.Face(edge / 3)[edge % 3]);
+                            var face = reader.Face(edge / 3);
+                            normal += FaceNormal(reader, face).Unit;
+                            vertices.Add(face[edge % 3]);
                         }
 
                         yield return new SurfaceBoundaryLoop
@@ -224,6 +220,12 @@ internal static class SurfaceBoundaryLoops
             }
         }
 
+    }
+
+    internal static V3 FaceNormal(SurfaceGeometryReader reader, SurfaceTriangleVertices face)
+    {
+        var a = reader.Vertex(face.A);
+        return (reader.Vertex(face.B) - a).Cross(reader.Vertex(face.C) - a);
     }
 
     private static int Next(int halfedge) => halfedge / 3 * 3 + (halfedge + 1) % 3;

@@ -11,7 +11,9 @@ final class ComputeDevice {
     private var descriptorBytes = 0
     private var pipelines: [String: MTLComputePipelineState] = [:]
     private var spare: [MTLBuffer] = []
-    var budget: Int {
+    var budget: Int { Self.limit(device) }
+
+    static func limit(_ device: MTLDevice) -> Int {
         let physicalLimit = ProcessInfo.processInfo.physicalMemory / 2
         let recommended = device.recommendedMaxWorkingSetSize
         // Simulator devices can report no recommendation. The caller's session

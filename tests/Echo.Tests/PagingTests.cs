@@ -61,6 +61,36 @@ public sealed class PagingTests
 
             Check(rejected, "Returned pooled storage remained accessible");
         });
+        tests.Run("Hot pages survive concurrent reuse, cross-page writes and bulk enumeration", () => InDirectory(directory =>
+        {
+            const int records = 4097;
+            using var cache = new PageCache(3 * 4096, 0, 4096);
+            Parallel.For(0, 8, worker =>
+            {
+                var path = Path.Combine(directory, $"hot-{worker}.bin");
+                using (var file = new PageFile(path, cache, true))
+                {
+                    var bytes = new byte[sizeof(int)];
+                    for (var i = 0; i < records; i++)
+                    {
+                        BitConverter.TryWriteBytes(bytes, i + worker);
+                        file.WriteBytes(1 + (long)i * sizeof(int), bytes);
+                    }
+                }
+
+                using var source = new PageFile(path, cache, false);
+                using var list = new PagedList<int>(source, new IntRecordCodec(), 1, records);
+                var index = 0;
+                foreach (var value in list)
+                {
+                    Check(value == worker + index, "Recycled a buffer while its file was still using it");
+                    index++;
+                }
+
+                Check(index == records, "Bulk traversal lost the final record");
+            });
+            Check(cache.Statistics.Evictions > 0 && cache.Statistics.Hits > 0, "Expected hot reads or writes and evictions");
+        }));
         tests.Run("Releasing interleaved cache files preserves other owners through eviction and reuse", () => InDirectory(directory =>
         {
             const int pageSize = 4096;
@@ -439,8 +469,8 @@ public sealed class PagingTests
             fixture.Views.Add(new DepthView(new Photo { Id = "third", Width = 64, Height = 64, FocalPixels = 64 },
                 new CameraPose { ImageId = "third", Centre = [.5, 0, 0] },
                 new DepthMap { ImageId = "third", Width = 64, Height = 64, Depth = Enumerable.Repeat(10f, 4096).ToArray() }));
-            // 5003 faces and 15009 vertices exercise full batches and short tails.
-            for (var index = 0; index < 5003; index++)
+            // 9003 faces and 27009 vertices exercise full batches and short tails.
+            for (var index = 0; index < 9003; index++)
             {
                 var start = surface.Vertices.Count;
                 var z = index % 5 == 0 ? 8d : 10d;
@@ -454,7 +484,7 @@ public sealed class PagingTests
             var expected = surface.Faces.Count - (surface.Faces.Count + 4) / 5;
             var visible = SurfaceVisibilityFilter.Filter(surface, fixture.Views, .01, default, work);
             Check(visible.Faces.Count == expected && visible.Vertices.All(point => point[2] == 10), "Visibility batch tail reused stale flags");
-            Check(visible.SourceImages.SequenceEqual(Enumerable.Range(0, 5003).Where(index => index % 5 != 0).Select(index => "photo-" + index % 3)), "Photographs lost encounter order");
+            Check(visible.SourceImages.SequenceEqual(Enumerable.Range(0, 9003).Where(index => index % 5 != 0).Select(index => "photo-" + index % 3)), "Photographs lost encounter order");
             var cropped = SurfaceExclusionFilter.Filter(surface,
                 [new ExclusionRegion { Mode = CropRegionMode.Include, CentreZ = 10, Width = 1, Height = 1, Depth = .2 }], default, work);
             Check(cropped.Faces.Count == expected && cropped.Vertices.Count == visible.Vertices.Count,
@@ -470,18 +500,21 @@ public sealed class PagingTests
             var trimmed = SurfaceIslandTrimmer.Trim(observed, IslandTrimMode.Main, 0, default, work);
             Check(fragments.Faces.Count == 1 && ReferenceEquals(trimmed.Surface, observed), "Scope disposal released output geometry");
             Check(!Directory.EnumerateFiles(directory, "*.bin", SearchOption.AllDirectories).Any(path => Path.GetDirectoryName(path) != directory), "Mesh filters retained private scratch files");
-            using var cancelled = new CancellationTokenSource();
-            try
+            foreach (var input in new[] { observed, surface })
             {
-                SurfaceVisibilityFilter.Filter(surface, fixture.Views, .01, cancelled.Token, work, _ => cancelled.Cancel());
-                throw new InvalidOperationException("Visibility filtering ignored cancellation between batches");
-            }
-            catch (OperationCanceledException)
-            {
+                using var cancelled = new CancellationTokenSource();
+                try
+                {
+                    SurfaceVisibilityFilter.Filter(input, fixture.Views, .01, cancelled.Token, work, _ => cancelled.Cancel());
+                    throw new InvalidOperationException("Visibility filtering ignored cancellation after a batch");
+                }
+                catch (OperationCanceledException)
+                {
+                }
             }
 
             Check(!Directory.EnumerateFiles(directory, "*.bin", SearchOption.AllDirectories).Any(path => Path.GetDirectoryName(path) != directory), "Cancellation retained private scratch files");
-            Check(surface.Faces.Count == 5003 && surface.Vertices[0][2] == 8, "Filtering mutated its source");
+            Check(surface.Faces.Count == 9003 && surface.Vertices[0][2] == 8, "Filtering mutated its source");
         }));
         tests.Run("Indexed collapse queue updates and removes edges without accumulating obsolete candidates", () => InDirectory(directory =>
         {
@@ -1065,7 +1098,14 @@ public sealed class PagingTests
             }
 
             var supported = SurfaceSupportFilter.Filter(baselineMesh, baselineMesh, .1, default);
-            var pagedSupport = SurfaceSupportFilter.Filter(baselineMesh, baselineMesh, .1, default, work);
+            Surface pagedSupport;
+            using (var reference = new ObservedSurfaceIndex(baselineMesh, default, work))
+            {
+                pagedSupport = SurfaceSupportFilter.Filter(baselineMesh, reference, .1, default, work);
+                var repeated = SurfaceSupportFilter.Filter(pagedSupport, reference, .1, default, work);
+                Check(repeated.Faces.Count == pagedSupport.Faces.Count, "Shared support index lost observed triangles");
+            }
+
             Check(supported.Vertices.Zip(pagedSupport.Vertices).All(pair => pair.First.SequenceEqual(pair.Second))
                 && supported.Faces.Zip(pagedSupport.Faces).All(pair => pair.First.SequenceEqual(pair.Second))
                 && supported.Faces.Count == pagedSupport.Faces.Count, "Paged completion support changed topology");

@@ -11,6 +11,6 @@ internal static class DepthMemoryBudget
             return configuredMegabytes;
         }
 
-        return (int)Math.Min(int.MaxValue, AutomaticMemoryBudget.ResolveBytes(availableBytes) / (1024 * 1024));
+        return (int)Math.Min(int.MaxValue, Echo.Resources.ResourceSizing.AutomaticBytes(availableBytes, 0, 0) / (1024 * 1024));
     }
 }

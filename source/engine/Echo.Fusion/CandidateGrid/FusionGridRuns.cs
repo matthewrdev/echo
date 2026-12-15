@@ -71,7 +71,10 @@ internal sealed class FusionGridRuns
     }
 
     public TemporaryRecordFile<GridSpan> MergeSorted(IEnumerable<IEnumerable<GridSpan>> inputs)
-        => records.Write(Coalesce(Ordered(inputs)));
+        => records.Write(StreamSorted(inputs));
+
+    public IEnumerable<GridSpan> StreamSorted(IEnumerable<IEnumerable<GridSpan>> inputs)
+        => Coalesce(Ordered(inputs));
 
     private IEnumerable<GridSpan> Ordered(IReadOnlyList<TemporaryRecordFile<GridSpan>> inputs)
         => Ordered(inputs.Select(input => input.Read()));

@@ -217,7 +217,7 @@ public sealed class DepthEstimator : IDepthEstimator
         var options = new ParallelOptions
         {
             CancellationToken = cancellation,
-            MaxDegreeOfParallelism = maxWorkers > 0 ? maxWorkers : Math.Max(1, Environment.ProcessorCount / 2)
+            MaxDegreeOfParallelism = maxWorkers > 0 ? maxWorkers : compute?.Resources?.WorkerLimit ?? Echo.Resources.ResourceSizing.Workers(reference.Height, minimumItems: 8)
         };
         if (pacing != null)
         {
@@ -249,8 +249,9 @@ public sealed class DepthEstimator : IDepthEstimator
         var columns = Math.Max(1, width - 2 * margin);
         // Bound each worker's batch by both samples and cost-buffer size. A row
         // is the minimum unit; no hypotheses or usable pixels are discarded.
-        var rowsPerBatch = acceleration.Session == null ? 1 : DepthBatchSizing.Rows(columns, maximumPlanes);
         var rowCount = Math.Max(0, height - 2 * margin);
+        var rowsPerBatch = acceleration.Session == null ? 1 : DepthBatchSizing.Rows(columns, maximumPlanes,
+            rowCount, options.MaxDegreeOfParallelism, compute?.MaximumBufferBytes ?? int.MaxValue);
         var batches = (rowCount + rowsPerBatch - 1) / rowsPerBatch;
         Parallel.For(0, batches, options,
             () => new DepthRowScratch(project.Settings.DepthRefinementSamples, maximumPlanes,

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Encodings.Web;
 using Echo.Models;
 using Echo.Infrastructure;
+using Echo.Storage.Journals;
 
 namespace Echo.Telemetry;
 
@@ -31,6 +32,11 @@ public sealed class PerformanceTraceExporter : IPerformanceTraceExporter
         }
 
         var document = traces.Read(runDirectory, attemptId);
+        if (document.Measurements.Exists(value => value.Unit == "priority"))
+        {
+            ReadPriorityHistory(runDirectory, document);
+        }
+
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -56,6 +62,37 @@ public sealed class PerformanceTraceExporter : IPerformanceTraceExporter
         finally
         {
             File.Delete(temporary);
+        }
+    }
+
+    // Use the timestamped resource events during export. Regular trace
+    // checkpoints only carry per-stage aggregates, never a growing time series.
+    internal void ReadPriorityHistory(string runDirectory, PerformanceTraceDocument document)
+    {
+        var reader = new BinaryJournalReader<RunEvent>(new RunEventRecordCodec());
+        using var stream = reader.OpenRead(Path.Combine(runDirectory, "events.bin"));
+        if (stream == null)
+        {
+            return;
+        }
+
+        var summary = document.Summary;
+        foreach (var entry in reader.Read(stream))
+        {
+            var belongsToAttempt = entry.RunId == summary.RunId && entry.Timestamp >= summary.StartedAt
+                && entry.Timestamp <= summary.UpdatedAt;
+            if (!belongsToAttempt || entry.Type != "resourceProgress")
+            {
+                continue;
+            }
+
+            if (entry.Payload.GetValueOrDefault("highestThreadPriority") is long priority
+                && entry.Payload.GetValueOrDefault("stage") is string stage)
+            {
+                document.PrioritySamples ??= [];
+                document.PrioritySamples.Add(new PerformancePrioritySample(
+                    (entry.Timestamp - summary.StartedAt).TotalMilliseconds, stage, checked((int)priority)));
+            }
         }
     }
 

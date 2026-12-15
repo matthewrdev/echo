@@ -4,6 +4,7 @@ using Echo.Geometry;
 using Echo.Meshing.Geometry;
 using Echo.Models;
 using Echo.Storage.Pages;
+using Echo.Storage.Records;
 using Echo.Storage.Resources;
 using Echo.Storage;
 
@@ -43,14 +44,23 @@ internal static class SurfaceHoleRepair
         var reader = new SurfaceGeometryReader(mesh);
         var writer = new SurfaceGeometryWriter(mesh);
         var maximumLoop = supportsSurface != null || allowLargeInference ? 8192 : allowCurvedInference ? 1024 : 256;
-        var edges = new BinaryHashIndex<SurfaceEdge, BoundaryEdge>(mesh.Faces.Count, new SurfaceEdgeRecordCodec(), new BoundaryEdgeRecordCodec(), work, cancellation);
-        var loops = SurfaceBoundaryLoops.Find(mesh, cancellation, work, progress, edges);
+        var edges = new BinaryHashIndex<SurfaceEdge, RepairEdge>(mesh.Faces.Count, new SurfaceEdgeRecordCodec(), new RepairEdgeRecordCodec(), work, cancellation);
+        IEnumerable<SurfaceBoundaryLoop> loops;
         HashSet<SurfaceBoundaryLoop>? exterior = null;
         if (allowLargeInference)
         {
-            var boundaries = loops.ToList();
-            exterior = SurfaceExteriorBoundaries.Find(mesh, boundaries, cancellation, work);
+            // Derive connected components during the batched halfedge scan.
+            // The parent table is no longer needed once exteriors are known.
+            using var components = work?.CreateScope(preferResident: true);
+            using var buffer = components == null ? new PooledBuffer<int>(mesh.Vertices.Count, -1) : null;
+            IList<int> parents = components?.Filled(mesh.Vertices.Count, -1, new IntRecordCodec(), cancellation) ?? buffer!;
+            var boundaries = SurfaceBoundaryLoops.Find(mesh, cancellation, work, progress, edges, componentParents: parents).ToList();
+            exterior = SurfaceExteriorBoundaries.Find(mesh, boundaries, cancellation, parents);
             loops = boundaries;
+        }
+        else
+        {
+            loops = SurfaceBoundaryLoops.Find(mesh, cancellation, work, progress, edges);
         }
 
         SurfaceTriangleIndex? index = null;
@@ -194,7 +204,7 @@ internal static class SurfaceHoleRepair
                             {
                                 Count = existing.Count + 1
                             }
-                            : new BoundaryEdge(from, to, patchNormal, 1);
+                            : new RepairEdge(from, 1, -1);
                     }
                 }
             }
@@ -315,7 +325,7 @@ internal static class SurfaceHoleRepair
     }
 
     private static List<int[]>? Triangulate(List<int> boundary, ReadOnlySpan<V3> points, V3 normal,
-        BinaryHashIndex<SurfaceEdge, BoundaryEdge> edges, CancellationToken cancellation)
+        BinaryHashIndex<SurfaceEdge, RepairEdge> edges, CancellationToken cancellation)
     {
         return PlanarEarTriangulation.Fill(boundary, points, normal, edges, cancellation);
     }

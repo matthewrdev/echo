@@ -151,7 +151,7 @@ internal sealed class FusionCompute : IDisposable
 
     private void AddResidentBank(int firstView, int viewCount, int sampleCount)
     {
-        if (residentBanks.Count == 4 || (residentBanks.Count > 0 && bindings == null))
+        if (residentBanks.Count > 0 && bindings == null)
         {
             throw new ComputeException("Resident depth banks require explicit compute buffer bindings.");
         }

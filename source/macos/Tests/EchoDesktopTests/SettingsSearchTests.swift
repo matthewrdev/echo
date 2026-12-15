@@ -3,6 +3,28 @@ import XCTest
 @testable import EchoDesktop
 
 final class SettingsSearchTests: XCTestCase {
+    func testSceneUnderstandingIsAvailableWithoutCustomAndOwnsSemanticSearchResults() throws {
+        let index = SettingsSearchIndex()
+        XCTAssertFalse(ProjectSettingsSection.sceneUnderstanding.requiresCustom)
+        let keys: [ProcessingSettingsKey] = [
+            .semanticMode, .semanticResolutionDivisor, .depthSuppressSky, .textureSuppressSky,
+            .textureSkyMarginPixels, .excludeVegetationFromMatching, .optimiseVegetation,
+            .vegetationMeshToleranceMultiplier, .vegetationTextureScale, .recoverCliffDepth,
+        ]
+        var settings = ProcessingSettings()
+        settings.semanticMode = .off
+        for key in keys {
+            let matches = index.items.filter { $0.key == key }
+            XCTAssertEqual(matches.count, 1)
+            let item = try XCTUnwrap(matches.first)
+            XCTAssertEqual(item.section, .sceneUnderstanding)
+            XCTAssertEqual(
+                item.unavailableReason(settings: settings, sceneGraphEnabled: false) == nil, key == .semanticMode)
+        }
+        XCTAssertEqual(index.search("model availability").first?.item.targetID, "semanticModel")
+        XCTAssertEqual(index.search("scene understanding").first?.item.section, .sceneUnderstanding)
+    }
+
     func testPhotoDeduplicationSearchTargetsImagesRatherThanProcessingStages() throws {
         let index = SettingsSearchIndex()
         for query in ["deduplicate photos", "similar photos", "trim", "discard duplicates"] {

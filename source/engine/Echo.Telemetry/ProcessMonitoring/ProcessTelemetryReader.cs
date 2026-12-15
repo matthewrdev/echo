@@ -16,11 +16,14 @@ public sealed class ProcessTelemetryReader : IProcessTelemetryReader
         try
         {
             using var process = Process.GetProcessById(processId);
+            int? highest = null;
+            var threads = OperatingSystem.IsMacOS() ? ReadMacThreads(processId, out highest) : null;
             return new ProcessCounters
             {
                 ProcessId = processId,
                 CpuTime = process.TotalProcessorTime,
-                Threads = OperatingSystem.IsMacOS() ? ReadMacThreads(processId) : null
+                Threads = threads,
+                HighestThreadPriority = highest
             };
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception or NotSupportedException)
@@ -30,8 +33,9 @@ public sealed class ProcessTelemetryReader : IProcessTelemetryReader
         }
     }
 
-    private List<ThreadProgress>? ReadMacThreads(int processId)
+    private List<ThreadProgress>? ReadMacThreads(int processId, out int? highest)
     {
+        highest = null;
         // XNU's PROC_PIDLISTTHREADIDS (28) includes kernel-created threads with
         // unique IDs, read with PROC_PIDTHREADID64INFO (15). Older systems can
         // fall back to pthread identifiers (6/5). TH_USAGE_SCALE is 1000.
@@ -64,6 +68,12 @@ public sealed class ProcessTelemetryReader : IProcessTelemetryReader
             if (MacProcessNative.ReadThread(processId, threadFlavor, identifier, out var info, size) != size)
             {
                 continue;
+            }
+
+            // Use the current scheduler value, not the base priority or nice level.
+            if (!highest.HasValue || info.currentPriority > highest.Value)
+            {
+                highest = info.currentPriority;
             }
 
             threads.Add(new ThreadProgress

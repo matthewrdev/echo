@@ -171,8 +171,14 @@ public sealed class MutableTriangleIndex : IDisposable
                 continue;
             }
 
-            for (var offset = node.Start; offset < node.Start + node.Count; offset++)
+            var rejected = CollisionLeafMask.Reject(node, minimum, maximum);
+            for (var offset = node.Start; offset < node.Start + node.Count; offset++, rejected >>= 8)
             {
+                if ((rejected & 255) != 0)
+                {
+                    continue;
+                }
+
                 var face = order[offset];
                 if (excluded.Contains(face) || source.Read(face) is not { } other)
                 {
@@ -250,8 +256,14 @@ public sealed class MutableTriangleIndex : IDisposable
             return false;
         }
 
-        for (var offset = node.Start; offset < node.Start + node.Count; offset++)
+        var rejected = CollisionLeafMask.Reject(node, minimum, maximum);
+        for (var offset = node.Start; offset < node.Start + node.Count; offset++, rejected >>= 8)
         {
+            if ((rejected & 255) != 0)
+            {
+                continue;
+            }
+
             var face = order[offset];
             if (excluded.Contains(face) || source.Read(face) is not { } other)
             {
@@ -297,11 +309,13 @@ public sealed class MutableTriangleIndex : IDisposable
             return;
         }
 
+        Span<CollisionLeafBounds> bounds = stackalloc CollisionLeafBounds[LeafCapacity];
         for (var slot = leaf; slot >= 0;)
         {
             var previous = nodes[slot];
             var minimum = new V3(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
             var maximum = minimum * -1;
+            var separation = 0UL;
             if (!previous.IsLeaf)
             {
                 IncludeChildren(previous.Start, previous.ChildCount, ref minimum, ref maximum);
@@ -310,22 +324,36 @@ public sealed class MutableTriangleIndex : IDisposable
             {
                 for (var offset = previous.Start; offset < previous.Start + previous.Count; offset++)
                 {
-                    if (source.Read(order[offset]) is { } triangle)
-                    {
-                        Include(triangle.Minimum, triangle.Maximum, ref minimum, ref maximum);
-                    }
+                    var triangle = source.Read(order[offset]);
+                    var faceBounds = triangle.HasValue
+                        ? new CollisionLeafBounds(triangle.Value.Minimum, triangle.Value.Maximum)
+                        : new CollisionLeafBounds(new V3(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity),
+                            new V3(double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity));
+                    bounds[offset - previous.Start] = faceBounds;
+                    Include(faceBounds.Low, faceBounds.High, ref minimum, ref maximum);
                 }
+
+                separation = CollisionLeafMask.Pack(bounds[..previous.Count], minimum, maximum);
             }
 
             if (minimum == previous.Minimum && maximum == previous.Maximum)
             {
+                if (previous.Separation != separation)
+                {
+                    nodes[slot] = previous with
+                    {
+                        Separation = separation
+                    };
+                }
+
                 break;
             }
 
             nodes[slot] = previous with
             {
                 Minimum = minimum,
-                Maximum = maximum
+                Maximum = maximum,
+                Separation = separation
             };
             slot = previous.Parent;
         }
@@ -351,6 +379,7 @@ public sealed class MutableTriangleIndex : IDisposable
             }
         }
 
+        Span<CollisionLeafBounds> bounds = stackalloc CollisionLeafBounds[LeafCapacity];
         if (centres != null || count <= LeafCapacity)
         {
             for (var offset = start; offset < start + count; offset++)
@@ -358,7 +387,13 @@ public sealed class MutableTriangleIndex : IDisposable
                 cancellation.ThrowIfCancellationRequested();
                 var face = order[offset];
                 var triangle = cached ? cache![leaves[face]] : source.Read(face)!.Value;
-                Include(triangle.Minimum, triangle.Maximum, ref minimum, ref maximum);
+                var low = triangle.Minimum;
+                var high = triangle.Maximum;
+                Include(low, high, ref minimum, ref maximum);
+                if (count <= LeafCapacity)
+                {
+                    bounds[offset - start] = new CollisionLeafBounds(low, high);
+                }
             }
         }
 
@@ -369,7 +404,8 @@ public sealed class MutableTriangleIndex : IDisposable
                 leaves[order[offset]] = slot;
             }
 
-            nodes[slot] = new TriangleCollisionNode(minimum, maximum, start, count, parent);
+            nodes[slot] = new TriangleCollisionNode(minimum, maximum, start, count, parent,
+                CollisionLeafMask.Pack(bounds[..count], minimum, maximum));
             indexed += count;
             progress?.Invoke(indexed);
             return;

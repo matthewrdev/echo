@@ -5,6 +5,7 @@ using Echo.Meshing.Repair;
 using Echo.Meshing;
 using Echo.Models;
 using Echo.Simplification;
+using Echo.Storage.Resources;
 
 namespace Echo.Tests;
 
@@ -21,13 +22,107 @@ public sealed class MeshQualityTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Regional granularity follows mesh size independently of worker count", () =>
+        {
+            Check(CollapsePartitions.RegionCount(524287) == 1, "Small meshes must stay serial");
+            Check(CollapsePartitions.RegionCount(4194304) == 16, "Small regional meshes acquired extra seams");
+            Check(CollapsePartitions.RegionCount(33554432) == 32, "Large meshes still have a fixed 16-region ceiling");
+            Check(CollapsePartitions.RegionCount(84000000) == 64, "Large scans must bound region overhead");
+        });
         tests.Run("Regional worker admission respects memory and uses additional CPUs when affordable", () =>
         {
-            var estimates = Enumerable.Repeat(1048576L, 16).ToArray();
+            Span<long> estimates = stackalloc long[16];
+            estimates.Fill(1048576L);
             Check(CollapseWorkerPlanning.Workers(estimates, 18, 32 * 1048576L) == 16, "An eight-worker cap remains");
             Check(CollapseWorkerPlanning.Workers(estimates, 18, 8 * 1048576L) == 7, "Worker admission ignored memory headroom");
             Check(CollapseWorkerPlanning.Workers(estimates, 18, 65536) == 1, "Oversized regions must retain a paged fallback");
             Check(CollapseWorkerPlanning.Workers(estimates, 3, long.MaxValue) == 3, "The caller's worker limit was exceeded");
+        });
+        tests.Run("Regional scheduling fits small regions around larger ones and isolates oversized work", () =>
+        {
+            ReadOnlySpan<long> sizes = [11, 6, 5, 2, 1];
+            Span<int> pending = [0, 1, 2, 3, 4];
+            Check(CollapseRegionScheduler.TakeNext(pending, sizes, 8, true) == 0, "Oversized region was starved");
+            Check(CollapseRegionScheduler.TakeNext(pending[..4], sizes, -3, false) == -1, "Oversized job was not isolated");
+            Check(CollapseRegionScheduler.TakeNext(pending[..4], sizes, 8, true) == 1, "Lost the largest pending region");
+            Check(CollapseRegionScheduler.TakeNext(pending[..3], sizes, 2, false) == 3, "Smaller region did not use spare capacity");
+            Check(CollapseRegionScheduler.TakeNext(pending[..2], sizes, 0, false) == -1, "Exceeded the remaining allowance");
+            Check(CollapseRegionScheduler.TakeNext(pending[..2], sizes, 6, false) == 2, "Skipped a newly affordable region");
+            Check(CollapseRegionScheduler.TakeNext(pending[..1], sizes, 1, false) == 4, "Lost the last region");
+        });
+        tests.Run("Regional scheduling runs each region once and drains workers before returning", () =>
+        {
+            using var schedule = new PooledBuffer<int>(16);
+            using var estimates = new PooledBuffer<long>(16);
+            var visits = new int[schedule.Count];
+            for (var index = 0; index < schedule.Count; index++)
+            {
+                schedule[index] = index;
+                estimates[index] = schedule.Count - index;
+            }
+
+            var active = 0L;
+            CollapseRegionScheduler.Run(schedule, estimates, 4, 16, default, index =>
+            {
+                var total = Interlocked.Add(ref active, estimates[index]);
+                Check(total <= 14 || total == estimates[index], "Concurrent allocations exceeded the allowance");
+                Interlocked.Increment(ref visits[index]);
+                Interlocked.Add(ref active, -estimates[index]);
+            });
+            Check(active == 0, "Outstanding work remains");
+            foreach (var count in visits)
+            {
+                Check(count == 1, "A region was skipped or scheduled twice");
+            }
+        });
+        tests.Run("Skewed scans use populated slabs and keep a continuous deterministic surface", () =>
+        {
+            var source = DetailSurface();
+            var points = new V3[source.Vertices.Count];
+            for (var i = 0; i < points.Length; i++)
+            {
+                var point = source.Vertices[i];
+                if (point[0] == 30)
+                {
+                    point[0] = 100;
+                }
+
+                points[i] = new V3(point);
+            }
+
+            Span<double> cuts = stackalloc double[3];
+            var axis = CollapsePartitions.Plan(points, 0, [0, 0, -1], [100, 20, 1], cuts, default);
+            Check(axis == 0 && cuts[1] == 15, "The sparse tail still determines the split");
+            var serial = ParallelMeshCollapse.Reduce((EdgeCollapse)simplifier, source, 400, default, .01, null, null, null, 2, 1);
+            var parallel = ParallelMeshCollapse.Reduce((EdgeCollapse)simplifier, source, 400, default, .01, null, null, null, 2, 2);
+            Check(EulerCharacteristic(parallel) == 1, "Adaptive boundaries opened a seam");
+            Check(serial.Faces.Count == parallel.Faces.Count && serial.Vertices.Count == parallel.Vertices.Count, "Inconsistent mesh size");
+            for (var i = 0; i < serial.Faces.Count; i++)
+            {
+                Check(serial.Faces[i].AsSpan().SequenceEqual(parallel.Faces[i]), "Worker count changed face indices");
+                Check(Normal(parallel, parallel.Faces[i]).Z > 0, "Adaptive partition inverted a triangle");
+            }
+
+            for (var i = 0; i < serial.Vertices.Count; i++)
+            {
+                Check(serial.Vertices[i].AsSpan().SequenceEqual(parallel.Vertices[i]), "Worker count changed vertex positions");
+            }
+        });
+        tests.Run("Region cuts avoid narrow slabs and fall back on coincident samples", () =>
+        {
+            var points = new V3[4096];
+            for (var i = 0; i < points.Length; i++)
+            {
+                points[i] = new V3(i == 4095 ? 100 : i / 1024d, i % 64, 0);
+            }
+
+            Span<double> cuts = stackalloc double[5];
+            var axis = CollapsePartitions.Plan(points, 0, [0, 0, 0], [100, 63, 0], cuts, default);
+            Check(axis == 1 && cuts[2] == 31.5, "Dense thin slabs were preferred over a wider axis");
+            Array.Clear(points);
+            points[0] = new V3(100, 0, 0);
+            axis = CollapsePartitions.Plan(points, 0, [0, 0, 0], [100, 0, 0], cuts, default);
+            Check(axis == 0 && cuts.SequenceEqual([0d, 25, 50, 75, 100]), "Coincident cuts did not fall back");
         });
         tests.Run("Parallel collapse joins seams without holes and is deterministic across worker counts", () =>
         {

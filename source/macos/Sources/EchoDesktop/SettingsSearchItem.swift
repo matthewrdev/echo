@@ -10,9 +10,14 @@ struct SettingsSearchItem: Identifiable {
     var sectionTitle: String { section.title }
 
     init(key: ProcessingSettingsKey, stage: PipelineStage?, title: String, concepts: String) {
+        self.init(
+            key: key, section: stage.map(ProjectSettingsSection.stage) ?? .general, title: title, concepts: concepts)
+    }
+
+    init(key: ProcessingSettingsKey, section: ProjectSettingsSection, title: String, concepts: String) {
         self.key = key
         targetID = key.rawValue
-        section = stage.map(ProjectSettingsSection.stage) ?? .general
+        self.section = section
         self.title = title
         self.concepts = concepts
     }
@@ -39,7 +44,7 @@ struct SettingsSearchItem: Identifiable {
             .recoverCliffDepth,
         ]
         if settings.semanticMode == .off && classificationControls.contains(key) {
-            return "Enable photo classification in Depth to edit this setting."
+            return "Enable photo classification in Scene Understanding to edit this setting."
         }
         if key == .semanticResolutionDivisor && !settings.semanticMode.usesTiles {
             return "Choose Lightweight or Full classification to adjust the tile resolution."
@@ -71,7 +76,7 @@ struct SettingsSearchItem: Identifiable {
             return settings.meshCompleteSurface ? nil : "Turn on Infer missing surfaces to keep a measurement hull."
         case .vegetationMeshToleranceMultiplier, .vegetationTextureScale:
             return settings.optimiseVegetation
-                ? nil : "Turn on Optimise vegetation in Surface mesh to edit this setting."
+                ? nil : "Turn on Optimise vegetation in Scene Understanding to edit this setting."
         case .textureReuseColourTolerance, .textureReuseVariationTolerance:
             return settings.textureReuseIslands ? nil : "Turn on Reuse similar islands to edit this setting."
         case .textureSize:

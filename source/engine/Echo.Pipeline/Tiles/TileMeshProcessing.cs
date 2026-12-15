@@ -52,7 +52,7 @@ public sealed class TileMeshProcessing : ITileMeshProcessing
             (id, geometry) => WriteTile(id, Path.Combine(directory, "tiles", id), geometry),
             context.Cancellation, context.Work, report, checkpoint, new TileBuildOptions
             {
-                MaximumWorkers = Math.Min(8, Environment.ProcessorCount),
+                MaximumWorkers = Math.Max(1, context.Allocation?.AvailableWorkers ?? Echo.Resources.ResourceSizing.Processors()),
                 MemoryBudgetBytes = context.Resources.MemoryBytes,
                 Backend = settings.ComputeBackend,
                 ConcurrentPersistence = true

@@ -37,13 +37,18 @@ public static class SurfaceVisibilityFilter
         using var acceleration = DepthCompute.Open(compute, backend, views, origin, cancellation);
         var accelerationFailed = false;
         var reader = new SurfaceGeometryReader(surface);
-        var faces = new SurfaceTriangleVertices[4096];
-        var triangles = new SurfaceTriangle[4096];
-        var rejected = new bool[4096];
+        var stage = compute?.Resources ?? work?.Resources;
+        var capacity = Math.Max(1, Echo.Resources.ResourceSizing.Batch(surface.Faces.Count,
+            (stage?.AvailableBytes ?? 128L << 20) / 8, 192, 65536));
+        var batch = new Echo.Resources.AdaptiveBatch(capacity, 8192);
+        using var admission = stage?.Schedule("Surface visibility", capacity, 0, stage.WorkerLimit, cancellation, sharedBytes: 192L * capacity);
+        var faces = new SurfaceTriangleVertices[capacity];
+        var triangles = new SurfaceTriangle[capacity];
+        var rejected = new bool[capacity];
         var options = new ParallelOptions
         {
             CancellationToken = cancellation,
-            MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2)
+            MaxDegreeOfParallelism = admission?.Allocation.Workers ?? Echo.Resources.ResourceSizing.Workers(capacity)
         };
         var result = work?.Surface() ?? new Surface();
         var writer = new SurfaceGeometryWriter(result);
@@ -51,10 +56,11 @@ public static class SurfaceVisibilityFilter
         using var verticesBuffer = scratch == null ? new PooledBuffer<int>(surface.Vertices.Count, -1) : null;
         IList<int> vertices = scratch?.Filled(surface.Vertices.Count, -1, new IntRecordCodec(), cancellation) ?? verticesBuffer!;
         var assigned = surface.SourceImages.Count == surface.Faces.Count;
-        for (var start = 0; start < surface.Faces.Count; start += faces.Length)
+        for (var start = 0; start < surface.Faces.Count;)
         {
             cancellation.ThrowIfCancellationRequested();
-            var count = Math.Min(faces.Length, surface.Faces.Count - start);
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var count = Math.Min(batch.Size, surface.Faces.Count - start);
             reader.ReadFaces(start, faces.AsSpan(0, count));
             for (var index = 0; index < count; index++)
             {
@@ -71,6 +77,7 @@ public static class SurfaceVisibilityFilter
                 }
                 catch (ComputeException) when (backend == ComputeBackend.Auto)
                 {
+                    stage?.Measure("Surface visibility Metal to CPU", 1, "fallbacks");
                     accelerationFailed = true;
                     accelerated = false;
                 }
@@ -113,8 +120,17 @@ public static class SurfaceVisibilityFilter
                 }
             }
 
+            var previous = batch.Size;
+            batch.Observe(count, System.Diagnostics.Stopwatch.GetElapsedTime(started), stage?.UnderPressure == true);
+            if (previous != batch.Size)
+            {
+                stage?.Measure("Visibility batch", batch.Size, "triangles");
+            }
+
+            start += count;
             var message = accelerated ? "Checking triangles with Metal." : "Checking triangles against observed empty space.";
-            progress?.Invoke(new("Visibility filtering", message, start + count, surface.Faces.Count, "triangles"));
+            progress?.Invoke(new("Visibility filtering", message, start, surface.Faces.Count, "triangles"));
+            cancellation.ThrowIfCancellationRequested();
         }
 
         return result;

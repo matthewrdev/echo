@@ -70,9 +70,9 @@ public sealed class TextureRasterizer : ITextureRasterizer
         var canAccelerateProjection = useCompute && !project.Settings.TextureSuppressSky && size <= 8192;
         using var painting = canAccelerateProjection ? compute?.Open(project.Settings.ComputeBackend, cancellation) : null;
         var projectionCompute = painting == null ? null : new TextureProjectionCompute(painting, size, target);
-        var completion = mesh.SourceImages.Any(string.IsNullOrEmpty)
-            ? new TextureCompletionSamples(SurfaceTopologyBuilder.Build(mesh, cancellation, work).WeldedVertices)
-            : null;
+        var topology = mesh.SourceImages.Any(string.IsNullOrEmpty)
+            ? SurfaceTopologyBuilder.Build(mesh, cancellation, work) : null;
+        var completion = topology == null ? null : new TextureCompletionSamples(topology.WeldedVertices);
         var projection = ProjectPhotographs(store, project, scene, mesh, geometry, texture, target, projectionCompute,
             completion, photographedFaces, cancellation, progress, semantics, photographs);
         painting?.Dispose();
@@ -86,7 +86,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
 
         painted += TextureSharedSwatches.Paint(target, size, texture.SharedSwatches);
         MakeCoveredTexelsOpaque(target);
-        ApplyPhotographicCorrections(store, project, scene, mesh, texture, target, cancellation, progress, work);
+        ApplyPhotographicCorrections(store, project, scene, mesh, texture, target, cancellation, progress, work, topology);
         FillAtlasPadding(project.Settings, texture, target, useCompute, cancellation, progress);
         PublishAtlasPixels(atlas, target, managedTarget, swapTargetRedBlue, progress);
 
@@ -241,13 +241,13 @@ public sealed class TextureRasterizer : ITextureRasterizer
 
     private void ApplyPhotographicCorrections(IProjectPaths store, ProjectData project, ReconstructionScene scene,
         Surface mesh, TextureResult texture, Span<SKColor> target, CancellationToken cancellation,
-        Action<OperationProgress>? progress, WorkBuffers? work)
+        Action<OperationProgress>? progress, WorkBuffers? work, SurfaceTopology? topology)
     {
         var size = texture.Size;
         if (project.Settings.TextureSeamBlendPixels > 0)
         {
             progress?.Invoke(new OperationProgress("Seam softening", "Softening residual photographic seams…"));
-            TextureSeamSoftener.Apply(target, size, mesh, texture.Uvs, project.Settings.TextureSeamBlendPixels, cancellation, work, texture.SharedFaces);
+            TextureSeamSoftener.Apply(target, size, mesh, texture.Uvs, project.Settings.TextureSeamBlendPixels, cancellation, work, texture.SharedFaces, topology);
         }
 
         photoRestorer.Apply(store, project, scene, mesh, texture, target, cancellation, progress);

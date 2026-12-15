@@ -5,11 +5,13 @@ using Echo.Pipeline.Runs;
 using Echo.Pipeline;
 using Echo.Projects;
 using Echo.Telemetry;
+using Echo.Storage.Journals;
 
 namespace Echo.Tests;
 
 public sealed class PerformanceTraceTests
 {
+    private readonly IPerformanceTraceExporter exporter;
     private readonly IPerformanceTrace trace;
     private readonly IPerformanceTraceStore traces;
     private readonly IProjectStoreFactory stores;
@@ -19,8 +21,9 @@ public sealed class PerformanceTraceTests
     private readonly IComputeService compute;
 
     public PerformanceTraceTests(IPerformanceTrace trace, IPerformanceTraceStore traces, IProjectStoreFactory stores,
-        IRunContextFactory contexts, IFileOperations files, IJsonCodec json, IComputeService compute)
+        IRunContextFactory contexts, IFileOperations files, IJsonCodec json, IComputeService compute, IPerformanceTraceExporter exporter)
     {
+        this.exporter = exporter;
         this.trace = trace;
         this.traces = traces;
         this.stores = stores;
@@ -32,6 +35,71 @@ public sealed class PerformanceTraceTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Resource heartbeats record the reconstruction process priority in the active stage", () => WithProject(store =>
+        {
+            var run = new RunData { Id = Guid.NewGuid().ToString("N"), StorageVersion = 3, Target = "mesh", Snapshot = store.Load() };
+            using (var context = contexts.Create(store, run, default, null))
+            {
+                context.Start();
+                context.BeginOperation("mesh", "Simplifying");
+                context.ReportResources();
+                context.ReportResources();
+                context.Complete();
+            }
+
+            var directory = store.PathFor($"runs/{run.Id}");
+            var attempt = traces.List(directory).Single();
+            var trace = traces.Read(directory, attempt.Id);
+            var samples = trace.Measurements.FindAll(value => value.Unit == "priority");
+            if (OperatingSystem.IsMacOS())
+            {
+                var sample = samples.Single();
+                Check(sample.Stage == "mesh" && sample.Count == 1, "Heartbeat cadence or stage attribution is wrong");
+                var path = Path.Combine(directory, "heartbeat.json");
+                exporter.Export(directory, attempt.Id, path, "json");
+                using var parsed = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+                var first = parsed.RootElement.GetProperty("prioritySamples")[0];
+                Check(first.GetProperty("highestThreadPriority").GetInt32() == sample.Minimum, "Resource event and trace disagree");
+            }
+            else
+            {
+                Check(samples.Count == 0, "Missing scheduler data must not be treated as zero");
+            }
+        }));
+        tests.Run("Priority reports keep stage summaries and export only samples from this attempt", () => WithProject(store =>
+        {
+            using var session = trace.BeginRun(Guid.NewGuid().ToString("N"), "mesh", PerformanceTraceMode.Summary);
+            session.RecordPriority("mesh", 4);
+            session.RecordPriority("mesh", 33);
+            session.Finish(PerformanceStatus.Completed);
+            var document = session.Snapshot();
+            var summary = document.Summary;
+            var directory = store.PathFor($"runs/{summary.RunId}");
+            traces.Save(directory, document);
+            var measurement = traces.Read(directory, summary.Id).Measurements.Single();
+            Check(measurement.Count == 2 && measurement.Total == 37, "Missing priority samples");
+            Check(measurement.Minimum == 4 && measurement.Maximum == 33, "Lost priority range");
+            using (var events = new BinaryJournal<RunEvent>(Path.Combine(directory, "events.bin"), new RunEventRecordCodec()))
+            {
+                var payload = new Dictionary<string, object?> { ["stage"] = "mesh", ["highestThreadPriority"] = 4 };
+                events.Append(new RunEvent(1, summary.StartedAt.AddSeconds(-10), summary.RunId, "resourceProgress", payload));
+                events.Append(new RunEvent(2, summary.StartedAt, summary.RunId, "resourceProgress", payload));
+                payload["highestThreadPriority"] = 33;
+                events.Append(new RunEvent(3, summary.UpdatedAt, summary.RunId, "resourceProgress", payload));
+                events.Append(new RunEvent(4, summary.UpdatedAt.AddSeconds(5), summary.RunId, "resourceProgress", payload));
+            }
+
+            var path = Path.Combine(directory, "priority.json");
+            exporter.Export(directory, summary.Id, path, "json");
+            using var parsed = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+            var samples = parsed.RootElement.GetProperty("prioritySamples");
+            Check(samples.GetArrayLength() == 2, "Included other attempts");
+            Check(samples[0].GetProperty("highestThreadPriority").GetInt32() == 4, "Lost the initial priority");
+            Check(samples[1].GetProperty("highestThreadPriority").GetInt32() == 33, "Lost the ending priority");
+            var html = Path.Combine(directory, "priority.html");
+            exporter.Export(directory, summary.Id, html, "html");
+            Check(File.ReadAllText(html).Contains("priority-chart"), "Priority graph missing");
+        }));
         tests.Run("Ending input loading keeps later checkpoints outside its timing and allocation scope", () =>
         {
             using var session = trace.BeginRun("scope-test", "texture");

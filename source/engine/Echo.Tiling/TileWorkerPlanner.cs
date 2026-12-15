@@ -14,7 +14,7 @@ internal static class TileWorkerPlanner
         // Conservative allowance for patches, quadrics, queues, adjacency and remaps.
         // Paging still enforces the shared cache budget inside each worker.
         var bytesPerWorker = Math.Max(64L * 1024 * 1024, faces * 1024L + vertices * 64L);
-        var memoryWorkers = Math.Max(1, options.MemoryBudgetBytes / bytesPerWorker);
-        return (int)Math.Min(Math.Min(options.MaximumWorkers, Environment.ProcessorCount), Math.Min(tiles, memoryWorkers));
+        return Echo.Resources.ResourceSizing.Workers(tiles, options.MaximumWorkers, bytesPerWorker: bytesPerWorker,
+            availableBytes: options.MemoryBudgetBytes);
     }
 }

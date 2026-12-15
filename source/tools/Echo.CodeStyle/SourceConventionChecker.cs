@@ -36,6 +36,23 @@ public sealed class SourceConventionChecker
     private void CheckFile(string path, List<string> failures)
     {
         var root = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot();
+        path = Path.GetFullPath(path).Replace(Path.DirectorySeparatorChar, '/');
+        var engine = path.Contains("/source/engine/Echo.", StringComparison.Ordinal);
+        var discovery = path.Contains("/Echo.Resources/", StringComparison.Ordinal)
+            || path.Contains("/Echo.Telemetry/", StringComparison.Ordinal)
+            || path.Contains("/Echo.Cli/Commands/Runtime/", StringComparison.Ordinal);
+        if (engine && !discovery)
+        {
+            foreach (var access in root.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+            {
+                var member = access.ToString();
+                if (member is "Environment.ProcessorCount" or "GC.GetGCMemoryInfo")
+                {
+                    failures.Add($"{path}: use Echo.Resources for processing capacity and worker planning.");
+                }
+            }
+        }
+
         var types = root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>().ToArray();
         if (types.Length > 1 || types.Any(type => type.Identifier.ValueText != Path.GetFileNameWithoutExtension(path)))
         {

@@ -5,13 +5,13 @@ namespace Echo.Geometry;
 
 internal sealed class TriangleCollisionNodeCodec : RecordCodec<TriangleCollisionNode>
 {
-    public override int Size => 60;
+    public override int Size => 68;
 
     public override TriangleCollisionNode Decode(ReadOnlySpan<byte> bytes) => new(
         new V3(BinaryPrimitives.ReadDoubleLittleEndian(bytes), BinaryPrimitives.ReadDoubleLittleEndian(bytes[8..]), BinaryPrimitives.ReadDoubleLittleEndian(bytes[16..])),
         new V3(BinaryPrimitives.ReadDoubleLittleEndian(bytes[24..]), BinaryPrimitives.ReadDoubleLittleEndian(bytes[32..]), BinaryPrimitives.ReadDoubleLittleEndian(bytes[40..])),
         BinaryPrimitives.ReadInt32LittleEndian(bytes[48..]), BinaryPrimitives.ReadInt32LittleEndian(bytes[52..]),
-        BinaryPrimitives.ReadInt32LittleEndian(bytes[56..]));
+        BinaryPrimitives.ReadInt32LittleEndian(bytes[56..]), BinaryPrimitives.ReadUInt64LittleEndian(bytes[60..]));
 
     public override void Encode(TriangleCollisionNode value, Span<byte> bytes)
     {
@@ -24,5 +24,6 @@ internal sealed class TriangleCollisionNodeCodec : RecordCodec<TriangleCollision
         BinaryPrimitives.WriteInt32LittleEndian(bytes[48..], value.Start);
         BinaryPrimitives.WriteInt32LittleEndian(bytes[52..], value.Count);
         BinaryPrimitives.WriteInt32LittleEndian(bytes[56..], value.Parent);
+        BinaryPrimitives.WriteUInt64LittleEndian(bytes[60..], value.Separation);
     }
 }

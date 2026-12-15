@@ -28,10 +28,35 @@ public sealed class FusionCandidateTests
             var sources = fixture.Views.ToArray();
             var full = FusionCandidatePlanner.Build(fixture.Cloud, sources, .01, .125, 1000000,
                 options, default, null, new FusionPlanningProgress(null))!;
-            Check(FusionGridProbe.Exceeds(sample, sources, .01, .125, 1, options, default, null),
+            var rays = sample.Samples.Select(point => FusionRayCoverage.Prepare(point, sources, .01)).ToArray();
+            Check(FusionGridProbe.Exceeds(rays, .125, 1, options, default, null),
                 "The subset should reject an impossible capacity");
-            Check(!FusionGridProbe.Exceeds(sample, sources, .01, .125, full.Count, options, default, null),
+            Check(!FusionGridProbe.Exceeds(rays, .125, full.Count, options, default, null),
                 "A subset must never reject a resolution that fits the full grid");
+        });
+        tests.Run("Expanded fusion preflight retains exact rays on uneven sample strides", () =>
+        {
+            var fixture = RandomCloud();
+            var sources = fixture.Views.ToArray();
+            var initial = FusionGridProbe.Sample(fixture.Cloud, sources, .01, 7, default);
+            var expanded = FusionGridProbe.Sample(fixture.Cloud, sources, .01, 28, default, initial);
+            var direct = FusionGridProbe.Sample(fixture.Cloud, sources, .01, 28, default);
+            Check(expanded.SequenceEqual(direct), "Progressive sampling moved a witness");
+            Check(FusionGridProbe.SampleCount(1000000, 0) == 0, "Probe ignored the memory limit");
+        });
+        tests.Run("Reusable fusion rays give exact capacity decisions across resolutions", () =>
+        {
+            var fixture = RandomCloud();
+            var sources = fixture.Views.ToArray();
+            var rays = fixture.Cloud.Samples.Select(point => FusionRayCoverage.Prepare(point, sources, .01)).ToArray();
+            var options = new FusionGridPlanningOptions(3, 64, GridAxis.X);
+            foreach (var voxel in new[] { .125, .125 * Math.Sqrt(2), .25 })
+            {
+                var grid = FusionCandidatePlanner.Build(fixture.Cloud, sources, .01, voxel, 1000000,
+                    options, default, null, new FusionPlanningProgress(null))!;
+                Check(!FusionGridProbe.Exceeds(rays, voxel, grid.Count, options, default, null), "Exact fit was rejected");
+                Check(FusionGridProbe.Exceeds(rays, voxel, grid.Count - 1, options, default, null), "One-cell overflow was missed");
+            }
         });
         tests.Run("Compressed fusion grids retain 64-bit counts without expanding their cells", () =>
         {

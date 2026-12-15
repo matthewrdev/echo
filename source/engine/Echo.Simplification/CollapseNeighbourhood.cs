@@ -7,4 +7,8 @@ internal sealed class CollapseNeighbourhood
         get; set;
     }
     public LocalSet<int> Neighbours { get; } = new();
+    public bool Measured
+    {
+        get; set;
+    }
 }

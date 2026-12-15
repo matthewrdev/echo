@@ -5,8 +5,7 @@ namespace Echo.Fusion;
 
 internal static class FusionRayCoverage
 {
-    public static bool Add(DenseSample point, DepthView?[] sources, double relativeTolerance, double voxel,
-        long limit, FusionGridBatch batch, CancellationToken cancellation)
+    public static PreparedFusionRay Prepare(DenseSample point, DepthView?[] sources, double relativeTolerance)
     {
         var finite = float.IsFinite(point.X) && float.IsFinite(point.Y) && float.IsFinite(point.Z);
         if (!finite)
@@ -33,14 +32,19 @@ internal static class FusionRayCoverage
         var uncertainty = FusionDepthUncertainty.Radius(cameraDepth, view.Focal, relativeTolerance);
         var extent = ray * (uncertainty / cameraDepth);
         var longestAxis = Math.Max(Math.Abs(extent.X), Math.Max(Math.Abs(extent.Y), Math.Abs(extent.Z)));
-        var steps = Math.Ceiling(longestAxis / voxel);
+        return new PreparedFusionRay(world, extent, longestAxis);
+    }
+
+    public static bool Add(in PreparedFusionRay ray, double voxel, long limit, FusionGridBatch batch, CancellationToken cancellation)
+    {
+        var steps = Math.Ceiling(ray.LongestAxis / voxel);
         if (!double.IsFinite(steps) || steps > Math.Min(limit, int.MaxValue))
         {
             return false;
         }
 
         var stepCount = Math.Max(1, (int)steps);
-        var step = extent / stepCount;
+        var step = ray.Extent / stepCount;
         // Retain the full accepted depth uncertainty, including negative cells.
         // A long loop uses Int64 to avoid overflow at the supported grid limit.
         for (long offset = -stepCount; offset <= stepCount; offset++)
@@ -50,7 +54,7 @@ internal static class FusionRayCoverage
                 cancellation.ThrowIfCancellationRequested();
             }
 
-            var sample = world + step * offset;
+            var sample = ray.World + step * offset;
             batch.Add(new Grid(Coordinate(sample.X, voxel), Coordinate(sample.Y, voxel), Coordinate(sample.Z, voxel)));
         }
 

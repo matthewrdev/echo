@@ -22,7 +22,9 @@ internal sealed class FusionGridBatch
         if (pending is { } previous)
         {
             var sameColumn = cell.X == previous.X && cell.Y == previous.Y;
-            var adjacent = cell.Z >= (long)previous.FirstZ - 1 && cell.Z <= (long)previous.LastZ + 1;
+            // Each cell covers [Z - 1, Z + 2]. Gaps up to four cells
+            // produce touching or overlapping intervals after expansion.
+            var adjacent = cell.Z >= (long)previous.FirstZ - 4 && cell.Z <= (long)previous.LastZ + 4;
             if (sameColumn && adjacent)
             {
                 pending = new GridSpan(cell.X, cell.Y, Math.Min(previous.FirstZ, cell.Z), Math.Max(previous.LastZ, cell.Z));
@@ -44,7 +46,9 @@ internal sealed class FusionGridBatch
     {
         if (pending is { } span)
         {
-            ranges.Add(span);
+            // Expand exactly once before sorting. Each worker can now
+            // coalesce the halo before writing any temporary runs.
+            ranges.Add(new GridSpan(span.X, span.Y, span.FirstZ - 1, span.LastZ + 2));
             pending = null;
             if (ranges.Count == spans.Length)
             {

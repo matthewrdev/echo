@@ -1,3 +1,4 @@
+using Echo.Resources;
 using System.Globalization;
 using Echo.Cli;
 using Echo.Compute;
@@ -56,6 +57,7 @@ services
     .AddReconstruction()
     .AddSceneSemantics()
     .AddSimplification()
+    .AddResources()
     .AddStorage()
     .AddSurfaceCompletion()
     .AddTelemetry()

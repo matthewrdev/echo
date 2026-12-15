@@ -5,6 +5,7 @@ namespace Echo.Geometry;
 public sealed class CameraProjector
 {
     private readonly double[] inverse;
+    private readonly V3[] planes;
     private readonly V3 centre;
     private readonly double focal;
     private readonly double halfWidth;
@@ -17,6 +18,14 @@ public sealed class CameraProjector
         focal = CameraGeometry.Focal(photo, camera);
         halfWidth = photo.Width * .5;
         halfHeight = photo.Height * .5;
+        planes =
+        [
+            new(inverse[6], inverse[7], inverse[8]),
+            new(focal * inverse[0] + (halfWidth - 1) * inverse[6], focal * inverse[1] + (halfWidth - 1) * inverse[7], focal * inverse[2] + (halfWidth - 1) * inverse[8]),
+            new(-focal * inverse[0] + (halfWidth - 1) * inverse[6], -focal * inverse[1] + (halfWidth - 1) * inverse[7], -focal * inverse[2] + (halfWidth - 1) * inverse[8]),
+            new(focal * inverse[3] + (halfHeight - 1) * inverse[6], focal * inverse[4] + (halfHeight - 1) * inverse[7], focal * inverse[5] + (halfHeight - 1) * inverse[8]),
+            new(-focal * inverse[3] + (halfHeight - 1) * inverse[6], -focal * inverse[4] + (halfHeight - 1) * inverse[7], -focal * inverse[5] + (halfHeight - 1) * inverse[8])
+        ];
     }
 
     // Conservative box/frustum test. Borderline or non-finite bounds stay in
@@ -26,14 +35,6 @@ public sealed class CameraProjector
         var midpoint = minimum * .5 + maximum * .5;
         var extent = maximum * .5 - minimum * .5;
         var local = midpoint - centre;
-        ReadOnlySpan<V3> planes =
-        [
-            new(inverse[6], inverse[7], inverse[8]),
-            new(focal * inverse[0] + (halfWidth - 1) * inverse[6], focal * inverse[1] + (halfWidth - 1) * inverse[7], focal * inverse[2] + (halfWidth - 1) * inverse[8]),
-            new(-focal * inverse[0] + (halfWidth - 1) * inverse[6], -focal * inverse[1] + (halfWidth - 1) * inverse[7], -focal * inverse[2] + (halfWidth - 1) * inverse[8]),
-            new(focal * inverse[3] + (halfHeight - 1) * inverse[6], focal * inverse[4] + (halfHeight - 1) * inverse[7], focal * inverse[5] + (halfHeight - 1) * inverse[8]),
-            new(-focal * inverse[3] + (halfHeight - 1) * inverse[6], -focal * inverse[4] + (halfHeight - 1) * inverse[7], -focal * inverse[5] + (halfHeight - 1) * inverse[8])
-        ];
         foreach (var plane in planes)
         {
             var bound = plane.Dot(local) + Math.Abs(plane.X) * extent.X + Math.Abs(plane.Y) * extent.Y + Math.Abs(plane.Z) * extent.Z;

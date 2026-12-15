@@ -13,7 +13,7 @@ internal static class VolumeGapCandidates
         cancellation.ThrowIfCancellationRequested();
         const int blockSize = 4096;
         const int gapsPerKey = 21;
-        var workerLimit = Math.Min(8, maximumWorkers > 0 ? maximumWorkers : Environment.ProcessorCount);
+        var workerLimit = Math.Min(8, maximumWorkers > 0 ? maximumWorkers : work?.Resources?.WorkerLimit ?? Echo.Resources.ResourceSizing.Processors());
         var workers = Math.Min(workerLimit, samples.Count / blockSize);
         if (workers < 2)
         {

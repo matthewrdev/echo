@@ -48,7 +48,14 @@ internal static class FaceViewSelection
                 }
             }
             reporter.Start(PhotographSelectionPhase.CheckCompletedGaps, views.Count > 0 ? missing : 0);
-            if (missing > 0 && views.Count > 0)
+            var hasGaps = missing > 0 && views.Count > 0;
+            var completionOnly = forCompletion && !optimizeSeams && sharpness == null;
+            var cpuOnly = occlusion == null || occlusion.UsesCpuOnly;
+            if (hasGaps && completionOnly && cpuOnly)
+            {
+                CompletionGapSelection.Select(visibility, views, sourcePhotos, selected, inferredFaces, reporter, cancellation, scratch);
+            }
+            else if (hasGaps)
             {
                 FaceViewEvaluation.Evaluate(visibility, occlusion, views, sourcePhotos, candidates, scales, selected,
                     true, reporter, cancellation, scratch, sharpness, inferredFaces, forCompletion);

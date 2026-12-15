@@ -47,19 +47,24 @@ public static class SurfaceVegetationClassifier
         using var acceleration = SemanticProjectionCompute.Open(compute, project, views, photos, semantics, origin, cancellation);
         using var occlusion = acceleration == null ? null : SurfaceOcclusionPreparation.Open(compute,
             project.Settings.ComputeBackend, visibility, cancellation, acceleration);
-        var rays = occlusion == null ? null : new SurfaceRay[checked(1024 * views.Length)];
+        var stage = compute?.Resources ?? work?.Resources;
+        var cost = (int)Math.Min(int.MaxValue, 64L + views.Length * 80L);
+        var capacity = Math.Max(1, Echo.Resources.ResourceSizing.Batch(result.Count,
+            (stage?.AvailableBytes ?? 256L << 20) / 8, cost, 8192));
+        stage?.Measure("Vegetation projection batch", capacity, "vertices");
+        var rays = occlusion == null ? null : new SurfaceRay[checked(capacity * views.Length)];
         var raySlots = rays == null ? null : new int[rays.Length];
         var hidden = rays == null ? null : new bool[rays.Length];
-        var projectionBuffer = acceleration == null ? null : ArrayPool<float>.Shared.Rent(checked(1024 * views.Length * 4));
-        var points = new V3[1024];
-        var batchNormals = new V3[1024];
-        var labels = new bool[1024];
+        var projectionBuffer = acceleration == null ? null : ArrayPool<float>.Shared.Rent(checked(capacity * views.Length * 4));
+        var points = new V3[capacity];
+        var batchNormals = new V3[capacity];
+        var labels = new bool[capacity];
         try
         {
             var failed = false;
-            for (var start = 0; start < result.Count; start += 1024)
+            for (var start = 0; start < result.Count; start += capacity)
             {
-                var end = Math.Min(result.Count, start + 1024);
+                var end = Math.Min(result.Count, start + capacity);
                 var batchCount = end - start;
                 reader.ReadVertices(start, points.AsSpan(0, batchCount));
                 RecordListOperations.Read(normals, start, batchNormals.AsSpan(0, batchCount));
@@ -105,7 +110,7 @@ public static class SurfaceVegetationClassifier
                     }
                 }
 
-                Parallel.For(start, end, new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount) }, index =>
+                Parallel.For(start, end, new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = stage?.WorkerLimit ?? Echo.Resources.ResourceSizing.Workers(batchCount, minimumItems: 32) }, index =>
             {
                 var point = points[index - start];
                 var normal = batchNormals[index - start];

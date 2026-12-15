@@ -1,3 +1,4 @@
+using Echo.Resources;
 using Echo.Cli;
 using Echo.Depth;
 using Echo.Infrastructure;

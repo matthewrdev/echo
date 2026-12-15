@@ -16,8 +16,14 @@ public sealed class WorkBuffers : IDisposable
     private readonly bool preferResident;
     private readonly bool ownsSession;
 
-    public WorkBuffers(BulkDataSession session, string directory, bool preferResident = false)
+    public Echo.Resources.ResourceSession? Resources
     {
+        get;
+    }
+
+    public WorkBuffers(BulkDataSession session, string directory, bool preferResident = false, Echo.Resources.ResourceSession? resources = null)
+    {
+        Resources = resources;
         this.session = session;
         this.directory = directory;
         this.preferResident = preferResident;
@@ -52,7 +58,7 @@ public sealed class WorkBuffers : IDisposable
     public WorkBuffers CreateScope(bool preferResident = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        var scope = new WorkBuffers(session, Path.Combine(directory, $"scope-{nextFile++}"), preferResident || this.preferResident);
+        var scope = new WorkBuffers(session, Path.Combine(directory, $"scope-{nextFile++}"), preferResident || this.preferResident, Resources);
         resources.Add(scope);
         return scope;
     }

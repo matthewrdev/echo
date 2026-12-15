@@ -1,3 +1,4 @@
+using Echo.Resources;
 using Echo.Cli;
 using Echo.Compute;
 using Echo.Compute.Metal;
@@ -56,6 +57,7 @@ services
     .AddReconstruction()
     .AddSceneSemantics()
     .AddSimplification()
+    .AddResources()
     .AddStorage()
     .AddSurfaceCompletion()
     .AddTelemetry()
@@ -249,6 +251,7 @@ Run(provider.GetRequiredService<ProjectCloneTests>().Run, "--project-files");
 Run(provider.GetRequiredService<ProjectInspectionTests>().Run);
 Run(provider.GetRequiredService<GaussianBlurTests>().Run);
 Run(provider.GetRequiredService<FeatureSetCacheTests>().Run, "--matching-storage");
+Run(provider.GetRequiredService<ResourcePlannerTests>().Run, "--compute", "--run-recovery");
 Run(provider.GetRequiredService<OrderedWorkTests>().Run);
 Run(provider.GetRequiredService<ImageStageConcurrencyTests>().Run, "--matching-storage");
 Run(provider.GetRequiredService<MeshQualityTests>().Run, "--mesh");

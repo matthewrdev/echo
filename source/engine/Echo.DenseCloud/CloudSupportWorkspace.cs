@@ -33,7 +33,7 @@ internal sealed class CloudSupportWorkspace : IDisposable
         this.compute = compute;
         this.settings = settings;
         maximumSamples = views.Count == 0 ? 0 : views.Max(view => view.Map.SampleCount);
-        var budget = compute == null ? 0 : Math.Min(80L * 1024 * 1024, compute.MemoryBudgetBytes / 8);
+        var budget = compute == null ? 0 : Math.Min(compute.MaximumBufferBytes, compute.MemoryBudgetBytes / 2) / sizeof(float);
         capacity = maximumSamples == 0 ? 0 : (int)Math.Max(0, Math.Min(views.Count, budget / maximumSamples - 1));
         maps = new DepthMap?[capacity];
         used = new long[capacity];

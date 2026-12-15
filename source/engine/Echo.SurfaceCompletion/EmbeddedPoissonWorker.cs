@@ -1,3 +1,4 @@
+using Echo.Resources;
 using System.Text;
 using Echo.Models;
 using Echo.Storage.Resources;

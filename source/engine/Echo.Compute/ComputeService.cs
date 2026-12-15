@@ -1,4 +1,5 @@
 using Echo.Models;
+using Echo.Resources;
 using Echo.Telemetry;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -9,12 +10,17 @@ namespace Echo.Compute;
 public sealed class ComputeService : IComputeService
 {
     private readonly IComputeDevice[] devices;
+    private readonly IProcessingResourcePlanner? planner;
+    private readonly long defaultBudget;
     private readonly IPerformanceTrace trace;
     private readonly ILogger<ComputeService> logger;
     private readonly AsyncLocal<ComputeScope?> scope = new();
 
-    public ComputeService(IEnumerable<IComputeDevice> devices, IPerformanceTrace trace, ILogger<ComputeService>? logger = null)
+    public ComputeService(IEnumerable<IComputeDevice> devices, IPerformanceTrace trace, ILogger<ComputeService>? logger = null, IProcessingResourcePlanner? planner = null)
     {
+        this.planner = planner;
+        var hardware = planner?.Hardware ?? ResourceSizing.Host();
+        defaultBudget = ResourceSizing.AcceleratorBudget(hardware, AutomaticMemoryBudget.ResolveBytes(hardware.MemoryBytes), "compute");
         this.devices = devices.ToArray();
         this.trace = trace;
         this.logger = logger ?? NullLogger<ComputeService>.Instance;
@@ -22,7 +28,9 @@ public sealed class ComputeService : IComputeService
 
     public string GetImplementation(ComputeOperation operation) => string.Join(";", devices.Select(device => device.GetImplementation(operation)));
 
-    public long MemoryBudgetBytes => scope.Value?.MemoryBudgetBytes ?? 512L * 1024 * 1024;
+    public ResourceSession? Resources => planner?.Current;
+    public long MaximumBufferBytes => planner?.Hardware.MaximumBufferBytes ?? int.MaxValue;
+    public long MemoryBudgetBytes => scope.Value?.MemoryBudgetBytes ?? Resources?.AcceleratorBytes ?? defaultBudget;
 
     public bool CanAllocate(long byteCount, ComputeBackend backend)
     {
@@ -36,6 +44,7 @@ public sealed class ComputeService : IComputeService
             return true;
         }
 
+        Resources?.Measure("Compute request exceeds budget", byteCount, "bytes");
         if (backend == ComputeBackend.Metal)
         {
             throw new ComputeException("The requested compute operation exceeds the Metal session memory budget.");
@@ -49,7 +58,7 @@ public sealed class ComputeService : IComputeService
     public ComputeScope BeginScope(long memoryBudgetBytes)
     {
         var previous = scope.Value;
-        var current = new ComputeScope(Math.Clamp(memoryBudgetBytes, 4, previous?.MemoryBudgetBytes ?? long.MaxValue), previous, () => scope.Value = previous);
+        var current = new ComputeScope(Math.Clamp(memoryBudgetBytes, 4, previous?.MemoryBudgetBytes ?? Resources?.AcceleratorBytes ?? long.MaxValue), previous, () => scope.Value = previous);
         scope.Value = current;
         return current;
     }
@@ -102,11 +111,12 @@ public sealed class ComputeService : IComputeService
                         }
 
                         RecordExecution(execution);
-                    }, trace);
+                    }, trace, Resources);
                 }
             }
             catch (ComputeException error) when (backend == ComputeBackend.Auto)
             {
+                Resources?.Measure("Accelerator unavailable", 1, "fallbacks");
                 logger.LogDebug(error, "Could not open {DeviceType} for automatic compute", device.GetType().Name);
             }
         }

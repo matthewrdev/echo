@@ -48,8 +48,21 @@ public static class SurfaceSupportFilter
             throw new ArgumentOutOfRangeException(nameof(maximumDistance));
         }
 
+        using var reference = new ObservedSurfaceIndex(observed, cancellation, work);
+        return Filter(reconstruction, reference, maximumDistance, cancellation, work, progress);
+    }
+
+    public static Surface Filter(Surface reconstruction, ObservedSurfaceIndex observed, double maximumDistance,
+        CancellationToken cancellation, WorkBuffers? work = null, Action<OperationProgress>? progress = null)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (!(maximumDistance > 0) || !double.IsFinite(maximumDistance))
+        {
+            throw new ArgumentOutOfRangeException(nameof(maximumDistance));
+        }
+
         using var scratch = work?.CreateScope();
-        using var index = new SurfaceTriangleIndex(observed, cancellation, work);
+        var index = observed.Index;
         var reader = new SurfaceGeometryReader(reconstruction);
         IList<double> reach = scratch?.List(new DoubleRecordCodec()) ?? new List<double>(reconstruction.Vertices.Count);
         var points = new V3[4096];
@@ -57,7 +70,7 @@ public static class SurfaceSupportFilter
         var options = new ParallelOptions
         {
             CancellationToken = cancellation,
-            MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2)
+            MaxDegreeOfParallelism = work?.Resources?.WorkerLimit ?? Echo.Resources.ResourceSizing.Workers(points.Length, minimumItems: 128)
         };
         for (var start = 0; start < reconstruction.Vertices.Count; start += points.Length)
         {

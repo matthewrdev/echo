@@ -72,7 +72,7 @@ public sealed class ColourGradeTransform
         Parallel.For(0, bitmap.Height, new ParallelOptions
         {
             CancellationToken = cancellation,
-            MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2)
+            MaxDegreeOfParallelism = Echo.Resources.ResourceSizing.Workers(bitmap.Height, minimumItems: 64)
         }, row =>
         {
             var pixels = MemoryMarshal.Cast<byte, SKColor>(bitmap.GetPixelSpan().Slice(row * bitmap.RowBytes, bitmap.Width * 4));

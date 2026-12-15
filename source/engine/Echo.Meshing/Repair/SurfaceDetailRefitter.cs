@@ -23,6 +23,23 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
             return surface;
         }
 
+        using var index = new ObservedSurfaceIndex(observed, cancellation, work);
+        return Refit(surface, index, maximumDistance, cancellation, work);
+    }
+
+    public Surface Refit(Surface surface, ObservedSurfaceIndex observed, double maximumDistance, CancellationToken cancellation, WorkBuffers? work = null)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (!double.IsFinite(maximumDistance) || maximumDistance <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maximumDistance));
+        }
+
+        if (surface.Faces.Count == 0 || observed.FaceCount == 0)
+        {
+            return surface;
+        }
+
         using var scratch = work?.CreateScope(preferResident: true);
         var reader = new SurfaceGeometryReader(surface);
         var topology = SurfaceTopologyBuilder.Build(surface, cancellation, scratch);
@@ -70,7 +87,7 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
             }
         }
 
-        using var reference = new SurfaceTriangleIndex(observed, cancellation, scratch);
+        var reference = observed.Index;
         var fitted = scratch?.List(new V3RecordCodec()) ?? new List<V3>(points.Count);
         foreach (var point in points)
         {

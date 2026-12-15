@@ -11,6 +11,7 @@ namespace Echo.SceneSemantics;
 public sealed class SceneSegmentationSession : ISceneSegmentationSession
 {
     private readonly InferenceSession session;
+    private readonly SemaphoreSlim inferenceSlots = new(2, 2);
     private readonly IRasterImageService images;
     private readonly IPerformanceTrace? trace;
     private readonly PerformanceBackend inferenceBackend;
@@ -20,7 +21,7 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
         this.images = images;
         this.trace = trace;
         inferenceBackend = useCoreML ? PerformanceBackend.Mixed : PerformanceBackend.Cpu;
-        using var options = new SessionOptions { IntraOpNumThreads = Math.Min(4, Environment.ProcessorCount), InterOpNumThreads = 1 };
+        using var options = new SessionOptions { IntraOpNumThreads = Echo.Resources.ResourceSizing.Workers(4), InterOpNumThreads = 1 };
         if (useCoreML)
         {
             var cache = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(modelPath))!, "coreml-mlprogram-all-static-1");
@@ -60,6 +61,7 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             throw new EchoException("Unable to resize the semantic input image.", 5);
         }
 
+        bitmap.Dispose();
         var shape = session.OutputMetadata["logits"].Dimensions;
         var valid = shape.Length == 4 && shape[0] == 1 && shape[1] == 150;
         if (!valid)
@@ -78,7 +80,13 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             using var options = new RunOptions();
             using var registration = cancellation.Register(() => options.Terminate = true);
             var inference = new SemanticTileInference(session, input, output, options, cancellation, shape[3], shape[2]);
-            return Classify(resized, size, cellSize, inference, imageId, plan);
+            var multipleTiles = size.Width > SemanticTileConstants.TileSize || size.Height > SemanticTileConstants.TileSize;
+            using var alternate = multipleTiles && Echo.Resources.ResourceSizing.Processors() >= 4
+                ? OrtValue.CreateAllocatedTensorValue(OrtAllocator.DefaultInstance, TensorElementType.Float, [1, 150, shape[2], shape[3]])
+                : null;
+            var second = alternate == null ? null
+                : new SemanticTileInference(session, input, alternate, options, cancellation, shape[3], shape[2]);
+            return Classify(resized, size, cellSize, inference, second, imageId, plan, cancellation);
         }
         finally
         {
@@ -88,7 +96,7 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
     }
 
     private SemanticMap Classify(SKBitmap resized, SemanticImageSize size, int cellSize, SemanticTileInference inference,
-        string imageId, SemanticInferencePlan plan)
+        SemanticTileInference? second, string imageId, SemanticInferencePlan plan, CancellationToken cancellation)
     {
         var pixels = images.BorrowPixels(resized, out var swapRedBlue);
         var width = size.Width / cellSize;
@@ -106,7 +114,7 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             planes = new SemanticProbabilityPlanes(width, height);
             // Inference reuses the output buffers. Copy all three planes before requesting a tile.
             var whole = plan.Mode == SemanticMode.SinglePass
-                ? SegmentTile(pixels, size.Width, 0, 0, inference, swapRedBlue)
+                ? SegmentTile(pixels, size.Width, 0, 0, inference, swapRedBlue, cancellation)
                 : Context();
             planes.PopulateFrom(whole);
             if (plan.Mode == SemanticMode.Lightweight && (size.Width > SemanticTileConstants.TileSize || size.Height > SemanticTileConstants.TileSize))
@@ -126,7 +134,7 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             using var whole = resized.Resize(new SKImageInfo(edge, edge), new SKSamplingOptions(SKFilterMode.Linear))
                 ?? throw new EchoException("Unable to resize the semantic context image.", 5);
             var contextPixels = images.BorrowPixels(whole, out var contextSwap);
-            var result = SegmentTile(contextPixels, edge, 0, 0, inference, contextSwap);
+            var result = SegmentTile(contextPixels, edge, 0, 0, inference, contextSwap, cancellation);
             GC.KeepAlive(whole);
             return result;
         }
@@ -136,20 +144,42 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             var source = images.BorrowPixels(resized, out var swap);
             var edge = SemanticTileConstants.TileSize / cellSize;
             var columns = SemanticTileLayout.Origins(size.Width);
-            foreach (var top in SemanticTileLayout.Origins(size.Height))
+            var current = inference;
+            Task? pending = null;
+            try
             {
-                foreach (var left in columns)
+                foreach (var top in SemanticTileLayout.Origins(size.Height))
                 {
-                    var x = left / cellSize;
-                    var y = top / cellSize;
-                    if (coarse != null && !SemanticRefinement.NeedsTile(coarse, x, y, edge, plan.RefineMaterials))
+                    foreach (var left in columns)
                     {
-                        continue;
-                    }
+                        var x = left / cellSize;
+                        var y = top / cellSize;
+                        if (coarse != null && !SemanticRefinement.NeedsTile(coarse, x, y, edge, plan.RefineMaterials))
+                        {
+                            continue;
+                        }
 
-                    tiles ??= new SemanticTileAccumulator(width, height);
-                    tiles.Add(SegmentTile(source, size.Width, left, top, inference, swap), x, y);
+                        tiles ??= new SemanticTileAccumulator(width, height);
+                        RunTile(source, size.Width, left, top, current, swap, cancellation);
+                        if (second == null)
+                        {
+                            tiles.Add(current.Decode(), x, y);
+                            continue;
+                        }
+
+                        // Only the output is double buffered. A single ordered
+                        // consumer blends the previous tile during the next run.
+                        pending?.GetAwaiter().GetResult();
+                        var completed = current;
+                        pending = Task.Run(() => tiles.Add(completed.Decode(), x, y), cancellation);
+                        current = current == inference ? second : inference;
+                    }
                 }
+            }
+            finally
+            {
+                // Never release an ONNX output while the decoder is reading it.
+                pending?.GetAwaiter().GetResult();
             }
 
             if (coarse != null)
@@ -159,7 +189,14 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
         }
     }
 
-    private SemanticMap SegmentTile(ReadOnlySpan<SKColor> pixels, int imageWidth, int left, int top, SemanticTileInference inference, bool swapRedBlue)
+    private SemanticMap SegmentTile(ReadOnlySpan<SKColor> pixels, int imageWidth, int left, int top, SemanticTileInference inference, bool swapRedBlue, CancellationToken cancellation)
+    {
+        RunTile(pixels, imageWidth, left, top, inference, swapRedBlue, cancellation);
+        return inference.Decode();
+    }
+
+    private void RunTile(ReadOnlySpan<SKColor> pixels, int imageWidth, int left, int top,
+        SemanticTileInference inference, bool swapRedBlue, CancellationToken cancellation)
     {
         var buffer = inference.Input;
         const int tileSize = SemanticTileConstants.TileSize;
@@ -177,10 +214,18 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             }
         }
 
-        trace?.Operation(new OperationProgress("Semantic inference", "Classifying sky, rock and vegetation"), inferenceBackend);
-        inference.Run();
+        inferenceSlots.Wait(cancellation);
+        try
+        {
+            trace?.Operation(new OperationProgress("Semantic inference", "Classifying sky, rock and vegetation"), inferenceBackend);
+            inference.Run();
+        }
+        finally
+        {
+            inferenceSlots.Release();
+        }
+
         trace?.Operation(new OperationProgress("Decode semantic probabilities", "Combining semantic classes"), PerformanceBackend.Cpu);
-        return inference.Decode();
     }
 
     private int ResolveCellSize(int width, int height)
@@ -197,5 +242,9 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
         return cellSize;
     }
 
-    public void Dispose() => session.Dispose();
+    public void Dispose()
+    {
+        session.Dispose();
+        inferenceSlots.Dispose();
+    }
 }

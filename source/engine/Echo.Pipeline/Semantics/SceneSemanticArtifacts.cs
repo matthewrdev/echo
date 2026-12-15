@@ -41,8 +41,14 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
         ReportPurpose(context, progressStage);
         ISceneSegmentationSession? session = null;
         var sessionGate = new object();
-        var memoryWorkers = Math.Max(1, context.WorkingMemoryBytes / (512L * 1024 * 1024));
-        var workers = (int)Math.Clamp(Math.Min(memoryWorkers, Math.Max(1, (Environment.ProcessorCount - 2) / 4)), 1, 2);
+        const long photoBytes = 512L * 1024 * 1024;
+        // Include decode, resizing and persistence in the photo window.
+        // The model session separately limits simultaneous native runs.
+        var window = plan.Mode == SemanticMode.SinglePass ? 2 : 4;
+        using var admission = context.Allocation?.Schedule("Semantic classification", context.Images.Count, photoBytes,
+            window, context.Cancellation, threadsPerWorker: 3);
+        var workers = admission?.Allocation.Workers ?? Echo.Resources.ResourceSizing.Workers(context.Images.Count,
+            window, 3, bytesPerWorker: photoBytes, availableBytes: context.WorkingMemoryBytes);
         try
         {
             workExecutor.Run(context.Images.Count, workers, index =>

@@ -207,6 +207,23 @@ public sealed class PhotographSelectionTests
             var byId = photos.ToDictionary(photo => photo.Id);
             var expected = FaceViewSelection.Select(mesh, views, byId, default, optimizeSeams: false);
             Check(expected.All(view => view == 0), "Measured and inferred faces must retain the first equally detailed visible photograph");
+            var completed = FaceViewSelection.Select(mesh, views, byId, default, optimizeSeams: false, forCompletion: true);
+            Check(completed.SequenceEqual(expected), "Completion changed the first visible camera on equal-density gaps");
+            using var indexForGaps = new SurfaceTriangleIndex(mesh, default);
+            var baseline = new int[mesh.Faces.Count];
+            var inferred = new bool[baseline.Length];
+            for (var face = 0; face < baseline.Length; face++)
+            {
+                baseline[face] = face % 5 == 0 ? 3 : -1;
+                inferred[face] = face % 11 == 0;
+            }
+
+            var direct = (int[])baseline.Clone();
+            var reporter = new PhotographSelectionProgress(null);
+            FaceViewEvaluation.Evaluate(indexForGaps, null, views, photos, null, null, baseline, true, reporter,
+                default, inferredFaces: inferred, forCompletion: true);
+            CompletionGapSelection.Select(indexForGaps, views, photos, direct, inferred, reporter, default);
+            Check(direct.AsSpan().SequenceEqual(baseline), "Direct gap selection changed measured or excluded faces");
             var directory = Path.Combine(Path.GetTempPath(), "echo-visibility-" + Guid.NewGuid().ToString("N"));
             try
             {
@@ -223,6 +240,49 @@ public sealed class PhotographSelectionTests
                     Directory.Delete(directory, true);
                 }
             }
+        });
+        tests.Run("Spatial camera batches prune distant views and preserve large face batches and tails", () =>
+        {
+            const int faces = 16391;
+            var mesh = new Surface();
+            var views = new List<DepthView>();
+            for (var camera = 0; camera < 64; camera++)
+            {
+                var id = camera.ToString();
+                var photo = new Photo { Id = id, Width = 100, Height = 100, FocalPixels = 100 };
+                var pose = new CameraPose { ImageId = id, Centre = [camera * 20, 0, 0] };
+                views.Add(new DepthView(photo, pose, new DepthMap { ImageId = id, Width = 1, Height = 1, Depth = [10f] }));
+            }
+
+            for (var face = 0; face < faces; face++)
+            {
+                var x = face % views.Count * 20d;
+                var first = mesh.Vertices.Count;
+                mesh.Vertices.Add([x, 0, 10]);
+                mesh.Vertices.Add([x + .1, 0, 10]);
+                mesh.Vertices.Add([x, .1, 10]);
+                mesh.Faces.Add([first, first + 1, first + 2]);
+            }
+
+            using var index = new SurfaceTriangleIndex(mesh, default);
+            using var batch = new SpatialCameraBatch(faces, views.Count, null);
+            var seen = new bool[faces];
+            var sizes = new List<int>();
+            var pairs = 0;
+            batch.Visit(index, views, new int[faces], false, null, default, count =>
+            {
+                sizes.Add(count);
+                pairs += batch.Offsets[count];
+                for (var i = 0; i < count; i++)
+                {
+                    var face = batch.Faces[i];
+                    var cameras = batch.Cameras.AsSpan(batch.Offsets[i], batch.Offsets[i + 1] - batch.Offsets[i]);
+                    Check(!seen[face] && cameras.Contains(face % views.Count), "Lost a camera or revisited a face");
+                    seen[face] = true;
+                }
+            });
+            Check(sizes.SequenceEqual(new[] { 8192, 8192, 7 }), "Sparse visibility reverted to small batches");
+            Check(pairs < faces * 6 && seen.All(value => value), "Expected conservative spatial pruning and full coverage");
         });
         tests.Run("Completion verifies photographs without running seam optimization", () =>
         {

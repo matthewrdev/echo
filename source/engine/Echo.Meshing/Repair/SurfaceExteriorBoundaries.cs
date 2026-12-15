@@ -1,29 +1,21 @@
 using Echo.Geometry;
 using Echo.Meshing.Geometry;
 using Echo.Models;
-using Echo.Storage.Records;
-using Echo.Storage.Resources;
 
 namespace Echo.Meshing.Repair;
 
 internal static class SurfaceExteriorBoundaries
 {
-    public static HashSet<SurfaceBoundaryLoop> Find(Surface mesh, IReadOnlyList<SurfaceBoundaryLoop> boundaries,
-        CancellationToken cancellation, WorkBuffers? work)
+    public static void Connect(IList<int> parents, SurfaceTriangleVertices face)
     {
-        using var scratch = work?.CreateScope(preferResident: true);
-        using var parentsBuffer = scratch == null ? new PooledBuffer<int>(mesh.Vertices.Count, -1) : null;
-        IList<int> parents = scratch?.Filled(mesh.Vertices.Count, -1, new IntRecordCodec())
-            ?? parentsBuffer!;
-        var reader = new SurfaceGeometryReader(mesh);
-        for (var index = 0; index < mesh.Faces.Count; index++)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            var face = reader.Face(index);
-            Join(parents, face.A, face.B);
-            Join(parents, face.B, face.C);
-        }
+        Join(parents, face.A, face.B);
+        Join(parents, face.B, face.C);
+    }
 
+    public static HashSet<SurfaceBoundaryLoop> Find(Surface mesh, IReadOnlyList<SurfaceBoundaryLoop> boundaries,
+        CancellationToken cancellation, IList<int> parents)
+    {
+        var reader = new SurfaceGeometryReader(mesh);
         var largest = new Dictionary<int, SurfaceBoundaryLoop>();
         var perimeters = new Dictionary<int, double>();
         var counts = new Dictionary<int, int>();

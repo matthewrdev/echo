@@ -1,3 +1,4 @@
+using Echo.Resources;
 using Echo.Benchmarks;
 using Echo.Compute;
 using Echo.Compute.Metal;
@@ -50,6 +51,7 @@ services
     .AddReconstruction()
     .AddSceneSemantics()
     .AddSimplification()
+    .AddResources()
     .AddStorage()
     .AddSurfaceCompletion()
     .AddTelemetry()

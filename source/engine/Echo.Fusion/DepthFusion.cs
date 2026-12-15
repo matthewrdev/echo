@@ -48,7 +48,7 @@ public sealed class DepthFusion : IDepthFusion
         }
 
         cloud = FusionExclusions.Filter(cloud, crop, cancellation, work);
-        FusionGrid BuildGrid() => FusionGridBuilder.Build(views, cloud, project.Settings, resources, cancellation, progress, work, operationProgress);
+        FusionGrid BuildGrid() => FusionGridBuilder.Build(views, cloud, project.Settings, resources, cancellation, progress, work, operationProgress, compute?.Resources);
         var grid = grids?.ReadOrBuild(BuildGrid) ?? BuildGrid();
         progress?.Invoke($"Fusion resolution: requested {grid.RequestedVoxelSize:G6} m; using {grid.VoxelSize:G6} m across {grid.Keys.Count:N0} grid samples.");
         var voxel = grid.VoxelSize;
@@ -72,9 +72,12 @@ public sealed class DepthFusion : IDepthFusion
         };
         var cleanup = project.Settings.FusionIslandMode != IslandTrimMode.Off;
         var plan = FusionIntegrationPlanning.Resolve(resources.MemoryBudgetBytes, compute?.MemoryBudgetBytes ?? 0,
-            keys.Count, views.Sum(view => (long)view.Map.SampleCount), views.Max(view => view.Map.SampleCount));
+            keys.Count, views.Sum(view => (long)view.Map.SampleCount), views.Max(view => view.Map.SampleCount),
+            compute?.MaximumBufferBytes ?? int.MaxValue);
         var backend = plan.SelectBackend(project.Settings.ComputeBackend);
         var usesTiles = plan.ResidentDepthCount == 0 || backend == ComputeBackend.Cpu || compute == null;
+        compute?.Resources?.Measure("Fusion batch", plan.BatchCapacity, "cells");
+        compute?.Resources?.Measure(usesTiles ? "Fusion tiled" : "Fusion resident", plan.ResidentDepthCount * sizeof(float), "bytes");
         var masks = usesTiles ? views.Select(view => view.Map.Samples).OfType<ExcludedDepthSamples>().ToArray() : [];
         var maskBytes = masks.Sum(mask => mask.MaskBytes);
         var canFitMasks = maskBytes > 0 && maskBytes <= resources.MemoryBudgetBytes / 8;

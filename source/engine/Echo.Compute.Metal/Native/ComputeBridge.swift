@@ -1,4 +1,25 @@
 import Foundation
+import Metal
+
+@_cdecl("echo_compute_limits")
+public func computeLimits(
+    _ recommended: UnsafeMutablePointer<Int64>, _ maximum: UnsafeMutablePointer<Int64>,
+    _ unified: UnsafeMutablePointer<Int32>, _ performance: UnsafeMutablePointer<Int32>,
+    _ efficiency: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    func coreCount(_ name: String) -> Int32 {
+        var count: Int32 = 0
+        var length = MemoryLayout<Int32>.size
+        return sysctlbyname(name, &count, &length, nil, 0) == 0 ? count : 0
+    }
+    performance.pointee = coreCount("hw.perflevel0.physicalcpu")
+    efficiency.pointee = coreCount("hw.perflevel1.physicalcpu")
+    guard let device = MTLCreateSystemDefaultDevice() else { return 0 }
+    recommended.pointee = Int64(ComputeDevice.limit(device))
+    maximum.pointee = Int64(device.maxBufferLength)
+    unified.pointee = device.hasUnifiedMemory ? 1 : 0
+    return 1
+}
 
 private func details(_ text: String, _ output: UnsafeMutablePointer<CChar>?, _ capacity: Int32) {
     guard let output, capacity > 0 else { return }

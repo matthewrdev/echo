@@ -1,4 +1,4 @@
-namespace Echo.Storage.Resources;
+namespace Echo.Resources;
 
 internal sealed class WorkerMemoryRegistration : IDisposable
 {

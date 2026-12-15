@@ -23,33 +23,60 @@ internal static class FusionCandidatePlanner
         }
     }
 
-    private static FusionCandidateGrid? BuildCore(DenseCloudData cloud, DepthView?[] sources, double tolerance, double voxel,
-        long limit, FusionGridPlanningOptions options, CancellationToken cancellation, WorkBuffers? work, FusionPlanningProgress status)
+    public static bool Exceeds(PreparedFusionRay[] sample, double voxel, long limit, FusionGridPlanningOptions options,
+        CancellationToken cancellation, WorkBuffers? work)
+    {
+        try
+        {
+            BuildCore(null, [], 0, voxel, limit, options, cancellation, work, new FusionPlanningProgress(null), sample);
+            return false;
+        }
+        catch (FusionGridCapacityException)
+        {
+            return true;
+        }
+    }
+
+    private static FusionCandidateGrid? BuildCore(DenseCloudData? cloud, DepthView?[] sources, double tolerance, double voxel,
+        long limit, FusionGridPlanningOptions options, CancellationToken cancellation, WorkBuffers? work, FusionPlanningProgress status,
+        PreparedFusionRay[]? sample = null)
     {
         using var session = work == null ? new BulkDataSession(Math.Max(65536, options.Workers * (long)options.BatchCapacity * 16), 0) : null;
         using var records = work?.TemporaryRecords(new GridSpanRecordCodec(), preferResident: true)
             ?? session!.TemporaryRecords(Path.GetTempPath(), new GridSpanRecordCodec(), preferResident: true);
-        var occupied = Coverage(cloud, sources, tolerance, voxel, limit, options, cancellation, records, status);
+        var occupied = Coverage(cloud, sources, tolerance, voxel, limit, options, cancellation, records, status, sample);
         if (occupied == null)
         {
-            return null;
+            throw new FusionGridCapacityException();
         }
 
         status.Start(FusionPhase.HaloExpansion, occupied.Count * 4, "cell ranges");
         var runs = new FusionGridRuns(records, cancellation, limit);
-        var expandedX = runs.MergeSorted(Enumerable.Range(-1, 4).Select(x => Expand(occupied, x, 0, true, cancellation, status)));
+        var expandedX = runs.MergeSorted(Enumerable.Range(-1, 4).Select(x => Expand(occupied, x, 0, cancellation, status)));
         records.Delete(occupied);
         status.Start(FusionPhase.HaloCompletion, expandedX.Count * 4, "cell ranges");
-        var candidates = runs.MergeSorted(Enumerable.Range(-1, 4).Select(y => Expand(expandedX, 0, y, false, cancellation, status)));
-        records.Delete(expandedX);
-        return Materialize(candidates, limit, options.Axis, cancellation, work, status);
+        var candidates = runs.StreamSorted(Enumerable.Range(-1, 4).Select(y => Expand(expandedX, 0, y, cancellation, status)));
+        if (sample != null)
+        {
+            // Coalescing enforces the cell limit. No final scratch file or
+            // materialized grid is needed for a capacity-only pass.
+            foreach (var span in candidates)
+            {
+                cancellation.ThrowIfCancellationRequested();
+            }
+
+            return null;
+        }
+
+        return Materialize(candidates, options.Axis, cancellation, work, status);
     }
 
-    private static TemporaryRecordFile<GridSpan>? Coverage(DenseCloudData cloud, DepthView?[] sources,
+    private static TemporaryRecordFile<GridSpan>? Coverage(DenseCloudData? cloud, DepthView?[] sources,
         double tolerance, double voxel, long limit, FusionGridPlanningOptions options, CancellationToken cancellation,
-        TemporaryRecordSet<GridSpan> records, FusionPlanningProgress status)
+        TemporaryRecordSet<GridSpan> records, FusionPlanningProgress status, PreparedFusionRay[]? sample)
     {
-        status.Start(FusionPhase.Coverage, cloud.Samples.Count, "cloud points");
+        var pointCount = sample?.Length ?? cloud!.Samples.Count;
+        status.Start(FusionPhase.Coverage, pointCount, "cloud points");
         var outputs = new TemporaryRecordFile<GridSpan>?[options.Workers];
         var exceeded = 0;
         try
@@ -61,17 +88,22 @@ internal static class FusionCandidatePlanner
                     var runs = new FusionGridRuns(records, cancellation, limit);
                     var batch = new FusionGridBatch(options.BatchCapacity, runs, options.Axis);
                     var points = new DenseSample[4096];
-                    var start = (int)(cloud.Samples.Count * (long)worker / options.Workers);
-                    var end = (int)(cloud.Samples.Count * (long)(worker + 1) / options.Workers);
+                    var start = (int)(pointCount * (long)worker / options.Workers);
+                    var end = (int)(pointCount * (long)(worker + 1) / options.Workers);
                     var hasPoints = start < end;
                     while (start < end && Volatile.Read(ref exceeded) == 0)
                     {
                         cancellation.ThrowIfCancellationRequested();
                         var count = Math.Min(points.Length, end - start);
-                        ReadPoints(cloud.Samples, start, points.AsSpan(0, count));
+                        if (sample == null)
+                        {
+                            ReadPoints(cloud!.Samples, start, points.AsSpan(0, count));
+                        }
+
                         for (var index = 0; index < count; index++)
                         {
-                            if (!FusionRayCoverage.Add(points[index], sources, tolerance, voxel, limit, batch, cancellation))
+                            var ray = sample == null ? FusionRayCoverage.Prepare(points[index], sources, tolerance) : sample[start + index];
+                            if (!FusionRayCoverage.Add(ray, voxel, limit, batch, cancellation))
                             {
                                 Interlocked.Exchange(ref exceeded, 1);
                                 return;
@@ -160,12 +192,11 @@ internal static class FusionCandidatePlanner
         }
     }
 
-    private static IEnumerable<GridSpan> Expand(TemporaryRecordFile<GridSpan> occupied, int x, int y, bool expandZ,
+    private static IEnumerable<GridSpan> Expand(TemporaryRecordFile<GridSpan> occupied, int x, int y,
         CancellationToken cancellation, FusionPlanningProgress status)
     {
         var completed = 0;
-        // Dilation is separable: merge four shifts per axis, deduplicating
-        // between passes. The first pass also extends the inclusive Z interval.
+        // Merge four shifts per remaining axis, deduplicating between passes.
         foreach (var span in occupied.ReadShared())
         {
             if (completed % 4096 == 0)
@@ -173,7 +204,7 @@ internal static class FusionCandidatePlanner
                 cancellation.ThrowIfCancellationRequested();
             }
 
-            yield return new GridSpan(span.X + x, span.Y + y, span.FirstZ - (expandZ ? 1 : 0), span.LastZ + (expandZ ? 2 : 0));
+            yield return new GridSpan(span.X + x, span.Y + y, span.FirstZ, span.LastZ);
             completed++;
             if (completed == 4096)
             {
@@ -185,33 +216,39 @@ internal static class FusionCandidatePlanner
         status.AdvanceBy(completed);
     }
 
-    private static FusionCandidateGrid? Materialize(TemporaryRecordFile<GridSpan> candidates, long limit, GridAxis axis,
+    private static FusionCandidateGrid Materialize(IEnumerable<GridSpan> candidates, GridAxis axis,
         CancellationToken cancellation, WorkBuffers? work, FusionPlanningProgress status)
     {
         long count = 0;
-        status.Start(FusionPhase.GridStorage, candidates.Count, "cell ranges");
         IList<GridSpan> result = work?.List(new GridSpanRecordCodec()) ?? new List<GridSpan>();
-        var batch = new GridSpan[4096];
-        var size = 0;
-        foreach (var span in ReportRead(candidates, cancellation, status))
+        try
         {
-            count = checked(count + span.CellCount);
-            if (count > limit)
+            var batch = new GridSpan[4096];
+            var size = 0;
+            foreach (var span in candidates)
             {
-                return null;
+                count = checked(count + span.CellCount);
+                batch[size++] = span;
+                if (size == batch.Length)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    Append(result, batch);
+                    size = 0;
+                }
             }
 
-            batch[size++] = span;
-            if (size == batch.Length)
-            {
-                Append(result, batch);
-                size = 0;
-            }
+            cancellation.ThrowIfCancellationRequested();
+            status.Start(FusionPhase.GridStorage, result.Count + (long)size, "cell ranges");
+            Append(result, batch.AsSpan(0, size));
+            status.Advance(result.Count);
+            cancellation.ThrowIfCancellationRequested();
+            return new FusionCandidateGrid(result, count, axis);
         }
-
-        cancellation.ThrowIfCancellationRequested();
-        Append(result, batch.AsSpan(0, size));
-        return new FusionCandidateGrid(result, count, axis);
+        catch
+        {
+            (result as IDisposable)?.Dispose();
+            throw;
+        }
     }
 
     private static void Append(IList<GridSpan> output, ReadOnlySpan<GridSpan> values)

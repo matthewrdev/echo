@@ -5,6 +5,9 @@ namespace Echo.Compute.Metal;
 
 internal static unsafe class MetalComputeNative
 {
+    [DllImport("EchoComputeMetal", EntryPoint = "echo_compute_limits")]
+    internal static extern int Limits(out long recommended, out long maximum, out int unified, out int performance, out int efficiency);
+
     [DllImport("EchoComputeMetal", EntryPoint = "echo_compute_create")]
     internal static extern IntPtr Create([MarshalAs(UnmanagedType.LPUTF8Str)] string source, StringBuilder details, int capacity);
 

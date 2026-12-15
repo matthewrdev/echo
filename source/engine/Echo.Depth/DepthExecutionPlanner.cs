@@ -4,8 +4,11 @@ namespace Echo.Depth;
 
 public sealed class DepthExecutionPlanner : IDepthExecutionPlanner
 {
-    public DepthExecutionPlanner()
+    private readonly Echo.Resources.IProcessingResourcePlanner resources;
+
+    public DepthExecutionPlanner(Echo.Resources.IProcessingResourcePlanner resources)
     {
+        this.resources = resources;
     }
 
     public DepthExecutionPlan Plan(ProjectData project, int cameraCount, long jobBudgetBytes = 0, int? depthMemoryBudgetMb = null)
@@ -37,7 +40,13 @@ public sealed class DepthExecutionPlanner : IDepthExecutionPlanner
             baseBytes += largestMap;
         }
 
-        var workers = settings.DepthWorkerThreads > 0 ? settings.DepthWorkerThreads : Math.Max(1, Environment.ProcessorCount - 2);
+        var stage = resources.Current;
+        var workers = settings.DepthWorkerThreads > 0 ? settings.DepthWorkerThreads : resources.Hardware.Processors;
+        if (stage != null)
+        {
+            workers = Math.Min(workers, Math.Max(1, stage.AvailableWorkers));
+            jobBudgetBytes = jobBudgetBytes > 0 ? Math.Min(jobBudgetBytes, stage.AvailableBytes) : stage.AvailableBytes;
+        }
         long workerBytes = 0;
         if (settings.DepthBackend != "cpu")
         {
@@ -49,15 +58,9 @@ public sealed class DepthExecutionPlanner : IDepthExecutionPlanner
         }
 
         var configured = depthMemoryBudgetMb ?? settings.DepthMemoryBudgetMb;
-        var memoryBudgetBytes = configured == 0 && jobBudgetBytes > 0
-            ? jobBudgetBytes
-            : DepthMemoryBudget.ResolveMegabytes(configured, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes) * 1048576L;
-        if (jobBudgetBytes > 0)
-        {
-            memoryBudgetBytes = Math.Min(memoryBudgetBytes, jobBudgetBytes);
-        }
+        var memoryBudgetBytes = Echo.Resources.ResourceSizing.AutomaticBytes(resources.Hardware.MemoryBytes, jobBudgetBytes, configured);
 
-        var requestedImages = settings.DepthConcurrency == 0 ? Math.Min(8, Math.Max(1, workers / 2)) : settings.DepthConcurrency;
+        var requestedImages = settings.DepthConcurrency == 0 ? Math.Max(1, workers / 2) : settings.DepthConcurrency;
         var maximumImages = Math.Max(1, Math.Min(Math.Min(requestedImages, cameraCount), workers));
         // Schedule the actual worker share for each candidate, not all workers per image.
         // Fewer workers reduce in-flight Metal batches without changing reconstruction quality.

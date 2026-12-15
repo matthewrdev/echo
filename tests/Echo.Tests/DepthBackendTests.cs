@@ -57,6 +57,9 @@ public sealed class DepthBackendTests
             Check(roomy.DecodedImageCacheBytes == 4L << 30, "Large jobs retain the tiny fixed image cache");
             var constrained = new DepthExecutionPlan(2, 1, 500L << 20, 1024L << 20);
             Check(constrained.DecodedImageCacheBytes == 24L << 20, "Cache exceeded unreserved memory");
+            Check(DepthBatchSizing.Rows(128, 64, 1024, 8) == 128, "Coarse levels retained the fixed row cap");
+            Check(DepthBatchSizing.Rows(128, 64, 64, 8) == 8, "One batch monopolised the coarse level");
+            Check(DepthBatchSizing.Rows(128, 64, 1024, 8, 65536) == 2, "Cost buffer exceeded the device limit");
             Check(DepthBatchSizing.Rows(2038, 96) > 2, "Fine-resolution Metal batches still contain only two rows");
         });
         tests.Run("Float cost spans retain double interpolation arithmetic exactly", () =>
@@ -352,6 +355,9 @@ public sealed class DepthBackendTests
                     }
                 }
 
+                // Force multiple submissions even at the coarse level. The fake
+                // accelerator succeeds once and fails on the second submission.
+                project.Settings.DepthPlanes = 384;
                 var partial = new TestDepthCostAccelerator("partial-failure");
                 var mixed = new List<ProcessingExecution>();
                 new DepthEstimator(images, [partial]).Estimate(store, project, scene, scene.Cameras[0], default, 1, execution: mixed.Add);

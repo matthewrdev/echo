@@ -9,7 +9,7 @@ internal static class FusionGridBuilder
 {
     public static FusionGrid Build(IReadOnlyList<DepthView> views, DenseCloudData cloud,
         Settings settings, FusionResourcePlan resources, CancellationToken cancellation, Action<string>? progress = null, WorkBuffers? work = null,
-        Action<OperationProgress>? operationProgress = null)
+        Action<OperationProgress>? operationProgress = null, Echo.Resources.ResourceSession? stage = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var detail = settings.FusionDetailMultiplier;
@@ -53,48 +53,90 @@ internal static class FusionGridBuilder
         }
 
         var status = new FusionPlanningProgress(operationProgress, settings.FusionIslandMode != IslandTrimMode.Off);
+        stage ??= work?.Resources;
         var axis = FusionGridAxes.Select(cloud, sources, cancellation);
-        var probeBytes = allowCoarser ? FusionGridProbe.MemoryBytes(cloud.Samples.Count) : 0;
+        var sampleCount = allowCoarser ? FusionGridProbe.SampleCount(cloud.Samples.Count, resources.MemoryBudgetBytes) : 0;
+        var probeBytes = FusionGridProbe.MemoryBytes(sampleCount);
         using var probeMemory = probeBytes > 0 ? work?.TryReserveMemory(probeBytes) : null;
         var canProbe = probeBytes > 0 && (work == null || probeMemory != null);
-        var probe = canProbe ? FusionGridProbe.Sample(cloud, cancellation) : null;
-        for (var pass = 0; pass < 64; pass++)
+        var probe = canProbe ? FusionGridProbe.Sample(cloud, sources, settings.CloudDepthTolerance, sampleCount, cancellation) : null;
+        IDisposable? expansionMemory = null;
+        var canExpand = canProbe && cloud.Samples.Count >= sampleCount * 32
+            && probeBytes * 5 <= resources.MemoryBudgetBytes / 32;
+        try
         {
-            cancellation.ThrowIfCancellationRequested();
-            progress?.Invoke(work == null
-                ? $"Planning fusion at {voxel:G6} m voxels within {resources.MemoryBudgetBytes / 1073741824.0:G4} GiB ({resources.MaximumGridSamples:N0} grid samples)…"
-                : $"Planning fusion at {voxel:G6} m voxels using parallel batches and sequential scratch storage…");
-            var options = FusionGridPlanning.Resolve(resources, cloud.Samples.Count) with
+            for (var pass = 0; pass < 64; pass++)
             {
-                Axis = axis
-            };
-            progress?.Invoke($"Building fusion coverage with {options.Workers} CPU workers and bounded per-worker batches; duplicate cells are merged before integration.");
-            var exceeds = probe != null && FusionGridProbe.Exceeds(probe, sources, settings.CloudDepthTolerance, voxel,
-                maximumSamples, options, cancellation, work);
-            var keys = exceeds ? null : FusionCandidatePlanner.Build(cloud, sources, settings.CloudDepthTolerance, voxel,
-                maximumSamples, options, cancellation, work, status);
-            if (keys != null)
-            {
-                return new FusionGrid { PixelFootprint = footprint, RequestedVoxelSize = requested, VoxelSize = voxel, Keys = keys };
-            }
-
-            if (!allowCoarser)
-            {
-                if (work != null)
+                cancellation.ThrowIfCancellationRequested();
+                progress?.Invoke(work == null
+                    ? $"Planning fusion at {voxel:G6} m voxels within {resources.MemoryBudgetBytes / 1073741824.0:G4} GiB ({resources.MaximumGridSamples:N0} grid samples)…"
+                    : $"Planning fusion at {voxel:G6} m voxels using parallel batches and sequential scratch storage…");
+                var options = FusionGridPlanning.Resolve(resources, cloud.Samples.Count, stage) with
                 {
-                    throw new EchoException($"Fusion at the requested {requested * 100:G4} cm exceeds the supported volume limit ({maximumSamples:N0} voxels). Resolution was not reduced. Choose a larger target voxel size or enable coarser resolution before running fusion again.", 5);
+                    Axis = axis
+                };
+                using var lease = stage?.Acquire(new Echo.Resources.ResourceRequest("Fusion coverage", cloud.Samples.Count,
+                    1L << 20, options.Workers, BytesPerItem: 96, MaximumBatch: options.BatchCapacity, MinimumItemsPerWorker: 32768), cancellation);
+                if (lease != null)
+                {
+                    options = options with
+                    {
+                        Workers = lease.Allocation.Workers,
+                        BatchCapacity = lease.Allocation.BatchSize
+                    };
                 }
 
-                throw new EchoException($"Fusion at the requested {requested:G6} m voxel size exceeds the {resources.MemoryBudgetBytes / 1073741824.0:G4} GiB working-memory budget ({maximumSamples:N0} grid samples). Resolution was not reduced. Increase FusionMemoryBudgetMb, choose a larger FusionVoxelSize, or explicitly enable FusionAllowCoarserResolution.", 5);
+                progress?.Invoke($"Building fusion coverage with {options.Workers} CPU workers and bounded per-worker batches; duplicate cells are merged before integration.");
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                var exceeds = probe != null && FusionGridProbe.Exceeds(probe, voxel,
+                    maximumSamples, options, cancellation, work);
+                var keys = exceeds ? null : FusionCandidatePlanner.Build(cloud, sources, settings.CloudDepthTolerance, voxel,
+                    maximumSamples, options, cancellation, work, status);
+                var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+                var reason = exceeds ? "sample exceeded budget" : keys == null ? "full coverage exceeded budget" : "grid fits";
+                progress?.Invoke($"Fusion planning attempt {pass + 1} at {voxel:G6} m took {elapsed.TotalSeconds:F2}s ({reason}).");
+                if (keys != null)
+                {
+                    return new FusionGrid { PixelFootprint = footprint, RequestedVoxelSize = requested, VoxelSize = voxel, Keys = keys };
+                }
+
+                if (!allowCoarser)
+                {
+                    if (work != null)
+                    {
+                        throw new EchoException($"Fusion at the requested {requested * 100:G4} cm exceeds the supported volume limit ({maximumSamples:N0} voxels). Resolution was not reduced. Choose a larger target voxel size or enable coarser resolution before running fusion again.", 5);
+                    }
+
+                    throw new EchoException($"Fusion at the requested {requested:G6} m voxel size exceeds the {resources.MemoryBudgetBytes / 1073741824.0:G4} GiB working-memory budget ({maximumSamples:N0} grid samples). Resolution was not reduced. Increase FusionMemoryBudgetMb, choose a larger FusionVoxelSize, or explicitly enable FusionAllowCoarserResolution.", 5);
+                }
+
+                // A failed full scan means the first subset was too sparse.
+                // Interleave additional rays once, retaining all original witnesses.
+                if (!exceeds && canExpand)
+                {
+                    canExpand = false;
+                    var expandedBytes = FusionGridProbe.MemoryBytes(sampleCount * 4);
+                    expansionMemory = work?.TryReserveMemory(expandedBytes);
+                    if (work == null || expansionMemory != null)
+                    {
+                        probe = FusionGridProbe.Sample(cloud, sources, settings.CloudDepthTolerance, sampleCount * 4, cancellation, probe);
+                        progress?.Invoke($"Expanded the fusion coverage check to {probe.Length:N0} rays after a full scan exceeded capacity.");
+                    }
+                }
+
+                // Count actual grid samples, including the extraction halo, instead
+                // of predicting triangles. Never truncate coverage to fit memory.
+                // Half-octave steps retain more detail than doubling each axis,
+                // which can leave most of an otherwise sufficient budget unused.
+                voxel *= automatic ? Math.Sqrt(2) : 2;
+                progress?.Invoke(automatic
+                    ? $"Automatic fusion resolution adjusted to {voxel * 100:G4} cm to fit the working-memory budget of {maximumSamples:N0} grid samples. Set a target voxel size to choose an exact resolution."
+                    : $"Requested fusion resolution does not fit. Coarser resolution is enabled: retrying at {voxel:G6} m voxels.");
             }
-            // Count actual grid samples, including the extraction halo, instead
-            // of predicting triangles. Never truncate coverage to fit memory.
-            // Half-octave steps retain more detail than doubling each axis,
-            // which can leave most of an otherwise sufficient budget unused.
-            voxel *= automatic ? Math.Sqrt(2) : 2;
-            progress?.Invoke(automatic
-                ? $"Automatic fusion resolution adjusted to {voxel * 100:G4} cm to fit the working-memory budget of {maximumSamples:N0} grid samples. Set a target voxel size to choose an exact resolution."
-                : $"Requested fusion resolution does not fit. Coarser resolution is enabled: retrying at {voxel:G6} m voxels.");
+        }
+        finally
+        {
+            expansionMemory?.Dispose();
         }
 
         throw new EchoException("Cannot fit the observed fusion volume within the available memory budget.", 5);

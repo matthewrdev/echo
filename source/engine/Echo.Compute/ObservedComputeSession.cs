@@ -10,9 +10,13 @@ internal sealed class ObservedComputeSession : IComputeStreamingSession
     private readonly Action<ComputeKernel> record;
     private readonly IPerformanceTrace trace;
     private double recordedGpu;
+    private readonly Echo.Resources.ResourceSession? resources;
+    private readonly Dictionary<int, long> capacities = [];
+    private long reservedBytes;
 
-    public ObservedComputeSession(IComputeSession session, Action<ComputeKernel> record, IPerformanceTrace trace)
+    public ObservedComputeSession(IComputeSession session, Action<ComputeKernel> record, IPerformanceTrace trace, Echo.Resources.ResourceSession? resources = null)
     {
+        this.resources = resources;
         this.session = session;
         this.record = record;
         this.trace = trace;
@@ -20,11 +24,38 @@ internal sealed class ObservedComputeSession : IComputeStreamingSession
 
     public string Device => session.Device;
 
+    private void Reserve(int slot, long bytes)
+    {
+        if (resources == null)
+        {
+            return;
+        }
+
+        // Metal retains larger buffers across smaller uploads. Charge only
+        // growth, and retain the high-water mark until the command queue drains.
+        var capacity = Math.Max(4, bytes);
+        var growth = capacity - capacities.GetValueOrDefault(slot);
+        if (growth <= 0)
+        {
+            return;
+        }
+
+        if (capacity > resources.Hardware.MaximumBufferBytes || !resources.TryReserveAccelerator(growth))
+        {
+            resources.Measure("Metal allocation denied", capacity, "bytes");
+            throw new ComputeException($"Metal buffer requires {capacity:N0} bytes, exceeding the available device or processing budget.");
+        }
+
+        capacities[slot] = capacity;
+        reservedBytes += growth;
+    }
+
     public void Upload<T>(int slot, ReadOnlySpan<T> values) where T : unmanaged
     {
         using var span = trace.Begin("Upload", PerformanceSpanKind.Transfer, PerformanceBackend.Metal);
         try
         {
+            Reserve(slot, (long)values.Length * Unsafe.SizeOf<T>());
             session.Upload(slot, values);
         }
         catch (OperationCanceledException)
@@ -49,6 +80,7 @@ internal sealed class ObservedComputeSession : IComputeStreamingSession
         var reused = false;
         try
         {
+            Reserve(slot, (long)values.Length * sizeof(float));
             reused = session.UploadDescriptor(slot, values);
             return reused;
         }
@@ -96,6 +128,7 @@ internal sealed class ObservedComputeSession : IComputeStreamingSession
         using var span = trace.Begin("Allocate buffer", PerformanceSpanKind.Transfer, PerformanceBackend.Metal);
         try
         {
+            Reserve(slot, byteCount);
             session.Allocate(slot, byteCount);
         }
         catch (OperationCanceledException)
@@ -229,6 +262,9 @@ internal sealed class ObservedComputeSession : IComputeStreamingSession
         }
         finally
         {
+            var bytes = Interlocked.Exchange(ref reservedBytes, 0);
+            resources?.ReleaseAccelerator(bytes);
+            resources?.Measure("Metal session peak", bytes, "bytes");
             Measure(span, null, 0);
         }
     }

@@ -383,9 +383,35 @@ public sealed class PagedList<T> : IRecordList<T>, IDisposable
 
     public IEnumerator<T> GetEnumerator()
     {
-        for (var index = 0; index < Count; index++)
+        if (!IsReadOnly || Count < 64)
         {
-            yield return this[index];
+            for (var index = 0; index < Count; index++)
+            {
+                yield return this[index];
+            }
+
+            yield break;
+        }
+
+        var size = Math.Min(Count, Math.Max(1, 65536 / codec.Size));
+        var buffer = ArrayPool<T>.Shared.Rent(size);
+        try
+        {
+            for (var start = 0; start < Count;)
+            {
+                var length = Math.Min(size, Count - start);
+                ReadRange(start, buffer.AsSpan(0, length));
+                for (var index = 0; index < length; index++)
+                {
+                    yield return buffer[index];
+                }
+
+                start += length;
+            }
+        }
+        finally
+        {
+            ArrayPool<T>.Shared.Return(buffer, System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<T>());
         }
     }
 

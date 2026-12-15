@@ -48,7 +48,8 @@ public sealed class MobileEngineComposition
         var pacing = new MobileWorkPacing();
         var trace = new PerformanceTraceService(captureProcessMetrics: !OperatingSystem.IsIOS());
         var device = new MetalComputeDevice();
-        var compute = new ComputeService([device], trace);
+        var planner = new Echo.Resources.ProcessingResourcePlanner([new MetalHardwareProbe()]);
+        var compute = new ComputeService([device], trace, planner: planner);
         var depthAcceleration = new MetalDepthCostAccelerator(trace);
         var bundle = new BundleAdjuster(new ManagedBundleLinearSolver(trace), trace, pacing);
         var visual = new VisualReconstructor(bundle, compute, trace, maximumWorkers: MobileProcessingPolicy.MaximumWorkers, pacing: pacing);
@@ -69,18 +70,18 @@ public sealed class MobileEngineComposition
         if (request.Target != "alignment")
         {
             var depth = new DepthEstimator(images, [depthAcceleration], compute, trace, pacing);
-            var clouds = new CloudBuilder(images, new CloudExecutionPlanner(), writes, compute, pacing);
+            var clouds = new CloudBuilder(images, new CloudExecutionPlanner(planner), writes, compute, pacing);
             var profiles = new TextureProfilePacker(new TextureProfileBuilder());
             var packer = new TexturePatchPacker(profiles, new TextureGapPacker([], profiles, compute, trace));
             var layout = new TextureLayoutPlanner(new TexturePatchBuilder(new TextureChartOrienter()), packer);
             var texture = new TextureBaker(layout, new TextureRasterizer(images, new TexturePhotoRestorer(new MeshRaycasterFactory(), new LensFlareEstimator()), compute), images, new TextureSeamLeveler(images, compute), new Echo.Texturing.Reuse.TextureIslandReuser(packer));
             var surface = new MobileSurfaceProcessor(processor, depth, clouds, new DepthFusion(compute), new MeshBuilder(compute),
-                new EdgeCollapse(), texture, exporter, stages,
+                new EdgeCollapse(planner), texture, exporter, stages,
                 new PoissonSurfaceReconstructor(new PoissonSurfaceCodec(), new MobilePoissonWorker(new EmbeddedPoissonWorker()), maximumDepth: 8),
-                new SurfaceDetailRefitter(), cache, timing, new PhotographSharpnessSource(images), new MobilePagingFactory(artifacts));
-            return new MobileProcessingJob(new MobileComputeProcessor(surface, compute, trace, traces, depthAcceleration, device), request, pacing);
+                new SurfaceDetailRefitter(), cache, timing, new PhotographSharpnessSource(images), new MobilePagingFactory(artifacts, planner));
+            return new MobileProcessingJob(new MobileComputeProcessor(surface, compute, trace, traces, planner, pacing, depthAcceleration, device), request, pacing);
         }
 
-        return new MobileProcessingJob(new MobileComputeProcessor(processor, compute, trace, traces, depthAcceleration, device), request, pacing);
+        return new MobileProcessingJob(new MobileComputeProcessor(processor, compute, trace, traces, planner, pacing, depthAcceleration, device), request, pacing);
     }
 }

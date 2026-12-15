@@ -72,7 +72,7 @@ public sealed class ComputePassTests
             mesh.Faces.Add([first, first + 1, first + 2]);
         }
         // More than one output batch, with endpoint and grazing rays mixed in.
-        var rays = new SurfaceRay[5000];
+        var rays = new SurfaceRay[SurfaceOcclusionCompute.BatchSize * 2 + 17];
         for (var ray = 0; ray < rays.Length; ray++)
         {
             var triangle = mesh.Faces[ray % mesh.Faces.Count];
@@ -101,6 +101,17 @@ public sealed class ComputePassTests
             }
             catch (OperationCanceledException)
             {
+            }
+        }
+
+        using (var constrained = compute.BeginScope(2L << 20))
+        using (var small = SurfaceOcclusionPreparation.Open(compute, ComputeBackend.Metal, index, default))
+        {
+            var actual = new bool[rays.Length];
+            small!.Evaluate(rays, actual, default);
+            for (var ray = 0; ray < rays.Length; ray++)
+            {
+                Check(actual[ray] == index.HasOccluder(rays[ray].Start, rays[ray].End), "Budgeted packet changed visibility");
             }
         }
 

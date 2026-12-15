@@ -1,3 +1,4 @@
+using Echo.Resources;
 using Echo.Compute;
 using Echo.Compute.Metal;
 using Echo.DenseCloud;
@@ -51,6 +52,7 @@ services
     .AddReconstruction()
     .AddSceneSemantics()
     .AddSimplification()
+    .AddResources()
     .AddStorage()
     .AddSurfaceCompletion()
     .AddTelemetry()
