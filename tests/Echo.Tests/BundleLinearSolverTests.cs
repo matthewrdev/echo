@@ -17,6 +17,31 @@ public sealed class BundleLinearSolverTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Parallel Schur columns preserve full serial lower entries with missing observations", VerifySchur);
+        tests.Run("Track camera conflicts survive bit boundaries and large surveys", () =>
+        {
+            foreach (var cameras in new[] { 173, 512, 513, 1500 })
+            {
+                var first = new TrackCameraSet(cameras, 0);
+                first.AddDisjoint(64);
+                var second = new TrackCameraSet(cameras, cameras - 1);
+                Check(!first.Overlaps(second), "Different words must not conflict");
+                first.MergeDisjoint(second);
+                Check(first.Overlaps(second) && first.Count == 3 && first.Contains(64), "Lost membership during merge");
+            }
+        });
+        tests.Run("Bundle topology follows ordered camera identities and verified inputs", () =>
+        {
+            var cache = new BundleTrackCache();
+            Photo[] photos = [new Photo { Id = "a" }, new Photo { Id = "b" }];
+            List<Match>?[] matches = [new List<Match>(), null];
+            cache.Store(photos, matches, []);
+            Check(cache.Find(photos, matches.ToArray()) != null, "Expected topology hit");
+            Check(cache.Find(photos, [new List<Match>(), null]) == null, "Reverified pair retained stale observations");
+            Array.Reverse(photos);
+            Check(cache.Find(photos, matches) == null, "Camera reordering retained stale indices");
+        });
+
         tests.Run("Bundle solver uses the packaged Accelerate bridge on supported Macs", () =>
         {
             var nativeExpected = OperatingSystem.IsMacOSVersionAtLeast(13, 3)
@@ -63,6 +88,67 @@ public sealed class BundleLinearSolverTests
         });
 
         tests.Run("Accelerate bundle refinement preserves reconstruction quality", CompareReconstruction);
+    }
+
+    private void VerifySchur()
+    {
+        const int dimension = 21;
+        int[][] poses = [[-1, -1, -1, -1, -1, -1], [0, 1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11], [12, 13, 14, 15, 16, 17]];
+        var track = new Track { Observations = [new Observation(3, []), new Observation(0, []), new Observation(1, []), new Observation(2, [])] };
+        var blocks = Enumerable.Range(0, 73).Select(_ => new PointBlock(track, poses, [18, 18, 18, 18], 19, 9, new int[dimension])).ToArray();
+        var parallel = new SchurEliminator(blocks, dimension, true, 6, default);
+        var serial = new SchurEliminator(blocks, dimension, false, 1, default);
+        foreach (var skip in new[] { -1, 0, 2, -1 })
+        {
+            var random = new Random(107);
+            foreach (var block in blocks)
+            {
+                block.Reset();
+                block.H[0] = 2;
+                block.H[4] = 3;
+                block.H[8] = 4;
+                block.B[1] = .31;
+                var expected = new List<int>();
+                for (var i = 0; i < track.Observations.Count; i++)
+                {
+                    if (i == skip)
+                    {
+                        continue;
+                    }
+
+                    var camera = track.Observations[i].Camera;
+                    int[] keys = [.. poses[camera], 18, 19, 20];
+                    for (var j = 0; j < keys.Length; j++)
+                    {
+                        if (keys[j] < 0)
+                        {
+                            continue;
+                        }
+
+                        expected.Add(keys[j]);
+                        ref var term = ref block.GetCross(i * 9 + j, keys[j]);
+                        term.X += random.NextDouble();
+                        term.Y += random.NextDouble();
+                        term.Z += random.NextDouble();
+                    }
+                }
+
+                Check(block.Cross.ToArray().Select(term => term.Key).SequenceEqual(expected.Distinct()), "Point update order changed");
+            }
+
+            var full = new double[dimension * dimension];
+            var lower = new double[full.Length];
+            var rhs = new double[dimension];
+            var actual = new double[dimension];
+            serial.Reduce(blocks, 0, full, rhs);
+            parallel.Reduce(blocks, 0, lower, actual);
+            Check(rhs.SequenceEqual(actual), "Right-hand side changed");
+            for (var column = 0; column < dimension; column++)
+            {
+                var start = column * dimension + column;
+                Check(full.AsSpan(start, dimension - column).SequenceEqual(lower.AsSpan(start, dimension - column)), "Column changed");
+            }
+        }
     }
 
     private void VerifySystem(IBundleLinearSolver implementation, int dimension, double scale)

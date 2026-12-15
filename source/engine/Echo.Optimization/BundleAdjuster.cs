@@ -258,7 +258,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             blocks[i] = new PointBlock(tracks[i], cameraIndices, focalIndices, radialIndex, dimension, lookup);
         }
 
-        var limit = tracks.Count < 2048 ? 1 : Math.Min(6, Environment.ProcessorCount);
+        var limit = Echo.Resources.ResourceSizing.Workers(tracks.Count, 6, minimumItems: 2048);
         using var lease = compute?.Resources?.Schedule("Reduce bundle columns", parameter, 0, limit, cancellation);
         var workers = lease?.Allocation.Workers ?? pacing?.LimitWorkers(limit) ?? limit;
         var eliminator = new SchurEliminator(blocks, parameter, solver.UsesLowerTriangleOnly, workers, cancellation);
@@ -607,7 +607,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             Index = i
         }).ToDictionary(c => c.ImageId, c => c.Index);
         var verified = new List<Match>?[pairs.Count];
-        var limit = Math.Min(6, Environment.ProcessorCount);
+        var limit = Echo.Resources.ResourceSizing.Workers(pairs.Count, 6);
         using (var lease = compute?.Resources?.Schedule("Verify bundle pairs", pairs.Count, 0, limit, cancellation))
         {
             var workers = lease?.Allocation.Workers ?? pacing?.LimitWorkers(limit) ?? limit;
