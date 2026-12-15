@@ -8,7 +8,7 @@ namespace Echo.Matching;
 internal static class GuidedDescriptorCompute
 {
     public static List<Match>? TrySearch(IComputeService? compute, FeatureSet left, FeatureSet right,
-        ReadOnlySpan<double> matrix, Settings settings, double threshold, CancellationToken cancellation)
+        ReadOnlySpan<double> matrix, Settings settings, double threshold, CancellationToken cancellation, GuidedFeatureCache? cache = null)
     {
         var useCpu = settings.ComputeBackend == ComputeBackend.Cpu || (long)left.Features.Count * right.Features.Count < 65536;
         if (compute == null || useCpu)
@@ -17,7 +17,7 @@ internal static class GuidedDescriptorCompute
         }
 
         var lines = ArrayPool<float>.Shared.Rent(left.Features.Count * 4);
-        var pixels = ArrayPool<float>.Shared.Rent(right.Features.Count * 2);
+        var pixels = cache?.Pixels(right) ?? ArrayPool<float>.Shared.Rent(right.Features.Count * 2);
         try
         {
             for (var i = 0; i < left.Features.Count; i++)
@@ -31,7 +31,7 @@ internal static class GuidedDescriptorCompute
                 lines[i * 4 + 3] = (float)(threshold * Math.Sqrt(x * x + y * y));
             }
 
-            for (var i = 0; i < right.Features.Count; i++)
+            for (var i = 0; cache == null && i < right.Features.Count; i++)
             {
                 pixels[i * 2] = (float)right.Features[i].X;
                 pixels[i * 2 + 1] = (float)right.Features[i].Y;
@@ -58,7 +58,10 @@ internal static class GuidedDescriptorCompute
         finally
         {
             ArrayPool<float>.Shared.Return(lines);
-            ArrayPool<float>.Shared.Return(pixels);
+            if (cache == null)
+            {
+                ArrayPool<float>.Shared.Return(pixels);
+            }
         }
     }
 }

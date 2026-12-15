@@ -327,12 +327,13 @@ public sealed class AlignmentStage : IPipelineStage
 
         var units = new List<string>(pairUnits.Count);
         var plan = workPlanner.Matching(settings, pairUnits.Count);
+        var guidedCache = new GuidedFeatureCache();
         using var cache = cacheFactory.Create(plan.FeatureCacheBytes);
         workExecutor.Run(pairUnits.Count, plan.Workers, index =>
         {
             var initialPair = pairUnits[index];
             var saved = pairs?[index];
-            return BuildRecoveryPair(context, initialPair, saved, () => loadPair(index), photos, features, cache);
+            return BuildRecoveryPair(context, initialPair, saved, () => loadPair(index), photos, features, cache, guidedCache);
         }, (index, unit) =>
         {
             units.Add(unit);
@@ -343,7 +344,7 @@ public sealed class AlignmentStage : IPipelineStage
     }
 
     private string BuildRecoveryPair(RunContext context, string initialPair, ImagePair? saved, Func<ImagePair> loadPair,
-        IReadOnlyDictionary<string, Photo> photos, IReadOnlyDictionary<string, string> features, FeatureSetCache cache)
+        IReadOnlyDictionary<string, Photo> photos, IReadOnlyDictionary<string, string> features, FeatureSetCache cache, GuidedFeatureCache guidedCache)
     {
         var settings = context.Run.Snapshot.Settings;
         var header = saved == null ? matchArtifacts.Header(context.Store.PathFor(initialPair + "/pair.json")) : null;
@@ -366,7 +367,7 @@ public sealed class AlignmentStage : IPipelineStage
             var left = cache.Read(context.Store.PathFor(features[leftId] + "/features.json"), context.Cancellation);
             var right = cache.Read(context.Store.PathFor(features[rightId] + "/features.json"), context.Cancellation);
             var pair = saved ?? loadPair();
-            var recovered = guidedMatcher.Recover(left, right, pair.Matches, settings, threshold, context.Cancellation);
+            var recovered = guidedMatcher.Recover(left, right, pair.Matches, settings, threshold, context.Cancellation, guidedCache);
             fileOperations.AtomicJson(Path.Combine(directory, "pair.json"), recovered ?? new ImagePair { A = pair.A, B = pair.B });
         }, sources: [initialPair, features[leftId], features[rightId]]);
     }

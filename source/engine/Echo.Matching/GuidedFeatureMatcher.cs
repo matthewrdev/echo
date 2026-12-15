@@ -18,7 +18,7 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
     }
 
     public ImagePair? Recover(FeatureSet left, FeatureSet right, IReadOnlyList<Match> initialMatches, Settings settings,
-        double thresholdPixels, CancellationToken cancellation)
+        double thresholdPixels, CancellationToken cancellation, GuidedFeatureCache? cache = null)
     {
         var seed = FundamentalMatrixEstimator.Estimate(initialMatches, thresholdPixels, cancellation, compute, settings.ComputeBackend);
         if (seed == null || seed.Inliers.Count < 20)
@@ -26,10 +26,10 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
             return null;
         }
 
-        var candidates = Search(left, right, seed.Matrix, settings, thresholdPixels * 2, cancellation);
+        var candidates = Search(left, right, seed.Matrix, settings, thresholdPixels * 2, cancellation, cache);
         // The seed stays independent of the guided search. New correspondences must
         // also survive a fresh robust model, rather than being accepted by the guide.
-        var unique = new HashSet<MatchPixelKey>();
+        var unique = new HashSet<MatchPixelKey>(candidates.Count + seed.Inliers.Count);
         foreach (var candidate in candidates)
         {
             unique.Add(Key(candidate));
@@ -53,9 +53,9 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
     }
 
     private List<Match> Search(FeatureSet left, FeatureSet right, ReadOnlySpan<double> matrix, Settings settings,
-        double thresholdPixels, CancellationToken cancellation)
+        double thresholdPixels, CancellationToken cancellation, GuidedFeatureCache? cache = null)
     {
-        var accelerated = GuidedDescriptorCompute.TrySearch(compute, left, right, matrix, settings, thresholdPixels, cancellation);
+        var accelerated = GuidedDescriptorCompute.TrySearch(compute, left, right, matrix, settings, thresholdPixels, cancellation, cache);
         if (accelerated != null)
         {
             return accelerated;
@@ -64,7 +64,7 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
         var leftCount = left.Features.Count;
         var rightCount = right.Features.Count;
         cancellation.ThrowIfCancellationRequested();
-        var spatial = new EpipolarFeatureIndex(right.Features);
+        var spatial = cache?.Index(right) ?? new EpipolarFeatureIndex(right.Features);
         var candidates = ArrayPool<int>.Shared.Rent(rightCount);
         var distances = ArrayPool<double>.Shared.Rent(rightCount + leftCount * 2);
         var indices = ArrayPool<int>.Shared.Rent(rightCount + leftCount);

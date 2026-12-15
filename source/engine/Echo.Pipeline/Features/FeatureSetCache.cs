@@ -102,7 +102,14 @@ public sealed class FeatureSetCache : IDisposable
     {
         // Conservative managed-storage accounting, including array/object overhead.
         // Evicted values may remain alive in active workers, whose memory is budgeted separately.
+        // Include optional guided pixel coordinates, grid heads, bounds and links.
         long bytes = 512 + features.ImageId.Length * 2L;
+        if (features.Features.Count > 0)
+        {
+            bytes += 512 + features.Features.Count * 16L
+                + 32L * Math.Clamp((int)Math.Sqrt(features.Features.Count / 8.0), 1, 64);
+        }
+
         bytes += (features.Features.Capacity + (long)features.Lines.Capacity) * IntPtr.Size;
         foreach (var feature in features.Features)
         {
