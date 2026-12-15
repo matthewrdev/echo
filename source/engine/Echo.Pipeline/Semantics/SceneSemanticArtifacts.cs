@@ -71,10 +71,25 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
                     inputs["resolutionDivisor"] = resolutionDivisor;
                 }
 
+                // A previous full map is sufficient for a sky-only request, never the reverse.
+                IReadOnlyList<object>? compatible = null;
+                if (plan.FullSkyOnly)
+                {
+                    compatible = [new Dictionary<string, object?>(inputs)];
+                    inputs["skyOnly"] = plan.CacheVersion;
+                }
+
                 var unit = context.Build("semantic-image", inputs, directory =>
                 {
-                    var key = SemanticCacheKeys.Create(photo.SourceHash, modelProvider.Fingerprint, implementation, plan.AlgorithmVersion, resolutionDivisor);
+                    var key = SemanticCacheKeys.Create(photo.SourceHash, modelProvider.Fingerprint, implementation, plan.CacheVersion, resolutionDivisor);
                     detected = key == null ? null : cache.Read(key, photo.Id, context.Cancellation);
+                    var tryMaterialMap = key != null && plan.FullSkyOnly;
+                    if (detected == null && tryMaterialMap)
+                    {
+                        var fullKey = SemanticCacheKeys.Create(photo.SourceHash, modelProvider.Fingerprint, implementation, plan.AlgorithmVersion, resolutionDivisor);
+                        detected = fullKey == null ? null : cache.Read(fullKey, photo.Id, context.Cancellation);
+                    }
+
                     source = detected == null ? SemanticMapSource.Inference : SemanticMapSource.SharedCache;
                     if (detected == null)
                     {
@@ -86,7 +101,7 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
                     }
 
                     files.AtomicData(Path.Combine(directory, "semantics.json"), detected, context.Cancellation);
-                }, algorithmVersion: plan.AlgorithmVersion);
+                }, algorithmVersion: plan.AlgorithmVersion, compatibleInputs: compatible);
                 return new SemanticArtifactCheckpoint
                 {
                     Unit = unit,

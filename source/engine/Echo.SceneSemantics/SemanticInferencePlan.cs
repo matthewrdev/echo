@@ -24,6 +24,12 @@ public readonly record struct SemanticInferencePlan
         get;
     }
 
+    // A full tiled sky map never reads the whole-photo rock prediction.
+    // Keep the reduced result out of both caches when a material consumer is active.
+    public bool FullSkyOnly => Mode == SemanticMode.Full && !RefineMaterials;
+
+    public string CacheVersion => FullSkyOnly ? "echo-semantic-full-sky-v1" : AlgorithmVersion;
+
     public string AlgorithmVersion => Mode switch
     {
         SemanticMode.Full => "echo-semantic-upernet3-tiled-green",

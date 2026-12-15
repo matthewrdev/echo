@@ -112,6 +112,41 @@ public sealed class SemanticArtifactReuseTests
             }
         });
 
+        tests.Run("Sky-only full tiles cannot satisfy a later material request in either cache", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "echo-sky-only-" + Guid.NewGuid().ToString("N"));
+            var classifier = new TestSceneClassifier();
+            var artifacts = new SceneSemanticArtifacts(classifier, classifier, files, new OrderedWorkExecutor(),
+                new SemanticMapCache(Path.Combine(root, "cache")));
+            try
+            {
+                var store = stores.Open(Path.Combine(root, "project"));
+                store.Init();
+                store.Edit(project =>
+                {
+                    project.Images.Add(new Photo { Id = "a", Source = "a", Name = "a", Hash = "a", SourceHash = new string('c', 64) });
+                    project.Settings.SemanticMode = SemanticMode.Full;
+                    project.Settings.OptimiseVegetation = false;
+                    project.Settings.RecoverCliffDepth = false;
+                    project.Settings.ExcludeVegetationFromMatching = false;
+                });
+                var sky = Run(store, artifacts);
+                Check(new SemanticInferencePlan(sky.Snapshot.Settings).FullSkyOnly, "Skip unused rock context");
+                store.Edit(project => project.Settings.RecoverCliffDepth = true);
+                var material = Run(store, artifacts);
+                Check(!new SemanticInferencePlan(material.Snapshot.Settings).FullSkyOnly, "Cliff recovery needs rock context");
+                Check(material.Artifacts["semantics"] != sky.Artifacts["semantics"], "Isolate project checkpoints");
+                Check(classifier.Classifications == 2, "Do not accept a shared sky-only result for cliff recovery");
+                classifier.AllowProcessing = false;
+                store.Edit(project => project.Settings.RecoverCliffDepth = false);
+                Check(Run(store, artifacts).Artifacts["semantics"] == sky.Artifacts["semantics"], "Prefer the original sky checkpoint");
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
+
         tests.Run("Semantic modes isolate checkpoints, preserve full results and skip disabled classification", () =>
         {
             var root = Path.Combine(Path.GetTempPath(), "echo-modes-" + Guid.NewGuid().ToString("N"));
@@ -125,6 +160,7 @@ public sealed class SemanticArtifactReuseTests
                 {
                     project.Images.Add(new Photo { Id = "photo", Name = "test", Source = "test", Hash = "test", SourceHash = new string('a', 64) });
                     project.Settings.SemanticMode = SemanticMode.Off;
+                    project.Settings.OptimiseVegetation = true;
                     project.Settings.RecoverCliffDepth = true;
                     project.Settings.ExcludeVegetationFromMatching = true;
                 });

@@ -86,6 +86,7 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
                 : null;
             var second = alternate == null ? null
                 : new SemanticTileInference(session, input, alternate, options, cancellation, shape[3], shape[2]);
+            trace?.EndOperation();
             return Classify(resized, size, cellSize, inference, second, imageId, plan, cancellation);
         }
         finally
@@ -107,7 +108,10 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             var tiles = new SemanticTileAccumulator(width, height);
             Refine(tiles, null);
             planes = tiles.Build();
-            planes.MergeContextRock(Context());
+            if (!plan.FullSkyOnly)
+            {
+                planes.MergeContextRock(Context());
+            }
         }
         else
         {
@@ -123,7 +127,7 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             }
         }
 
-        trace?.Operation(new OperationProgress("Measure green foliage", "Combining photographed foliage colour with scene classes"), PerformanceBackend.Cpu);
+        using var foliage = trace?.Begin("Measure green foliage", PerformanceSpanKind.Operation);
         var green = VegetationColourIndex.GreenFraction(pixels, size.Width, size.Height, cellSize);
         VegetationColourIndex.Fuse(planes, green);
         return planes.ToMap(imageId);
@@ -145,6 +149,8 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             var edge = SemanticTileConstants.TileSize / cellSize;
             var columns = SemanticTileLayout.Origins(size.Width);
             var current = inference;
+            var processed = 0;
+            var skipped = 0;
             Task? pending = null;
             try
             {
@@ -156,14 +162,16 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
                         var y = top / cellSize;
                         if (coarse != null && !SemanticRefinement.NeedsTile(coarse, x, y, edge, plan.RefineMaterials))
                         {
+                            skipped++;
                             continue;
                         }
 
+                        processed++;
                         tiles ??= new SemanticTileAccumulator(width, height);
                         RunTile(source, size.Width, left, top, current, swap, cancellation);
                         if (second == null)
                         {
-                            tiles.Add(current.Decode(), x, y);
+                            tiles.Add(Decode(current), x, y);
                             continue;
                         }
 
@@ -171,7 +179,7 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
                         // consumer blends the previous tile during the next run.
                         pending?.GetAwaiter().GetResult();
                         var completed = current;
-                        pending = Task.Run(() => tiles.Add(completed.Decode(), x, y), cancellation);
+                        pending = Task.Run(() => tiles.Add(Decode(completed), x, y), cancellation);
                         current = current == inference ? second : inference;
                     }
                 }
@@ -182,6 +190,8 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
                 pending?.GetAwaiter().GetResult();
             }
 
+            trace?.Measurement("Detailed tiles processed", processed, "tiles");
+            trace?.Measurement("Detailed tiles skipped", skipped, "tiles");
             if (coarse != null)
             {
                 tiles?.ApplyRefinements(coarse);
@@ -192,6 +202,13 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
     private SemanticMap SegmentTile(ReadOnlySpan<SKColor> pixels, int imageWidth, int left, int top, SemanticTileInference inference, bool swapRedBlue, CancellationToken cancellation)
     {
         RunTile(pixels, imageWidth, left, top, inference, swapRedBlue, cancellation);
+        return Decode(inference);
+    }
+
+    private SemanticMap Decode(SemanticTileInference inference)
+    {
+        // The decoder can run concurrently with the next tile on another thread.
+        using var decoding = trace?.Begin("Decode semantic probabilities", PerformanceSpanKind.Operation);
         return inference.Decode();
     }
 
@@ -214,18 +231,20 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             }
         }
 
-        inferenceSlots.Wait(cancellation);
+        using (trace?.Begin("Wait for semantic inference slot", PerformanceSpanKind.Wait))
+        {
+            inferenceSlots.Wait(cancellation);
+        }
+
         try
         {
-            trace?.Operation(new OperationProgress("Semantic inference", "Classifying sky, rock and vegetation"), inferenceBackend);
+            using var execution = trace?.Begin("Semantic inference", PerformanceSpanKind.Operation, inferenceBackend);
             inference.Run();
         }
         finally
         {
             inferenceSlots.Release();
         }
-
-        trace?.Operation(new OperationProgress("Decode semantic probabilities", "Combining semantic classes"), PerformanceBackend.Cpu);
     }
 
     private int ResolveCellSize(int width, int height)
