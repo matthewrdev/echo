@@ -2,6 +2,7 @@ using Echo.Compute;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Runs;
+using Echo.Pipeline.Semantics;
 using Echo.Pipeline.Tiles;
 using Echo.Texturing.Layout;
 using Echo.Texturing;
@@ -119,7 +120,9 @@ public sealed class TextureStage : IPipelineStage
         var texture = context.Build("texture", fingerprint, dir =>
                 {
                     var surface = context.ReadData<Surface>(store.PathFor(meshPath + "/mesh.json"));
-                    var semanticMaps = semantics.Read(context);
+                    using var planes = new SemanticPlaneLease(semantics.Read(context), context.Work, context.Cancellation,
+                        includeSky: project.Settings.TextureSuppressSky);
+                    var semanticMaps = planes.Maps;
                     TextureLayout? layout = null;
                     var layoutInputs = new Dictionary<string, object?>
                     {

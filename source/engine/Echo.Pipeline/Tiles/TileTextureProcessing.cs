@@ -4,6 +4,7 @@ using Echo.Pipeline.Texture;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Runs;
+using Echo.Pipeline.Semantics;
 using Echo.Texturing;
 using Echo.Texturing.Seams;
 using Echo.Tiling;
@@ -94,7 +95,9 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         var surface = context.ReadData<Surface>(Path.Combine(meshDirectory, "mesh.json"));
         var progress = new TileTextureProgress(manifest.Root, project.Settings, update => context.ReportOperation("texture", update));
         progress.Shared(new OperationProgress("Shared exposure", "Solving photographic colour corrections for the hierarchy…"));
-        var semanticMaps = semantics.Read(context);
+        using var planes = new SemanticPlaneLease(semantics.Read(context), context.Work, context.Cancellation,
+            includeSky: project.Settings.TextureSuppressSky);
+        var semanticMaps = planes.Maps;
         var corrections = seamLeveler.Compute(context.Store, project, scene, surface, context.Cancellation, progress.Shared, work: context.Work, semantics: semanticMaps);
         // A source photograph receives the same exposure correction at every tile and level.
         var colours = TileColourCorrections.Average(surface, corrections.CornerOffsets, context.Cancellation);
