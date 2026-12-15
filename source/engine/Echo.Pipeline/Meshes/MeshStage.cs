@@ -280,8 +280,11 @@ public sealed class MeshStage : IPipelineStage
         var faceLimit = project.Settings.FaceLimit;
         progress.Begin(MeshPhase.LoadInputs);
         context.ReportProgress(Name, $"Processing RAM budget: {context.Resources.MemoryBytes / 1073741824.0:G4} GiB; shared page cache {context.Resources.CacheBytes / 1048576:N0} MiB. Storage mode: {context.Resources.Mode}.");
-        var semantics = semanticUnits.ToDictionary(pair => pair.Key,
+        var sourceMaps = semanticUnits.ToDictionary(pair => pair.Key,
             pair => context.ReadData<SemanticMap>(store.PathFor(pair.Value + "/semantics.json")));
+        using var planes = new SemanticPlaneLease(sourceMaps, context.Work, context.Cancellation,
+            vegetation: true, rock: true, includeSky: true);
+        var semantics = planes.Maps;
         var crop = new Echo.Geometry.RegionCropFilter(project.Settings.ExclusionRegions, project.Settings.GpsPolygons, scene.Origin);
         var volume = context.ReadData<FusedVolume>(store.PathFor(fusionPath + "/volume.json"));
         progress.Begin(MeshPhase.ExtractSurface);

@@ -90,10 +90,23 @@ public static class SemanticProbabilities
     /// <summary>Bilinearly samples a probability plane; null outside the photograph.</summary>
     public static double? Sample(SemanticMap map, IReadOnlyList<byte> probabilities, double u, double v)
     {
+        return TrySample(map, probabilities, null, u, v, out var value, out _) ? value : null;
+    }
+
+    public static bool TrySampleMaterials(SemanticMap map, double u, double v, out double vegetation, out double rock)
+    {
+        return TrySample(map, map.VegetationSamples, map.RockSamples, u, v, out vegetation, out rock);
+    }
+
+    private static bool TrySample(SemanticMap map, IReadOnlyList<byte> first, IReadOnlyList<byte>? second,
+        double u, double v, out double value, out double other)
+    {
         var inside = double.IsFinite(u) && double.IsFinite(v) && u >= 0 && v >= 0 && u < 1 && v < 1;
         if (!inside || map.Width <= 0 || map.Height <= 0)
         {
-            return null;
+            value = 0;
+            other = 0;
+            return false;
         }
 
         var x = Math.Clamp(u * map.Width - .5, 0, map.Width - 1);
@@ -104,9 +117,32 @@ public static class SemanticProbabilities
         var bottom = Math.Min(top + 1, map.Height - 1);
         var fx = x - left;
         var fy = y - top;
-        var upper = probabilities[top * map.Width + left] * (1 - fx) + probabilities[top * map.Width + right] * fx;
-        var lower = probabilities[bottom * map.Width + left] * (1 - fx) + probabilities[bottom * map.Width + right] * fx;
-        return (upper * (1 - fy) + lower * fy) / 255;
+        var a = top * map.Width + left;
+        var b = top * map.Width + right;
+        var c = bottom * map.Width + left;
+        var d = bottom * map.Width + right;
+        var dx = 1 - fx;
+        var dy = 1 - fy;
+        value = Interpolate(first);
+        other = second == null ? 0 : Interpolate(second);
+        return true;
+
+        double Interpolate(IReadOnlyList<byte> plane)
+        {
+            if (plane is byte[] bytes)
+            {
+                return Blend(bytes[a], bytes[b], bytes[c], bytes[d]);
+            }
+
+            return Blend(plane[a], plane[b], plane[c], plane[d]);
+        }
+
+        double Blend(byte upperLeft, byte upperRight, byte lowerLeft, byte lowerRight)
+        {
+            var upper = upperLeft * dx + upperRight * fx;
+            var lower = lowerLeft * dx + lowerRight * fx;
+            return (upper * dy + lower * fy) / 255;
+        }
     }
 
     public static double ConservativeSample(SemanticMap map, IReadOnlyList<byte> probabilities, double u, double v)

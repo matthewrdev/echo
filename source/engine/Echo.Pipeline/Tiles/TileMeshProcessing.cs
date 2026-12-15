@@ -3,6 +3,7 @@ using Echo.Meshing;
 using Echo.Meshing.Visibility;
 using Echo.Models;
 using Echo.Pipeline.Runs;
+using Echo.Pipeline.Semantics;
 using Echo.Tiling;
 using Echo.Storage.Artifacts;
 using Echo.Pipeline.Artifacts;
@@ -36,8 +37,11 @@ public sealed class TileMeshProcessing : ITileMeshProcessing
         var scene = context.Scene();
         var semanticUnits = settings.OptimiseVegetation
             ? context.ReadArtifact<Dictionary<string, string>>("semantics", "units.json") : [];
-        var semantics = semanticUnits.ToDictionary(pair => pair.Key,
+        var sourceMaps = semanticUnits.ToDictionary(pair => pair.Key,
             pair => context.ReadData<SemanticMap>(context.Store.PathFor(pair.Value + "/semantics.json")));
+        using var planes = new SemanticPlaneLease(sourceMaps, context.Work, context.Cancellation,
+            vegetation: true, rock: true, includeSky: false);
+        var semantics = planes.Maps;
         context.ReportProgress("mesh", "Building tile geometry and levels before UV generation…");
         if (surface.Faces.Count > settings.FaceLimit)
         {

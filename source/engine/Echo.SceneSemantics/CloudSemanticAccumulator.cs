@@ -96,9 +96,7 @@ public sealed class CloudSemanticAccumulator
 
         var u = projected.Value.X / source.Width;
         var v = projected.Value.Y / source.Height;
-        var vegetation = SemanticProbabilities.Sample(source.Map, source.Map.VegetationSamples, u, v);
-        var rock = SemanticProbabilities.Sample(source.Map, source.Map.RockSamples, u, v);
-        if (!vegetation.HasValue || !rock.HasValue)
+        if (!SemanticProbabilities.TrySampleMaterials(source.Map, u, v, out var vegetation, out var rock))
         {
             return false;
         }
@@ -109,7 +107,7 @@ public sealed class CloudSemanticAccumulator
             cell = new CloudSemanticCell();
         }
 
-        cell.Add(vegetation.Value, rock.Value, sample.View);
+        cell.Add(vegetation, rock, sample.View);
         return true;
     }
 

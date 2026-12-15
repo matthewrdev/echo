@@ -9,6 +9,9 @@ using Echo.Pipeline.Semantics;
 using Echo.Projects;
 using Echo.SceneSemantics;
 using Echo.Simplification;
+using Echo.Storage.Artifacts;
+using Echo.Storage.Records;
+using Echo.Storage.Resources;
 using Echo.Texturing.Layout;
 using Echo.Texturing;
 using SkiaSharp;
@@ -205,6 +208,71 @@ public sealed class SemanticQualityTests
             tilePlanes.MergeContextRock(new SemanticMap { Width = 2, Height = 2, Rock = [230, 230, 230, 230], Vegetation = new byte[4], Sky = new byte[4] });
             Check(tilePlanes.Rock[0] > .85f, "Whole-photo context restores cliff rock that a close-up tile left uncertain");
             Check(tilePlanes.Rock[1] <= .1f + 1e-6, "Context rock never outweighs fine vegetation evidence");
+        });
+        tests.Run("Cloud material sampling preserves paged evidence with and without a memory reservation", () =>
+        {
+            var directory = Directory.CreateTempSubdirectory("echo-cloud-planes-");
+            try
+            {
+                const int budget = 1 << 20;
+                using var session = new BulkDataSession(budget, budget);
+                using var work = new WorkBuffers(session, directory.FullName);
+                var vegetation = session.Open(Path.Combine(directory.FullName, "vegetation"), new ByteRecordCodec(), writable: true);
+                var rock = session.Open(Path.Combine(directory.FullName, "rock"), new ByteRecordCodec(), writable: true);
+                vegetation.AddRange([0, 4, 8, 12]);
+                rock.AddRange([20, 16, 12, 8]);
+                var sky = session.Open(Path.Combine(directory.FullName, "sky"), new ByteRecordCodec(), writable: true);
+                sky.AddRange([255, 220, 0, 10]);
+                var map = new SemanticMap { Width = 2, Height = 2, VegetationSamples = vegetation, RockSamples = rock, SkySamples = sky };
+                var sources = new Dictionary<string, SemanticMap> { ["view"] = map };
+                var available = work.AvailableMemoryBytes;
+                using (var pressure = work.TryReserveMemory(budget * 3 / 4))
+                {
+                    Check(pressure != null, "Test must exhaust the scratch budget");
+                    using var fallback = new SemanticPlaneLease(sources, work, default, vegetation: true, rock: true);
+                    Check(fallback.Maps["view"] == map, "Insufficient memory must retain the paged map");
+                    Verify(map);
+                }
+
+                using (var reservation = new SemanticPlaneLease(sources, work, default, vegetation: true, rock: true))
+                {
+                    Check(work.AvailableMemoryBytes == available - 8, "Reserve both planes");
+                    var loaded = reservation.Maps["view"];
+                    Check(loaded.SkySamples == sky && loaded.VegetationSamples is byte[] && loaded.RockSamples is byte[], "Load only available maps");
+                    Check(map.VegetationSamples == vegetation && map.RockSamples == rock, "Do not replace shared paged samples");
+                    Verify(loaded);
+                }
+
+                using (var texture = new SemanticPlaneLease(sources, work, default, includeSky: true))
+                {
+                    var loaded = texture.Maps["view"];
+                    Check(work.AvailableMemoryBytes == available - 4 && loaded.VegetationSamples == vegetation, "Only reserve sky for texture");
+                    Check(loaded.SkySamples is byte[] && loaded.SkySamples.SequenceEqual(sky), "Preserve the sky mask");
+                }
+
+                using (var pressure = work.TryReserveMemory(budget * 3 / 4 - 8))
+                {
+                    using var mesh = new SemanticPlaneLease(sources, work, default, vegetation: true, rock: true, includeSky: true);
+                    var loaded = mesh.Maps["view"];
+                    Check(loaded.SkySamples == sky && loaded.RockSamples is byte[], "Keep materials resident when sky does not fit");
+                }
+
+                Check(work.AvailableMemoryBytes == available, "Return the reservation after labelling");
+            }
+            finally
+            {
+                directory.Delete(true);
+            }
+
+            void Verify(SemanticMap map)
+            {
+                Check(SemanticProbabilities.TrySampleMaterials(map, .375, .625, out var leaf, out var stone)
+                    && leaf == 7.0 / 255 && stone == 13.0 / 255, "Both planes use the same subpixel weights");
+                Check(SemanticProbabilities.TrySampleMaterials(map, 0, .999, out leaf, out stone)
+                    && leaf == 8.0 / 255 && stone == 12.0 / 255, "Clamp valid edge samples");
+                Check(!SemanticProbabilities.TrySampleMaterials(map, 1, .5, out _, out _), "Reject outside evidence");
+                Check(!SemanticProbabilities.TrySampleMaterials(map, .5, double.NaN, out _, out _), "Reject invalid projections");
+            }
         });
         tests.Run("Dense-cloud points carry their source pixel's label into a sparse grid", () =>
         {
