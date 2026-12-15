@@ -3,6 +3,11 @@ namespace Echo.Models;
 public sealed class PerformanceTraceDocument
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<PerformancePowerSample>? PowerSamples
+    {
+        get; set;
+    }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<PerformancePrioritySample>? PrioritySamples
     {
         get; set;

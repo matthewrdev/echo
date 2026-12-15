@@ -242,6 +242,20 @@ public sealed class PerformanceTraceSession : IDisposable
         }
     }
 
+    public void RecordPower(string stage, PowerState power)
+    {
+        Measurement(stage, "Power samples", 1, "power-sample");
+        if (power.BatteryPercent is int percent)
+        {
+            Measurement(stage, "Battery charge", percent, "%");
+        }
+
+        if (power.CpuLimited is bool limited)
+        {
+            Measurement(stage, "CPU limit observed", limited ? 1 : 0, "flag");
+        }
+    }
+
     public void RecordPriority(string stage, int priority)
     {
         Measurement(stage, "Highest current thread priority", priority, "priority");

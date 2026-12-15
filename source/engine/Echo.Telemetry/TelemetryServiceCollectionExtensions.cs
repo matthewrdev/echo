@@ -9,6 +9,7 @@ public static class TelemetryServiceCollectionExtensions
         services.AddSingleton<IPerformanceTraceExporter, PerformanceTraceExporter>();
         services.AddSingleton<IPerformanceTrace, PerformanceTraceService>();
         services.AddSingleton<IPerformanceTraceStore, PerformanceTraceStore>();
+        services.AddSingleton<IPowerTelemetryReader, PowerTelemetryReader>();
         services.AddSingleton<IProcessTelemetryReader, ProcessTelemetryReader>();
 
         return services;

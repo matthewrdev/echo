@@ -4,4 +4,10 @@
     <InternalsVisibleTo Include="Echo.Tests" />
   </ItemGroup>
   <ItemGroup><ProjectReference Include="../Echo.Models/Echo.Models.csproj" /><ProjectReference Include="../Echo.Infrastructure/Echo.Infrastructure.csproj" /></ItemGroup>
+  <ItemGroup>
+    <Content Include="obj/$(Configuration)/native/libEchoPower.dylib" Link="libEchoPower.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="$([MSBuild]::IsOSPlatform('OSX')) and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))" />
+  </ItemGroup>
+  <Target Name="BuildPowerBridge" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::IsOSPlatform('OSX')) and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))" Inputs="Native/PowerBridge.m;../../../scripts/build-power.sh;../../../scripts/xcode-environment.sh" Outputs="obj/$(Configuration)/native/libEchoPower.dylib">
+    <Exec Command="bash ../../../scripts/build-power.sh &quot;obj/$(Configuration)/native&quot;" />
+  </Target>
 </Project>

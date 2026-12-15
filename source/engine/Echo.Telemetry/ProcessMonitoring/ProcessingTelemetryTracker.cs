@@ -7,14 +7,18 @@ namespace Echo.Telemetry;
 public sealed class ProcessingTelemetryTracker
 {
     private readonly IProcessTelemetryReader reader;
+    private readonly IPowerTelemetryReader? power;
     private Dictionary<int, ProcessCounters> previous = [];
     private long sampledAt;
     private ProcessorProgress? latest;
 
-    public ProcessingTelemetryTracker(IProcessTelemetryReader reader)
+    public ProcessingTelemetryTracker(IProcessTelemetryReader reader, IPowerTelemetryReader? power = null)
     {
         this.reader = reader;
+        this.power = power;
     }
+
+    public PowerState? ReadPower() => power?.Read();
 
     public int? HighestThreadPriority
     {

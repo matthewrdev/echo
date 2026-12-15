@@ -305,6 +305,12 @@ public sealed class RunContext : IDisposable
                     traceSession?.RecordPriority(Run.Progress.Stage, priority.Value);
                 }
 
+                var power = telemetry.ReadPower();
+                if (power != null)
+                {
+                    traceSession?.RecordPower(Run.Progress.Stage, power);
+                }
+
                 SaveTrace();
                 Run.Progress.Resources = usage;
                 SaveProgress(true);
@@ -312,6 +318,7 @@ public sealed class RunContext : IDisposable
                 {
                     ["stage"] = Run.Progress.Stage,
                     ["highestThreadPriority"] = priority,
+                    ["power"] = power == null ? null : PowerEventValues.Encode(power),
                     ["resources"] = RunEventValues.Resources(usage)
                 });
             }

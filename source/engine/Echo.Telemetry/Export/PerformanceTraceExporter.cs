@@ -32,9 +32,9 @@ public sealed class PerformanceTraceExporter : IPerformanceTraceExporter
         }
 
         var document = traces.Read(runDirectory, attemptId);
-        if (document.Measurements.Exists(value => value.Unit == "priority"))
+        if (document.Measurements.Exists(value => value.Unit is "priority" or "power-sample"))
         {
-            ReadPriorityHistory(runDirectory, document);
+            ReadResourceHistory(runDirectory, document);
         }
 
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
@@ -67,7 +67,7 @@ public sealed class PerformanceTraceExporter : IPerformanceTraceExporter
 
     // Use the timestamped resource events during export. Regular trace
     // checkpoints only carry per-stage aggregates, never a growing time series.
-    internal void ReadPriorityHistory(string runDirectory, PerformanceTraceDocument document)
+    internal void ReadResourceHistory(string runDirectory, PerformanceTraceDocument document)
     {
         var reader = new BinaryJournalReader<RunEvent>(new RunEventRecordCodec());
         using var stream = reader.OpenRead(Path.Combine(runDirectory, "events.bin"));
@@ -86,12 +86,22 @@ public sealed class PerformanceTraceExporter : IPerformanceTraceExporter
                 continue;
             }
 
-            if (entry.Payload.GetValueOrDefault("highestThreadPriority") is long priority
-                && entry.Payload.GetValueOrDefault("stage") is string stage)
+            if (entry.Payload.GetValueOrDefault("stage") is not string stage)
+            {
+                continue;
+            }
+
+            var elapsed = (entry.Timestamp - summary.StartedAt).TotalMilliseconds;
+            if (entry.Payload.GetValueOrDefault("power") is IReadOnlyDictionary<string, object?> power)
+            {
+                document.PowerSamples ??= [];
+                document.PowerSamples.Add(new PerformancePowerSample(elapsed, stage, PowerEventValues.Decode(power)));
+            }
+
+            if (entry.Payload.GetValueOrDefault("highestThreadPriority") is long priority)
             {
                 document.PrioritySamples ??= [];
-                document.PrioritySamples.Add(new PerformancePrioritySample(
-                    (entry.Timestamp - summary.StartedAt).TotalMilliseconds, stage, checked((int)priority)));
+                document.PrioritySamples.Add(new PerformancePrioritySample(elapsed, stage, checked((int)priority)));
             }
         }
     }

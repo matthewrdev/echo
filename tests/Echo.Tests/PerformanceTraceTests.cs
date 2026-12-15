@@ -59,12 +59,78 @@ public sealed class PerformanceTraceTests
                 exporter.Export(directory, attempt.Id, path, "json");
                 using var parsed = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
                 var first = parsed.RootElement.GetProperty("prioritySamples")[0];
+                if (OperatingSystem.IsMacOSVersionAtLeast(13, 3))
+                {
+                    var power = parsed.RootElement.GetProperty("powerSamples");
+                    Check(power.GetArrayLength() == 1, "Repeated power sample within a heartbeat");
+                    var state = power[0].GetProperty("power");
+                    Check(state.GetProperty("totalProcessors").GetInt32() > 0, "Missing live processor count");
+                    Check(state.GetProperty("thermalState").GetString() != null, "Missing thermal pressure");
+                }
                 Check(first.GetProperty("highestThreadPriority").GetInt32() == sample.Minimum, "Resource event and trace disagree");
             }
             else
             {
                 Check(samples.Count == 0, "Missing scheduler data must not be treated as zero");
             }
+        }));
+        tests.Run("Power traces preserve AC discharge, missing limits and changes without priority data", () => WithProject(store =>
+        {
+            var first = new PowerState("AC", "Discharging", 44, -1000, 35, false, "Fair", null, null, null, 8);
+            var limited = first with
+            {
+                Source = "Battery",
+                AdapterWatts = null,
+                LowPowerMode = true,
+                CpuSpeedLimitPercent = 72
+            };
+            var restored = first with
+            {
+                BatteryState = "Charging",
+                BatteryCurrentMilliamps = 900,
+                AdapterWatts = 140,
+                CpuSpeedLimitPercent = 100,
+                CpuSchedulerLimitPercent = 100,
+                AvailableProcessors = 8
+            };
+            Check(first.CpuLimited == null && limited.CpuLimited == true, "Unknown or partial CPU limits misclassified");
+            Check(restored.CpuLimited == false, "Normal CPU limits misclassified");
+            Check((restored with
+            {
+                AvailableProcessors = 6
+            }).CpuLimited == true, "Offline cores missed");
+            Check((restored with
+            {
+                CpuSchedulerLimitPercent = 80
+            }).CpuLimited == true, "Scheduler limit missed");
+            using var session = trace.BeginRun(Guid.NewGuid().ToString("N"), "mesh", PerformanceTraceMode.Summary);
+            session.RecordPower("mesh", first);
+            session.RecordPower("mesh", limited);
+            session.RecordPower("mesh", restored);
+            session.Finish(PerformanceStatus.Completed);
+            var document = session.Snapshot();
+            var summary = document.Summary;
+            var directory = store.PathFor($"runs/{summary.RunId}");
+            traces.Save(directory, document);
+            using (var events = new BinaryJournal<RunEvent>(Path.Combine(directory, "events.bin"), new RunEventRecordCodec()))
+            {
+                var payload = new Dictionary<string, object?> { ["stage"] = "mesh", ["power"] = PowerEventValues.Encode(first) };
+                events.Append(new RunEvent(1, summary.StartedAt.AddSeconds(-1), summary.RunId, "resourceProgress", payload));
+                events.Append(new RunEvent(2, summary.StartedAt, summary.RunId, "resourceProgress", payload));
+                payload["power"] = PowerEventValues.Encode(limited);
+                events.Append(new RunEvent(3, summary.StartedAt, summary.RunId, "resourceProgress", payload));
+                payload["power"] = PowerEventValues.Encode(restored);
+                events.Append(new RunEvent(4, summary.UpdatedAt, summary.RunId, "resourceProgress", payload));
+            }
+
+            var path = Path.Combine(directory, "power.json");
+            exporter.Export(directory, summary.Id, path, "json");
+            var samples = json.Read<PerformanceTraceDocument>(path).PowerSamples!;
+            Check(samples.Count == 3, "Power samples from other attempts leaked");
+            Check(samples.Select(sample => sample.Power).SequenceEqual([first, limited, restored]), "Incorrect power state history");
+            var html = Path.Combine(directory, "power.html");
+            exporter.Export(directory, summary.Id, html, "html");
+            Check(File.ReadAllText(html).Contains("power-panel"), "Missing power history");
         }));
         tests.Run("Priority reports keep stage summaries and export only samples from this attempt", () => WithProject(store =>
         {

@@ -25,6 +25,13 @@
 .back-to-steps{float:right;border:0;background:none;padding:0 0 8px 10px;font-size:11px;color:var(--muted)}.stage-detail{scroll-margin-top:20px}
 
 .gantt-controls{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:12px 0 8px}.gantt-controls select,.gantt-controls input,.gantt-controls button{font-size:11px;padding:5px 8px}.gantt-controls select{min-width:140px}.gantt-controls input{min-width:0;width:86px}.gantt-controls button:disabled{cursor:default;opacity:.35}.gantt-caption{font-size:11px;color:var(--text);margin:6px 0 10px}.gantt-track svg{width:100%;height:20px;display:block;overflow:hidden}.gantt-track path{fill:#78d5ba}.operation-row:hover .gantt-track path{fill:#a1f5d9}.gantt-track.incomplete{background-color:#403d2b;background-image:repeating-linear-gradient(135deg,transparent,transparent 4px,#ffd58b20 4px,#ffd58b20 5px)}
+#power-panel .power-row{display:grid;grid-template-columns:110px 1fr;align-items:center;margin:8px 0;gap:12px}
+#power-panel .power-track{position:relative;background:var(--bg);height:14px;border-radius:3px;overflow:hidden}
+.power-track span{position:absolute;height:100%;min-width:1px}
+#power-axis{margin-left:122px;display:flex;justify-content:space-between;font-size:11px}
+#power-panel details{margin-top:12px}
+#power-panel summary{cursor:pointer}
+#power-panel td{white-space:nowrap}
 </style>
 </head>
 <body><main>
@@ -38,6 +45,15 @@
 <p class="overview-note">Bars show when each step ran. Durations count overlapping intervals once and exclude gaps. Reused checkpoints are labelled; short steps have a minimum visible bar width.</p></div>
 <aside class="stage-detail" id="stage-detail" aria-label="Selected step details" aria-live="polite"></aside>
 </div></section>
+<section id="power-panel" hidden>
+<div class="heading"><h2>Power and thermal pressure</h2><span id="power-summary" class="muted"></span></div>
+<p id="power-status"></p>
+<div id="power-tracks"></div><div id="power-axis" class="muted"></div>
+<p class="note">Hover for stage and time. Green indicates external power, charging, nominal pressure or unrestricted CPU. Amber indicates battery use, discharge, fair pressure or Low Power Mode. Red indicates serious or critical pressure or a reported CPU limit. Grey means unavailable or idle. Gaps have no readings.</p>
+<p class="note">Adapter watts are the reported rating. Thermal pressure and Low Power Mode alone do not establish throttling or its cause.</p>
+<details><summary>State changes by stage</summary><div class="table-scroll"><table id="power-changes"><thead><tr><th>Elapsed</th><th>Stage</th><th>Source</th><th>Battery</th><th>Charge</th><th>Low Power Mode</th><th>Thermal</th><th>CPU limit</th></tr></thead><tbody></tbody></table></div></details>
+<details><summary>All power samples</summary><div class="table-scroll"><table id="power-list"><thead><tr><th>Elapsed</th><th>Stage</th><th>Source</th><th>Battery</th><th>Charge</th><th>Low Power Mode</th><th>Thermal</th><th>CPU limit</th><th>Speed cap</th><th>Scheduler cap</th><th>CPUs available</th><th>Current</th><th>Adapter</th></tr></thead><tbody></tbody></table></div></details>
+</section>
 <section id="priority-panel" hidden>
 <div class="heading"><h2>Highest current thread priority</h2><span id="priority-range" class="muted"></span></div>
 <p class="note">Echo process on macOS, sampled about every five seconds. Higher values indicate higher scheduling priority. Blank intervals have no samples.</p>
@@ -204,6 +220,44 @@ const number=value=>value==null?'—':fmt.format(value);
 function duration(value){if(value==null)return '—';if(value<1)return number(value*1000)+' µs';if(value<1000)return number(value)+' ms';if(value<60000)return number(value/1000)+' s';return Math.floor(value/60000)+'m '+number((value%60000)/1000)+'s';}
 function bytes(value){if(value==null)return '—';let index=0;const units=['B','KiB','MiB','GiB','TiB'];while(value>=1024&&index<units.length-1){value/=1024;index++;}return number(value)+' '+units[index];}
 function element(tag,text,parent){const node=document.createElement(tag);if(text!=null)node.textContent=text;if(parent)parent.appendChild(node);return node;}
+if(trace.powerSamples?.length){
+ const samples=trace.powerSamples, scale=100/Math.max(1,summary.durationMilliseconds);
+ const unit=(n,s)=>n==null?'—':number(n)+s, flag=v=>v==null?'Unavailable':v?'Yes':'No';
+ const values=samples.map(s=>s.power.batteryPercent).filter(n=>n!=null);
+ const limits=samples.filter(s=>s.power.cpuLimited===true).length, known=samples.filter(s=>s.power.cpuLimited!=null).length;
+ const sources=[...new Set(samples.map(s=>s.power.source).filter(Boolean))];
+ $('power-panel').hidden=false;
+ $('power-summary').textContent=number(samples.length)+' samples'+(values.length?' · '+values[0]+'% → '+values.at(-1)+'%':'');
+ $('power-status').textContent=[sources.join(' / '),known?number(limits)+' of '+number(known)+' readings with CPU limits':'CPU limits unavailable',
+  [...new Set(samples.map(s=>s.power.thermalState).filter(Boolean))].join(' / ')].filter(Boolean).join(' · ');
+ const tracks=['Source','Battery','Low power','Thermal','CPU limit'].map(label=>{
+  const row=element('div',null,$('power-tracks'));row.className='power-row';element('span',label,row);
+  const track=element('div',null,row);track.className='power-track';return track;
+ });
+ const good='#70dbb8',warn='#f7bf66',bad='#ff8080',unknown='#718098';
+ const colors={AC:good,UPS:warn,Battery:warn,Charging:good,Full:good,Discharging:warn,Nominal:good,Fair:warn,Serious:bad,Critical:bad};
+ let previous='';
+ samples.forEach(({elapsedMilliseconds:ms,stage,power:p},i)=>{
+  const time=duration(ms),low=flag(p.lowPowerMode),limited=flag(p.cpuLimited);
+  const state=[stage,p.source,p.batteryState,unit(p.batteryPercent,'%'),low,p.thermalState,limited];
+  const change=JSON.stringify([stage,p.source,p.batteryState,low,p.thermalState,limited,p.adapterWatts,p.cpuSpeedLimitPercent,p.cpuSchedulerLimitPercent,p.availableProcessors]);
+  const row=element('tr',null,$('power-list').tBodies[0]);
+  for(const v of [time,...state,unit(p.cpuSpeedLimitPercent,'%'),unit(p.cpuSchedulerLimitPercent,'%'),number(p.availableProcessors)+' / '+number(p.totalProcessors),unit(p.batteryCurrentMilliamps,' mA'),unit(p.adapterWatts,' W')])element('td',v??'—',row);
+  if(change!==previous){
+   const transition=element('tr',null,$('power-changes').tBodies[0]);
+   for(const v of [time,...state])element('td',v??'—',transition);
+   previous=change;
+  }
+  const width=Math.min(6000,(samples[i+1]?.elapsedMilliseconds??summary.durationMilliseconds)-ms)*scale;
+  [p.source,p.batteryState,low,p.thermalState,limited].forEach((value,index)=>{
+   const bar=element('span',null,tracks[index]);
+   bar.style.left=(ms*scale)+'%';bar.style.width=Math.max(0,width)+'%';
+   bar.style.background=value==='Yes'?(index===4?bad:warn):value==='No'?good:colors[value]||unknown;
+   bar.title=[time,stage,value??'Unavailable',unit(p.batteryPercent,'%')].join(' · ');
+  });
+ });
+ for(let i=0;i<=4;i++)element('span',duration(summary.durationMilliseconds*i/4),$('power-axis'));
+}
 if(trace.prioritySamples?.length){
  const points=trace.prioritySamples,body=$('priority-list').tBodies[0],plot=$('priority-chart');
  let low=Infinity,high=-Infinity;
