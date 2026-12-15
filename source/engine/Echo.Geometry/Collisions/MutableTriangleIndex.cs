@@ -84,7 +84,19 @@ public sealed class MutableTriangleIndex : IDisposable
     }
 
     public bool Intersects(TriangleGeometry triangle, IReadOnlySet<int> excluded)
-        => nodes.Count > 0 && Intersects(0, triangle, triangle.Minimum, triangle.Maximum, excluded);
+        => nodes.Count > 0 && Intersects(0, new PreparedTriangle(triangle), triangle.Minimum, triangle.Maximum, excluded, -1);
+
+    // Validation needs exactly one exclusion. Prepare the query once and
+    // carry its face ID through the traversal without a mutable hash set.
+    public bool IntersectsFace(int face)
+    {
+        if (nodes.Count == 0 || source.Read(face) is not { } triangle)
+        {
+            return false;
+        }
+
+        return Intersects(0, new PreparedTriangle(triangle), triangle.Minimum, triangle.Maximum, null, face);
+    }
 
     // Adjacent faces move together. Search their combined bounds once, then
     // test each overlapping pair using the same narrow-phase predicate.
@@ -220,13 +232,10 @@ public sealed class MutableTriangleIndex : IDisposable
 
     public bool HasIntersections(CancellationToken cancellation)
     {
-        var excluded = new HashSet<int>();
         for (var face = 0; face < source.Count; face++)
         {
             cancellation.ThrowIfCancellationRequested();
-            excluded.Clear();
-            excluded.Add(face);
-            if (source.Read(face) is { } triangle && Intersects(triangle, excluded))
+            if (IntersectsFace(face))
             {
                 return true;
             }
@@ -235,7 +244,7 @@ public sealed class MutableTriangleIndex : IDisposable
         return false;
     }
 
-    private bool Intersects(int slot, TriangleGeometry triangle, V3 minimum, V3 maximum, IReadOnlySet<int> excluded)
+    private bool Intersects(int slot, in PreparedTriangle triangle, V3 minimum, V3 maximum, IReadOnlySet<int>? excluded, int self)
     {
         var node = nodes[slot];
         if (!Overlaps(minimum, maximum, node.Minimum, node.Maximum))
@@ -247,7 +256,7 @@ public sealed class MutableTriangleIndex : IDisposable
         {
             for (var child = node.Start; child < node.Start + node.ChildCount; child++)
             {
-                if (Intersects(child, triangle, minimum, maximum, excluded))
+                if (Intersects(child, triangle, minimum, maximum, excluded, self))
                 {
                     return true;
                 }
@@ -265,13 +274,14 @@ public sealed class MutableTriangleIndex : IDisposable
             }
 
             var face = order[offset];
-            if (excluded.Contains(face) || source.Read(face) is not { } other)
+            var skip = face == self || excluded?.Contains(face) == true;
+            if (skip || source.Read(face) is not { } other)
             {
                 continue;
             }
 
             if (Overlaps(minimum, maximum, other.Minimum, other.Maximum)
-                && TriangleGeometryIntersection.Intersects(triangle, other))
+                && TriangleGeometryIntersection.Intersects(triangle, new PreparedTriangle(other)))
             {
                 return true;
             }

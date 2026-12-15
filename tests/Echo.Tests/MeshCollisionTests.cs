@@ -324,6 +324,38 @@ public sealed class MeshCollisionTests
                 "An edited second region must still be checked against unchanged geometry");
             Check(RegionCollisionValidation.HasIntersections(source, [first, second], default, null, null, [false, true]),
                 "An edited first region must still be checked against unchanged geometry");
+
+            Span<bool> conflicts = stackalloc bool[2];
+            RegionCollisionValidation.HasIntersections(source, [first, second], default, null, null, [true, false], conflicts);
+            Check(!conflicts[0] && conflicts[1], "Recovery would rerun an unchanged first slab");
+            RegionCollisionValidation.HasIntersections(source, [first, second], default, null, null, [false, true], conflicts);
+            Check(conflicts[0] && !conflicts[1], "Recovery would rerun an unchanged second slab");
+            RegionCollisionValidation.HasIntersections(source, [first, second], default, null, null, [false, false], conflicts);
+            Check(conflicts[0] && conflicts[1], "Both edited slabs must participate in recovery");
+        });
+        tests.Run("Parallel recovery validation checks the final partial block against preserved geometry", () =>
+        {
+            var surface = new Surface();
+            const int count = 65537;
+            for (var index = 0; index < count; index++)
+            {
+                var x = index * 2;
+                surface.Vertices.Add([x, 0, 0]);
+                surface.Vertices.Add([x + 1, 0, 0]);
+                surface.Vertices.Add([x, 1, 0]);
+                surface.Faces.Add([index * 3, index * 3 + 1, index * 3 + 2]);
+            }
+
+            var unchanged = new bool[count];
+            Check(!RegionCollisionValidation.HasEditedIntersections(surface, unchanged, default, null, 4),
+                "Parallel checks reported a spurious crossing");
+            Array.Fill(unchanged, true);
+            surface.Vertices[^3] = [.2, .2, -1];
+            surface.Vertices[^2] = [.2, .8, -1];
+            surface.Vertices[^1] = [.2, .2, 1];
+            unchanged[^1] = false;
+            Check(RegionCollisionValidation.HasEditedIntersections(surface, unchanged, default, null, 4),
+                "Crossing in the final block was missed");
         });
         tests.Run("Existing boundary contact does not discard unchanged parallel regions", () =>
         {

@@ -228,15 +228,10 @@ internal static class ParallelMeshCollapse
         using var schedule = new PooledBuffer<int>(regionCount);
         for (var index = 0; index < regionCount; index++)
         {
-            var slot = index;
-            while (slot > 0 && estimates[schedule[slot - 1]] < estimates[index])
-            {
-                schedule[slot] = schedule[slot - 1];
-                slot--;
-            }
-
-            schedule[slot] = index;
+            schedule[index] = index;
         }
+
+        SortBySize(schedule.Span, estimates.Span);
 
         void ReduceScheduledRegion(int index)
         {
@@ -248,7 +243,18 @@ internal static class ParallelMeshCollapse
         if (workers == maximumWorkers)
         {
             var parallel = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = workers };
-            Parallel.For(0, regionCount, parallel, slot => ReduceScheduledRegion(schedule[slot]));
+            // Claim one region at a time so a worker never holds a private tail
+            // of expensive slabs while other workers have run out of work.
+            var next = -1;
+            Parallel.For(0, workers, parallel, _ =>
+            {
+                int slot;
+                while ((slot = Interlocked.Increment(ref next)) < regionCount)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    ReduceScheduledRegion(schedule[slot]);
+                }
+            });
         }
         else
         {
@@ -326,7 +332,7 @@ internal static class ParallelMeshCollapse
             IList<bool> preserved = joinWork?.List(new BoolRecordCodec()) ?? new List<bool>();
             var recovered = Finish(joined, joinWork, preserved);
             progress?.Invoke(new OperationProgress("Verify mesh regions", "Validating all edited faces after regional recovery…"));
-            if (!RegionCollisionValidation.HasEditedIntersections(recovered, (IReadOnlyList<bool>)preserved, cancellation, joinWork))
+            if (!RegionCollisionValidation.HasEditedIntersections(recovered, (IReadOnlyList<bool>)preserved, cancellation, joinWork, maximumWorkers))
             {
                 return SimplificationGeometry.Copy(recovered, work, cancellation);
             }
@@ -354,6 +360,7 @@ internal static class ParallelMeshCollapse
                 }
             }
 
+            SortBySize(pending.Span, estimates.Span);
             var available = scratch?.AvailableMemoryBytes ?? resources?.AvailableBytes
                 ?? Echo.Resources.ResourceSizing.AvailableHostBytes();
             var recovery = new ParallelCollapseProgress(pending.Count, progress);
@@ -407,6 +414,22 @@ internal static class ParallelMeshCollapse
                 (IReadOnlyList<double>?)region.Tolerances, region.Work, report,
                 (IReadOnlyList<bool>)region.Locked, region.OutputVertices, region.OutputTolerances, outputStates: region.OutputStates,
                 regionConstraint: constraint, outputUnchangedFaces: region.UnchangedFaces);
+        }
+    }
+
+    private static void SortBySize(Span<int> schedule, ReadOnlySpan<long> estimates)
+    {
+        for (var index = 1; index < schedule.Length; index++)
+        {
+            var region = schedule[index];
+            var slot = index;
+            while (slot > 0 && estimates[schedule[slot - 1]] < estimates[region])
+            {
+                schedule[slot] = schedule[slot - 1];
+                slot--;
+            }
+
+            schedule[slot] = region;
         }
     }
 

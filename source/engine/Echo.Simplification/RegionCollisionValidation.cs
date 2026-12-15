@@ -62,7 +62,14 @@ internal static class RegionCollisionValidation
                     // An unchanged pair has exactly the same geometry as the input.
                     // Retrying the whole source cannot repair that existing contact.
                     // Any pair containing an edited face still receives the full check.
-                    var exclusions = unchangedFaces?[b.Start + face] == true ? preserved : excluded;
+                    var unchanged = unchangedFaces?[b.Start + face] == true;
+                    var firstPending = !conflicts.IsEmpty && conflicts[first];
+                    if (firstPending && (conflicts[second] || unchanged))
+                    {
+                        continue;
+                    }
+
+                    var exclusions = unchanged ? preserved : excluded;
                     if (other.Read(face) is { } triangle && index.Intersects(triangle, exclusions))
                     {
                         if (conflicts.IsEmpty)
@@ -70,11 +77,18 @@ internal static class RegionCollisionValidation
                             return true;
                         }
 
-                        conflicts[first] = true;
-                        conflicts[second] = true;
+                        // A preserved face cannot be repaired by retrying its slab.
+                        // Check the edited subset separately when the other face
+                        // was edited too. A later face may implicate either side.
+                        conflicts[second] |= !unchanged;
+                        var onlyEditedCandidates = unchanged || preserved.Count == 0;
+                        conflicts[first] |= onlyEditedCandidates || index.Intersects(triangle, preserved);
                         progress?.Invoke(new OperationProgress("Verify mesh regions",
                             $"Intersection between regions {first + 1} and {second + 1} at joined face {b.Start + face}."));
-                        break;
+                        if (conflicts[first] && conflicts[second])
+                        {
+                            break;
+                        }
                     }
                 }
             }
@@ -84,7 +98,7 @@ internal static class RegionCollisionValidation
     }
 
     public static bool HasEditedIntersections(Surface surface, IReadOnlyList<bool> unchanged,
-        CancellationToken cancellation, WorkBuffers? work)
+        CancellationToken cancellation, WorkBuffers? work, int workers = 1)
     {
         if (unchanged.Count != surface.Faces.Count)
         {
@@ -92,24 +106,29 @@ internal static class RegionCollisionValidation
         }
 
         var source = new SurfaceCollapseTriangleSource(surface);
-        using var index = new MutableTriangleIndex(source, cancellation, work);
-        var excluded = new HashSet<int>();
-        for (var face = 0; face < source.Count; face++)
+        // The tree is immutable for this entire pass. Use Morton ordering for
+        // large complete surfaces. Queries share no mutable traversal state.
+        using var index = new MutableTriangleIndex(source, cancellation, work, null, source.Count >= 65536);
+        const int blockSize = 4096;
+        var blocks = (source.Count + blockSize - 1L) / blockSize;
+        var options = new ParallelOptions
         {
-            cancellation.ThrowIfCancellationRequested();
-            if (unchanged[face])
+            CancellationToken = cancellation,
+            MaxDegreeOfParallelism = Math.Max(1, workers)
+        };
+        var result = Parallel.For(0, (int)blocks, options, (block, state) =>
+        {
+            var start = block * blockSize;
+            var end = start + Math.Min(blockSize, source.Count - start);
+            for (var face = start; face < end && !state.IsStopped; face++)
             {
-                continue;
+                cancellation.ThrowIfCancellationRequested();
+                if (!unchanged[face] && index.IntersectsFace(face))
+                {
+                    state.Stop();
+                }
             }
-
-            excluded.Clear();
-            excluded.Add(face);
-            if (source.Read(face) is { } triangle && index.Intersects(triangle, excluded))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        });
+        return !result.IsCompleted;
     }
 }
