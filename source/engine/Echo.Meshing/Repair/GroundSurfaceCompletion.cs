@@ -22,32 +22,75 @@ internal static class GroundSurfaceCompletion
         IList<V3> points = scratch?.List(new V3RecordCodec()) ?? new List<V3>(mesh.Vertices.Count);
         var minimum = double.PositiveInfinity;
         var maximum = double.NegativeInfinity;
-        for (var vertex = 0; vertex < mesh.Vertices.Count; vertex++)
+        const int blockSize = 4096;
+        using (var vertices = new PooledBuffer<V3>(blockSize))
         {
-            cancellation.ThrowIfCancellationRequested();
-            var point = reader.Vertex(vertex);
-            points.Add(point);
-            minimum = Math.Min(minimum, point.Y);
-            maximum = Math.Max(maximum, point.Y);
+            for (var start = 0; start < mesh.Vertices.Count;)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var block = vertices.Span[..Math.Min(blockSize, mesh.Vertices.Count - start)];
+                reader.ReadVertices(start, block);
+                foreach (var point in block)
+                {
+                    points.Add(point);
+                    minimum = Math.Min(minimum, point.Y);
+                    maximum = Math.Max(maximum, point.Y);
+                }
+
+                start += block.Length;
+            }
         }
+
         // Reconstruction coordinates are East/Up/South. Restrict stitching to
         // upward-facing terrain in the upper part of the scan, not cliff walls.
         var floor = minimum + (maximum - minimum) * .6;
         var span = voxelSize * 8;
         var edges = new BinaryHashIndex<SurfaceEdge, BoundaryEdge>(mesh.Faces.Count, new SurfaceEdgeRecordCodec(), new BoundaryEdgeRecordCodec(), scratch, cancellation);
         var groundFaces = new Dictionary<Grid, List<int>>();
-        for (var index = 0; index < mesh.Faces.Count; index++)
+        using (var faces = new PooledBuffer<SurfaceTriangleVertices>(blockSize))
         {
-            cancellation.ThrowIfCancellationRequested();
-            var face = mesh.Faces[index];
-            var a = points[face[0]];
-            var b = points[face[1]];
-            var c = points[face[2]];
-            var normal = (b - a).Cross(c - a).Unit;
-            AddEdges(edges, face, normal);
-            if (Math.Abs(normal.Y) > .35 && Math.Max(a.Y, Math.Max(b.Y, c.Y)) >= floor)
+            for (var start = 0; start < mesh.Faces.Count;)
             {
-                IndexFace(groundFaces, index, a, b, c, span);
+                cancellation.ThrowIfCancellationRequested();
+                var block = faces.Span[..Math.Min(blockSize, mesh.Faces.Count - start)];
+                reader.ReadFaces(start, block);
+                for (var local = 0; local < block.Length; local++)
+                {
+                    var face = block[local];
+                    var a = points[face.A];
+                    var b = points[face.B];
+                    var c = points[face.C];
+                    if (Math.Max(a.Y, Math.Max(b.Y, c.Y)) < floor)
+                    {
+                        continue;
+                    }
+
+                    var normal = (b - a).Cross(c - a).Unit;
+                    // Every stitch and bridge vertex comes from an above-floor
+                    // boundary. Count ALL incident faces for those edges, even
+                    // downward faces and faces whose third vertex is below it.
+                    if (a.Y >= floor && b.Y >= floor)
+                    {
+                        AddEdge(edges, face.A, face.B, normal);
+                    }
+
+                    if (b.Y >= floor && c.Y >= floor)
+                    {
+                        AddEdge(edges, face.B, face.C, normal);
+                    }
+
+                    if (c.Y >= floor && a.Y >= floor)
+                    {
+                        AddEdge(edges, face.C, face.A, normal);
+                    }
+
+                    if (Math.Abs(normal.Y) > .35)
+                    {
+                        IndexFace(groundFaces, start + local, a, b, c, span);
+                    }
+                }
+
+                start += block.Length;
             }
         }
 
@@ -141,7 +184,7 @@ internal static class GroundSurfaceCompletion
                 triangle[1] = b;
                 triangle[2] = c;
                 NearbyFaces(groundFaces, triangle, span, nearbyFaces);
-                if (!Empty(mesh, points, triangle, edge.To, edge.From, vertex, nearbyFaces))
+                if (!Empty(reader, points, triangle, edge.To, edge.From, vertex, nearbyFaces))
                 {
                     continue;
                 }
@@ -160,7 +203,7 @@ internal static class GroundSurfaceCompletion
                     // Joining an edge to an isolated boundary vertex creates a
                     // pinched, non-manifold vertex. Bridge two complete boundary
                     // edges atomically instead, with a second matching triangle.
-                    bridge = Bridge(mesh, points, edges, incoming, groundFaces, nearbyFaces,
+                    bridge = Bridge(reader, points, edges, incoming, groundFaces, nearbyFaces,
                         edge.To, edge.From, vertex, span, observed);
                     if (bridge == null)
                     {
@@ -187,7 +230,7 @@ internal static class GroundSurfaceCompletion
         }
     }
 
-    private static int[]? Bridge(Surface mesh, IList<V3> points, BinaryHashIndex<SurfaceEdge, BoundaryEdge> edges,
+    private static int[]? Bridge(SurfaceGeometryReader reader, IList<V3> points, BinaryHashIndex<SurfaceEdge, BoundaryEdge> edges,
         Dictionary<int, List<int>> incoming, Dictionary<Grid, List<int>> groundFaces, HashSet<int> nearby,
         int a, int b, int c, double span, Func<V3, bool> observed)
     {
@@ -221,7 +264,7 @@ internal static class GroundSurfaceCompletion
             second[1] = points[c];
             second[2] = points[d];
             NearbyFaces(groundFaces, second, span, nearby);
-            if (GroundProjection.Overlaps(first, second) || !Empty(mesh, points, second, a, c, d, nearby))
+            if (GroundProjection.Overlaps(first, second) || !Empty(reader, points, second, a, c, d, nearby))
             {
                 continue;
             }
@@ -267,13 +310,13 @@ internal static class GroundSurfaceCompletion
         }
     }
 
-    private static bool Empty(Surface mesh, IList<V3> points, ReadOnlySpan<V3> triangle,
+    private static bool Empty(SurfaceGeometryReader reader, IList<V3> points, ReadOnlySpan<V3> triangle,
         int a, int b, int c, HashSet<int> nearby)
     {
         Span<V3> other = stackalloc V3[3];
         foreach (var index in nearby)
         {
-            var face = mesh.Faces[index];
+            var face = reader.Face(index);
             for (var corner = 0; corner < 3; corner++)
             {
                 var vertex = face[corner];
@@ -308,15 +351,14 @@ internal static class GroundSurfaceCompletion
     {
         for (var corner = 0; corner < 3; corner++)
         {
-            var a = face[corner];
-            var b = face[(corner + 1) % 3];
-            var key = Key(a, b);
-            edges[key] = edges.TryGetValue(key, out var edge)
-                ? edge with
-                {
-                    Count = edge.Count + 1
-                } : new BoundaryEdge(a, b, normal, 1);
+            AddEdge(edges, face[corner], face[(corner + 1) % 3], normal);
         }
+    }
+
+    private static void AddEdge(BinaryHashIndex<SurfaceEdge, BoundaryEdge> edges, int a, int b, V3 normal)
+    {
+        edges.AddOrUpdate(Key(a, b), new BoundaryEdge(a, b, normal, 1),
+            static edge => edge with { Count = edge.Count + 1 }, out _);
     }
 
     private static void IndexFace(Dictionary<Grid, List<int>> cells, int index, V3 a, V3 b, V3 c, double span)
