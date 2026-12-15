@@ -147,7 +147,10 @@ internal static class TetrahedralSurface
         {
             Span<Grid> offsets = stackalloc Grid[8];
             SetOffsets(offsets);
-            var bricks = new SparseCornerBlocks(stackalloc Grid[SparseCornerBlocks.Capacity],
+            // Plain dictionaries have inexpensive direct probes. Reserve the
+            // cache for the bucket and record reads of the storage index.
+            var direct = samples as Dictionary<Grid, float>;
+            var bricks = direct != null ? default : new SparseCornerBlocks(stackalloc Grid[SparseCornerBlocks.Capacity],
                 stackalloc ulong[SparseCornerBlocks.Capacity],
                 stackalloc float[SparseCornerBlocks.Capacity * SparseCornerBlocks.Sites]);
             var end = Math.Min(count, (block + 1) * blockSize);
@@ -159,7 +162,9 @@ internal static class TetrahedralSurface
                 {
                     var offset = offsets[corner];
                     var position = key.Add(offset.X, offset.Y, offset.Z);
-                    var value = bricks.Read(samples, position);
+                    var value = direct == null
+                        ? bricks.Read(samples, position)
+                        : direct.GetValueOrDefault(position, float.NaN);
                     if (!float.IsFinite(value))
                     {
                         signs = 0;

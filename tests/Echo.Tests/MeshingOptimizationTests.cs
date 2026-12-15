@@ -66,6 +66,15 @@ public sealed class MeshingOptimizationTests
             samples.Remove(new Grid(11, 8, 13));
             samples[new Grid(7, 9, 12)] = float.NaN;
             var serial = TetrahedralSurface.Extract(new System.Collections.ObjectModel.ReadOnlyDictionary<Grid, float>(samples), .1, default);
+            var indexed = new BinaryHashIndex<Grid, float>(samples.Count, new GridRecordCodec(), new FloatRecordCodec());
+            foreach (var sample in samples)
+            {
+                indexed[sample.Key] = sample.Value;
+            }
+
+            var cached = TetrahedralSurface.Extract(indexed, .1, default);
+            Check(SimplificationGeometry.Vertices(serial).SequenceEqual(SimplificationGeometry.Vertices(cached)), "Cached vertex mismatch");
+            Check(SimplificationGeometry.Faces(serial).SequenceEqual(SimplificationGeometry.Faces(cached)), "Cached triangle mismatch");
             var parallel = TetrahedralSurface.Extract(samples, .1, default);
             Check(serial.Vertices.Count == parallel.Vertices.Count && serial.Faces.Count == parallel.Faces.Count,
                 "Parallel corner gathering changed topology");
