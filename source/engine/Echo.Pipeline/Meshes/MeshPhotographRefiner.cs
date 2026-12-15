@@ -41,7 +41,9 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
         var scene = context.Scene();
         var photos = project.Images.ToDictionary(photo => photo.Id);
         var cameraPhotos = scene.Cameras.Select(camera => photos[camera.ImageId]).ToArray();
-        var focus = ReadSharpness(context.Store, project.Settings, cameraPhotos, progress, cancellation);
+        var focus = ReadSharpness(context.Store, project.Settings, cameraPhotos, progress, cancellation, context.DepthSharpness);
+        context.DepthSharpness = null;
+        progress(new OperationProgress("Prepare photograph selection", "Loading geometry and visibility evidence…"));
 
         var maps = context.DepthMaps();
         using var work = context.Work?.CreateScope();
@@ -85,7 +87,8 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
     }
 
     internal IReadOnlyDictionary<string, PhotographSharpnessMap> ReadSharpness(IProjectPaths paths, Settings settings,
-        IReadOnlyList<Photo> cameraPhotos, Action<OperationProgress> progress, CancellationToken cancellation)
+        IReadOnlyList<Photo> cameraPhotos, Action<OperationProgress> progress, CancellationToken cancellation,
+        IReadOnlyDictionary<string, PhotographSharpnessMap>? prepared = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var plan = workPlanner.Sharpness(settings, cameraPhotos);
@@ -93,7 +96,8 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
         var results = new PhotographSharpnessMap[cameraPhotos.Count];
         progress(new OperationProgress("Measure photograph sharpness", "Measuring local photographic detail…", 0, cameraPhotos.Count, "photographs"));
         workExecutor.Run(cameraPhotos.Count, plan.Workers,
-            index => sharpness.Read(sources[index], cancellation),
+            index => prepared != null && prepared.TryGetValue(sources[index], out var saved)
+                ? saved : sharpness.Read(sources[index], cancellation),
             (index, result) =>
             {
                 results[index] = result;

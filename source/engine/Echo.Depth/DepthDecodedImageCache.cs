@@ -6,13 +6,15 @@ public sealed class DepthDecodedImageCache : IDisposable
 {
     private readonly object gate = new();
     private readonly long idleBudget;
+    private readonly Action<string, SKBitmap>? onDecoded;
     private readonly Dictionary<string, DepthDecodedImage> entries = new(StringComparer.Ordinal);
     private readonly LinkedList<DepthDecodedImage> idle = new();
     private long idleBytes;
     private bool disposed;
 
-    public DepthDecodedImageCache(long idleBudget)
+    public DepthDecodedImageCache(long idleBudget, Action<string, SKBitmap>? onDecoded = null)
     {
+        this.onDecoded = onDecoded;
         this.idleBudget = Math.Max(0, idleBudget) / 2;
         Levels = new DepthImageLevelCache(Math.Max(0, idleBudget) - this.idleBudget);
     }
@@ -30,7 +32,7 @@ public sealed class DepthDecodedImageCache : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             if (!entries.TryGetValue(path, out entry!))
             {
-                entry = new DepthDecodedImage(path, decode);
+                entry = new DepthDecodedImage(path, onDecoded == null ? decode : () => Decode(path, decode));
                 entries.Add(path, entry);
             }
 
@@ -50,6 +52,23 @@ public sealed class DepthDecodedImageCache : IDisposable
         catch
         {
             Return(path);
+            throw;
+        }
+    }
+
+    private SKBitmap Decode(string path, Func<SKBitmap> decode)
+    {
+        // Lazy materialisation happens outside the cache lock and owns the bitmap
+        // until the callback finishes. A failed callback must release native pixels.
+        var bitmap = decode();
+        try
+        {
+            onDecoded?.Invoke(path, bitmap);
+            return bitmap;
+        }
+        catch
+        {
+            bitmap.Dispose();
             throw;
         }
     }

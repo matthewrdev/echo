@@ -1,4 +1,5 @@
 using Echo.Models;
+using SkiaSharp;
 
 namespace Echo.Imaging;
 
@@ -14,7 +15,13 @@ public sealed class PhotographSharpnessSource : IPhotographSharpnessSource
     public PhotographSharpnessMap Read(string path, CancellationToken cancellation)
     {
         using var bitmap = images.Decode(path);
-        var pixels = images.Gray(bitmap);
+        return Measure(bitmap, cancellation);
+    }
+
+    public PhotographSharpnessMap Measure(SKBitmap bitmap, CancellationToken cancellation)
+    {
+        var pixels = images.BorrowPixels(bitmap, out var swap);
+        var stride = bitmap.Width;
         const int tile = 64;
         var width = (bitmap.Width + tile - 1) / tile;
         var height = (bitmap.Height + tile - 1) / tile;
@@ -31,11 +38,11 @@ public sealed class PhotographSharpnessSource : IPhotographSharpnessSource
                 {
                     for (var x = Math.Max(4, column * tile); x < Math.Min(bitmap.Width - 4, (column + 1) * tile); x += 4)
                     {
-                        var index = y * bitmap.Width + x;
-                        var dx = pixels[index + 1] - pixels[index - 1];
-                        var dy = pixels[index + bitmap.Width] - pixels[index - bitmap.Width];
-                        var cx = pixels[index + 4] - pixels[index - 4];
-                        var cy = pixels[index + 4 * bitmap.Width] - pixels[index - 4 * bitmap.Width];
+                        var index = y * stride + x;
+                        var dx = Gray(pixels[index + 1], swap) - Gray(pixels[index - 1], swap);
+                        var dy = Gray(pixels[index + stride], swap) - Gray(pixels[index - stride], swap);
+                        var cx = Gray(pixels[index + 4], swap) - Gray(pixels[index - 4], swap);
+                        var cy = Gray(pixels[index + 4 * stride], swap) - Gray(pixels[index - 4 * stride], swap);
                         fine += dx * dx + dy * dy;
                         coarse += cx * cx + cy * cy;
                         samples++;
@@ -51,6 +58,16 @@ public sealed class PhotographSharpnessSource : IPhotographSharpnessSource
             }
         }
 
+        GC.KeepAlive(bitmap);
         return new PhotographSharpnessMap(width, height, values);
+    }
+
+    // The sharpness stencil touches only a fraction of the source. Preserve Gray's
+    // arithmetic without constructing a second, full-resolution image.
+    private float Gray(SKColor colour, bool swap)
+    {
+        var red = swap ? colour.Blue : colour.Red;
+        var blue = swap ? colour.Red : colour.Blue;
+        return (.299f * red + .587f * colour.Green + .114f * blue) / 255;
     }
 }

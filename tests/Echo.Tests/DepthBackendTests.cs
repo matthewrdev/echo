@@ -426,7 +426,7 @@ public sealed class DepthBackendTests
                         ["fixture"] = "backend"
                     }, directory => files.AtomicData(Path.Combine(directory, "scene.json"), scene));
                     context.Publish("alignment", alignment);
-                    new DepthStage(files, composedEstimator, planner, semantics, recovery).Execute(context);
+                    new DepthStage(files, composedEstimator, planner, semantics, recovery, new PhotographSharpnessSource(images)).Execute(context);
                     context.Complete();
                     var unit = context.DepthUnits()[0];
                     var actual = json.Read<DepthMap>(store.PathFor(unit + "/depth.json"));
@@ -477,7 +477,7 @@ public sealed class DepthBackendTests
         var context = contexts.Create(store, run, default, null);
         context.Start();
         context.Publish("alignment", alignment);
-        new DepthStage(files, composedEstimator, planner, semantics, recovery).Execute(context);
+        new DepthStage(files, composedEstimator, planner, semantics, recovery, new PhotographSharpnessSource(images)).Execute(context);
         context.Complete();
         return context;
     }

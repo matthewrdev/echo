@@ -343,6 +343,11 @@ public sealed class RunContext : IDisposable
         get; private set;
     }
 
+    internal IReadOnlyDictionary<string, PhotographSharpnessMap>? DepthSharpness
+    {
+        get; set;
+    }
+
     public ProjectData ProcessingProject
     {
         get; private set;

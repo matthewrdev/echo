@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using Echo.Imaging;
 using Echo.Compute;
 using Echo.Depth;
 using Echo.Infrastructure;
@@ -16,14 +18,17 @@ public sealed class DepthStage : IPipelineStage
     private readonly IDepthExecutionPlanner executionPlanner;
     private readonly ISceneSemanticArtifacts semanticArtifacts;
     private readonly ICliffRecoveryArtifacts cliffRecovery;
+    private readonly IPhotographSharpnessSource sharpness;
 
-    public DepthStage(IFileOperations fileOperations, IDepthEstimator depthEstimator, IDepthExecutionPlanner executionPlanner, ISceneSemanticArtifacts semanticArtifacts, ICliffRecoveryArtifacts cliffRecovery)
+    public DepthStage(IFileOperations fileOperations, IDepthEstimator depthEstimator, IDepthExecutionPlanner executionPlanner, ISceneSemanticArtifacts semanticArtifacts,
+        ICliffRecoveryArtifacts cliffRecovery, IPhotographSharpnessSource sharpness)
     {
         this.fileOperations = fileOperations;
         this.depthEstimator = depthEstimator;
         this.executionPlanner = executionPlanner;
         this.semanticArtifacts = semanticArtifacts;
         this.cliffRecovery = cliffRecovery;
+        this.sharpness = sharpness;
     }
 
     public string Name => "depth";
@@ -98,7 +103,7 @@ public sealed class DepthStage : IPipelineStage
         }
 
         var evidenceBytes = evidenceWork == null ? evidence?.StorageBytes ?? 0 : 0;
-        using var decodedImages = new DepthDecodedImageCache(cacheBytes - evidenceBytes);
+        using var decodedImages = CreateImageCache(context, cacheBytes - evidenceBytes);
         var options = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = plan.ConcurrentImages };
         var progressData = context.Data;
         Parallel.For(0, scene.Cameras.Count, options, index =>
@@ -209,6 +214,45 @@ public sealed class DepthStage : IPipelineStage
         }, () => new ProcessingMetadata { SourceArtifacts = depthUnits.ToList() });
         context.Publish("depth", artifact);
         context.ReportOperation(Name, new OperationProgress("Save depth result", "Depth result saved. All depth steps are complete.", 1, 1, "results"));
+    }
+
+    private DepthDecodedImageCache CreateImageCache(RunContext context, long availableBytes)
+    {
+        if (context.Run.Target is not ("mesh" or "texture" or "export"))
+        {
+            return new DepthDecodedImageCache(availableBytes);
+        }
+
+        // Only retain small 64-pixel tile maps. Budget before enabling collection,
+        // and keep the normal file-backed path for resumed or constrained runs.
+        long required = 0;
+        foreach (var photo in context.Images)
+        {
+            if (photo.Width <= 0 || photo.Height <= 0)
+            {
+                return new DepthDecodedImageCache(availableBytes);
+            }
+
+            var cells = ((photo.Width + 63L) / 64) * ((photo.Height + 63L) / 64);
+            var bytes = cells * sizeof(float) + 512;
+            if (bytes > availableBytes / 8 - required)
+            {
+                return new DepthDecodedImageCache(availableBytes);
+            }
+
+            required += bytes;
+        }
+
+        var maps = new ConcurrentDictionary<string, PhotographSharpnessMap>(StringComparer.Ordinal);
+        context.DepthSharpness = maps;
+        return new DepthDecodedImageCache(availableBytes - required, (path, bitmap) =>
+        {
+            if (!maps.ContainsKey(path))
+            {
+                using var scope = context.Trace.Begin("Measure sharpness during depth decode", PerformanceSpanKind.Operation);
+                maps.TryAdd(path, sharpness.Measure(bitmap, context.Cancellation));
+            }
+        });
     }
 
     private int CountValidSamples(DepthMap map, CancellationToken cancellation)

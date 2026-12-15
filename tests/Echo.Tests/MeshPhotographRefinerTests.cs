@@ -80,6 +80,16 @@ public sealed class MeshPhotographRefinerTests
         {
             var cameraPhotos = new[] { photos[2], photos[0], photos[5], photos[3], photos[1], photos[4] };
             var expected = Refiner(sharpness, 1).ReadSharpness(store, new Settings(), cameraPhotos, _ => { }, default);
+            var saved = cameraPhotos.Skip(1).ToDictionary(photo => store.PathFor(photo.Source), photo => expected[photo.Id]);
+            var reads = 0;
+            var fallback = new DelegatePhotographSharpnessSource((path, token) =>
+            {
+                Interlocked.Increment(ref reads);
+                return sharpness.Read(path, token);
+            });
+            var partial = Refiner(fallback, 2).ReadSharpness(store, new Settings(), cameraPhotos, _ => { }, default, saved);
+            Check(reads == 1 && partial.Keys.SequenceEqual(expected.Keys), "Only missing sharpness maps should require a decode");
+            Check(cameraPhotos.Skip(1).All(photo => ReferenceEquals(partial[photo.Id], expected[photo.Id])), "Reuse depth maps by exact source path");
             Check(expected.Values.Select(map => map.Sample(.5, .5)).Distinct().Count() > 1,
                 "The real-image fixture must contain different sharpness evidence, not uniformly saturated maps");
             using var laterStarted = new ManualResetEventSlim();

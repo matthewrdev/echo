@@ -345,6 +345,17 @@ public sealed class DepthEstimator : IDepthEstimator
         var filterStart = Stopwatch.GetTimestamp();
         progress?.Invoke($"{levelLabel}: filtering unsupported depth samples");
         var retainedSamples = DepthFilterCompute.TryFilter(compute, project.Settings.ComputeBackend, result, cancellation) ?? FilterUnsupportedSamples(result, cancellation);
+        if (trace != null)
+        {
+            // Validation replays accelerated searches on the CPU. Count each logical search once.
+            var localSearches = acceleratedSearches + cpuSearches - validatedSearches - globalSearches;
+            trace.Measurement($"Local refinement searches {levelWidth}px", localSearches, "pixels");
+            trace.Measurement($"Full-range searches {levelWidth}px", globalSearches, "pixels");
+            trace.Measurement($"Full-range recovery before filtering {levelWidth}px", recoveredSamples, "pixels");
+            trace.Measurement($"Skipped sky searches {levelWidth}px", skippedSkyPixels, "pixels");
+            trace.Measurement($"Retained depth samples {levelWidth}px", retainedSamples, "pixels");
+        }
+
         var actualBackend = acceleratedSearches == 0 ? "cpu" : cpuSearches > 0 ? "metal+cpu" : "metal";
         var precision = acceleratedSearches == 0 ? "float64 with float32 samples/output"
             : validate ? "Metal float32 candidates; CPU float64 reference with float32 samples/output"

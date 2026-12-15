@@ -12,5 +12,7 @@ internal sealed class DelegatePhotographSharpnessSource : IPhotographSharpnessSo
         this.read = read;
     }
 
+    public PhotographSharpnessMap Measure(SkiaSharp.SKBitmap bitmap, CancellationToken cancellation) => throw new NotSupportedException();
+
     public PhotographSharpnessMap Read(string path, CancellationToken cancellation) => read(path, cancellation);
 }
