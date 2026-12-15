@@ -35,7 +35,7 @@ internal sealed class JoinedMesh
 
     public JoinedMesh(IReadOnlyList<CollapseRegion> regions, int vertexCount, bool hasTolerances,
         IReadOnlyList<bool>? lockedVertices, WorkBuffers? scratch, CancellationToken cancellation,
-        Action<OperationProgress>? progress, Span<bool> conflicts)
+        Action<OperationProgress>? progress, Span<bool> conflicts, SeamConflicts[]? seams = null)
     {
         var regionCount = regions.Count;
         progress?.Invoke(new OperationProgress("Join mesh regions", "Joining fixed shared boundaries by original vertex identity…", 0, regionCount, "regions"));
@@ -117,6 +117,6 @@ internal sealed class JoinedMesh
         Unchanged = (IReadOnlyList<bool>)unchangedFaces;
         progress?.Invoke(new OperationProgress("Verify mesh regions", "Checking joined regions for crossing surfaces…"));
         Intersects = RegionCollisionValidation.HasIntersections(Surface, regionBounds, cancellation, scratch, progress,
-            Unchanged, conflicts);
+            Unchanged, conflicts, seams);
     }
 }

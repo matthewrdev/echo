@@ -75,16 +75,16 @@ internal sealed class CollapseRegion
         Faces = new RecordListView<FaceVertices, int[]>(Faces, face => [face.A, face.B, face.C])
     };
 
-    public void PrepareRetry(CollapseRegionConstraint constraint, CancellationToken cancellation)
+    public void PrepareRetry(CollapseRegionConstraint constraint, CancellationToken cancellation, SeamConflicts? seam = null)
     {
-        // Freeze the entire band reached by any partition-crossing face.
+        // Protect the implicated part of the seam before widening to the whole band.
         // Keep the original input, never simplify a rejected result again.
         for (var index = 0; index < Faces.Count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
             var face = Faces[index];
             var triangle = new TriangleGeometry(Vertices[face.A], Vertices[face.B], Vertices[face.C]);
-            if (constraint.MayTouchBoundary(triangle))
+            if (seam is { IsLocal: true } ? seam.Touches(triangle) : constraint.MayTouchBoundary(triangle))
             {
                 Locked[face.A] = true;
                 Locked[face.B] = true;

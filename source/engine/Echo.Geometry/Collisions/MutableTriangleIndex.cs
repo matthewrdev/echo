@@ -84,7 +84,10 @@ public sealed class MutableTriangleIndex : IDisposable
     }
 
     public bool Intersects(TriangleGeometry triangle, IReadOnlySet<int> excluded)
-        => nodes.Count > 0 && Intersects(0, new PreparedTriangle(triangle), triangle.Minimum, triangle.Maximum, excluded, -1);
+        => IntersectingFace(triangle, excluded) >= 0;
+
+    public int IntersectingFace(TriangleGeometry triangle, IReadOnlySet<int> excluded)
+        => nodes.Count == 0 ? -1 : FindIntersection(0, new PreparedTriangle(triangle), triangle.Minimum, triangle.Maximum, excluded, -1);
 
     // Validation needs exactly one exclusion. Prepare the query once and
     // carry its face ID through the traversal without a mutable hash set.
@@ -95,7 +98,7 @@ public sealed class MutableTriangleIndex : IDisposable
             return false;
         }
 
-        return Intersects(0, new PreparedTriangle(triangle), triangle.Minimum, triangle.Maximum, null, face);
+        return FindIntersection(0, new PreparedTriangle(triangle), triangle.Minimum, triangle.Maximum, null, face) >= 0;
     }
 
     // Adjacent faces move together. Search their combined bounds once, then
@@ -244,25 +247,26 @@ public sealed class MutableTriangleIndex : IDisposable
         return false;
     }
 
-    private bool Intersects(int slot, in PreparedTriangle triangle, V3 minimum, V3 maximum, IReadOnlySet<int>? excluded, int self)
+    private int FindIntersection(int slot, in PreparedTriangle triangle, V3 minimum, V3 maximum, IReadOnlySet<int>? excluded, int self)
     {
         var node = nodes[slot];
         if (!Overlaps(minimum, maximum, node.Minimum, node.Maximum))
         {
-            return false;
+            return -1;
         }
 
         if (!node.IsLeaf)
         {
             for (var child = node.Start; child < node.Start + node.ChildCount; child++)
             {
-                if (Intersects(child, triangle, minimum, maximum, excluded, self))
+                var hit = FindIntersection(child, triangle, minimum, maximum, excluded, self);
+                if (hit >= 0)
                 {
-                    return true;
+                    return hit;
                 }
             }
 
-            return false;
+            return -1;
         }
 
         var rejected = CollisionLeafMask.Reject(node, minimum, maximum);
@@ -283,11 +287,11 @@ public sealed class MutableTriangleIndex : IDisposable
             if (Overlaps(minimum, maximum, other.Minimum, other.Maximum)
                 && TriangleGeometryIntersection.Intersects(triangle, new PreparedTriangle(other)))
             {
-                return true;
+                return face;
             }
         }
 
-        return false;
+        return -1;
     }
 
     public void Update(IEnumerable<int> faces)

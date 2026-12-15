@@ -92,6 +92,29 @@ public sealed class MeshCollisionTests
                 }
             }
         });
+        tests.Run("Local protection leaves unrelated faces along the same seam free", () =>
+        {
+            var region = new CollapseRegion(null, false);
+            foreach (var y in new[] { 0, 10 })
+            {
+                var start = region.Vertices.Count;
+                region.Vertices.Add(new V3(0, y, 0));
+                region.Vertices.Add(new V3(1, y, 0));
+                region.Vertices.Add(new V3(0, y + 1, 0));
+                region.Faces.Add(new FaceVertices(start, start + 1, start + 2));
+                region.Locked.Add(false);
+                region.Locked.Add(false);
+                region.Locked.Add(false);
+            }
+
+            var seam = new SeamConflicts();
+            seam.Record(new TriangleGeometry(region.Vertices[0], region.Vertices[1], region.Vertices[2]));
+            var constraint = new CollapseRegionConstraint(0, 0, 2, 0, 2, null!);
+            region.PrepareRetry(constraint, default, seam);
+            Check(region.Locked.SequenceEqual([true, true, true, false, false, false]), "Local retry froze both patches");
+            region.PrepareRetry(constraint, default);
+            Check(region.Locked.All(value => value), "Wide retry missed part of the seam");
+        });
         tests.Run("Restoring a region retains source constraints without collapsing faces", () =>
         {
             var region = new CollapseRegion(null, true);
@@ -328,7 +351,9 @@ public sealed class MeshCollisionTests
             Span<bool> conflicts = stackalloc bool[2];
             RegionCollisionValidation.HasIntersections(source, [first, second], default, null, null, [true, false], conflicts);
             Check(!conflicts[0] && conflicts[1], "Recovery would rerun an unchanged first slab");
-            RegionCollisionValidation.HasIntersections(source, [first, second], default, null, null, [false, true], conflicts);
+            SeamConflicts[] seams = [new(), new()];
+            RegionCollisionValidation.HasIntersections(source, [first, second], default, null, null, [false, true], conflicts, seams);
+            Check(seams[0].IsLocal && !seams[1].IsLocal, "Expected a witness only on the edited side");
             Check(conflicts[0] && !conflicts[1], "Recovery would rerun an unchanged second slab");
             RegionCollisionValidation.HasIntersections(source, [first, second], default, null, null, [false, false], conflicts);
             Check(conflicts[0] && conflicts[1], "Both edited slabs must participate in recovery");

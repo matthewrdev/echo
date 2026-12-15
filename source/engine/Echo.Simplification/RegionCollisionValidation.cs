@@ -8,7 +8,7 @@ internal static class RegionCollisionValidation
 {
     public static bool HasIntersections(Surface surface, IReadOnlyList<CollapseRegionBounds> regions,
         CancellationToken cancellation, WorkBuffers? work, Action<OperationProgress>? progress,
-        IReadOnlyList<bool>? unchangedFaces = null, Span<bool> conflicts = default)
+        IReadOnlyList<bool>? unchangedFaces = null, Span<bool> conflicts = default, SeamConflicts[]? seams = null)
     {
         if (unchangedFaces != null && unchangedFaces.Count != surface.Faces.Count)
         {
@@ -18,6 +18,11 @@ internal static class RegionCollisionValidation
         if (!conflicts.IsEmpty && conflicts.Length != regions.Count)
         {
             throw new ArgumentException("Expected one conflict flag per region.", nameof(conflicts));
+        }
+
+        if (seams != null && seams.Length != regions.Count)
+        {
+            throw new ArgumentException("Expected one witness collection per region.", nameof(seams));
         }
 
         conflicts.Clear();
@@ -55,6 +60,7 @@ internal static class RegionCollisionValidation
                     }
                 }
 
+                var reported = false;
                 var other = new RegionTriangleSource(source, b, minimum, maximum);
                 for (var face = 0; face < other.Count; face++)
                 {
@@ -63,32 +69,55 @@ internal static class RegionCollisionValidation
                     // Retrying the whole source cannot repair that existing contact.
                     // Any pair containing an edited face still receives the full check.
                     var unchanged = unchangedFaces?[b.Start + face] == true;
-                    var firstPending = !conflicts.IsEmpty && conflicts[first];
+                    var firstPending = seams == null && !conflicts.IsEmpty && conflicts[first];
                     if (firstPending && (conflicts[second] || unchanged))
                     {
                         continue;
                     }
 
-                    var exclusions = unchanged ? preserved : excluded;
-                    if (other.Read(face) is { } triangle && index.Intersects(triangle, exclusions))
+                    if (other.Read(face) is not { } triangle)
                     {
-                        if (conflicts.IsEmpty)
-                        {
-                            return true;
-                        }
+                        continue;
+                    }
 
-                        // A preserved face cannot be repaired by retrying its slab.
-                        // Check the edited subset separately when the other face
-                        // was edited too. A later face may implicate either side.
-                        conflicts[second] |= !unchanged;
-                        var onlyEditedCandidates = unchanged || preserved.Count == 0;
-                        conflicts[first] |= onlyEditedCandidates || index.Intersects(triangle, preserved);
+                    // Prefer an edited witness. A preserved witness only
+                    // implicates the other slab, and only if that face moved.
+                    var hit = index.IntersectingFace(triangle, preserved);
+                    var editedFirst = hit >= 0;
+                    var checkPreserved = !unchanged && preserved.Count != 0;
+                    if (!editedFirst && (!checkPreserved || !index.Intersects(triangle, excluded)))
+                    {
+                        continue;
+                    }
+
+                    if (conflicts.IsEmpty)
+                    {
+                        return true;
+                    }
+
+                    if (editedFirst)
+                    {
+                        conflicts[first] = true;
+                        seams?[first].Record(firstRegion.Read(hit)!.Value);
+                    }
+
+                    if (!unchanged)
+                    {
+                        conflicts[second] = true;
+                        seams?[second].Record(triangle);
+                    }
+
+                    if (!reported)
+                    {
                         progress?.Invoke(new OperationProgress("Verify mesh regions",
                             $"Intersection between regions {first + 1} and {second + 1} at joined face {b.Start + face}."));
-                        if (conflicts[first] && conflicts[second])
-                        {
-                            break;
-                        }
+                        reported = true;
+                    }
+
+                    var bothPending = conflicts[first] && conflicts[second];
+                    if (bothPending && (seams == null || (!seams[first].IsLocal && !seams[second].IsLocal)))
+                    {
+                        break;
                     }
                 }
             }

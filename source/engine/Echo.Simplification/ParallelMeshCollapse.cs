@@ -263,18 +263,33 @@ internal static class ParallelMeshCollapse
 
         using var conflicts = new PooledBuffer<bool>(regionCount);
         using var restored = new PooledBuffer<bool>(regionCount);
+        var seams = new SeamConflicts[regionCount];
+        for (var index = 0; index < regionCount; index++)
+        {
+            seams[index] = new SeamConflicts();
+        }
+
+        var localRetry = false;
         var fallback = "Edited faces intersected after the global finishing pass.";
         for (var attempt = 0; ; attempt++)
         {
             var retry = attempt != 0;
             using var joinWork = scratch?.CreateScope();
             var joined = new JoinedMesh(regions, source.Vertices.Count, tolerances != null, lockedVertices,
-                joinWork, cancellation, progress, conflicts.Span);
+                joinWork, cancellation, progress, conflicts.Span, retry ? null : seams);
             if (joined.Intersects)
             {
                 joinWork?.Dispose();
                 if (!retry)
                 {
+                    localRetry = seams.Any(seam => seam.IsLocal);
+                    RetryConflicts();
+                    continue;
+                }
+
+                if (localRetry)
+                {
+                    localRetry = false;
                     RetryConflicts();
                     continue;
                 }
@@ -354,8 +369,9 @@ internal static class ParallelMeshCollapse
             {
                 if (conflicts[index])
                 {
+                    var action = localRetry && seams[index].IsLocal ? "Retrying region" : "Widening protection in region";
                     progress?.Invoke(new OperationProgress("Verify mesh regions",
-                        $"Retrying region {index + 1} with a protected boundary ({regions[index].Faces.Count:N0} triangles)…"));
+                        $"{action} {index + 1} with a protected boundary ({regions[index].Faces.Count:N0} triangles)…"));
                     pending[slot++] = index;
                 }
             }
@@ -407,7 +423,7 @@ internal static class ParallelMeshCollapse
                 interiorMinimum[index], interiorMaximum[index], boundary);
             if (retry)
             {
-                region.PrepareRetry(constraint, cancellation);
+                region.PrepareRetry(constraint, cancellation, localRetry ? seams[index] : null);
             }
 
             region.Reduced = simplifier.ReduceCore(region.Surface, faceTarget, cancellation, detailTolerance,
