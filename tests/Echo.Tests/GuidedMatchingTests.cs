@@ -132,10 +132,11 @@ public sealed class GuidedMatchingTests
                     && candidate.B[1] == match.B[1]), "Guidance must not admit descriptor aliases");
             }
 
+            var cache = new GuidedFeatureCache();
             var expected = files.Hash(recovered);
             Parallel.For(0, 4, _ =>
             {
-                var parallel = guided.Recover(left, right, seed, new Settings(), 1, default);
+                var parallel = guided.Recover(left, right, seed, new Settings(), 1, default, cache);
                 Check(files.Hash(parallel!) == expected, "Concurrent recovery must preserve serial correspondences and order");
             });
             Check(files.Hash(new

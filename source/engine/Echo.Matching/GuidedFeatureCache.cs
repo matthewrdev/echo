@@ -10,12 +10,12 @@ public sealed class GuidedFeatureCache
     private readonly ConditionalWeakTable<FeatureSet, Lazy<float[]>> pixels = new();
 
     internal EpipolarFeatureIndex Index(FeatureSet image) =>
-        spatial.GetValue(image, static source => new Lazy<EpipolarFeatureIndex>(() => new EpipolarFeatureIndex(source.Features))).Value;
+        spatial.GetValue(image, source => new Lazy<EpipolarFeatureIndex>(() => new EpipolarFeatureIndex(source.Features))).Value;
 
     internal float[] Pixels(FeatureSet image) =>
-        pixels.GetValue(image, static source => new Lazy<float[]>(() => Pack(source))).Value;
+        pixels.GetValue(image, source => new Lazy<float[]>(() => Pack(source))).Value;
 
-    private static float[] Pack(FeatureSet image)
+    private float[] Pack(FeatureSet image)
     {
         var result = new float[checked(image.Features.Count * 2)];
         for (var i = 0; i < image.Features.Count; i++)
