@@ -32,6 +32,33 @@ public sealed class MeshingOptimizationTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Parallel corner gathering preserves ordered welds across partial batches and missing samples", () =>
+        {
+            var samples = new Dictionary<Grid, float>();
+            for (var index = 0; index < 27000; index++)
+            {
+                var x = index % 30;
+                var y = index / 30 % 30;
+                var z = index / 900;
+                samples.Add(new Grid(x, y, z), z - 13 + (x % 3) * .25f);
+            }
+
+            samples.Remove(new Grid(11, 8, 13));
+            samples[new Grid(7, 9, 12)] = float.NaN;
+            var serial = TetrahedralSurface.Extract(new System.Collections.ObjectModel.ReadOnlyDictionary<Grid, float>(samples), .1, default);
+            var parallel = TetrahedralSurface.Extract(samples, .1, default);
+            Check(serial.Vertices.Count == parallel.Vertices.Count && serial.Faces.Count == parallel.Faces.Count,
+                "Parallel corner gathering changed topology");
+            for (var index = 0; index < serial.Vertices.Count; index++)
+            {
+                Check(serial.Vertices[index].SequenceEqual(parallel.Vertices[index]), "Changed a welded vertex");
+            }
+
+            for (var index = 0; index < serial.Faces.Count; index++)
+            {
+                Check(serial.Faces[index].SequenceEqual(parallel.Faces[index]), "Changed face order");
+            }
+        });
         tests.Run("Fragment cleanup retains exact geometry when resident tables spill and reports its own phase", () => InDirectory(directory =>
         {
             var source = new Surface();
@@ -127,6 +154,31 @@ public sealed class MeshingOptimizationTests
 
             Check(observedCancellation, "Gap search ignored cancellation");
         }));
+        tests.Run("Volume interpolation covers a partial batch without using newly filled gaps", () =>
+        {
+            var volume = new FusedVolume { VoxelSize = 1 };
+            const int side = 261;
+            for (var y = 0; y < side; y++)
+            {
+                for (var x = 0; x < side; x++)
+                {
+                    if (x % 2 == 0 || y % 2 == 0)
+                    {
+                        volume.Samples.Add(new VolumeSample { X = x, Y = y, Distance = (x - y) * .125f });
+                    }
+                }
+            }
+
+            var completed = VolumeGapRepair.Complete(volume, default);
+            Check(completed.Count == side * side, "A bounded planar gap was missed");
+            for (var y = 1; y < side; y += 2)
+            {
+                for (var x = 1; x < side; x += 2)
+                {
+                    Check(completed[new Grid(x, y, 0)] == (x - y) * .125f, "Unexpected interpolated distance");
+                }
+            }
+        });
         tests.Run("Resident extraction indexes preserve ordered geometry when they spill", () => InDirectory(directory =>
         {
             var volume = new FusedVolume { VoxelSize = 1 };

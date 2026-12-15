@@ -47,55 +47,111 @@ internal static class VolumeGapRepair
         // Agreement between the two interpolants rejects discontinuities while
         // allowing a locally planar ground surface to span sparse observations.
         IList<VolumeGapSample> repaired = scratch?.List(new VolumeGapSampleCodec()) ?? new List<VolumeGapSample>();
-        foreach (var key in candidates.Keys)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            var count = 0;
-            double sum = 0;
-            double weight = 0;
-            var minimum = double.PositiveInfinity;
-            var maximum = double.NegativeInfinity;
-            for (var axis = 0; axis < 3; axis++)
-            {
-                var x = axis == 0 ? 1 : 0;
-                var y = axis == 1 ? 1 : 0;
-                var z = axis == 2 ? 1 : 0;
-                var beforeStep = Bracket(samples, key, -x, -y, -z, out var before);
-                var afterStep = Bracket(samples, key, x, y, z, out var after);
-                var span = beforeStep + afterStep;
-                var bracketed = beforeStep > 0 && afterStep > 0 && span <= 8;
-                if (!bracketed)
-                {
-                    continue;
-                }
-
-                var value = ((double)before * afterStep + (double)after * beforeStep) / span;
-                if (!double.IsFinite(value) || Math.Abs(before - after) > volume.VoxelSize * span * 2)
-                {
-                    count = 0;
-                    break;
-                }
-
-                minimum = Math.Min(minimum, value);
-                maximum = Math.Max(maximum, value);
-                var confidence = 1.0 / (span * span);
-                sum += value * confidence;
-                weight += confidence;
-                count++;
-            }
-
-            if (count >= 2 && maximum - minimum <= volume.VoxelSize * .5)
-            {
-                repaired.Add(new VolumeGapSample(key, (float)(sum / weight)));
-            }
-        }
-
+        VerifyGaps(samples, candidates, volume.VoxelSize, repaired, scratch, cancellation);
         foreach (var entry in repaired)
         {
             samples.Add(entry.Key, entry.Value);
         }
 
         return samples;
+    }
+
+    private static void VerifyGaps(IReadOnlyDictionary<Grid, float> samples, BinaryHashIndex<Grid, int> candidates,
+        double voxelSize, IList<VolumeGapSample> repaired, WorkBuffers? work, CancellationToken cancellation)
+    {
+        const int batchSize = 16384;
+        var resources = work?.Resources;
+        var large = candidates.Count >= batchSize;
+        using var reservation = large ? work?.TryReserveMemory(batchSize * 16L + 256) : null;
+        var canBatch = large && (work == null || reservation != null);
+        using var lease = canBatch ? resources?.TryAcquire(new Echo.Resources.ResourceRequest(
+            "Verify volume gaps", batchSize, 0, MinimumItemsPerWorker: 512), cancellation) : null;
+        var workers = lease?.Allocation.Workers ?? (resources == null ? Echo.Resources.ResourceSizing.Processors() : 1);
+        if (!canBatch || workers < 2)
+        {
+            foreach (var key in candidates.Keys)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var value = Interpolate(samples, key, voxelSize);
+                if (float.IsFinite(value))
+                {
+                    repaired.Add(new VolumeGapSample(key, value));
+                }
+            }
+
+            return;
+        }
+
+        // Read the frozen lattice concurrently, publish in original key order.
+        var batch = new VolumeGapSample[batchSize];
+        var options = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = workers };
+        using var keys = candidates.Keys.GetEnumerator();
+        while (true)
+        {
+            var count = 0;
+            while (count < batchSize && keys.MoveNext())
+            {
+                batch[count++] = new VolumeGapSample(keys.Current, 0);
+            }
+
+            if (count == 0)
+            {
+                return;
+            }
+
+            Parallel.For(0, count, options, index =>
+            {
+                var key = batch[index].Key;
+                batch[index] = new VolumeGapSample(key, Interpolate(samples, key, voxelSize));
+            });
+
+            foreach (ref readonly var entry in batch.AsSpan(0, count))
+            {
+                if (float.IsFinite(entry.Value))
+                {
+                    repaired.Add(entry);
+                }
+            }
+        }
+    }
+
+    private static float Interpolate(IReadOnlyDictionary<Grid, float> samples, Grid key, double voxelSize)
+    {
+        var count = 0;
+        double sum = 0;
+        double weight = 0;
+        var minimum = double.PositiveInfinity;
+        var maximum = double.NegativeInfinity;
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var x = axis == 0 ? 1 : 0;
+            var y = axis == 1 ? 1 : 0;
+            var z = axis == 2 ? 1 : 0;
+            var beforeStep = Bracket(samples, key, -x, -y, -z, out var before);
+            var afterStep = Bracket(samples, key, x, y, z, out var after);
+            var span = beforeStep + afterStep;
+            var bracketed = beforeStep > 0 && afterStep > 0 && span <= 8;
+            if (!bracketed)
+            {
+                continue;
+            }
+
+            var value = ((double)before * afterStep + (double)after * beforeStep) / span;
+            if (!double.IsFinite(value) || Math.Abs(before - after) > voxelSize * span * 2)
+            {
+                count = 0;
+                break;
+            }
+
+            minimum = Math.Min(minimum, value);
+            maximum = Math.Max(maximum, value);
+            var confidence = 1.0 / (span * span);
+            sum += value * confidence;
+            weight += confidence;
+            count++;
+        }
+
+        return count >= 2 && maximum - minimum <= voxelSize * .5 ? (float)(sum / weight) : float.NaN;
     }
 
     private static int Bracket(IReadOnlyDictionary<Grid, float> samples, Grid key, int x, int y, int z, out float value)
