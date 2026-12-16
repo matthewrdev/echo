@@ -489,7 +489,7 @@ final class CaptureFlowTests: XCTestCase {
         }
         capture.tap()
         app.tabBars.buttons["Photos"].tap()
-        XCTAssertTrue(app.staticTexts["30 photographs"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(identifier: "capture-photo-detail").firstMatch.waitForExistence(timeout: 5))
         app.tabBars.buttons["Workflow"].tap()
         app.buttons["Process"].tap()
         let started = Date()
@@ -634,26 +634,41 @@ final class CaptureFlowTests: XCTestCase {
         app.tabBars.buttons["Photos"].tap()
         let photos = app.buttons.matching(identifier: "capture-photo-detail")
         XCTAssertEqual(photos.count, 2)
+        XCTAssertTrue(app.navigationBars.buttons["add-images"].exists)
         photos.firstMatch.press(forDuration: 1)
-        app.buttons["Delete photo"].tap()
+        XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 5))
+        photos.element(boundBy: 1).tap()
+        XCTAssertTrue(app.staticTexts["2 selected"].exists)
+        app.buttons["Delete photos"].tap()
         app.buttons["Cancel"].tap()
         XCTAssertEqual(photos.count, 2)
+        XCTAssertTrue(app.staticTexts["2 selected"].exists)
+        app.buttons["Add to group"].tap()
+        app.buttons["New group"].tap()
+        app.alerts.textFields.firstMatch.typeText("Flight")
+        app.alerts.buttons["Save"].tap()
+        let header = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS 'Flight' AND label CONTAINS '2 photographs'")
+        ).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+        header.tap()
+        XCTAssertEqual(photos.count, 0)
+        header.tap()
         photos.firstMatch.press(forDuration: 1)
-        app.buttons["Delete photo"].tap()
+        app.buttons["Delete photos"].tap()
         app.buttons.matching(identifier: "confirm-delete-photo").firstMatch.tap()
         expectation(for: NSPredicate { _, _ in photos.count == 1 }, evaluatedWith: nil)
         waitForExpectations(timeout: 5)
         if app.buttons["Run information"].exists { app.buttons["Run information"].tap() }
         photos.firstMatch.tap()
-        let metadata = app.staticTexts["Image metadata"]
+        let metadata = app.textFields["photo-metadata-search"]
         XCTAssertTrue(metadata.waitForExistence(timeout: 5))
         let picture = app.images["Photograph. Double tap to zoom."]
         XCTAssertTrue(picture.exists)
         XCTAssertGreaterThanOrEqual(metadata.frame.minY, picture.frame.maxY)
-        let search = app.textFields["photo-metadata-search"]
-        search.tap()
-        search.typeText("PixelWidth")
-        XCTAssertTrue(app.staticTexts["Image / PixelWidth"].waitForExistence(timeout: 5))
+        metadata.tap()
+        metadata.typeText("PixelWidth")
+        XCTAssertTrue(app.staticTexts["PixelWidth"].waitForExistence(timeout: 5))
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Photo with inline searchable metadata"
         screenshot.lifetime = .keepAlways
@@ -775,7 +790,7 @@ final class CaptureFlowTests: XCTestCase {
         app.tabBars.buttons["Photos"].tap()
         XCTAssertTrue(app.buttons["Send to Mac"].exists)
         XCTAssertFalse(app.buttons["Send to Mac"].isEnabled)
-        XCTAssertTrue(app.staticTexts["0 photographs"].exists)
+        XCTAssertFalse(app.staticTexts["0 photographs"].exists)
         XCTAssertTrue(app.staticTexts["No photographs"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["add-images"].exists)
         app.tabBars.buttons["Workflow"].tap()

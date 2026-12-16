@@ -16,6 +16,7 @@ struct CaptureDetailView: View {
     @State private var selectedTab = "workflow"
     @State private var offlineSettings = false
     @State private var camera = false
+    @State private var selectingPhotos = false
     @State private var addingPhotos = false
     @State private var libraryPicker = false
     @State private var transfer = false
@@ -38,8 +39,7 @@ struct CaptureDetailView: View {
     var body: some View {
         TabView(selection: $selectedTab) {
             workflow.tabItem { Label("Workflow", systemImage: "list.number") }.tag("workflow")
-            CapturePhotosView(model: model, project: project)
-                .safeAreaInset(edge: .top) { photoActions }
+            CapturePhotosView(model: model, project: project, photos: photos, selecting: $selectingPhotos)
                 .tabItem { Label("Photos", systemImage: "photo.on.rectangle") }.tag("photos")
             CaptureMapView(
                 photos: photos, project: project, library: model.library, offlineSettings: $offlineSettings,
@@ -57,11 +57,29 @@ struct CaptureDetailView: View {
             )
             .tabItem { Label("Results", systemImage: "clock.arrow.circlepath") }.tag("results")
         }
-        .onChange(of: selectedTab) { _, tab in if tab == "workflow" { reload() } }
+        .onChange(of: selectedTab) { _, tab in
+            selectingPhotos = false
+            if tab == "workflow" { reload() }
+        }
+        .onReceive(model.droneImport.$imported) { _ in photos = model.photos(project) }
         .navigationTitle(currentProject.name).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if selectedTab == "photos" {
+                    if selectingPhotos {
+                        Button("Done") { selectingPhotos = false }
+                    } else {
+                        Button("Send to Mac", systemImage: "laptopcomputer") { transfer = true }
+                            .disabled(photos.isEmpty || !model.canManageProjects)
+                        Button("Add images", systemImage: "plus") { addingPhotos = true }
+                            .accessibilityIdentifier("add-images").disabled(!model.canManageProjects)
+                    }
+                }
                 Menu {
+                    if selectedTab == "photos" && !selectingPhotos {
+                        Button("Select photos", systemImage: "checkmark.circle") { selectingPhotos = true }
+                            .disabled(photos.isEmpty)
+                    }
                     if selectedTab == "map" {
                         Button("Offline download", systemImage: "arrow.down.circle") { offlineSettings = true }
                     }
@@ -168,22 +186,6 @@ struct CaptureDetailView: View {
                 reviewLibrary: model.reviewLibrary, transfer: model.transfer, pairings: model.pairings,
                 library: model.library, sampler: model.photoSampler)
         }
-    }
-
-    private var photoActions: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 12) {
-                Text("\(photos.count) photographs").font(.subheadline).foregroundStyle(.secondary)
-                Spacer()
-                Button("Send to Mac") { transfer = true }
-                    .disabled(photos.isEmpty)
-                    .fixedSize(horizontal: true, vertical: false)
-                Button("Add images", systemImage: "plus") { addingPhotos = true }
-                    .accessibilityIdentifier("add-images")
-            }
-            .labelStyle(.iconOnly).buttonStyle(.bordered).disabled(!model.canManageProjects)
-            if model.importing { ProgressView("Importing photographs…").font(.caption) }
-        }.padding(.horizontal).padding(.vertical, 8).background(.bar)
     }
 
     private var workflow: some View {
