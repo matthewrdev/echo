@@ -1,3 +1,5 @@
+import EchoMaps
+import EchoMobile
 import MapKit
 import SwiftUI
 
@@ -5,9 +7,16 @@ struct PhotoMapView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @StateObject private var controller = CanvasViewportController()
     @State private var layer = PhotoMapLayer.satellite
+    @State private var showCameras = true
+    @State private var showFrustums = true
+    @State private var showTrack = true
+    @State private var showPolygons = true
     @State private var distance = 20.0
     @State private var boxed: Set<String> = []
     @State private var draft: GpsPolygon?
+    @State private var plannedTrack: PlannedTrack?
+    @State private var trackError: String?
+    @State private var trackIdentity = UUID()
     private let projector = MapCameraProjector()
 
     private var cameras: [MapCamera] {
@@ -32,6 +41,9 @@ struct PhotoMapView: View {
                 Text("Down ← tilt → Up · Scroll to zoom · Drag to pan · Shift-drag to select")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            PlannedTrackControls(directory: URL(fileURLWithPath: workspace.root), track: $plannedTrack)
+                .disabled(!workspace.canEdit)
+            if let trackError { Text(trackError).foregroundStyle(.red) }
             GpsPolygonEditor(polygons: polygons, canEdit: workspace.canEdit, draft: $draft) { updated in
                 workspace.save(gpsPolygons: updated) { draft = nil }
             }
@@ -60,8 +72,18 @@ struct PhotoMapView: View {
                 }
             }
         }
+        .onAppear(perform: loadTrack)
+        .onChange(of: workspace.inspection?.project.revision) { _, _ in loadTrack() }
+        .onChange(of: plannedTrack) { _, _ in
+            trackIdentity = UUID()
+            trackError = nil
+        }
+        .onChange(of: showCameras) { _, visible in
+            if !visible { selectOne(nil) }
+        }
         .onChange(of: cameras.map(\.id)) { _, visible in boxed.formIntersection(visible) }
         .onChange(of: workspace.root) { _, _ in
+            loadTrack()
             boxed.removeAll()
             draft = nil
         }
@@ -74,13 +96,23 @@ struct PhotoMapView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    private func loadTrack() {
+        plannedTrack = nil
+        trackError = nil
+        guard !workspace.root.isEmpty else { return }
+        do {
+            plannedTrack = try PlannedTrackStore(directory: URL(fileURLWithPath: workspace.root)).load()
+        } catch { trackError = error.localizedDescription }
+    }
+
     private var mapIdentity: String {
-        workspace.root
+        workspace.root + trackIdentity.uuidString
     }
 
     private func mapSurface(_ cameras: [MapCamera]) -> some View {
         Group {
-            if cameras.isEmpty && polygons.isEmpty && draft == nil {
+            let empty = cameras.isEmpty && polygons.isEmpty
+            if empty && draft == nil && plannedTrack == nil {
                 ContentUnavailableView(
                     "No located photos", systemImage: "location.slash",
                     description: Text(
@@ -92,12 +124,15 @@ struct PhotoMapView: View {
                     boxed: boxed, boxSelection: draft == nil ? addToSelection : nil,
                     singleSelection: { id in if draft == nil { selectOne(id) } },
                     pickLocation: draft != nil && workspace.canEdit ? addVertex : nil,
-                    gpsPolygons: polygons.filter { $0.id != draft?.id }, gpsDraft: draft)
+                    gpsPolygons: showPolygons ? polygons.filter { $0.id != draft?.id } : [], gpsDraft: draft,
+                    plannedTrack: showTrack ? plannedTrack : nil, showCameras: showCameras, showFrustums: showFrustums)
             } else {
                 VStack(spacing: 8) {
                     let renderer = PhotoMapRenderer(
                         identity: mapIdentity, cameras: cameras, selected: workspace.selectedPhotoID,
-                        boxed: boxed, selection: selectOne)
+                        boxed: boxed, plannedTrack: showTrack ? plannedTrack : nil,
+                        showCameras: showCameras, showFrustums: showFrustums,
+                        areas: showPolygons ? polygons : [], selection: selectOne)
                     CanvasViewport(renderer: renderer, controller: controller) { rect in
                         addToSelection(renderer.cameraIDs(in: rect))
                     }
@@ -112,9 +147,23 @@ struct PhotoMapView: View {
                     Button("Zoom out", systemImage: "minus.magnifyingglass") { controller.zoomOut() }
                     Button("Fit map", systemImage: "arrow.up.left.and.arrow.down.right") { controller.fit() }
                 }
-                PhotoMapFrustumControl(distance: $distance)
-                    .disabled(cameras.isEmpty)
-                PhotoMapLayerControls(layer: $layer).disabled(draft != nil)
+                MapLayersButton {
+                    Picker("Base map", selection: $layer) {
+                        ForEach(PhotoMapLayer.allCases) { option in
+                            Text(option.rawValue).tag(option)
+                        }
+                    }.pickerStyle(.segmented).disabled(draft != nil)
+                    MapCameraLayers(
+                        count: cameras.count, cameras: $showCameras, frustums: $showFrustums, distance: $distance)
+                    if let plannedTrack {
+                        MapLayerToggle(
+                            "Planned track", symbol: "point.topleft.down.to.point.bottomright.curvepath",
+                            detail: plannedTrack.name, isOn: $showTrack)
+                    }
+                    if !polygons.isEmpty {
+                        MapLayerToggle("Processing boundaries", symbol: "pentagon", color: .green, isOn: $showPolygons)
+                    }
+                }
             }.labelStyle(ViewerIconLabelStyle()).buttonStyle(.plain).padding(12)
         }
     }
@@ -132,7 +181,7 @@ struct PhotoMapView: View {
     }
 
     private func addToSelection(_ ids: Set<String>) {
-        guard !ids.isEmpty else { return }
+        guard showCameras, !ids.isEmpty else { return }
         boxed.formUnion(ids)
         if let id = workspace.selectedPhotoID, cameras.contains(where: { $0.id == id }) {
             boxed.insert(id)

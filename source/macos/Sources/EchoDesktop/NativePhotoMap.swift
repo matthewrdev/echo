@@ -1,4 +1,5 @@
 import EchoMaps
+import EchoMobile
 import EchoRendering
 import MapKit
 import SwiftUI
@@ -19,7 +20,13 @@ struct NativePhotoMap: View {
     var gpsPolygons: [GpsPolygon] = []
     var gpsDraft: GpsPolygon? = nil
     var focusVertices: [GpsPolygonVertex] = []
+    var plannedTrack: PlannedTrack? = nil
     var focusIdentity = ""
+    var regionShapes: [MapShape] = []
+    var regionImage: MapImageOverlay?
+    var includedIDs: Set<String>?
+    var showCameras = true
+    var showFrustums = true
 
     var body: some View {
         MapboxMap(scene: scene) { event in
@@ -38,12 +45,17 @@ struct NativePhotoMap: View {
     var scene: MapScene {
         let palette = CameraTiltPalette()
         var markers: [EchoMaps.MapMarker] = []
-        var shapes: [MapShape] = []
+        var shapes = regionShapes + (plannedTrack?.shapes ?? [])
         for camera in cameras {
             let active = camera.id == selected || boxed.contains(camera.id)
-            let color = MapColor().hex(Color(nsColor: palette.color(pitch: camera.pitchDegrees)))
+            let color =
+                includedIDs.map { $0.contains(camera.id) ? "#26d6aa" : "#ff625a" }
+                ?? MapColor().hex(Color(nsColor: palette.color(pitch: camera.pitchDegrees)))
             let position = coordinate(camera.position)
-            markers.append(EchoMaps.MapMarker(id: camera.id, coordinate: position, color: color, selected: active))
+            if showCameras {
+                markers.append(EchoMaps.MapMarker(id: camera.id, coordinate: position, color: color, selected: active))
+            }
+            guard showFrustums else { continue }
             let corners = camera.displayCorners(selected: active).map(coordinate)
             if !corners.isEmpty {
                 shapes.append(MapShape(coordinates: corners, color: color, opacity: active ? 0.22 : 0.07))
@@ -71,8 +83,8 @@ struct NativePhotoMap: View {
             identity: identity + focusIdentity, style: satellite ? "satellite-v9" : "streets-v12",
             markers: markers, shapes: shapes,
             focus: focusVertices.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) },
-            image: imageOverlay, picking: pickLocation != nil, boxSelection: boxSelection != nil,
-            controlBottomInset: 180)
+            image: regionImage ?? imageOverlay, picking: pickLocation != nil, boxSelection: boxSelection != nil,
+            controlBottomInset: includedIDs == nil ? 180 : 16)
     }
 
     private func coordinate(_ value: GeoPosition) -> MapCoordinate {

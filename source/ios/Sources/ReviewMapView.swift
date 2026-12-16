@@ -11,7 +11,8 @@ struct ReviewMapView: View {
     @State private var error: String?
     @State private var selected: String?
     @State private var showFrustums = true
-    @State private var frustumSettings = false
+    @State private var showCameras = true
+    @State private var showFootprint = true
     @State private var distance = 20.0
     @State private var fitIdentity = UUID().uuidString
     @EnvironmentObject private var offlineMaps: OfflineFieldMapModel
@@ -43,9 +44,14 @@ struct ReviewMapView: View {
                 .overlay(alignment: .bottomTrailing) {
                     VStack(spacing: 10) {
                         MapStyleButton(style: $mapStyle)
-                        Button("Camera frustums", systemImage: "viewfinder") { frustumSettings = true }
                         Button("Fit capture", systemImage: "arrow.up.left.and.arrow.down.right") {
                             fitIdentity = UUID().uuidString
+                        }
+                        MapLayersButton {
+                            MapCameraLayers(
+                                count: saved.review.cameras.count, cameras: $showCameras,
+                                frustums: $showFrustums, distance: $distance)
+                            MapLayerToggle("Model footprint", symbol: "cube", color: .orange, isOn: $showFootprint)
                         }
                     }.labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle)
                         .controlSize(.large).padding(8).background(
@@ -68,16 +74,7 @@ struct ReviewMapView: View {
                 .onChange(of: mapSettings.token) { _, token in
                     offlineMaps.configure(token: token, regionID: "review-" + saved.id)
                 }
-                .sheet(isPresented: $frustumSettings) {
-                    NavigationStack {
-                        Form {
-                            Toggle("Show camera frustums", isOn: $showFrustums)
-                            LabeledContent("Distance", value: "\(Int(distance)) m")
-                            Slider(value: $distance, in: 1...100)
-                        }.navigationTitle("Camera frustums").navigationBarTitleDisplayMode(.inline)
-                            .toolbar { Button("Done") { frustumSettings = false } }
-                    }.presentationDetents([.medium])
-                }
+                .onChange(of: showCameras) { _, visible in if !visible { selected = nil } }
                 .task {
                     do {
                         let url = saved.modelURL
@@ -112,19 +109,24 @@ struct ReviewMapView: View {
     }
     private func mapScene(_ transform: MobileGeographicTransform) -> MapScene {
         var markers: [MapMarker] = []
-        var shapes = [
-            MapShape(coordinates: footprint.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) })
-        ]
-        for camera in saved.review.cameras {
+        var shapes: [MapShape] =
+            showFootprint
+            ? [
+                MapShape(coordinates: footprint.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) })
+            ] : []
+        for camera in saved.review.cameras where showCameras || showFrustums {
             let pose = ReviewCameraPose(
                 camera: camera, statistics: saved.review.quality?.photos.first { $0.id == camera.imageId })
             let location = transform.geographic(camera.centre)
             let position = MapCoordinate(latitude: location.latitude, longitude: location.longitude)
             let pitch = asin(min(1, max(-1, pose.forward.y))) * 180 / .pi
             let color = MapColor().hex(CameraTiltPalette().color(pitch: pitch))
-            markers.append(
-                MapMarker(id: camera.imageId, coordinate: position, color: color, selected: selected == camera.imageId))
-            if showFrustums || selected == camera.imageId {
+            if showCameras {
+                markers.append(
+                    MapMarker(
+                        id: camera.imageId, coordinate: position, color: color, selected: selected == camera.imageId))
+            }
+            if showFrustums {
                 let corners = pose.corners(distance: distance).map { point in
                     let location = transform.geographic([point.x, point.y, point.z])
                     return MapCoordinate(latitude: location.latitude, longitude: location.longitude)

@@ -12,6 +12,7 @@ struct GeoreferenceView: View {
     @StateObject private var controller = SceneViewportController()
     @State private var tab = "Map"
     @State private var opacity = 0.8
+    @State private var showFrustums = true
     @State private var showCameras = true
     @State private var showModel = true
     @State private var showGround = false
@@ -104,18 +105,25 @@ struct GeoreferenceView: View {
     private func map(_ artifact: GeoreferenceArtifact) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Toggle("Satellite", isOn: $satellite)
-                Toggle("Model", isOn: $showModel).disabled(artifact.overlay == nil)
-                Toggle("Cameras", isOn: $showCameras).help("Camera positions and viewing directions")
+                Text("Model").fontWeight(.medium)
                 Text("Opacity")
                 Slider(value: $opacity, in: 0...1).frame(width: 120).disabled(artifact.overlay == nil)
                 Spacer()
                 Button("Fit view") { fit = UUID() }
             }.font(.callout)
             NativePhotoMap(
-                cameras: showCameras ? artifact.cameras : [], identity: identity + fit.uuidString,
+                cameras: artifact.cameras, identity: identity + fit.uuidString,
                 satellite: satellite, selected: $workspace.selectedPhotoID,
-                modelOverlay: showModel ? artifact.overlay : nil, modelOpacity: opacity)
+                modelOverlay: showModel ? artifact.overlay : nil, modelOpacity: opacity,
+                showCameras: showCameras, showFrustums: showFrustums
+            )
+            .overlay(alignment: .bottomTrailing) {
+                MapLayersButton {
+                    MapCameraLayers(count: artifact.cameras.count, cameras: $showCameras, frustums: $showFrustums)
+                    MapLayerToggle("Model", symbol: "cube", isOn: $showModel).disabled(artifact.overlay == nil)
+                    MapLayerToggle("Satellite imagery", symbol: "globe", isOn: $satellite)
+                }.padding(14)
+            }
             if artifact.overlay == nil {
                 Text("Process through Mesh to add the model.").font(.caption).foregroundStyle(.secondary)
             }
