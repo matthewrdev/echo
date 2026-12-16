@@ -50,10 +50,12 @@ final class FieldMapCoordinator {
             style.baseBackgroundColor = UIColor.black.withAlphaComponent(0.72)
             style.baseForegroundColor = .white
             style.cornerStyle = .capsule
-            style.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 11, bottom: 7, trailing: 11)
+            // Keep a finger-sized target while drawing only a compact caption.
+            style.contentInsets = NSDirectionalEdgeInsets(top: 15, leading: 6, bottom: 15, trailing: 6)
+            style.background.backgroundInsets = NSDirectionalEdgeInsets(top: 13, leading: 0, bottom: 13, trailing: 0)
             style.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { input in
                 var attributes = input
-                attributes.font = UIFont.preferredFont(forTextStyle: .subheadline)
+                attributes.font = UIFont.preferredFont(forTextStyle: .caption2)
                 return attributes
             }
             let button = UIButton(configuration: style)
