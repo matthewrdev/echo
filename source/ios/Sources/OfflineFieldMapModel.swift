@@ -20,7 +20,7 @@ final class OfflineFieldMapModel: ObservableObject {
         self.tileStore = tileStore
     }
 
-    func configure(token: String, regionID: String) {
+    func prepare(token: String) {
         guard token.hasPrefix("pk.") else {
             ready = false
             return
@@ -29,9 +29,13 @@ final class OfflineFieldMapModel: ObservableObject {
             manager = makeManager(token)
             currentToken = token
         }
-        if working { return }
-        generation = UUID()
         ready = true
+    }
+
+    func configure(token: String, regionID: String) {
+        prepare(token: token)
+        guard ready, !working else { return }
+        generation = UUID()
         stored = false
         message = ""
         refresh(regionID: regionID)

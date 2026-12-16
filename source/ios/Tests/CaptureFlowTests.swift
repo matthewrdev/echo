@@ -781,6 +781,19 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertFalse(app.buttons["Send to Mac"].exists)
         app.tabBars.buttons["Map"].tap()
         XCTAssertTrue(app.staticTexts["No photo locations"].waitForExistence(timeout: 5))
+        let layers = app.buttons["map-layers"]
+        XCTAssertTrue(layers.waitForExistence(timeout: 5))
+        layers.tap()
+        let frustums = app.switches["map-frustum-settings"].firstMatch
+        XCTAssertTrue(frustums.waitForExistence(timeout: 5))
+        let initial = frustums.value as? String
+        frustums.tap()
+        XCTAssertNotEqual(frustums.value as? String, initial)
+        app.buttons["Close map layers"].tap()
+        layers.tap()
+        XCTAssertTrue(frustums.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(frustums.value as? String, initial)
+        app.buttons["Close map layers"].tap()
         app.tabBars.buttons["Workflow"].tap()
         app.terminate()
         app.launch()

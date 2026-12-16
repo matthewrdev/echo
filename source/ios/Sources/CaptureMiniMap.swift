@@ -6,6 +6,10 @@ import SwiftUI
 struct CaptureMiniMap<Handle: View>: View {
     @ObservedObject var location: CaptureLocationService
     let photos: [URL]
+    let plannedTrack: PlannedTrack?
+    let terrain: CaptureTerrain?
+    @EnvironmentObject private var offlineMaps: OfflineFieldMapModel
+    @EnvironmentObject private var mapSettings: MapboxSettings
     let hide: () -> Void
     @ViewBuilder let handle: () -> Handle
     @AppStorage("echo.mobile.mapStyle") private var mapStyle = MobileMapStyle.terrain
@@ -32,10 +36,35 @@ struct CaptureMiniMap<Handle: View>: View {
                 Button(action: hide) { Image(systemName: "xmark").frame(width: 34, height: 34) }
                     .accessibilityLabel("Hide capture map").accessibilityIdentifier("hide-capture-mini-map")
             }.font(.caption).padding(.leading, 9)
-            MapboxMap(scene: mapScene)
-                .overlay(alignment: .topLeading) {
-                    Text("N ↑").font(.caption2.bold()).padding(3).background(.regularMaterial)
+            Group {
+                if plannedTrack != nil && offlineMaps.ready {
+                    OfflineFieldMapCanvas(scene: mapScene).allowsHitTesting(false)
+                } else {
+                    MapboxMap(scene: mapScene)
                 }
+            }
+            .overlay(alignment: .topTrailing) {
+                if let plannedTrack, let current {
+                    let point = FlightCoordinate(latitude: current.latitude, longitude: current.longitude)
+                    Text("~\(Int(plannedTrack.distance(from: point).rounded())) m to track")
+                        .font(.caption2.bold()).padding(3).background(.regularMaterial)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let terrain, let current {
+                    let height = terrain.elevation(latitude: current.latitude, longitude: current.longitude)
+                    Text(
+                        height.map {
+                            "DEM " + $0.formatted(.number.precision(.fractionLength(0))) + " m · "
+                                + terrain.verticalDatum
+                        } ?? "No DEM sample"
+                    )
+                    .font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.7).padding(3).background(.regularMaterial)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                Text("N ↑").font(.caption2.bold()).padding(3).background(.regularMaterial)
+            }
             HStack(spacing: 3) {
                 Text(
                     current == nil
@@ -58,6 +87,9 @@ struct CaptureMiniMap<Handle: View>: View {
                 }.accessibilityLabel("Zoom capture map in")
                 MapStyleButton(style: $mapStyle)
             }.font(.caption).buttonStyle(.plain).padding(.leading, 5)
+        }
+        .task(id: mapSettings.token) {
+            if plannedTrack != nil { offlineMaps.prepare(token: mapSettings.token) }
         }
         .task(id: photos) {
             let urls = photos
@@ -94,7 +126,7 @@ struct CaptureMiniMap<Handle: View>: View {
 
     private var mapScene: MapScene {
         var markers: [MapMarker] = []
-        var shapes: [MapShape] = []
+        var shapes = plannedTrack?.shapes ?? []
         let poses = nearby.map(\.location) + (current.map { [$0] } ?? [])
         for (index, pose) in poses.enumerated() {
             let active = current != nil && index == poses.count - 1

@@ -80,8 +80,12 @@ final class FieldMapCoordinator {
             (scene.focus.isEmpty
             ? scene.markers.map(\.coordinate) + scene.shapes.flatMap(\.coordinates) : scene.focus).map(coordinate)
         guard !points.isEmpty else { return }
+        let padding =
+            scene.interactive
+            ? UIEdgeInsets(top: 40, left: 40, bottom: 50, right: 110)
+            : UIEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)
         var camera = view.mapboxMap.camera(
-            for: points, padding: UIEdgeInsets(top: 40, left: 40, bottom: 50, right: 110), bearing: 0, pitch: 0)
+            for: points, padding: padding, bearing: 0, pitch: 0)
         camera.zoom = min(camera.zoom ?? scene.fitMaxZoom, scene.fitMaxZoom)
         view.mapboxMap.setCamera(to: camera)
         fittedIdentity = scene.identity

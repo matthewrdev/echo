@@ -1,0 +1,54 @@
+import XCTest
+
+@testable import EchoMobile
+
+final class ExclusionLayerTests: XCTestCase {
+    private let response = """
+        {"numberMatched":1,"timeStamp":"2026-11-30T00:00:00Z","features":[
+          {"properties":{"prims_id":3342,"name":"Mount Arapiles-Tooan State Park"},
+           "geometry":{"type":"MultiPolygon","coordinates":[
+              [[[141.8,-36.7],[141.81,-36.7],[141.81,-36.71],[141.8,-36.7]]],
+              [[[141.6,-36.8],[141.61,-36.8],[141.61,-36.81],[141.6,-36.8]]]
+           ]}}]}
+        """
+
+    func testParkSyncAndOfflineOverlay() throws {
+        var filter = SharedFilter(kind: "excludeArea")
+        filter.polygonMode = "cameraLocation"
+        filter.imageSets = ["DJI", "Flight 2"]
+        filter.bufferMetres = 4
+        filter.boundary = try ArapilesBoundary().decode(Data(response.utf8))
+        var output = SharedOutput(name: "Survey")
+        output.filters = [filter]
+        let snapshot = SharedProjectSnapshot(
+            projectId: "test", revision: 1, settings: [:], outputs: [output],
+            polygons: [], demNames: [:], imageSets: filter.imageSets, imageIds: [], trackVersion: "absent")
+        var local = CaptureOutputs()
+        local.accept(snapshot, name: "Mac")
+        local.activeID = output.id
+        let saved = try JSONDecoder().decode(CaptureOutputs.self, from: JSONEncoder().encode(local))
+        let synced = try XCTUnwrap(saved.active?.filters.first)
+        XCTAssertEqual(synced, filter)
+        let layer = try XCTUnwrap(ExclusionLayer(filter: synced, polygons: saved.polygons))
+        XCTAssertEqual(layer.shapes.count, 2)
+        XCTAssertEqual(layer.shapes.first?.coordinates.count, 3)
+        XCTAssertEqual(layer.shapes.first?.coordinates.first?.latitude, -36.7)
+        XCTAssertTrue(layer.scope.contains("Flight 2"))
+        XCTAssertTrue(try SharedProjectMerge(local: saved, remote: snapshot, track: nil).changes.isEmpty)
+        local.outputs[0].filters[0].enabled = false
+        let changes = try SharedProjectMerge(local: local, remote: snapshot, track: nil).changes
+        let disabled = try XCTUnwrap(changes.outputs.first?.filters.first)
+        XCTAssertEqual(disabled.boundary, filter.boundary)
+        XCTAssertNil(ExclusionLayer(filter: disabled, polygons: []))
+    }
+
+    func testRejectIncompleteAndUnrelatedFeatures() {
+        for invalid in [
+            response.replacingOccurrences(of: "Matched\":1", with: "Matched\":2"),
+            response.replacingOccurrences(of: "3342", with: "3343"),
+            response.replacingOccurrences(of: "141.81", with: "151.81"),
+        ] {
+            XCTAssertThrowsError(try ArapilesBoundary().decode(Data(invalid.utf8)))
+        }
+    }
+}

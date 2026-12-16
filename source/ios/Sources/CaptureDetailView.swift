@@ -40,8 +40,12 @@ struct CaptureDetailView: View {
             CapturePhotosView(model: model, project: project)
                 .safeAreaInset(edge: .top) { photoActions }
                 .tabItem { Label("Photos", systemImage: "photo.on.rectangle") }.tag("photos")
-            CaptureMapView(photos: photos, project: project, library: model.library)
-                .tabItem { Label("Map", systemImage: "map") }.tag("map")
+            CaptureMapView(
+                photos: photos, project: project, library: model.library, location: model.location,
+                plannedTrack: $plannedTrack, terrain: terrain, outputs: outputs
+            )
+            .id(outputs.activeID)
+            .tabItem { Label("Map", systemImage: "map") }.tag("map")
             SavedResultGrid(
                 runs: runs, client: model.reviews, reviewLibrary: model.reviewLibrary,
                 canManage: model.canManageProjects,
@@ -92,7 +96,8 @@ struct CaptureDetailView: View {
         }
         .fullScreenCover(isPresented: $camera) {
             CaptureCameraScreen(
-                logger: model.logger, location: model.location, photos: photos,
+                logger: model.logger, location: model.location, photos: photos, plannedTrack: plannedTrack,
+                terrain: terrain,
                 onPhoto: { model.save($0, to: project) })
         }
         .sheet(isPresented: $managing) { CaptureProjectManagerView(model: model, project: currentProject) }

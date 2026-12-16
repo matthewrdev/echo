@@ -6,6 +6,8 @@ struct CaptureCameraScreen: View {
     let logger: any EchoLogging
     let location: CaptureLocationService
     let photos: [URL]
+    let plannedTrack: PlannedTrack?
+    let terrain: CaptureTerrain?
     let onPhoto: (Data) -> String?
     @Environment(\.dismiss) private var dismiss
     @AppStorage("capture-mini-map-visible") private var showMap = true
@@ -27,7 +29,10 @@ struct CaptureCameraScreen: View {
                 let travelX = max(0, geometry.size.width - width - 24 - (landscape ? 108 : 0))
                 let travelY = max(0, geometry.size.height - height - top - bottom)
                 if showMap {
-                    CaptureMiniMap(location: location, photos: photos, hide: { showMap = false }) {
+                    CaptureMiniMap(
+                        location: location, photos: photos, plannedTrack: plannedTrack, terrain: terrain,
+                        hide: { showMap = false }
+                    ) {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                             Spacer(minLength: 0)
