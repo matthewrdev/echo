@@ -28,6 +28,7 @@ final class FieldInspectionFlowTests: XCTestCase {
         guard capture.waitForExistence(timeout: 5) else { throw XCTSkip("Install the field capture fixture") }
         capture.tap()
         app.buttons["Map"].firstMatch.tap()
+        app.buttons["Project actions"].tap()
         let offline = app.buttons["Offline download"]
         XCTAssertTrue(offline.waitForExistence(timeout: 10))
         offline.tap()

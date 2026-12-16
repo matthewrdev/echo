@@ -40,15 +40,15 @@ final class ViewerCleanupTests: XCTestCase {
         guard fixture.waitForExistence(timeout: 10) else { throw XCTSkip("Install the GPS map fixture") }
         fixture.tap()
         app.buttons["Map"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Offline download"].waitForExistence(timeout: 15))
-        let offline = app.buttons["Offline download"]
+        XCTAssertTrue(app.buttons["map-layers"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Offline download"].exists)
+        XCTAssertFalse(app.buttons["map-edit-polygon"].exists)
         XCTAssertFalse(app.buttons["Fit capture"].exists)
         XCTAssertFalse(app.buttons["map-style-cycle"].exists)
         XCTAssertFalse(app.buttons["Sample terrain"].exists)
-        let layers = app.buttons["map-layers"]
-        XCTAssertEqual(offline.frame.midX, layers.frame.midX, accuracy: 3)
-        XCTAssertGreaterThan(layers.frame.midX, app.frame.width * 0.7)
-        attach(app, "Unified capture map controls")
+        attach(app, "Capture map controls")
+        app.buttons["Project actions"].tap()
+        let offline = app.buttons["Offline download"]
         offline.tap()
         XCTAssertTrue(app.buttons["Download region"].waitForExistence(timeout: 5))
         attach(app, "Offline download sheet")

@@ -7,9 +7,9 @@ struct CaptureMapView: View {
     let photos: [URL]
     let project: CaptureProject
     let library: CaptureLibrary
-    @ObservedObject var location: CaptureLocationService
-    @State private var following = false
-    @State private var position: MapCoordinate?
+    @Binding var offlineSettings: Bool
+    @State private var selectedArea: CaptureAreaLabel?
+    @State private var showNames = true
     @Binding var plannedTrack: PlannedTrack?
     let terrain: CaptureTerrain?
     let outputs: CaptureOutputs
@@ -22,7 +22,6 @@ struct CaptureMapView: View {
     @AppStorage("echo.mobile.mapStyle") private var mapStyle = MobileMapStyle.terrain
     @EnvironmentObject private var offlineMaps: OfflineFieldMapModel
     @EnvironmentObject private var mapSettings: MapboxSettings
-    @State private var offlineSettings = false
     @State private var showCameras = true
     @State private var showTrack = true
     @State private var showTerrain = true
@@ -34,15 +33,15 @@ struct CaptureMapView: View {
     @State private var loading = true
     @State private var fitIdentity = UUID().uuidString
     @State private var polygon: ProcessingPolygon?
-    @State private var draft: ProcessingPolygon?
     @State private var error: String?
 
     var body: some View {
         VStack(spacing: 0) {
             if loading {
                 ProgressView("Reading photo locations…")
-            } else if located.isEmpty && plannedTrack == nil && terrain == nil && polygon == nil && exclusions.isEmpty
-                && boundaries.isEmpty && focal.isEmpty
+            } else if !mapSettings.token.hasPrefix("pk."),
+                located.isEmpty && plannedTrack == nil && terrain == nil && polygon == nil && exclusions.isEmpty
+                    && boundaries.isEmpty && focal.isEmpty
             {
                 ContentUnavailableView(
                     "No photo locations", systemImage: "map",
@@ -57,43 +56,13 @@ struct CaptureMapView: View {
                 ProgressView("Preparing map…")
             } else {
                 OfflineFieldMapCanvas(
-                    scene: liveScene,
-                    onSelect: { id in
-                        if draft == nil { selected = located.first { $0.id.absoluteString == id }?.id }
-                    },
-                    onPick: { coordinate in
-                        if let count = draft?.vertices.count, count < 100 {
-                            draft?.vertices.append(
-                                ProcessingCoordinate(latitude: coordinate.latitude, longitude: coordinate.longitude))
-                        }
-                    }
+                    scene: mapScene, showsLocation: true, labels: showNames ? areaLabels : [],
+                    onArea: { selectedArea = $0 },
+                    onSelect: { id in selected = located.first { $0.id.absoluteString == id }?.id }
                 )
-                .overlay(alignment: .bottomTrailing) {
-                    VStack(spacing: 10) {
-                        if draft != nil {
-                            polygonControls
-                        } else {
-                            if plannedTrack != nil, showTrack { followControl }
-                            Button("Offline download", systemImage: "arrow.down.circle") { offlineSettings = true }
-                                .frame(width: 48, height: 48)
-                            Button(
-                                polygon == nil ? "Draw processing polygon" : "Edit processing polygon",
-                                systemImage: "pencil"
-                            ) {
-                                selected = nil
-                                draft = polygon ?? ProcessingPolygon()
-                            }.frame(width: 48, height: 48).accessibilityIdentifier("map-edit-polygon")
-                        }
-                    }.labelStyle(.iconOnly).buttonStyle(.plain)
-                        .font(.title2.bold()).foregroundStyle(.white)
-                        .shadow(color: .black, radius: 2, y: 1)
-                        .padding(.trailing, 18).padding(.bottom, draft == nil ? 96 : 34)
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if draft == nil { layersButton }
-                }
+                .overlay(alignment: .bottomTrailing) { layersButton }
                 .overlay(alignment: .bottomLeading) {
-                    if draft == nil, showCameras, let selected {
+                    if showCameras, let selected {
                         NavigationLink {
                             PhotoDetailView(url: selected)
                         } label: {
@@ -106,9 +75,22 @@ struct CaptureMapView: View {
             if let error { Text(error).font(.caption).foregroundStyle(.red).padding(6) }
         }
         .onChange(of: plannedTrack) { _, _ in
-            following = false
             showTrack = true
             frameLocations()
+        }
+        .sheet(item: $selectedArea) { area in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(area.name).font(.headline)
+                        Spacer()
+                        Button("Close", systemImage: "xmark") { selectedArea = nil }.labelStyle(.iconOnly)
+                    }
+                    ForEach(area.details, id: \.self) { Text($0).font(.subheadline) }
+                    Text(String(format: "%.5f, %.5f", area.coordinate.latitude, area.coordinate.longitude))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary).textSelection(.enabled)
+                }.padding(22)
+            }.presentationDetents([.height(190), .medium]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $offlineSettings) {
             OfflineFieldMapView(scene: captureScene, regionID: offlineRegionID)
@@ -123,7 +105,6 @@ struct CaptureMapView: View {
         }
         .onChange(of: showCameras) { _, visible in if !visible { selected = nil } }
         .onChange(of: allRegions) { _, _ in
-            following = false
             frameLocations()
         }
         .onChange(of: outputs.lastSync) { _, _ in
@@ -175,6 +156,9 @@ struct CaptureMapView: View {
             }
             Text("Down ← tilt → Up · Gray = unknown tilt").font(.caption).foregroundStyle(.secondary)
         }
+        if polygon != nil || !layers.boundaries.isEmpty || !focal.isEmpty || !exclusions.isEmpty {
+            MapLayerToggle("Area names", symbol: "tag", isOn: $showNames)
+        }
         if let active = outputs.active, outputs.outputs.count > 1 || !outputs.polygons.isEmpty {
             MapLayerToggle("All regions", symbol: "map", detail: allRegions ? nil : active.name, isOn: $allRegions)
         }
@@ -184,13 +168,6 @@ struct CaptureMapView: View {
         PlannedTrackControls(
             directory: library.imagesDirectory(for: project).deletingLastPathComponent(), track: $plannedTrack)
         if let plannedTrack {
-            if following {
-                if let position {
-                    let point = FlightCoordinate(latitude: position.latitude, longitude: position.longitude)
-                    Text("~\(Int(plannedTrack.distance(from: point).rounded())) m to track")
-                }
-                Text(location.status)
-            }
             MapLayerToggle(
                 "Planned track", symbol: "point.topleft.down.to.point.bottomright.curvepath",
                 detail: plannedTrack.name, isOn: $showTrack)
@@ -238,78 +215,55 @@ struct CaptureMapView: View {
         "capture-" + project.id.uuidString + (mapStyle == .terrain ? "" : "-" + mapScene.style)
     }
 
-    private var polygonControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let draft {
-                VStack(spacing: 8) {
-                    Button("Cancel polygon", systemImage: "xmark") { self.draft = nil }
-                        .accessibilityIdentifier("map-polygon-cancel")
-                    Button("Save polygon", systemImage: "checkmark") { savePolygon(draft) }
-                        .disabled(draft.vertices.count < 3)
-                        .accessibilityIdentifier("map-polygon-save")
-                    Button("Undo vertex", systemImage: "arrow.uturn.backward") {
-                        _ = self.draft?.vertices.popLast()
-                    }.disabled(draft.vertices.isEmpty)
-                    if polygon != nil {
-                        Button("Remove polygon", systemImage: "trash", role: .destructive) { savePolygon(nil) }
+    private var areaLabels: [CaptureAreaLabel] {
+        let layers = layers
+        let crops = showPolygons ? layers.boundaries : []
+        let filters = showFocal ? layers.focal : []
+        let cropIDs = Set(crops.map(\.id))
+        let filterIDs = Set(filters.map(\.id))
+        let areas = crops + filters.filter { !cropIDs.contains($0.id) }
+        var labels: [CaptureAreaLabel] = []
+        for area in areas {
+            var details: [String] = []
+            if cropIDs.contains(area.id) { details.append("Processing boundary") }
+            if filterIDs.contains(area.id) {
+                let visible = allRegions ? outputs.outputs : outputs.active.map { [$0] } ?? outputs.outputs
+                let matching = visible.flatMap(\.filters).filter { $0.enabled && $0.polygonIds.contains(area.id) }
+                if matching.contains(where: { $0.kind == "geographic" && $0.polygonMode == "frustumIntersection" }) {
+                    details.append("Frustum intersection")
+                }
+                if matching.contains(where: { $0.kind == "geographic" && $0.polygonMode != "frustumIntersection" }) {
+                    details.append("Camera location filter")
+                }
+                if matching.contains(where: { $0.kind == "dem" }) { details.append("Terrain filter") }
+            }
+            let ring = area.vertices.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) }
+            if let label = CaptureAreaLabel(id: area.id, name: area.name, ring: ring, details: details) {
+                labels.append(label)
+            }
+        }
+        if showPolygons, let polygon, !areas.contains(where: { $0.id == polygon.id }),
+            let label = CaptureAreaLabel(
+                id: polygon.id, name: outputs.active?.name ?? project.name,
+                ring: polygon.vertices.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) },
+                details: [polygon.mode == 1 ? "Processing boundary" : "Excluded boundary"])
+        {
+            labels.append(label)
+        }
+        if showExclusions {
+            for layer in layers.exclusions where !hiddenExclusions.contains(layer.id) {
+                for (index, shape) in layer.shapes.enumerated() {
+                    if let label = CaptureAreaLabel(
+                        id: "exclusion-\(layer.id)-\(index)", name: layer.name,
+                        ring: shape.coordinates,
+                        details: ["Image exclusion", layer.scope, layer.source].compactMap { $0 })
+                    {
+                        labels.append(label)
                     }
                 }
-                .labelStyle(.iconOnly).buttonStyle(.bordered).controlSize(.large)
-                Picker(
-                    "Crop mode", selection: Binding(get: { self.draft?.mode ?? 1 }, set: { self.draft?.mode = $0 })
-                ) {
-                    Text("Include").tag(1)
-                    Text("Exclude").tag(0)
-                }.pickerStyle(.segmented).frame(width: 180)
             }
         }
-    }
-
-    private func savePolygon(_ value: ProcessingPolygon?) {
-        do {
-            if let value { try value.validate() }
-            var configuration = try library.processingConfiguration(in: project)
-            configuration.polygon = value
-            try library.saveProcessingConfiguration(configuration, in: project)
-            showPolygons = true
-            polygon = value
-            draft = nil
-            error = nil
-        } catch { self.error = error.localizedDescription }
-    }
-
-    private var followControl: some View {
-        Button(following ? "Stop following" : "Follow track", systemImage: following ? "location.fill" : "location") {
-            following.toggle()
-        }
-        .frame(width: 48, height: 48)
-        .accessibilityIdentifier("follow-planned-track")
-        .onDisappear { following = false }
-        .task(id: following) {
-            guard following else { return }
-            location.start()
-            defer {
-                location.stop()
-                position = nil
-            }
-            while !Task.isCancelled {
-                let next = location.snapshot().map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) }
-                if position != next {
-                    position = next
-                    frameLocations()
-                }
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
-            }
-        }
-    }
-
-    private var liveScene: MapScene {
-        var scene = mapScene
-        if following, let position {
-            scene.markers.append(MapMarker(id: "live-position", coordinate: position, color: "#f97316", selected: true))
-            scene.focus = position.circle(radius: 100)
-        }
-        return scene
+        return labels
     }
 
     private var mapScene: MapScene {
@@ -363,13 +317,10 @@ struct CaptureMapView: View {
                     color: "#30b050")
             }
         }
-        if let polygon = draft ?? (showPolygons ? polygon : nil) {
+        if showPolygons, let polygon {
             let corners = polygon.vertices.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) }
             let color = polygon.mode == 1 ? "#30b050" : "#ff453a"
             shapes.append(MapShape(coordinates: corners, color: color))
-            for (index, corner) in corners.enumerated() {
-                markers.append(MapMarker(id: "corner-\(index)", coordinate: corner, color: color))
-            }
         }
         if let terrain, showTerrain {
             let corners = terrain.corners.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) }
@@ -378,7 +329,7 @@ struct CaptureMapView: View {
         return MapScene(
             identity: fitIdentity,
             style: mapStyle.style,
-            markers: markers, shapes: shapes, picking: draft != nil)
+            markers: markers, shapes: shapes)
     }
 
     private func frameLocations() {

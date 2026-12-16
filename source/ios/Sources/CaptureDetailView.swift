@@ -14,6 +14,7 @@ struct CaptureDetailView: View {
     @State private var photos: [URL] = []
     @State private var selected: [PhotosPickerItem] = []
     @State private var selectedTab = "workflow"
+    @State private var offlineSettings = false
     @State private var camera = false
     @State private var addingPhotos = false
     @State private var libraryPicker = false
@@ -41,7 +42,7 @@ struct CaptureDetailView: View {
                 .safeAreaInset(edge: .top) { photoActions }
                 .tabItem { Label("Photos", systemImage: "photo.on.rectangle") }.tag("photos")
             CaptureMapView(
-                photos: photos, project: project, library: model.library, location: model.location,
+                photos: photos, project: project, library: model.library, offlineSettings: $offlineSettings,
                 plannedTrack: $plannedTrack, terrain: terrain, outputs: outputs
             )
             .id(outputs.activeID)
@@ -60,14 +61,18 @@ struct CaptureDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Menu {
-                    Button("Rename project", systemImage: "pencil") { managing = true }
-                    Button("Manage storage", systemImage: "internaldrive") { storage = true }
-                    Button("Delete project", systemImage: "trash", role: .destructive) { managing = true }
+                    if selectedTab == "map" {
+                        Button("Offline download", systemImage: "arrow.down.circle") { offlineSettings = true }
+                    }
+                    Group {
+                        Button("Rename project", systemImage: "pencil") { managing = true }
+                        Button("Manage storage", systemImage: "internaldrive") { storage = true }
+                        Button("Delete project", systemImage: "trash", role: .destructive) { managing = true }
+                    }.disabled(!model.canManageProjects)
                 } label: {
                     Label("Project actions", systemImage: "ellipsis.circle")
                 }
-                .disabled(!model.canManageProjects)
-
+                .disabled(!model.canManageProjects && selectedTab != "map")
             }
         }
         .confirmationDialog("Add images", isPresented: $addingPhotos, titleVisibility: .visible) {

@@ -37,8 +37,8 @@ struct ReviewMapView: View {
                         ProgressView("Preparing map…")
                     } else {
                         OfflineFieldMapCanvas(
-                            scene: mapScene(transform), onSelect: { id in selected = selected == id ? nil : id },
-                            onPick: { _ in })
+                            scene: mapScene(transform), showsLocation: true,
+                            onSelect: { id in selected = selected == id ? nil : id })
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {

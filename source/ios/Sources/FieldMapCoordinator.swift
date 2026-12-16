@@ -1,4 +1,5 @@
 import EchoMaps
+import EchoMobile
 import MapboxMaps
 import UIKit
 
@@ -11,34 +12,74 @@ final class FieldMapCoordinator {
     private var scene: MapScene?
     private var fittedIdentity = ""
     private var onSelect: (String?) -> Void = { _ in }
-    private var onPick: (MapCoordinate) -> Void = { _ in }
+    private var onArea: (CaptureAreaLabel) -> Void = { _ in }
+    private var labels: [CaptureAreaLabel] = []
+    private var annotations: [ViewAnnotation] = []
+    private var canCenterOnLocation = false
 
-    func attach(_ view: MapView) {
+    func attach(_ view: MapView, showsLocation: Bool) {
         self.view = view
         polygons = view.annotations.makePolygonAnnotationManager()
         lines = view.annotations.makePolylineAnnotationManager()
         circles = view.annotations.makeCircleAnnotationManager()
         subscriptions.append(view.mapboxMap.onMapLoaded.observe { [weak self] _ in self?.fit() })
-        subscriptions.append(
-            view.gestures.onMapTap.observe { [weak self] context in
-                guard let self else { return }
-                if self.scene?.picking == true {
-                    self.onPick(
-                        MapCoordinate(latitude: context.coordinate.latitude, longitude: context.coordinate.longitude))
-                } else {
-                    self.onSelect(nil)
-                }
-            })
+        subscriptions.append(view.gestures.onMapTap.observe { [weak self] _ in self?.onSelect(nil) })
+        if showsLocation {
+            view.location.options.puckBearing = .heading
+            view.location.options.puckBearingEnabled = true
+            view.location.options.puckType = .puck2D(.makeDefault(showBearing: true))
+            canCenterOnLocation = true
+            subscriptions.append(
+                view.mapboxMap.onCameraChanged.observe { [weak self] _ in
+                    if self?.view?.mapboxMap.isGestureInProgress == true { self?.canCenterOnLocation = false }
+                })
+            subscriptions.append(
+                view.location.onLocationChange.observe { [weak self] _ in
+                    if self?.canCenterOnLocation == true { self?.fit() }
+                })
+        }
     }
 
-    func update(scene: MapScene, onSelect: @escaping (String?) -> Void, onPick: @escaping (MapCoordinate) -> Void) {
+    private func updateLabels(_ next: [CaptureAreaLabel], in view: MapView) {
+        guard labels != next else { return }
+        labels = next
+        for annotation in annotations { annotation.remove() }
+        annotations = next.map { label in
+            var style = UIButton.Configuration.filled()
+            style.title = label.name
+            style.baseBackgroundColor = UIColor.black.withAlphaComponent(0.72)
+            style.baseForegroundColor = .white
+            style.cornerStyle = .capsule
+            style.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 11, bottom: 7, trailing: 11)
+            style.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { input in
+                var attributes = input
+                attributes.font = UIFont.preferredFont(forTextStyle: .subheadline)
+                return attributes
+            }
+            let button = UIButton(configuration: style)
+            button.addAction(UIAction { [weak self] _ in self?.onArea(label) }, for: .primaryActionTriggered)
+            button.accessibilityIdentifier = "map-area-" + label.id
+            button.sizeToFit()
+            let annotation = ViewAnnotation(coordinate: coordinate(label.coordinate), view: button)
+            annotation.allowOverlap = false
+            annotation.allowOverlapWithPuck = false
+            view.viewAnnotations.add(annotation)
+            return annotation
+        }
+    }
+
+    func update(
+        scene: MapScene, labels: [CaptureAreaLabel], onArea: @escaping (CaptureAreaLabel) -> Void,
+        onSelect: @escaping (String?) -> Void
+    ) {
         guard let view else { return }
         if self.scene?.style != scene.style {
             view.mapboxMap.styleURI = StyleURI(rawValue: "mapbox://styles/mapbox/" + scene.style)
         }
         self.scene = scene
         self.onSelect = onSelect
-        self.onPick = onPick
+        self.onArea = onArea
+        updateLabels(labels, in: view)
         circles?.annotations = scene.markers.map { marker in
             var point = CircleAnnotation(id: marker.id, centerCoordinate: coordinate(marker.coordinate))
             point.circleRadius = marker.selected ? 7 : 5
@@ -47,7 +88,7 @@ final class FieldMapCoordinator {
             point.circleStrokeWidth = marker.selected ? 2 : 1
             point.circleStrokeColor = StyleColor(.white)
             point.tapHandler = { [weak self] _ in
-                guard let self, self.scene?.picking != true else { return false }
+                guard let self else { return false }
                 self.onSelect(marker.id)
                 return true
             }
@@ -79,7 +120,14 @@ final class FieldMapCoordinator {
         let points =
             (scene.focus.isEmpty
             ? scene.markers.map(\.coordinate) + scene.shapes.flatMap(\.coordinates) : scene.focus).map(coordinate)
-        guard !points.isEmpty else { return }
+        if points.isEmpty {
+            guard canCenterOnLocation, let location = view.location.latestLocation else { return }
+            canCenterOnLocation = false
+            fittedIdentity = scene.identity
+            view.mapboxMap.setCamera(to: CameraOptions(center: location.coordinate, zoom: 15))
+            return
+        }
+        canCenterOnLocation = false
         let padding =
             scene.interactive
             ? UIEdgeInsets(top: 40, left: 40, bottom: 50, right: 110)
