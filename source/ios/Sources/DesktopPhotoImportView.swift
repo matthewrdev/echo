@@ -223,6 +223,7 @@ struct DesktopPhotoImportView: View {
                 model.importing = false
             }
             do {
+                var groups = try model.library.photoGroups(in: project)
                 var existing = Set(
                     model.photos(project).map {
                         $0.deletingPathExtension().lastPathComponent.components(separatedBy: "-").last ?? ""
@@ -234,6 +235,10 @@ struct DesktopPhotoImportView: View {
                         try Task.checkCancellation()
                         if let failure = model.save(bytes, to: project) { throw MobileError(failure) }
                         existing.insert(photo.sha256)
+                    }
+                    if !photo.sets.isEmpty {
+                        groups.merge(photo)
+                        try model.library.savePhotoGroups(groups, in: project)
                     }
                     selected.remove(photo.id)
                     persistSelection()

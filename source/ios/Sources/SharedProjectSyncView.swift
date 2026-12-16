@@ -117,12 +117,17 @@ struct SharedProjectSyncView: View {
             }
         }
         if download {
+            var groups = try model.library.photoGroups(in: project)
+            for photo in catalog.photos where hashes.contains(photo.sha256) { groups.merge(photo) }
+            try model.library.savePhotoGroups(groups, in: project)
             let missing = catalog.photos.filter { !hashes.contains($0.sha256) }
             for (index, photo) in missing.enumerated() {
                 try Task.checkCancellation()
                 status = "Downloading \(index + 1) of \(missing.count)…"
                 let data = try await model.reviews.original(photo: photo, pairing: pairing)
                 _ = try model.library.add(data, extension: photo.extension, to: project)
+                groups.merge(photo)
+                try model.library.savePhotoGroups(groups, in: project)
             }
         }
     }
