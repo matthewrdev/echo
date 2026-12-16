@@ -57,8 +57,9 @@ struct CaptureMapView: View {
                     "No photo locations", systemImage: "map",
                     description: Text(
                         "Capture with location enabled or import GPS-tagged photos. Your originals are available in Photos."
-                    ))
-                    .overlay(alignment: .bottomTrailing) { layersButton }
+                    )
+                )
+                .overlay(alignment: .bottomTrailing) { layersButton }
             } else if !mapSettings.token.hasPrefix("pk.") {
                 MapboxMap(scene: mapScene).overlay(alignment: .bottomTrailing) { layersButton }
             } else if !offlineMaps.ready {

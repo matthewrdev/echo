@@ -114,11 +114,13 @@ final class NativePhotoMapTests: XCTestCase {
     @MainActor
     func testHidingCameraPinsPreservesFrustumsAndBoundariesAndDisablesGridSelection() throws {
         let cameras = try cameras()
-        let crop = GpsPolygon(mode: .include, vertices: [
-            GpsPolygonVertex(latitude: -33, longitude: 150),
-            GpsPolygonVertex(latitude: -33.001, longitude: 150),
-            GpsPolygonVertex(latitude: -33, longitude: 150.002),
-        ])
+        let crop = GpsPolygon(
+            mode: .include,
+            vertices: [
+                GpsPolygonVertex(latitude: -33, longitude: 150),
+                GpsPolygonVertex(latitude: -33.001, longitude: 150),
+                GpsPolygonVertex(latitude: -33, longitude: 150.002),
+            ])
         var map = NativePhotoMap(
             cameras: cameras, identity: "layers", satellite: true, selected: .constant(cameras[0].id),
             gpsPolygons: [crop], showCameras: false)
