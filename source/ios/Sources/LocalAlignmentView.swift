@@ -17,6 +17,8 @@ struct LocalAlignmentView: View {
     @State private var selected: Set<URL> = []
     @State private var selecting = false
     @State private var selectionError: String?
+    @State private var output: SharedOutput?
+    @State private var boundaryCount = 0
     @State private var target = "model"
     @State private var finalRefinement = false
     @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -79,6 +81,15 @@ struct LocalAlignmentView: View {
                             }
                         }
                         Section("On this device") {
+                            if let output {
+                                LabeledContent("Active output", value: output.name)
+                                if output.filters.contains(where: { $0.enabled }) || boundaryCount > 1 {
+                                    Text(
+                                        "This preview uses local photos only. Filters and multiple boundaries apply on the Mac."
+                                    )
+                                    .font(.footnote)
+                                }
+                            }
                             outputPicker.disabled(engine.working)
                             Button("Select photos (\(selected.count) of \(photos.count))") { selecting = true }
                                 .disabled(engine.working).accessibilityIdentifier("select-processing-photos")
@@ -152,6 +163,8 @@ struct LocalAlignmentView: View {
             .navigationTitle("Process").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
+        .onChange(of: target) { _, _ in saveRunOptions() }
+        .onChange(of: finalRefinement) { _, _ in saveRunOptions() }
         .onChange(of: engine.working) { wasWorking, isWorking in
             if !isWorking { pending = try? engine.jobs.load(project) }
             guard wasWorking, !isWorking, engine.captureId == project.id,
@@ -165,6 +178,13 @@ struct LocalAlignmentView: View {
         }
         .onAppear {
             do {
+                let catalog = try library.outputs(in: project)
+                output = catalog.active
+                if let output {
+                    boundaryCount = output.crops(in: catalog.polygons).count
+                    target = catalog.targets[output.id] ?? "model"
+                    finalRefinement = catalog.refinements[output.id] ?? false
+                }
                 selected = Set(try library.previewSelection(in: project))
                 configuration = try library.processingConfiguration(in: project)
                 pending = try engine.jobs.load(project)
@@ -197,6 +217,16 @@ struct LocalAlignmentView: View {
                 engine.cancel(reason: "Processing stopped because Echo moved to the background.")
             }
         }
+    }
+
+    private func saveRunOptions() {
+        guard let output else { return }
+        do {
+            var catalog = try library.outputs(in: project)
+            catalog.targets[output.id] = target
+            catalog.refinements[output.id] = finalRefinement
+            try library.saveOutputs(catalog, in: project)
+        } catch { selectionError = error.localizedDescription }
     }
 
     private var outputPicker: some View {

@@ -27,11 +27,11 @@ struct MobileReceiverView: View {
                         }
                     }
                     Text(
-                        "On the same Wi-Fi, open your capture in Echo on iPhone. Choose Photos → Send to Mac → Scan pairing QR code, then tap Send photos."
+                        "On the same Wi-Fi, open Workflow → Link to Mac project or Sync with Mac on iPhone. Scan this code to sync settings, artefacts, filters and boundaries. Photo transfers are optional."
                     )
                     .fixedSize(horizontal: false, vertical: true)
                     Text(
-                        "Keep this window open until the transfer finishes. You can also use this code for Import from Mac or Get desktop results. Closing this window ends pairing."
+                        "Keep this window open until the transfer finishes. You can also use this code for Send to Mac, Import from Mac or Get desktop results. Closing this window ends pairing."
                     )
                     .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.secondary)

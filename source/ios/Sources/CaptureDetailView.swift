@@ -9,6 +9,8 @@ struct CaptureDetailView: View {
     @State private var managing = false
     @State private var storage = false
     private var currentProject: CaptureProject { model.projects.first(where: { $0.id == project.id }) ?? project }
+    @State private var terrain: CaptureTerrain?
+    @State private var plannedTrack: PlannedTrack?
     @State private var photos: [URL] = []
     @State private var selected: [PhotosPickerItem] = []
     @State private var selectedTab = "workflow"
@@ -16,6 +18,12 @@ struct CaptureDetailView: View {
     @State private var addingPhotos = false
     @State private var libraryPicker = false
     @State private var transfer = false
+    @State private var outputs = CaptureOutputs()
+    @State private var addingOutput = false
+    @State private var outputName = ""
+    @State private var editingOutput = false
+    @State private var editingProject = false
+    @State private var syncing = false
     @State private var alignment = false
     @State private var drone = false
     @State private var macImport = false
@@ -43,6 +51,7 @@ struct CaptureDetailView: View {
             )
             .tabItem { Label("Results", systemImage: "clock.arrow.circlepath") }.tag("results")
         }
+        .onChange(of: selectedTab) { _, tab in if tab == "workflow" { reload() } }
         .navigationTitle(currentProject.name).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -67,7 +76,10 @@ struct CaptureDetailView: View {
             isPresented: $libraryPicker, selection: $selected, selectionBehavior: .ordered,
             matching: .images, preferredItemEncoding: .current
         )
-        .onAppear(perform: reload)
+        .onAppear {
+            reload()
+            loadTrack()
+        }
         .onChange(of: model.revision) { _, _ in
             if model.projects.contains(where: { $0.id == project.id }) { reload() } else { dismiss() }
         }
@@ -88,6 +100,35 @@ struct CaptureDetailView: View {
             NavigationStack {
                 CaptureStorageView(model: model, project: currentProject)
                     .toolbar { Button("Done") { storage = false } }
+            }
+        }
+        .alert("New output", isPresented: $addingOutput) {
+            TextField("Name", text: $outputName)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") { createOutput() }
+        } message: {
+            Text(
+                "Copy the current settings, boundary, photo selection and filters."
+            )
+        }
+        .sheet(isPresented: $editingOutput, onDismiss: reload) {
+            CaptureOutputEditor(project: project, library: model.library, catalog: outputs, projectSettings: false)
+        }
+        .sheet(isPresented: $editingProject, onDismiss: reload) {
+            CaptureOutputEditor(project: project, library: model.library, catalog: outputs, projectSettings: true)
+        }
+        .sheet(
+            isPresented: $syncing,
+            onDismiss: {
+                reload()
+                loadTrack()
+            }
+        ) {
+            NavigationStack {
+                MacConnectionView(client: model.transfer, pairings: model.pairings) { pairing in
+                    SharedProjectSyncView(model: model, project: currentProject, pairing: pairing)
+                }.navigationTitle("Shared project")
+                    .toolbar { Button("Done") { syncing = false } }
             }
         }
         .sheet(isPresented: $transfer) {
@@ -138,6 +179,36 @@ struct CaptureDetailView: View {
                 Button("Process", systemImage: "play.fill") { alignment = true }
                     .disabled(model.importing)
             }
+            Section("Outputs") {
+                Picker("Active output", selection: Binding(get: { outputs.activeID }, set: selectOutput)) {
+                    Text("On-device default").tag(String?.none)
+                    ForEach(outputs.outputs) { output in Text(output.name).tag(Optional(output.id)) }
+                }
+                Button("Add output", systemImage: "plus") {
+                    outputName = ""
+                    addingOutput = true
+                }.accessibilityIdentifier("add-output")
+                if let active = outputs.active {
+                    Button("Edit output and filters", systemImage: "slider.horizontal.3") { editingOutput = true }
+                    if let ids = active.imageIds {
+                        let missing = Set(ids).subtracting(photos.map(SharedOutput.photoID)).count
+                        if missing > 0 { Text("\(missing) selected photos are not on this device.").font(.footnote) }
+                    }
+                }
+            }.disabled(!model.canManageProjects)
+            Section("Shared project") {
+                if let name = outputs.desktopName {
+                    Label(name, systemImage: "laptopcomputer")
+                    if let date = outputs.lastSync { LabeledContent("Last sync", value: date.formatted()) }
+                    Button("Project settings", systemImage: "gearshape") { editingProject = true }
+                }
+                Button(
+                    outputs.baseline == nil ? "Link to Mac project" : "Sync with Mac",
+                    systemImage: "arrow.triangle.2.circlepath"
+                ) {
+                    syncing = true
+                }
+            }.disabled(!model.canManageProjects)
             Section("Reconstruction stages") {
                 if !runs.isEmpty {
                     Picker("Run", selection: $activeRunID) {
@@ -176,9 +247,46 @@ struct CaptureDetailView: View {
         }
     }
 
+    private func selectOutput(_ id: String?) {
+        do {
+            var current = try model.library.outputs(in: project)
+            current.activeID = id
+            try model.library.saveOutputs(current, in: project)
+            outputs = current
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func createOutput() {
+        do {
+            let name = outputName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { throw MobileError("Enter an output name.") }
+            var current = try model.library.outputs(in: project)
+            let configuration = try model.library.processingConfiguration(in: project)
+            let copyingDefault = current.active == nil
+            try current.add(name: name, configuration: configuration)
+            if copyingDefault {
+                let selection = try model.library.previewSelection(in: project)
+                if selection.count < photos.count {
+                    current.outputs[current.outputs.count - 1].imageIds = selection.map(SharedOutput.photoID).sorted()
+                }
+            }
+            try model.library.saveOutputs(current, in: project)
+            outputs = current
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func loadTrack() {
+        do {
+            let directory = model.library.imagesDirectory(for: project).deletingLastPathComponent()
+            plannedTrack = try PlannedTrackStore(directory: directory).load()
+            terrain = try CaptureTerrainStore(directory: directory).load()
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func reload() {
         photos = model.photos(project)
         do {
+            outputs = try model.library.outputs(in: project)
             runs = try model.reviewLibrary.reviews().filter { $0.review.projectId == "mobile-" + project.id.uuidString }
             if let completed = model.engine.saved, completed.review.projectId == "mobile-" + project.id.uuidString,
                 completed.id != lastProcessedRunID
