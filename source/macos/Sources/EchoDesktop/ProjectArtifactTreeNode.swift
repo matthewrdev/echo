@@ -9,6 +9,25 @@ struct ProjectArtifactTreeNode: View {
 
     private var selected: Bool { workspace.selectedArtifactID == artifact.id }
 
+    private func regionLink(_ destination: WorkspaceDestination, title: String, symbol: String) -> some View {
+        let active = selected && workspace.destination == destination
+        return Button {
+            workspace.selectedArtifactID = artifact.id
+            workspace.destination = destination
+        } label: {
+            HStack {
+                Label(title, systemImage: symbol).labelStyle(WorkspaceTreeLabelStyle())
+                Spacer()
+                if destination == .regionImages, selected, let count = workspace.regionCount {
+                    Text(count.formatted()).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+            .font(.subheadline.weight(.semibold)).padding(.leading, 24).padding(.trailing, 8)
+            .frame(height: 32).contentShape(Rectangle())
+            .background(active ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        }.buttonStyle(.plain).padding(.leading, 12)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 0) {
@@ -22,7 +41,7 @@ struct ProjectArtifactTreeNode: View {
                 .accessibilityLabel("\(expanded ? "Collapse" : "Expand") \(artifact.name)")
                 Button {
                     workspace.selectedArtifactID = artifact.id
-                    workspace.showArtifact(workspace.selectedStage)
+                    workspace.destination = .overview
                     expanded = true
                 } label: {
                     Label(artifact.name, systemImage: "cube").labelStyle(WorkspaceTreeLabelStyle())
@@ -46,7 +65,9 @@ struct ProjectArtifactTreeNode: View {
                     .disabled(!workspace.canEdit || artifact.id == "default")
             }
             if expanded {
+                regionLink(.overview, title: "Overview", symbol: "map")
                 ArtifactFiltersTree(workspace: workspace, artifact: artifact).padding(.leading, 12)
+                regionLink(.regionImages, title: "Images", symbol: "photo.on.rectangle.angled")
                 ArtifactProcessingTree(workspace: workspace, artifactID: artifact.id)
                     .padding(.leading, 12)
             }

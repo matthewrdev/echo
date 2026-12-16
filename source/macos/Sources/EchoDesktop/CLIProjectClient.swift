@@ -16,6 +16,20 @@ final class CLIProjectClient: ProjectClient {
         }.value
     }
 
+    func regionPreview(root: String, artifact: String) async throws -> RegionPreview {
+        let bytes = try await cli.execute(
+            ["--project", root, "artifact-preview", "--artifact", artifact], progress: { _ in })
+        return try JSONDecoder().decode(RegionPreview.self, from: bytes)
+    }
+
+    func regionTerrain(root: String, artifact: String, source: String) async throws -> CaptureTerrain {
+        let bytes = try await cli.execute(
+            ["--project", root, "artifact-preview", "--artifact", artifact, "--source", source], progress: { _ in })
+        let grid = try JSONDecoder().decode(CaptureTerrain.self, from: bytes)
+        try grid.validate()
+        return grid
+    }
+
     func project(root: String) async throws -> ProjectData {
         let bytes = try await cli.execute(["--project", root, "project", "info"], progress: { _ in })
         return try JSONDecoder().decode(ProjectData.self, from: bytes)

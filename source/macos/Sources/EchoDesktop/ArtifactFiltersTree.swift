@@ -39,7 +39,12 @@ struct ArtifactFiltersTree: View {
                         Text("Image selection · \(artifact.imageIds?.count ?? 0)").foregroundStyle(.secondary)
                     }
                     if let ids = artifact.geoPolygonIds ?? artifact.geoPolygonId.map({ [$0] }), !ids.isEmpty {
-                        Text("Output boundary · \(ids.count) polygons").foregroundStyle(.secondary)
+                        Button(
+                            ids.count == 1 ? "Output boundary · 1 polygon" : "Output boundary · \(ids.count) polygons"
+                        ) {
+                            workspace.selectedArtifactID = artifact.id
+                            workspace.destination = .overview
+                        }.buttonStyle(.plain).foregroundStyle(.secondary)
                     }
                     ForEach(artifact.filters ?? []) { filter in
                         Button {

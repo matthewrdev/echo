@@ -95,6 +95,44 @@ final class NativePhotoMapTests: XCTestCase {
         XCTAssertEqual(camera.displayCorners(selected: false).map(\.latitude), camera.corners.map(\.latitude))
     }
 
+    @MainActor
+    func testRegionScopesAndMapUseEngineMembershipWithoutChangingAssets() throws {
+        let cameras = try cameras()
+        let photos = cameras.map(\.photo)
+        let preview = RegionPreview(revision: 1, initial: 2, steps: [], included: [photos[0].id])
+        XCTAssertEqual(preview.photos(in: photos, scope: .included, query: "").map(\.id), [photos[0].id])
+        XCTAssertEqual(preview.photos(in: photos, scope: .excluded, query: "").map(\.id), [photos[1].id])
+        XCTAssertEqual(preview.photos(in: photos, scope: .all, query: "PHOTO-1").count, 1)
+        XCTAssertTrue(photos.allSatisfy(\.enabled))
+        let map = NativePhotoMap(
+            cameras: cameras, identity: "region", satellite: true, selected: .constant(nil),
+            includedIDs: preview.included, showFrustums: false)
+        XCTAssertEqual(map.scene.markers.map(\.color), ["#26d6aa", "#ff625a"])
+        XCTAssertTrue(map.scene.shapes.isEmpty)
+    }
+
+    @MainActor
+    func testHidingCameraPinsPreservesFrustumsAndBoundariesAndDisablesGridSelection() throws {
+        let cameras = try cameras()
+        let crop = GpsPolygon(mode: .include, vertices: [
+            GpsPolygonVertex(latitude: -33, longitude: 150),
+            GpsPolygonVertex(latitude: -33.001, longitude: 150),
+            GpsPolygonVertex(latitude: -33, longitude: 150.002),
+        ])
+        var map = NativePhotoMap(
+            cameras: cameras, identity: "layers", satellite: true, selected: .constant(cameras[0].id),
+            gpsPolygons: [crop], showCameras: false)
+        XCTAssertTrue(map.scene.markers.isEmpty)
+        XCTAssertGreaterThan(map.scene.shapes.count, 1)
+        map.showFrustums = false
+        XCTAssertEqual(map.scene.shapes.map(\.color), ["#30b050"])
+        let renderer = PhotoMapRenderer(
+            identity: "layers", cameras: cameras, selected: nil, showCameras: false, areas: [crop],
+            selection: { _ in XCTFail("Hidden cameras cannot be selected") })
+        XCTAssertTrue(renderer.cameraIDs(in: CGRect(origin: .zero, size: renderer.size)).isEmpty)
+        renderer.select(at: .zero, tolerance: 2000)
+    }
+
     private func cameras() throws -> [EchoDesktop.MapCamera] {
         try [0, 1].map { index in
             let json = """

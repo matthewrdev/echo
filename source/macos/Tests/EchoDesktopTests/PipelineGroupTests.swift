@@ -1,4 +1,5 @@
 import AppKit
+import EchoMaps
 import SwiftUI
 import XCTest
 
@@ -60,6 +61,39 @@ final class PipelineGroupTests: XCTestCase {
     }
 
     @MainActor
+    func testRenderSavedRegion() async throws {
+        try WindowedTests.requireOptIn()
+        let env = ProcessInfo.processInfo.environment
+        guard let path = env["ECHO_REGION_RENDER"], let root = env["ECHO_REGION_ROOT"],
+            let cli = env["ECHO_REGION_CLI"], let artifact = env["ECHO_REGION_ID"]
+        else { throw XCTSkip("Provide a saved region and CLI to inspect the native browser") }
+        let workspace = try workspace(cli: ProcessCLIClient(executable: URL(fileURLWithPath: cli)), project: root)
+        await workspace.reload()
+        workspace.selectedArtifactID = artifact
+        XCTAssertEqual(workspace.selectedProjectArtifact.id, artifact)
+        let project = try XCTUnwrap(workspace.inspection?.project, workspace.errorMessage ?? "No project")
+        try await workspace.loadRegionPreview()
+        let preview = try XCTUnwrap(workspace.regionPreview)
+        XCTAssertEqual(preview.revision, project.revision)
+        let layers = RegionLayers(project: project, artifact: workspace.selectedProjectArtifact)
+        XCTAssertFalse(layers.focus.isEmpty)
+        if let source = env["ECHO_REGION_DEM"] {
+            workspace.regionDEM = source
+            let terrain = try await workspace.regionTerrain(source: source)
+            let relief = try RegionRelief(grid: terrain)
+            XCTAssertEqual(relief.image.corners.count, 4)
+            XCTAssertTrue(relief.image.dataURL.hasPrefix("data:image/png;base64,"))
+        }
+        let settings = MapboxSettings(defaults: .standard, environment: env)
+        for destination in [WorkspaceDestination.overview, .regionImages] {
+            workspace.destination = destination
+            try await capture(
+                RegionView(workspace: workspace).environmentObject(settings), width: 940, height: 640,
+                path: path + destination.title + ".png", delay: 1500)
+        }
+    }
+
+    @MainActor
     func testRenderGroupedSidebar() async throws {
         try WindowedTests.requireOptIn()
 
@@ -104,7 +138,9 @@ final class PipelineGroupTests: XCTestCase {
     }
 
     @MainActor
-    private func capture<Content: View>(_ content: Content, width: Double, height: Double, path: String) async throws {
+    private func capture<Content: View>(
+        _ content: Content, width: Double, height: Double, path: String, delay: Int = 250
+    ) async throws {
         let view = NSHostingView(rootView: content.environment(\.colorScheme, .light).background(Color.white))
         let window = NSWindow(
             contentRect: CGRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless],
@@ -112,7 +148,7 @@ final class PipelineGroupTests: XCTestCase {
         window.contentView = view
         window.orderFront(nil)
         defer { window.orderOut(nil) }
-        try await Task.sleep(for: .milliseconds(250))
+        try await Task.sleep(for: .milliseconds(delay))
         view.layoutSubtreeIfNeeded()
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
@@ -120,12 +156,14 @@ final class PipelineGroupTests: XCTestCase {
     }
 
     @MainActor
-    private func workspace(cli: CLIClient) throws -> WorkspaceViewModel {
+    private func workspace(cli: CLIClient, project: String = "/tmp/echo-pipeline-group-test.echo") throws
+        -> WorkspaceViewModel
+    {
         let suite = "EchoTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         return WorkspaceViewModel(
-            client: CLIProjectClient(cli: cli), project: "/tmp/echo-pipeline-group-test.echo",
+            client: CLIProjectClient(cli: cli), project: project,
             logReader: RunLogReader(formatter: RunEventFormatter()), eventFormatter: RunEventFormatter(),
             recentProjectStore: UserDefaultsRecentProjectStore(defaults: defaults),
             clipboard: SystemTextClipboard())

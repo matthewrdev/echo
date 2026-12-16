@@ -85,7 +85,12 @@ struct WorkspaceView: View {
                             .clipped()
                     }
                 } else {
-                    StageWorkspaceView(workspace: workspace, artifacts: artifacts)
+                    if workspace.destination == .overview || workspace.destination == .regionImages {
+                        RegionView(workspace: workspace)
+                            .id(workspace.regionIdentity)
+                    } else {
+                        StageWorkspaceView(workspace: workspace, artifacts: artifacts)
+                    }
                 }
                 if workspace.showsProgress {
                     Divider()

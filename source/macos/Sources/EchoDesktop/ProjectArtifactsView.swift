@@ -56,7 +56,7 @@ struct ProjectArtifactsView: View {
             ProjectArtifactEditor(workspace: workspace, artifact: artifact)
         }
         .onChange(of: workspace.destination) { _, destination in
-            if case .artifact = destination { expanded = true }
+            if destination != .images { expanded = true }
         }
     }
 }

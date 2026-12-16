@@ -23,6 +23,11 @@ struct WorkspaceToolbar: ToolbarContent {
             ImagesToolbar(
                 workspace: workspace, canReceiveFromPhone: canReceiveFromPhone,
                 showMobileReceiver: showMobileReceiver)
+        case .overview, .regionImages:
+            ToolbarItem(placement: .primaryAction) {
+                Button("Processing settings", systemImage: "slider.horizontal.3") { workspace.showProcessingSettings() }
+                    .help("Processing settings")
+            }
         case .artifact:
             ArtifactToolbar(workspace: workspace)
         }

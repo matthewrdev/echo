@@ -2,6 +2,8 @@ import EchoMobile
 import Foundation
 
 protocol ProjectClient {
+    func regionPreview(root: String, artifact: String) async throws -> RegionPreview
+    func regionTerrain(root: String, artifact: String, source: String) async throws -> CaptureTerrain
     func qualityReport(root: String, run: String) async throws -> DesktopReview
     func depthRange(root: String, run: String, settings: ProcessingSettings) async throws -> DepthRangePreview
     func photoTrimming(root: String, options: PhotoTrimmingOptions, applyRevision: Int?) async throws
@@ -27,6 +29,14 @@ protocol ProjectClient {
 }
 
 extension ProjectClient {
+    func regionPreview(root: String, artifact: String) async throws -> RegionPreview {
+        throw CocoaError(.featureUnsupported)
+    }
+
+    func regionTerrain(root: String, artifact: String, source: String) async throws -> CaptureTerrain {
+        throw CocoaError(.featureUnsupported)
+    }
+
     func qualityReport(root: String, run: String) async throws -> DesktopReview {
         throw CocoaError(.featureUnsupported)
     }

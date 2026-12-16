@@ -7,7 +7,7 @@ enum PipelineGroup: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .images: return "Images"
+        case .images: return "Reconstruction"
         case .pointCloud: return "Point cloud"
         case .meshing: return "Meshing"
         case .texturing: return "Texturing"
@@ -17,7 +17,7 @@ enum PipelineGroup: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .images: return "photo.on.rectangle.angled"
+        case .images: return "point.3.connected.trianglepath.dotted"
         case .pointCloud: return "cloud"
         case .meshing: return "pyramid"
         case .texturing: return "square.grid.3x3"
@@ -46,6 +46,7 @@ enum PipelineGroup: String, CaseIterable, Identifiable {
 
     func contains(_ destination: WorkspaceDestination) -> Bool {
         switch destination {
+        case .overview, .regionImages: return false
         case .images: return includesPhotographs
         case .artifact(let stage): return stages.contains(stage)
         }

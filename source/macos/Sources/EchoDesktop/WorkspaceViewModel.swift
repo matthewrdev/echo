@@ -86,6 +86,8 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         didSet {
             if let project = inspection?.project, project.id != oldValue?.project.id {
                 selectedArtifactID = "default"
+                regionDEM = ""
+                preview = nil
                 loadArtifactEditors()
             }
             guard !applyingProgress else { return }
@@ -105,6 +107,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     @Published var selectedArtifactID = "default" {
         didSet {
             guard selectedArtifactID != oldValue else { return }
+            regionDEM = ""
             selectedRun = "latest"
             displayedRun = nil
             retainedStages = []
@@ -128,6 +131,32 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     @Published var query = ""
     @Published var selectedSet = "All sets"
     @Published var locationFilter = "All images"
+    @Published private var preview: RegionPreview?
+    private var previewIdentity = ""
+    @Published var regionDEM = ""
+
+    var regionIdentity: String {
+        "\(root)/\(inspection?.project.id ?? "")/\(inspection?.project.revision ?? -1)/\(selectedArtifactID)"
+    }
+
+    var regionPreview: RegionPreview? { previewIdentity == regionIdentity ? preview : nil }
+    var regionCount: Int? { regionPreview?.included.count }
+
+    func loadRegionPreview() async throws {
+        let identity = regionIdentity
+        let result = try await client.regionPreview(root: root, artifact: selectedArtifactID)
+        try Task.checkCancellation()
+        guard identity == regionIdentity, result.revision == inspection?.project.revision else {
+            throw CLIError(message: "Project changed. Refresh the preview.")
+        }
+        previewIdentity = identity
+        preview = result
+    }
+
+    func regionTerrain(source: String) async throws -> CaptureTerrain {
+        try await client.regionTerrain(root: root, artifact: selectedArtifactID, source: source)
+    }
+
     @Published var destination = WorkspaceDestination.images
     @Published var imagesViewMode = ImagesViewMode.tiles
     private var lastArtifactStage = PipelineStage.alignment

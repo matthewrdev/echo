@@ -70,8 +70,17 @@ struct ProjectAssetsView: View {
             DisclosureGroup(isExpanded: $demExpanded) {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(workspace.projectCatalog.demSources ?? []) { source in
-                        Button(source.name, systemImage: "square.3.layers.3d") { editingDem = source }.buttonStyle(
-                            .plain)
+                        HStack {
+                            Button(source.name, systemImage: "square.3.layers.3d") {
+                                workspace.destination = .overview
+                                workspace.regionDEM = source.id
+                            }.help("View over the selected artefact")
+                            Spacer()
+                            Button("Edit source", systemImage: "slider.horizontal.3") { editingDem = source }
+                                .labelStyle(.iconOnly).help("Edit DEM source")
+                        }.buttonStyle(.plain).contextMenu {
+                            Button("Edit DEM source…") { editingDem = source }
+                        }
                     }
                     Button("Add DEM source…", systemImage: "plus") { editingDem = ProjectDemSource() }
                         .buttonStyle(.plain).foregroundStyle(.secondary)

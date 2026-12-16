@@ -3,6 +3,8 @@ import SwiftUI
 struct PhotoTile: View {
     let photo: Photo
     @ObservedObject var workspace: WorkspaceViewModel
+    var regionIncluded: Bool? = nil
+    var regionMap: (() -> Void)? = nil
     let selection: () -> Void
     @State private var thumbnail: NSImage?
 
@@ -20,7 +22,11 @@ struct PhotoTile: View {
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if photo.isDiscarded || !photo.enabled {
+                    if let regionIncluded {
+                        Text(regionIncluded ? "Included" : "Excluded")
+                            .foregroundStyle(regionIncluded ? Color.mint : Color.red)
+                            .font(.caption.bold()).padding(5).background(.black.opacity(0.75), in: Capsule()).padding(8)
+                    } else if photo.isDiscarded || !photo.enabled {
                         Label(photo.isDiscarded ? "Discarded" : "Excluded", systemImage: "archivebox")
                             .font(.caption2).padding(5).background(.regularMaterial, in: Capsule()).padding(8)
                     }
@@ -55,13 +61,17 @@ struct PhotoTile: View {
         .accessibilityAction(named: "Open photograph & metadata", openPhoto)
         .contextMenu {
             Button("Open photograph & metadata", action: openPhoto)
-            Button("Show on map") { workspace.openMap(for: photo) }.disabled(photo.gps == nil)
-            Button(
-                photo.isDiscarded
-                    ? "Restore photo" : photo.enabled ? "Exclude from processing" : "Include in processing"
-            ) {
-                workspace.setEnabled(photo, enabled: !photo.enabled)
-            }.disabled(!workspace.canEdit)
+            Button("Show on map") {
+                if let regionMap { regionMap() } else { workspace.openMap(for: photo) }
+            }.disabled(photo.gps == nil)
+            if regionIncluded == nil {
+                Button(
+                    photo.isDiscarded
+                        ? "Restore photo" : photo.enabled ? "Exclude from processing" : "Include in processing"
+                ) {
+                    workspace.setEnabled(photo, enabled: !photo.enabled)
+                }.disabled(!workspace.canEdit)
+            }
         }
         .task(id: workspace.root + photo.preview) {
             thumbnail = nil
