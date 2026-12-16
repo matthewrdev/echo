@@ -4,6 +4,60 @@ import EchoMobile
 import XCTest
 
 final class HTTPSDesktopTransferTests: XCTestCase {
+    private func verifyMetadataSync(_ client: HTTPSDesktopTransferClient, pairing: DesktopPairing) async throws {
+        let first = try await client.sharedProject(pairing: pairing, changes: nil)
+        var local = CaptureOutputs()
+        local.accept(first, name: pairing.projectName)
+        local.settings["featureLimit"] = .number(2300)
+        var configuration = CaptureProcessingConfiguration()
+        configuration.polygon = ProcessingPolygon(vertices: [
+            ProcessingCoordinate(latitude: 1, longitude: 1),
+            ProcessingCoordinate(latitude: 1, longitude: 2),
+            ProcessingCoordinate(latitude: 2, longitude: 1),
+        ])
+        try local.add(name: "Offline boundary", configuration: configuration)
+        var filter = SharedFilter(kind: "geographic")
+        filter.polygonIds = try XCTUnwrap(local.active?.geoPolygonIds)
+        let index = local.outputs.count - 1
+        var exclusion = SharedFilter(kind: "excludeArea")
+        exclusion.polygonMode = "cameraLocation"
+        exclusion.imageSets = ["DJI", "Flight 2"]
+        exclusion.bufferMetres = 3
+        let boundary = """
+            {"name":"Park","source":"Test survey","retrieved":"2026-11-30","rings":[[
+                {"latitude":-36.7,"longitude":141.8},{"latitude":-36.71,"longitude":141.8},
+                {"latitude":-36.71,"longitude":141.81}]]}
+            """
+        exclusion.boundary = try JSONDecoder().decode(BoundarySnapshot.self, from: Data(boundary.utf8))
+        local.outputs[index].filters = [filter, exclusion]
+        local.outputs[index].settings = first.settings
+        local.outputs[index].settings?["faceLimit"] = .number(50000)
+        let track = try PlannedTrack(
+            name: "Trail",
+            segments: [
+                [
+                    FlightCoordinate(latitude: 1, longitude: 1), FlightCoordinate(latitude: 1.001, longitude: 1.002),
+                ]
+            ])
+        let merge = try SharedProjectMerge(local: local, remote: first, track: track)
+        let saved = try await client.sharedProject(pairing: pairing, changes: merge.changes)
+        XCTAssertEqual(saved.settings["featureLimit"], .number(2300))
+        XCTAssertEqual(saved.outputs.last, local.active)
+        let next = try await client.sharedProject(pairing: pairing, changes: nil)
+        local.accept(saved, name: pairing.projectName)
+        XCTAssertTrue(try SharedProjectMerge(local: local, remote: next, track: track).changes.isEmpty)
+        XCTAssertEqual(next.track, track)
+        var key = ""
+        XCTAssertThrowsError(try SharedProjectMerge(local: local, remote: next, track: nil)) { error in
+            key = (error as? SharedSettingsConflict)?.key ?? ""
+        }
+        let removal = try SharedProjectMerge(local: local, remote: next, track: nil, resolutions: [key: true])
+        let removed = try await client.sharedProject(pairing: pairing, changes: removal.changes)
+        XCTAssertNil(removed.track)
+        XCTAssertEqual(next.outputs.last?.filters, [filter, exclusion])
+        XCTAssertEqual(next.polygons.last?.vertices, configuration.polygon?.vertices)
+    }
+
     func testRealReceiverAndCertificatePinning() async throws {
         guard let executable = ProcessInfo.processInfo.environment["ECHO_TEST_CLI"] else {
             throw XCTSkip("Set ECHO_TEST_CLI to the built Echo CLI to run the Swift-to-C# HTTPS integration test.")
@@ -50,6 +104,7 @@ final class HTTPSDesktopTransferTests: XCTestCase {
         let client = HTTPSDesktopTransferClient(logger: logger)
         let project = try await client.project(pairing: pairing)
         XCTAssertEqual(project.id, record.projectId)
+        try await verifyMetadataSync(client, pairing: pairing)
         let image = root.appendingPathComponent("test.png")
         let bitmap = try XCTUnwrap(
             NSBitmapImageRep(

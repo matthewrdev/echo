@@ -1,6 +1,8 @@
 import Foundation
 
 public protocol CaptureLibrary {
+    func outputs(in project: CaptureProject) throws -> CaptureOutputs
+    func saveOutputs(_ outputs: CaptureOutputs, in project: CaptureProject) throws
     func projects() throws -> [CaptureProject]
     func create(name: String) throws -> CaptureProject
     func rename(_ project: CaptureProject, to name: String) throws -> CaptureProject
@@ -23,7 +25,7 @@ extension CaptureLibrary {
     {
         var configuration = try processingConfiguration(in: project)
         let settings = settings.boundedForMobileRun()
-        if configuration.settings.photoLimit != settings.photoLimit {
+        if configuration.settings.photoLimit != settings.photoLimit, try outputs(in: project).active == nil {
             let photos = try photos(in: project)
             try savePreviewSelection(PhotoBudgetSelector.select(photos, budget: settings.photoLimit), in: project)
         }

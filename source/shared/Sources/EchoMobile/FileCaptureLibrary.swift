@@ -126,7 +126,22 @@ public final class FileCaptureLibrary: CaptureLibrary {
         root.appendingPathComponent(project.id.uuidString).appendingPathComponent("preview.usdz")
     }
 
+    public func outputs(in project: CaptureProject) throws -> CaptureOutputs {
+        let url = try projectDirectory(project).appendingPathComponent("outputs.json")
+        guard files.fileExists(atPath: url.path) else { return CaptureOutputs() }
+        return try JSONDecoder().decode(CaptureOutputs.self, from: Data(contentsOf: url))
+    }
+
+    public func saveOutputs(_ outputs: CaptureOutputs, in project: CaptureProject) throws {
+        let url = try projectDirectory(project).appendingPathComponent("outputs.json")
+        try JSONEncoder().encode(outputs).write(to: url, options: .atomic)
+    }
+
     public func processingConfiguration(in project: CaptureProject) throws -> CaptureProcessingConfiguration {
+        let catalog = try outputs(in: project)
+        if let active = catalog.active {
+            return catalog.configurations[active.id] ?? CaptureProcessingConfiguration()
+        }
         let url = root.appendingPathComponent(project.id.uuidString).appendingPathComponent("processing.json")
         guard files.fileExists(atPath: url.path) else { return CaptureProcessingConfiguration() }
         return try JSONDecoder().decode(CaptureProcessingConfiguration.self, from: Data(contentsOf: url))
@@ -136,12 +151,26 @@ public final class FileCaptureLibrary: CaptureLibrary {
         throws
     {
         if let polygon = configuration.polygon { try polygon.validate() }
+        var catalog = try outputs(in: project)
+        if catalog.active != nil {
+            try catalog.configure(configuration)
+            try saveOutputs(catalog, in: project)
+            return
+        }
         let url = root.appendingPathComponent(project.id.uuidString).appendingPathComponent("processing.json")
         try JSONEncoder().encode(configuration).write(to: url, options: .atomic)
     }
 
     public func previewSelection(in project: CaptureProject) throws -> [URL] {
         let photos = try photos(in: project)
+        if let output = try outputs(in: project).active {
+            if let ids = output.imageIds {
+                let selection = Set(ids)
+                return photos.filter { selection.contains(SharedOutput.photoID($0)) }
+            }
+            return PhotoBudgetSelector.select(
+                photos, budget: try processingConfiguration(in: project).settings.photoLimit)
+        }
         let path = root.appendingPathComponent(project.id.uuidString).appendingPathComponent("preview-selection.json")
         guard files.fileExists(atPath: path.path) else {
             return PhotoBudgetSelector.select(
@@ -158,8 +187,18 @@ public final class FileCaptureLibrary: CaptureLibrary {
             throw MobileError("Choose up to 200 photographs from this capture.")
         }
         let previous = Set(try previewSelection(in: project))
-        let path = root.appendingPathComponent(project.id.uuidString).appendingPathComponent("preview-selection.json")
-        try JSONEncoder().encode(selection.map(\.lastPathComponent).sorted()).write(to: path, options: .atomic)
+        var catalog = try outputs(in: project)
+        if let index = catalog.outputs.firstIndex(where: { $0.id == catalog.activeID }) {
+            if previous == selection { return }
+            let availableIDs = Set(available.map(SharedOutput.photoID))
+            let missing = Set(catalog.outputs[index].imageIds ?? []).subtracting(availableIDs)
+            catalog.outputs[index].imageIds = missing.union(selection.map(SharedOutput.photoID)).sorted()
+            try saveOutputs(catalog, in: project)
+        } else {
+            let path = root.appendingPathComponent(project.id.uuidString).appendingPathComponent(
+                "preview-selection.json")
+            try JSONEncoder().encode(selection.map(\.lastPathComponent).sorted()).write(to: path, options: .atomic)
+        }
         let preview = previewURL(for: project)
         if selection != previous, files.fileExists(atPath: preview.path) { try files.removeItem(at: preview) }
     }

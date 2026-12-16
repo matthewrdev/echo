@@ -7,6 +7,45 @@ public struct HTTPSDesktopTransferClient: DesktopTransferClient {
 
     public init(logger: any EchoLogging) { self.logger = logger }
 
+    public func terrain(pairing: DesktopPairing, sourceID: String, area: String) async throws -> CaptureTerrain {
+        let session = makeSession(pairing)
+        defer { session.invalidateAndCancel() }
+        let url = try pairing.validatedURL().appendingPathComponent("v1/dem").appending(queryItems: [
+            URLQueryItem(name: "sourceId", value: sourceID), URLQueryItem(name: "area", value: area),
+        ])
+        var request = URLRequest(url: url)
+        request.setValue("Bearer " + pairing.token, forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        try validate(response, data: data)
+        let terrain = try JSONDecoder().decode(CaptureTerrain.self, from: data)
+        guard terrain.projectId == pairing.projectId, terrain.sourceId == sourceID else {
+            throw MobileError("The selected project or elevation source changed. Sync again.")
+        }
+        try terrain.validate()
+        return terrain
+    }
+
+    public func sharedProject(pairing: DesktopPairing, changes: SharedProjectChanges?) async throws
+        -> SharedProjectSnapshot
+    {
+        let session = makeSession(pairing)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: try pairing.validatedURL().appendingPathComponent("v1/outputs"))
+        request.setValue("Bearer " + pairing.token, forHTTPHeaderField: "Authorization")
+        if let changes {
+            request.httpMethod = "PUT"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(changes)
+        }
+        let (data, response) = try await session.data(for: request)
+        try validate(response, data: data)
+        let result = try JSONDecoder().decode(SharedProjectSnapshot.self, from: data)
+        guard result.projectId == pairing.projectId else {
+            throw MobileError("The desktop project changed. Pair again.")
+        }
+        return result
+    }
+
     public func project(pairing: DesktopPairing) async throws -> PairedProject {
         let operation = EchoLogOperation("desktop.project", logger: logger)
         return try await operation.performAsync {
