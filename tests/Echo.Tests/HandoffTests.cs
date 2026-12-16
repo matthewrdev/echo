@@ -32,6 +32,52 @@ public sealed class HandoffTests
         tests.Run("Mobile reviews bound sparse points and isolate saved project artifacts", VerifyReview);
     }
 
+    private async Task VerifyOutputSync(HttpClient client, IProjectStore store)
+    {
+        var catalog = await client.GetFromJsonAsync<HandoffOutputCatalog>("v1/outputs")
+            ?? throw new InvalidOperationException("Missing output catalogue");
+        var output = new ProjectArtifact { Name = "North wall", Settings = new Settings { FaceLimit = 80000 } };
+        output.Filters.Add(new ProjectArtifactFilter { Kind = "imageSet", ImageSets = ["Drone"] });
+        catalog.Settings.FeatureLimit = 1800;
+        var changes = new HandoffOutputChanges(catalog.ProjectId, catalog.Revision, catalog.Settings, [output], []);
+        using var response = await client.PutAsJsonAsync("v1/outputs", changes);
+        Check(response.IsSuccessStatusCode, "Metadata can sync without any photos");
+        var saved = store.Load();
+        var added = saved.Catalog.Artifacts.Single(item => item.Id == output.Id);
+        Check(added.Settings?.FaceLimit == 80000 && saved.Settings.FeatureLimit == 1800, "Project and output settings survive sync");
+        Check(added.Filters.Single().ImageSets.Single() == "Drone", "Filters survive sync");
+        using var stale = await client.PutAsJsonAsync("v1/outputs", changes);
+        Check(stale.StatusCode == HttpStatusCode.Conflict, "Stale sync cannot overwrite desktop edits");
+        output.ImageIds = ["missing"];
+        using var invalid = await client.PutAsJsonAsync("v1/outputs", changes with
+        {
+            Revision = saved.Revision
+        });
+        Check(invalid.StatusCode == HttpStatusCode.BadRequest && store.Load().Revision == saved.Revision, "Invalid references roll back");
+    }
+
+    private async Task VerifyTerrain(HttpClient client, IProjectStore store)
+    {
+        var path = store.PathFor("ground.asc");
+        var header = "ncols 10\nnrows 10\nxllcorner -0.005\nyllcorner 0\ncellsize 0.001\nNODATA_value -999999\n";
+        var rows = Enumerable.Repeat(string.Join(" ", Enumerable.Repeat("123", 10)), 10);
+        File.WriteAllText(path, header + string.Join("\n", rows) + "\n");
+        File.WriteAllText(Path.ChangeExtension(path, ".prj"),
+            "GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]");
+        var source = new ProjectDemSource { Id = "hill", Name = "Hill", Source = path, VerticalDatum = "AHD" };
+        var saved = store.Edit(data => data.Catalog.DemSources.Add(source));
+        var track = new HandoffTrack("Trail", [[new HandoffTrackPoint(.004, 0, null), new HandoffTrackPoint(.006, 0, null)]]);
+        var update = new HandoffOutputChanges(saved.Id, saved.Revision, null, [], [], "absent", track);
+        using var response = await client.PutAsJsonAsync("v1/outputs", update);
+        Check(response.IsSuccessStatusCode, "A planned track syncs before capture");
+        var dem = await client.GetFromJsonAsync<HandoffDem>("v1/dem?sourceId=hill&area=track")
+            ?? throw new InvalidOperationException("Missing DEM");
+        Check(dem.Samples.Length == 512 * 512 * 4 && dem.VerticalDatum == "AHD", "A bounded DEM includes its vertical datum");
+        Check(System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(dem.Samples) == 123, "DEM preserves terrain elevations");
+        using var unknown = await client.GetAsync("v1/dem?sourceId=unknown&area=track");
+        Check(unknown.StatusCode == HttpStatusCode.BadRequest, "Only project DEM sources can be exported");
+    }
+
     private void VerifyBatch()
     {
         var directory = Directory.CreateTempSubdirectory("echo-handoff-batch-");
@@ -127,6 +173,8 @@ public sealed class HandoffTests
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pairing.Token);
             var remote = await client.GetFromJsonAsync<HandoffProject>("v1/project");
             Check(remote?.Id == store.Load().Id, "Pairing identifies the selected project");
+            await VerifyOutputSync(client, store);
+            await VerifyTerrain(client, store);
             var idle = await client.GetFromJsonAsync<HandoffProcessingStatus>("v1/processing");
             Check(idle?.State == "idle" && idle.ProjectId == remote!.Id, "Processing status identifies the paired project");
             using var invalidJob = await client.PostAsync("v1/processing?jobId=invalid", null);

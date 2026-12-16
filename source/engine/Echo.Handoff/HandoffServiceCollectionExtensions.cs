@@ -8,6 +8,9 @@ public static class HandoffServiceCollectionExtensions
     {
         services.AddSingleton<IHandoffImporter, HandoffImporter>();
         services.AddSingleton<IHandoffPhotos, HandoffPhotos>();
+        services.AddSingleton<IHandoffTrackStore, HandoffTrackStore>();
+        services.AddSingleton<IHandoffTerrain, HandoffTerrain>();
+        services.AddSingleton<IHandoffOutputs, HandoffOutputs>();
         services.AddSingleton<IHandoffReviews, HandoffReviews>();
         services.AddSingleton<IHandoffProcessing, HandoffProcessing>();
         services.AddSingleton<IHandoffServer, HandoffServer>();

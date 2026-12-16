@@ -21,14 +21,19 @@ public sealed class HandoffServer : IHandoffServer
     private readonly IHandoffReviews reviews;
     private readonly IHandoffProcessing processing;
     private readonly IHandoffPhotos photos;
+    private readonly IHandoffOutputs outputs;
+    private readonly IHandoffTerrain terrain;
 
-    public HandoffServer(IProjectStoreFactory stores, IHandoffImporter importer, IHandoffReviews reviews, IHandoffProcessing processing, IHandoffPhotos photos)
+    public HandoffServer(IProjectStoreFactory stores, IHandoffImporter importer, IHandoffReviews reviews,
+        IHandoffProcessing processing, IHandoffPhotos photos, IHandoffOutputs outputs, IHandoffTerrain terrain)
     {
         this.stores = stores;
         this.importer = importer;
         this.reviews = reviews;
         this.processing = processing;
         this.photos = photos;
+        this.outputs = outputs;
+        this.terrain = terrain;
     }
 
     public async Task RunAsync(string project, Action<HandoffPairing> ready, CancellationToken cancellation)
@@ -93,6 +98,10 @@ public sealed class HandoffServer : IHandoffServer
 
             return Results.Json(new HandoffProject { Id = current.Id, Name = current.Name });
         });
+        app.MapGet("/v1/dem", (string sourceId, string area, CancellationToken aborted) =>
+            Results.Json(terrain.Export(project, data.Id, sourceId, area, aborted)));
+        app.MapGet("/v1/outputs", () => Results.Json(outputs.Read(project, data.Id)));
+        app.MapPut("/v1/outputs", (HandoffOutputChanges changes) => Results.Json(outputs.Apply(project, data.Id, changes)));
         app.MapGet("/v1/processing", () => Results.Json(processing.Status(data.Id)));
         app.MapPost("/v1/processing", (string jobId) => Results.Json(processing.Start(project, data.Id, jobId, cancellation)));
         app.MapDelete("/v1/processing", (string jobId) => Results.Json(processing.Cancel(data.Id, jobId)));
