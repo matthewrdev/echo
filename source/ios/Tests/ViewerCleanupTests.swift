@@ -42,9 +42,12 @@ final class ViewerCleanupTests: XCTestCase {
         app.buttons["Map"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Offline download"].waitForExistence(timeout: 15))
         let offline = app.buttons["Offline download"]
-        let fit = app.buttons["Fit capture"]
-        XCTAssertEqual(offline.frame.midX, fit.frame.midX, accuracy: 3)
-        XCTAssertGreaterThan(fit.frame.midX, app.frame.width * 0.7)
+        XCTAssertFalse(app.buttons["Fit capture"].exists)
+        XCTAssertFalse(app.buttons["map-style-cycle"].exists)
+        XCTAssertFalse(app.buttons["Sample terrain"].exists)
+        let layers = app.buttons["map-layers"]
+        XCTAssertEqual(offline.frame.midX, layers.frame.midX, accuracy: 3)
+        XCTAssertGreaterThan(layers.frame.midX, app.frame.width * 0.7)
         attach(app, "Unified capture map controls")
         offline.tap()
         XCTAssertTrue(app.buttons["Download region"].waitForExistence(timeout: 5))

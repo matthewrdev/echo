@@ -20,14 +20,12 @@ final class CameraComparisonFlowTests: XCTestCase {
         viewport.pinch(withScale: 1.3, velocity: 1)
         viewport.pinch(withScale: 0.8, velocity: -1)
         app.buttons["Model on map"].tap()
-        let style = app.buttons["map-style-cycle"]
-        XCTAssertTrue(style.waitForExistence(timeout: 15))
-        let previous = style.label
-        style.tap()
-        XCTAssertNotEqual(style.label, previous)
-        app.buttons["Camera frustums"].tap()
-        XCTAssertTrue(app.switches["Show camera frustums"].waitForExistence(timeout: 5))
-        app.navigationBars["Camera frustums"].buttons["Done"].tap()
+        let mapLayers = app.buttons["map-layers"]
+        XCTAssertTrue(mapLayers.waitForExistence(timeout: 30))
+        mapLayers.tap()
+        XCTAssertTrue(app.switches["map-frustum-settings"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Satellite"].tap()
+        app.buttons["Close map layers"].tap()
         attach(app, "Consistent result map and frustums")
         app.navigationBars["Model on map"].buttons.element(boundBy: 0).tap()
         app.buttons["Quality report"].tap()

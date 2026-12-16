@@ -42,6 +42,36 @@ final class ExclusionLayerTests: XCTestCase {
         XCTAssertNil(ExclusionLayer(filter: disabled, polygons: []))
     }
 
+    func testMapWithoutActiveOutputShowsAllSyncedGeometryOnce() throws {
+        var park = SharedFilter(kind: "excludeArea")
+        park.boundary = try ArapilesBoundary().decode(Data(response.utf8))
+        var focal = SharedFilter(kind: "geographic")
+        focal.polygonIds = ["a"]
+        var first = SharedOutput(name: "Atridae")
+        first.filters = [focal, park]
+        first.geoPolygonIds = ["a"]
+        var second = SharedOutput(name: "Bard")
+        park.id = "copy"
+        second.filters = [park]
+        second.geoPolygonIds = ["b"]
+        var local = CaptureOutputs()
+        local.outputs = [first, second]
+        local.polygons = [
+            SharedPolygon(id: "a", name: first.name, vertices: []),
+            SharedPolygon(id: "b", name: second.name, vertices: []),
+        ]
+        let all = CaptureMapLayers(outputs: local, allRegions: false)
+        XCTAssertEqual(all.boundaries.map(\.id), ["a", "b"])
+        XCTAssertEqual(all.focal.map(\.id), ["a"])
+        XCTAssertEqual(all.exclusions.count, 1)
+        local.activeID = second.id
+        let selected = CaptureMapLayers(outputs: local, allRegions: false)
+        XCTAssertEqual(selected.boundaries.map(\.id), ["b"])
+        XCTAssertTrue(selected.focal.isEmpty)
+        XCTAssertEqual(CaptureMapLayers(outputs: local, allRegions: true).boundaries.count, 2)
+        XCTAssertEqual(local.activeID, second.id)
+    }
+
     func testRejectIncompleteAndUnrelatedFeatures() {
         for invalid in [
             response.replacingOccurrences(of: "Matched\":1", with: "Matched\":2"),

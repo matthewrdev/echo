@@ -359,13 +359,14 @@ final class CaptureFlowTests: XCTestCase {
         add(settings)
         app.buttons["Done"].tap()
         app.tabBars.buttons["Map"].tap()
-        XCTAssertTrue(app.staticTexts["141 located · 0 without GPS"].waitForExistence(timeout: 30))
-        XCTAssertTrue(app.staticTexts["Down ← tilt → Up · Gray = unknown tilt"].exists)
-        XCTAssertTrue(app.staticTexts["map-frustum-count"].label.hasPrefix("141 view frustums"))
-        app.buttons["Hybrid"].tap()
+        let mapLayers = app.buttons["map-layers"]
+        XCTAssertTrue(mapLayers.waitForExistence(timeout: 30))
+        mapLayers.tap()
+        XCTAssertTrue(app.switches["map-frustum-settings"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Satellite"].tap()
+        app.buttons["Close map layers"].tap()
         let map = XCTAttachment(screenshot: app.screenshot())
-        map.name = "Desktop tilt legend and 141 projected camera frustums"
+        map.name = "Satellite map with projected camera frustums"
         map.lifetime = .keepAlways
         add(map)
         app.tabBars.buttons["Photos"].tap()
@@ -848,11 +849,11 @@ final class CaptureFlowTests: XCTestCase {
         }
         fixture.tap()
         app.tabBars.buttons["Map"].tap()
-        XCTAssertTrue(app.staticTexts["3 located · 0 without GPS"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["map-layers"].waitForExistence(timeout: 10))
         let pin = app.descendants(matching: .any).matching(identifier: "Photo location").firstMatch
         if pin.waitForExistence(timeout: 3) {
             pin.tap()
-            XCTAssertTrue(app.staticTexts["Reported accuracy ±8 m"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Photograph & metadata"].waitForExistence(timeout: 5))
         }
         let map = XCTAttachment(screenshot: app.screenshot())
         map.name = "Capture map with saved GPS photographs"

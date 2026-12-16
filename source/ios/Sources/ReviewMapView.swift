@@ -42,29 +42,23 @@ struct ReviewMapView: View {
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    VStack(spacing: 10) {
-                        MapStyleButton(style: $mapStyle)
-                        Button("Fit capture", systemImage: "arrow.up.left.and.arrow.down.right") {
-                            fitIdentity = UUID().uuidString
-                        }
-                        MapLayersButton {
-                            MapCameraLayers(
-                                count: saved.review.cameras.count, cameras: $showCameras,
-                                frustums: $showFrustums, distance: $distance)
-                            MapLayerToggle("Model footprint", symbol: "cube", color: .orange, isOn: $showFootprint)
-                        }
-                    }.labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle)
-                        .controlSize(.large).padding(8).background(
-                            .regularMaterial, in: RoundedRectangle(cornerRadius: 24)
-                        )
-                        .padding(.trailing, 12).padding(.bottom, 34)
+                    MapLayersButton {
+                        Picker("Base map", selection: $mapStyle) {
+                            Text("Terrain").tag(MobileMapStyle.terrain)
+                            Text("Default").tag(MobileMapStyle.standard)
+                            Text("Satellite").tag(MobileMapStyle.satellite)
+                        }.pickerStyle(.segmented).padding(.bottom, 4)
+                        MapCameraLayers(
+                            count: saved.review.cameras.count, cameras: $showCameras,
+                            frustums: $showFrustums, distance: $distance)
+                        MapLayerToggle("Model footprint", symbol: "cube", color: .orange, isOn: $showFootprint)
+                    }
+                    .padding(.trailing, 18).padding(.bottom, 34)
                 }
                 .overlay(alignment: .bottomLeading) {
                     if let photo = saved.review.photos.first(where: { $0.id == selected }) {
-                        VStack {
-                            QualityPhotoThumbnail(url: saved.photoURL(photo)).frame(width: 130, height: 90)
-                            Text(photo.name).font(.caption).lineLimit(1).frame(width: 130)
-                        }.padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)).padding(12)
+                        QualityPhotoThumbnail(url: saved.photoURL(photo)).frame(width: 130, height: 90)
+                            .clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityLabel(photo.name).padding(18)
                     }
                 }
                 .overlay(alignment: .top) {
