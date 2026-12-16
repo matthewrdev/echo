@@ -5,6 +5,8 @@ import VisionKit
 struct MacConnectionView<Connected: View>: View {
     let client: DesktopTransferClient
     let pairings: any DesktopPairingStore
+    let linkedProjectID: String?
+    var syncProjectName: String? = nil
     @ViewBuilder let connected: (DesktopPairing) -> Connected
     @State private var code = ""
     @State private var pairing: DesktopPairing?
@@ -28,6 +30,9 @@ struct MacConnectionView<Connected: View>: View {
             } else {
                 Form {
                     Section {
+                        if let syncProjectName {
+                            Label(syncProjectName, systemImage: "iphone").font(.headline)
+                        }
                         Text(
                             "On your Mac, select Import from iPhone in New Project, or open an existing project and choose Images → + → Receive from iPhone. Keep both devices on the same Wi-Fi."
                         )
@@ -62,7 +67,9 @@ struct MacConnectionView<Connected: View>: View {
             }
         }
         .onAppear {
-            if code.isEmpty, pairing == nil, let remembered = try? pairings.load() {
+            if code.isEmpty, pairing == nil, let linkedProjectID, let remembered = try? pairings.load(),
+                remembered.matches(linkedProjectID: linkedProjectID)
+            {
                 code = (try? remembered.encoded()) ?? ""
                 message =
                     "Saved connection to " + remembered.projectName
@@ -80,7 +87,15 @@ struct MacConnectionView<Connected: View>: View {
             do {
                 let candidate = try JSONDecoder().decode(DesktopPairing.self, from: Data(code.utf8))
                 _ = try candidate.validatedURL()
-                _ = try await client.project(pairing: candidate)
+                if syncProjectName != nil, let linkedProjectID, !candidate.matches(linkedProjectID: linkedProjectID) {
+                    message = "This code is for \(candidate.projectName). Scan the linked Mac project’s code."
+                    return
+                }
+                let remote = try await client.project(pairing: candidate)
+                guard remote.id == candidate.projectId else {
+                    message = "The Mac project changed. Scan its current QR code."
+                    return
+                }
                 try Task.checkCancellation()
                 try pairings.save(candidate)
                 pairing = candidate

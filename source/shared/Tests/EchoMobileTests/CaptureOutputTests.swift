@@ -3,6 +3,14 @@ import XCTest
 @testable import EchoMobile
 
 final class CaptureOutputTests: XCTestCase {
+    func testRememberedReceiverRequiresTheSameLinkedProject() {
+        let saved = DesktopPairing(
+            projectId: "buffalo", projectName: "Buffalo North", address: "", token: "", certificateSha256: "")
+        XCTAssertFalse(saved.matches(linkedProjectID: nil))
+        XCTAssertFalse(saved.matches(linkedProjectID: "arapiles"))
+        XCTAssertTrue(saved.matches(linkedProjectID: "buffalo"))
+    }
+
     func testIndependentOutputsAndLegacySelection() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

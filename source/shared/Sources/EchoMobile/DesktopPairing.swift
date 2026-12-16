@@ -17,6 +17,10 @@ public struct DesktopPairing: Codable, Equatable, Sendable {
         self.certificateSha256 = certificateSha256
     }
 
+    public func matches(linkedProjectID: String?) -> Bool {
+        !projectId.isEmpty && projectId == linkedProjectID
+    }
+
     public func validatedURL() throws -> URL {
         guard version == 1, !projectId.isEmpty,
             token.count == 64, certificateSha256.count == 64,

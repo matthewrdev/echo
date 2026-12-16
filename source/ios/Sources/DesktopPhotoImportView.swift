@@ -146,7 +146,11 @@ struct DesktopPhotoImportView: View {
                 }
             }
             .onAppear {
-                if pairing == nil, let remembered = try? model.pairings.load() { connect(remembered) }
+                if pairing == nil, let linked = try? model.library.outputs(in: project).baseline,
+                    let remembered = try? model.pairings.load(), remembered.matches(linkedProjectID: linked.projectId)
+                {
+                    connect(remembered)
+                }
             }
             .onChange(of: selected) { _, _ in persistSelection() }
             .onDisappear { operation?.cancel() }

@@ -45,7 +45,10 @@ struct LocalAlignmentView: View {
                     Form {
                         Section {
                             NavigationLink {
-                                MacConnectionView(client: transfer, pairings: pairings) { pairing in
+                                MacConnectionView(
+                                    client: transfer, pairings: pairings,
+                                    linkedProjectID: try? library.outputs(in: project).baseline?.projectId
+                                ) { pairing in
                                     DesktopProcessingView(pairing: pairing, client: client, library: reviewLibrary)
                                 }
                                 .navigationTitle("Process on Mac")

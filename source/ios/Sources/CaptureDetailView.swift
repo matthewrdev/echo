@@ -125,7 +125,10 @@ struct CaptureDetailView: View {
             }
         ) {
             NavigationStack {
-                MacConnectionView(client: model.transfer, pairings: model.pairings) { pairing in
+                MacConnectionView(
+                    client: model.transfer, pairings: model.pairings, linkedProjectID: outputs.baseline?.projectId,
+                    syncProjectName: currentProject.name
+                ) { pairing in
                     SharedProjectSyncView(model: model, project: currentProject, pairing: pairing)
                 }.navigationTitle("Shared project")
                     .toolbar { Button("Done") { syncing = false } }
@@ -133,7 +136,9 @@ struct CaptureDetailView: View {
         }
         .sheet(isPresented: $transfer) {
             NavigationStack {
-                MacConnectionView(client: model.transfer, pairings: model.pairings) { pairing in
+                MacConnectionView(
+                    client: model.transfer, pairings: model.pairings, linkedProjectID: outputs.baseline?.projectId
+                ) { pairing in
                     TransferView(client: model.transfer, project: currentProject, photos: photos, pairing: pairing)
                 }
                 .navigationTitle("Send to Mac")
