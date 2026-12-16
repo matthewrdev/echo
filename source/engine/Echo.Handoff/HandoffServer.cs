@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -52,7 +51,7 @@ public sealed class HandoffServer : IHandoffServer
         {
             server.Limits.MaxRequestBodySize = HandoffImporter.MaximumPhotoBytes;
             server.Limits.MaxConcurrentConnections = 8;
-            server.Listen(IPAddress.Any, 0, listener =>
+            server.ListenAnyIP(0, listener =>
             {
                 // Let URLSession reuse independent connections for large simultaneous uploads.
                 listener.Protocols = HttpProtocols.Http1;
@@ -176,11 +175,12 @@ public sealed class HandoffServer : IHandoffServer
 
     private string[] Addresses(int port)
     {
-        return NetworkInterface.GetAllNetworkInterfaces()
+        var addresses = NetworkInterface.GetAllNetworkInterfaces()
             .Where(network => network.OperationalStatus == OperationalStatus.Up && network.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+            .OrderBy(network => network.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? 0 : 1)
             .SelectMany(network => network.GetIPProperties().UnicastAddresses)
-            .Where(address => address.Address.AddressFamily == AddressFamily.InterNetwork)
-            .Select(address => $"https://{address.Address}:{port}")
-            .Distinct().ToArray();
+            .Select(item => item.Address)
+            .Where(address => Socket.OSSupportsIPv6 || address.AddressFamily == AddressFamily.InterNetwork);
+        return HandoffAddresses.Format(addresses, port);
     }
 }

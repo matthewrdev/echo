@@ -26,10 +26,21 @@ public sealed class HandoffTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("IPv6 hotspot pairing omits CLAT and interface-local addresses", VerifyHotspot);
         tests.Run("Mobile HTTPS handoff authenticates, verifies, imports and safely retries photographs", () => VerifyAsync().GetAwaiter().GetResult());
         tests.Run("A verified mobile batch saves one snapshot and returns receipts in request order", VerifyBatch);
         tests.Run("Quality statistics recompute final residuals and count disconnected cameras", VerifyQualityStatistics);
         tests.Run("Mobile reviews bound sparse points and isolate saved project artifacts", VerifyReview);
+    }
+
+    private void VerifyHotspot()
+    {
+        var hotspot = new[] { "192.0.0.2", "169.254.64.103", "fe80::1%15", "::1", "2001:db8::a", "2001:db8::a" }
+            .Select(IPAddress.Parse);
+        var urls = HandoffAddresses.Format(hotspot, 49701);
+        Check(urls.SequenceEqual(["https://[2001:db8::a]:49701"]), "The phone needs a usable bracketed IPv6 address");
+        var dual = HandoffAddresses.Format(hotspot.Append(IPAddress.Parse("192.168.1.4")), 49701);
+        Check(dual.SequenceEqual(["https://192.168.1.4:49701", urls[0]]), "Keep existing LAN pairing on dual-stack Wi-Fi");
     }
 
     private async Task VerifyOutputSync(HttpClient client, IProjectStore store)
