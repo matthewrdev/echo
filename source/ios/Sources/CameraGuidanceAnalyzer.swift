@@ -11,7 +11,7 @@ final class CameraGuidanceAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBuff
     private var referenceData: Data?
     private var referenceVersion = 0
     private var referenceReady = false
-    private var enabled = true
+    private var enabled = false
     private var lastAnalysis = 0.0
 
     init(onPreview: @escaping (CGImage) -> Void, onResult: @escaping (CaptureGuidanceResult?, Double, Int) -> Void) {
@@ -32,6 +32,7 @@ final class CameraGuidanceAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBuff
 
     func saveReference(_ data: Data, version: Int) {
         queue.async { [self] in
+            referenceReady = false
             referenceData = data
             referenceVersion = version
             if enabled { prepareReference() }
@@ -51,6 +52,9 @@ final class CameraGuidanceAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBuff
     func captureOutput(
         _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
     ) {
+        #if !DEBUG
+            guard enabled, referenceVersion > 0 else { return }
+        #endif
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastAnalysis >= 0.3 else { return }
         lastAnalysis = now

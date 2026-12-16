@@ -670,7 +670,9 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Capture here"].exists)
         app.buttons["about-echo"].tap()
         XCTAssertTrue(app.navigationBars["About Echo"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["connect-ansight"].isHittable)
+        let connect = app.buttons["connect-ansight"]
+        if !connect.exists || !connect.isHittable { app.swipeUp() }
+        XCTAssertTrue(connect.isHittable)
         app.buttons["Done"].tap()
         let name = "Controls \(UUID().uuidString.prefix(6))"
         app.buttons["New capture"].tap()
@@ -689,11 +691,11 @@ final class CaptureFlowTests: XCTestCase {
         let guidance = app.buttons["capture-guidance-toggle"]
         XCTAssertTrue(guidance.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["capture-ghost-toggle"].isEnabled)
-        if guidance.value as? String == "Off" { guidance.tap() }
-        guidance.tap()
-        XCTAssertEqual(guidance.value as? String, "Off")
-        guidance.tap()
-        XCTAssertEqual(guidance.value as? String, "On")
+        for mode in ["Off", "Ghost", "Guided"] {
+            guidance.tap()
+            app.buttons[mode].tap()
+            XCTAssertEqual(guidance.value as? String, mode)
+        }
         if app.buttons["show-capture-mini-map"].exists { app.buttons["show-capture-mini-map"].tap() }
         let handle = app.descendants(matching: .any).matching(identifier: "capture-map-drag-handle").firstMatch
         XCTAssertTrue(handle.waitForExistence(timeout: 5))
@@ -728,7 +730,7 @@ final class CaptureFlowTests: XCTestCase {
         app.buttons["add-images"].tap()
         app.buttons["Camera"].tap()
         XCTAssertTrue(app.buttons["show-capture-mini-map"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["capture-guidance-toggle"].value as? String, "On")
+        XCTAssertEqual(app.buttons["capture-guidance-toggle"].value as? String, "Guided")
         app.buttons["show-capture-mini-map"].tap()
         XCTAssertNotEqual(app.buttons["capture-grid-toggle"].value as? String, oldGrid)
         XCUIDevice.shared.orientation = .portrait

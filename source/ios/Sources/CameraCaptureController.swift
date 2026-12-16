@@ -21,12 +21,13 @@ final class CameraCaptureController: UIViewController {
     private let matchQuality = CaptureMatchQualityIndicator(frame: .zero)
     private let ghost = CaptureGhostOverlay(frame: .zero)
     private let ghostToggle = UIButton(type: .system)
-    private var ghostEnabled = false
+    private var alignedGhostEnabled = false
     private let referenceImage = UIImageView()
     private var statusVersion = 0
     private var referenceVersion = 0
     private var guidance: CameraGuidanceAnalyzer?
-    private var guidanceEnabled = UserDefaults.standard.object(forKey: "capture-guidance-enabled") as? Bool ?? true
+    private var mode = CaptureGuidanceMode.load(from: .standard)
+    private var guidanceEnabled: Bool { mode == .guided }
     private let queue = DispatchQueue(label: "echo.camera")
     private let onPhoto: (Data) -> String?
     private let location: CaptureLocationService
@@ -106,7 +107,7 @@ final class CameraCaptureController: UIViewController {
         referenceImage.layer.borderWidth = 1
         referenceImage.layer.borderColor = UIColor.white.cgColor
         referenceImage.isHidden = true
-        referenceImage.accessibilityLabel = "Last captured photo used for overlap guidance"
+        referenceImage.accessibilityLabel = "Last captured photo"
         referenceImage.isAccessibilityElement = true
         view.addSubview(referenceImage)
         ghost.opacity = UserDefaults.standard.object(forKey: "capture-ghost-opacity") as? Double ?? 0.25
@@ -120,12 +121,11 @@ final class CameraCaptureController: UIViewController {
         ghostToggle.isEnabled = false
         ghostToggle.accessibilityLabel = "Ghost previous photo"
         ghostToggle.accessibilityIdentifier = "capture-ghost-toggle"
-        ghostToggle.accessibilityHint = "Tap to toggle the aligned ghost. Touch and hold to change opacity."
         ghostToggle.addTarget(self, action: #selector(toggleGhost), for: .touchUpInside)
         updateGhostMenu()
         view.addSubview(ghostToggle)
         guidanceToggle.accessibilityIdentifier = "capture-guidance-toggle"
-        guidanceToggle.addTarget(self, action: #selector(toggleGuidance), for: .touchUpInside)
+        guidanceToggle.showsMenuAsPrimaryAction = true
         view.addSubview(guidanceToggle)
         view.addSubview(matchQuality)
         guidance = CameraGuidanceAnalyzer(
@@ -148,7 +148,7 @@ final class CameraCaptureController: UIViewController {
                     ? CaptureMatchQualityIndicator.color(result?.matchQuality ?? 0) : .systemGray
                 self.ghost.update(result?.warp, aspect: aspect)
                 self.ghostToggle.accessibilityValue =
-                    self.ghostEnabled ? (result?.warp == nil ? "Waiting for alignment" : "On") : "Off"
+                    self.alignedGhostEnabled ? (result?.warp == nil ? "Waiting for alignment" : "On") : "Off"
             })
         updateGuidance()
         view.addSubview(shutter)
@@ -306,22 +306,31 @@ final class CameraCaptureController: UIViewController {
         guidance?.setEnabled(guidanceEnabled)
     }
 
-    @objc private func toggleGuidance() {
-        guidanceEnabled.toggle()
-        UserDefaults.standard.set(guidanceEnabled, forKey: "capture-guidance-enabled")
+    private func selectMode(_ selection: CaptureGuidanceMode) {
+        mode = selection
+        mode.save(to: .standard)
         updateGuidance()
     }
 
     private func updateGuidance() {
-        guidanceToggle.setTitle("Guide", for: .normal)
+        guidanceToggle.menu = UIMenu(
+            title: "Capture guidance",
+            children: CaptureGuidanceMode.allCases.map { choice in
+                UIAction(
+                    title: choice.rawValue, image: UIImage(systemName: choice.icon),
+                    state: mode == choice ? .on : .off
+                ) { [weak self] _ in
+                    self?.selectMode(choice)
+                }
+            })
+        guidanceToggle.setTitle(mode.rawValue, for: .normal)
         guidanceToggle.setImage(
-            UIImage(
-                systemName: guidanceEnabled ? "viewfinder.circle.fill" : "viewfinder.circle",
-                withConfiguration: UIImage.SymbolConfiguration(pointSize: 22)), for: .normal)
-        guidanceToggle.configuration?.baseForegroundColor =
-            guidanceEnabled ? (referenceVersion > 0 ? .systemYellow : .systemGray) : .white
+            UIImage(systemName: mode.icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 22)),
+            for: .normal)
+        guidanceToggle.configuration?.baseForegroundColor = guidanceEnabled ? .systemGray : .white
         guidanceToggle.accessibilityLabel = "Capture guidance"
-        guidanceToggle.accessibilityValue = guidanceEnabled ? "On" : "Off"
+        guidanceToggle.accessibilityValue = mode.rawValue
+        latestGuidance = nil
         guidanceMessage.isHidden = !guidanceEnabled
         features.isHidden = !guidanceEnabled
         matchQuality.isHidden = !guidanceEnabled
@@ -329,21 +338,29 @@ final class CameraCaptureController: UIViewController {
         features.lines = []
         features.correspondences = []
         guidanceMessage.text = referenceVersion == 0 ? "Take a photo to start overlap guidance." : "Checking overlap…"
-        ghost.enabled = ghostEnabled && guidanceEnabled
+        updateGhost()
         guidance?.setEnabled(guidanceEnabled && visible)
     }
 
     @objc private func toggleGhost() {
         guard referenceImage.image != nil else { return }
-        ghostEnabled.toggle()
-        if ghostEnabled && !guidanceEnabled {
-            guidanceEnabled = true
-            UserDefaults.standard.set(true, forKey: "capture-guidance-enabled")
-            updateGuidance()
+        if guidanceEnabled {
+            alignedGhostEnabled.toggle()
+            updateGhost()
+        } else {
+            selectMode(mode == .ghost ? .off : .ghost)
         }
-        ghost.enabled = ghostEnabled && guidanceEnabled
-        ghostToggle.tintColor = ghostEnabled ? .systemYellow : .white
-        ghostToggle.accessibilityValue = ghostEnabled ? "Waiting for alignment" : "Off"
+    }
+
+    private func updateGhost() {
+        let active = mode == .ghost || (guidanceEnabled && alignedGhostEnabled)
+        ghost.mode = active ? mode : .off
+        ghostToggle.tintColor = active ? .systemYellow : .white
+        ghostToggle.accessibilityValue = active ? "On" : "Off"
+        ghostToggle.accessibilityHint =
+            guidanceEnabled
+            ? "Tap to toggle the aligned ghost. Touch and hold to change opacity."
+            : "Tap to switch between Ghost and Off. Touch and hold to change opacity."
     }
 
     private func updateGhostMenu() {
@@ -366,6 +383,10 @@ final class CameraCaptureController: UIViewController {
         features.lines = []
         features.correspondences = []
         guidanceMessage.text = "Checking overlap…"
+        ghost.setReference(nil)
+        referenceImage.image = nil
+        referenceImage.isHidden = true
+        ghostToggle.isEnabled = false
         guidance?.saveReference(data, version: referenceVersion)
         if let source = CGImageSourceCreateWithData(data as CFData, nil),
             let image = CGImageSourceCreateThumbnailAtIndex(

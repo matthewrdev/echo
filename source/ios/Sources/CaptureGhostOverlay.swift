@@ -1,13 +1,18 @@
 import EchoMobile
 import UIKit
 
-/// Perspective-projects the reference photograph into the current preview's aspect-fill coordinates.
+/// Keeps the previous photo fixed in Ghost and projects it into the live preview in Guided.
 final class CaptureGhostOverlay: UIView {
     private let imageView = UIImageView()
     private var warp: CaptureGuidanceWarp?
     private var aspect = 1.0
     private var generation = 0
-    var enabled = false { didSet { refresh() } }
+    var mode: CaptureGuidanceMode = .off {
+        didSet {
+            if mode != .guided { warp = nil }
+            refresh()
+        }
+    }
     var opacity = 0.25 { didSet { refresh() } }
 
     override init(frame: CGRect) {
@@ -49,7 +54,19 @@ final class CaptureGhostOverlay: UIView {
     }
 
     private func refresh() {
-        guard enabled, let image = imageView.image, let warp,
+        guard mode != .off, let image = imageView.image else {
+            isHidden = true
+            return
+        }
+        if mode == .ghost {
+            imageView.layer.transform = CATransform3DIdentity
+            imageView.contentMode = .scaleAspectFill
+            imageView.frame = bounds
+            imageView.alpha = opacity
+            isHidden = false
+            return
+        }
+        guard let warp,
             let matrix = GhostPreviewProjection.matrix(
                 warp.matrix, source: image.size, preview: bounds.size, frameAspect: aspect)
         else {
@@ -68,6 +85,7 @@ final class CaptureGhostOverlay: UIView {
         transform.m44 = matrix[8]
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        imageView.contentMode = .scaleToFill
         imageView.bounds = CGRect(origin: .zero, size: image.size)
         imageView.layer.position = .zero
         imageView.layer.transform = transform
