@@ -19,6 +19,7 @@ public sealed class ArtifactInputFilterTests
         tests.Run("Camera-location and frustum polygon filters distinguish looking toward an area from being inside it", GeographicModes);
         tests.Run("DEM visibility rejects a ridge but retains clear, unknown and mismatched-datum views", Visibility);
         tests.Run("Image-set filters combine, preserve disabled photos and include future members", ImageSets);
+        tests.Run("Area exclusions apply only to selected sets and preserve unknown GPS", Exclusions);
         tests.Run("DEM sources and default artefact filters survive binary snapshots", RoundTrip);
         tests.Run("DEM raster sources drive actual artefact image selection", RasterSelection);
         tests.Run("Filter validation rejects missing sources and invalid modes", Validation);
@@ -82,12 +83,60 @@ public sealed class ArtifactInputFilterTests
             new ProjectArtifactFilter { Kind = "imageSet", ImageSets = ["survey"] },
             new ProjectArtifactFilter { Kind = "imageSet", ImageSets = ["ignored"], Enabled = false }
         ];
-        filters.Apply(project, artifact, Path.GetTempPath(), default);
+        var counts = new List<int>();
+        filters.Apply(project, artifact, Path.GetTempPath(), default, (id, count) => counts.Add(count));
+        Check(counts.SequenceEqual([2, 1]), "Preview reports remaining inputs after each enabled filter");
         Check(project.Images.Where(photo => photo.Enabled).Select(photo => photo.Id).SequenceEqual(["both"]), "Filters intersect and preserve disabled input");
         Check(artifact.FilterInputImageIds!.SequenceEqual(["both", "north"]), "Run saves original enabled inputs for status comparison");
         project.Images.Add(new Photo { Id = "future", Sets = ["north", "survey"] });
         filters.Apply(project, artifact, Path.GetTempPath(), default);
         Check(project.Images[^1].Enabled, "New set membership is evaluated dynamically");
+    }
+
+    private void Exclusions()
+    {
+        var inside = new GeoPosition { Latitude = .0085, Longitude = .0005 };
+        var project = new ProjectData
+        {
+            Images = [
+                new Photo { Id = "inside", Gps = inside, Sets = ["survey", "flight"] },
+                new Photo { Id = "ground", Gps = inside, Sets = ["ground"] },
+                new Photo { Id = "unknown", Sets = ["flight"] },
+                new Photo { Id = "near", Gps = new GeoPosition { Latitude = .00797, Longitude = .0005 }, Sets = ["other"] },
+                new Photo { Id = "outside", Gps = new GeoPosition { Latitude = .007, Longitude = .0005 }, Sets = ["flight"] }
+            ]
+        };
+        var filter = new ProjectArtifactFilter { Kind = "excludeArea", ImageSets = ["flight", "other"] };
+        var artifact = project.Catalog.Artifacts[0];
+        artifact.Filters.Add(filter);
+        Reject(project.Catalog);
+        filter.Boundary = new BoundarySnapshot
+        {
+            Name = "Park",
+            Source = "Survey",
+            Retrieved = "2026-11-30",
+            Rings = [Area().Vertices]
+        };
+        filter.BufferMetres = -1;
+        Reject(project.Catalog);
+        filter.BufferMetres = 5;
+        ProjectCatalogValidation.Validate(project.Catalog);
+        using var stream = new MemoryStream();
+        var codec = new ProjectSnapshotCodec();
+        codec.Write(stream, project);
+        var restored = ReadSnapshot(codec, stream);
+        filters.Apply(restored, restored.Catalog.Artifacts[0], Path.GetTempPath(), default);
+        var retained = restored.Images.Where(photo => photo.Enabled).Select(photo => photo.Id);
+        Check(retained.SequenceEqual(["ground", "unknown", "outside"]), "Only scoped park and buffer hits are removed");
+        Check(project.Images.All(photo => photo.Enabled), "Original assets remain enabled");
+
+        project.Catalog.GeoPolygons.Add(Area());
+        filter.Boundary = null;
+        filter.PolygonIds = ["area"];
+        filter.ImageSets.Clear();
+        filter.BufferMetres = 0;
+        filters.Apply(project, artifact, Path.GetTempPath(), default);
+        Check(!project.Images[1].Enabled && project.Images[3].Enabled, "All sets with zero buffer");
     }
 
     private void RoundTrip()

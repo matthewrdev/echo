@@ -23,6 +23,7 @@ struct ArtifactFiltersTree: View {
                 Spacer(minLength: 0)
                 Menu {
                     Button("Geographic polygons…") { add("geographic") }
+                    Button("Exclude from area…") { add("excludeArea") }
                     Button("DEM visibility…") { add("dem") }
                     Button("Image sets…") { add("imageSet") }
                 } label: {
@@ -64,11 +65,17 @@ struct ArtifactFiltersTree: View {
 
     private func add(_ kind: String) {
         expanded = true
-        editing = ProjectArtifactFilter(kind: kind)
+        var filter = ProjectArtifactFilter(kind: kind)
+        if kind == "excludeArea" { filter.polygonMode = "cameraLocation" }
+        editing = filter
     }
 
     private func details(_ filter: ProjectArtifactFilter) -> String {
         if filter.kind == "imageSet" { return filter.imageSets.joined(separator: ", ") }
+        if filter.kind == "excludeArea" {
+            let scope = filter.imageSets.isEmpty ? "All images" : filter.imageSets.joined(separator: ", ")
+            return [filter.boundary?.name, scope].compactMap { $0 }.joined(separator: " · ")
+        }
         return workspace.projectCatalog.geoPolygons.filter { filter.polygonIds.contains($0.id) }
             .map(\.name).joined(separator: ", ")
     }

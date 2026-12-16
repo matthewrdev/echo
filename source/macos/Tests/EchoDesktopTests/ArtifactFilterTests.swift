@@ -48,6 +48,30 @@ final class ArtifactFilterTests: XCTestCase {
             ProcessingImpact().firstChangedStage(from: saved, to: project.selectingArtifact("default")), .features)
     }
 
+    func testExclusionPreviewMatchesScopeAndBuffer() throws {
+        let bytes = Data(
+            #"{"id":"image","name":"test.jpg","source":"test.jpg","preview":"","width":100,"height":100,"camera":"DJI","focalPixels":100,"enabled":true,"sets":["flight"],"metadata":{},"gps":{"latitude":0.00797,"longitude":0.0005}}"#
+                .utf8)
+        let photo = try JSONDecoder().decode(Photo.self, from: bytes)
+        let polygon = ProjectGeoPolygon(
+            id: "area",
+            vertices: [
+                GpsPolygonVertex(latitude: 0.008, longitude: 0),
+                GpsPolygonVertex(latitude: 0.009, longitude: 0),
+                GpsPolygonVertex(latitude: 0.009, longitude: 0.001),
+                GpsPolygonVertex(latitude: 0.008, longitude: 0.001),
+            ])
+        var filter = ProjectArtifactFilter(kind: "excludeArea", polygonIds: ["area"], imageSets: ["flight"])
+        func preview() -> AreaExclusionPreview {
+            AreaExclusionPreview(filter: filter, polygons: [polygon], photos: [photo])
+        }
+        XCTAssertEqual(preview().excluded, 0)
+        filter.bufferMetres = 5
+        XCTAssertEqual(preview().excluded, 1)
+        filter.imageSets = ["other"]
+        XCTAssertEqual(preview().total, 0)
+    }
+
     func testDemPresetsHaveBroadCoverageAndExplainAccess() {
         let sources = TerrainSourceCatalog.sources.filter { $0.kind == .elevation }
         XCTAssertGreaterThanOrEqual(sources.count, 26)

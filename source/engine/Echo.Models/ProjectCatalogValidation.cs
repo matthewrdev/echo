@@ -78,7 +78,7 @@ public static class ProjectCatalogValidation
         ValidateNames(filters.Select(filter => filter?.Id), filters.Select(filter => filter?.Kind));
         foreach (var filter in filters)
         {
-            if (filter.Kind is not ("geographic" or "dem" or "imageSet"))
+            if (filter.Kind is not ("geographic" or "dem" or "imageSet" or "excludeArea"))
             {
                 throw new EchoException("Unknown artefact filter kind: " + filter.Kind, 2);
             }
@@ -98,6 +98,7 @@ public static class ProjectCatalogValidation
 
             ValidateSelection(filter.PolygonIds, polygons, "filter polygon");
             ValidateSelection(filter.ImageSets, null, "image set");
+            ValidateExclusion(filter);
             var needsPolygons = filter.Kind is "geographic" or "dem";
             if (needsPolygons && filter.PolygonIds.Count == 0)
             {
@@ -119,6 +120,47 @@ public static class ProjectCatalogValidation
                 throw new EchoException("Image-set filters need at least one set.", 2);
             }
         }
+    }
+
+    private static void ValidateExclusion(ProjectArtifactFilter filter)
+    {
+        if (filter.Kind != "excludeArea")
+        {
+            if (filter.Boundary != null || filter.BufferMetres != null)
+            {
+                throw new EchoException("Only area exclusions accept a boundary snapshot or buffer.", 2);
+            }
+
+            return;
+        }
+
+        var buffer = filter.BufferMetres ?? 0;
+        if (!double.IsFinite(buffer) || buffer < 0)
+        {
+            throw new EchoException("Exclusion buffers must be finite and nonnegative.", 2);
+        }
+
+        if (filter.Boundary is not { } boundary)
+        {
+            if (filter.PolygonIds.Count == 0)
+            {
+                throw new EchoException("Choose at least one exclusion area.", 2);
+            }
+
+            return;
+        }
+
+        var namedSource = !string.IsNullOrWhiteSpace(boundary.Name) && !string.IsNullOrWhiteSpace(boundary.Source);
+        if (!namedSource || string.IsNullOrWhiteSpace(boundary.Retrieved) || boundary.Rings is not { Count: > 0 })
+        {
+            throw new EchoException("A boundary snapshot needs a name, source, retrieval date and polygons.", 2);
+        }
+
+        GpsPolygonValidation.ValidateAll(boundary.Rings.Select((ring, index) => new GpsPolygon
+        {
+            Id = $"parcel-{index}",
+            Vertices = ring
+        }).ToArray());
     }
 
     private static void ValidateSelection(List<string>? selectedIds, IReadOnlySet<string>? availableIds, string kind)

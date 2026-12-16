@@ -4,6 +4,8 @@ struct ArtifactFilterEditor: View {
     @ObservedObject var workspace: WorkspaceViewModel
     let artifactID: String
     @State var filter: ProjectArtifactFilter
+    @State private var allImages = false
+    @State private var syncing = false
     @Environment(\.dismiss) private var dismiss
 
     private var catalog: ProjectCatalog { workspace.projectCatalog }
@@ -12,6 +14,11 @@ struct ArtifactFilterEditor: View {
     }
     private var sets: [String] { Set((workspace.inspection?.project.images ?? []).flatMap(\.sets)).sorted() }
     private var valid: Bool {
+        if filter.kind == "excludeArea" {
+            let buffer = filter.bufferMetres ?? 0
+            return (allImages || !filter.imageSets.isEmpty) && !syncing
+                && (filter.boundary != nil || !filter.polygonIds.isEmpty) && buffer.isFinite && buffer >= 0
+        }
         if filter.kind == "imageSet" { return !filter.imageSets.isEmpty }
         let rangeValid = filter.rangeMetres.isFinite && filter.rangeMetres > 0 && filter.rangeMetres <= 20000
         let demValid = filter.kind != "dem" || (catalog.demSources ?? []).contains { $0.id == filter.demSourceId }
@@ -24,7 +31,12 @@ struct ArtifactFilterEditor: View {
             Toggle("Enabled", isOn: $filter.enabled)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if filter.kind == "imageSet" {
+                    if filter.kind == "excludeArea" {
+                        AreaExclusionEditor(
+                            filter: $filter, syncing: $syncing, polygons: catalog.geoPolygons,
+                            photos: workspace.inspection?.project.selectingArtifact(artifactID).images ?? [],
+                            allImages: $allImages)
+                    } else if filter.kind == "imageSet" {
                         Text(
                             "Include images belonging to any selected set. Future imports into those sets are included."
                         )
@@ -73,6 +85,7 @@ struct ArtifactFilterEditor: View {
                     .buttonStyle(.borderedProminent).disabled(!valid || !workspace.canEdit)
             }
         }.padding(24).frame(width: 560, height: 620)
+            .onAppear { allImages = existing && filter.imageSets.isEmpty }
     }
 
     private var demOptions: some View {

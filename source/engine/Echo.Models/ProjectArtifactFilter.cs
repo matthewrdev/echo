@@ -8,6 +8,14 @@ public sealed class ProjectArtifactFilter
     public List<string> PolygonIds { get; set; } = [];
     public string PolygonMode { get; set; } = "frustumIntersection";
     public List<string> ImageSets { get; set; } = [];
+    public BoundarySnapshot? Boundary
+    {
+        get; set;
+    }
+    public double? BufferMetres
+    {
+        get; set;
+    }
     public string? DemSourceId
     {
         get; set;

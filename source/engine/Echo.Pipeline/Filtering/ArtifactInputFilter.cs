@@ -13,7 +13,8 @@ public sealed class ArtifactInputFilter : IArtifactInputFilter
         this.grids = grids;
     }
 
-    public void Apply(ProjectData project, ProjectArtifact artifact, string root, CancellationToken cancellation)
+    public void Apply(ProjectData project, ProjectArtifact artifact, string root, CancellationToken cancellation,
+        Action<string, int>? report = null)
     {
         artifact.FilterInputImageIds = artifact.Filters.Any(filter => filter.Enabled)
             ? project.Images.Where(photo => photo.Enabled).Select(photo => photo.Id).ToList() : null;
@@ -21,19 +22,46 @@ public sealed class ArtifactInputFilter : IArtifactInputFilter
         foreach (var filter in artifact.Filters.Where(filter => filter.Enabled).OrderBy(filter => filter.Kind == "dem"))
         {
             cancellation.ThrowIfCancellationRequested();
-            var polygons = project.Catalog.GeoPolygons.Where(polygon => filter.PolygonIds.Contains(polygon.Id)).ToArray();
-            if (filter.Kind == "dem")
-            {
-                ApplyDem(project, filter, polygons, root, cancellation);
-                continue;
-            }
+            ApplyFilter(project, filter, root, cancellation);
+            report?.Invoke(filter.Id, project.Images.Count(photo => photo.Enabled));
+        }
+    }
 
-            foreach (var photo in project.Images.Where(photo => photo.Enabled))
+    private void ApplyFilter(ProjectData project, ProjectArtifactFilter filter, string root, CancellationToken cancellation)
+    {
+        var polygons = project.Catalog.GeoPolygons.Where(polygon => filter.PolygonIds.Contains(polygon.Id)).ToArray();
+        if (filter.Kind == "dem")
+        {
+            ApplyDem(project, filter, polygons, root, cancellation);
+            return;
+        }
+
+        if (filter.Kind == "excludeArea")
+        {
+            ApplyExclusion(project, filter, polygons, cancellation);
+            return;
+        }
+
+        foreach (var photo in project.Images.Where(photo => photo.Enabled))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            photo.Enabled = filter.Kind == "imageSet"
+                ? photo.Sets.Any(filter.ImageSets.Contains)
+                : ArtifactGeographicFilter.Includes(photo, polygons, filter.PolygonMode, filter.RangeMetres);
+        }
+    }
+
+    private void ApplyExclusion(ProjectData project, ProjectArtifactFilter filter,
+        ProjectGeoPolygon[] polygons, CancellationToken cancellation)
+    {
+        var rings = polygons.Select(polygon => polygon.Vertices).Concat(filter.Boundary?.Rings ?? []).ToArray();
+        foreach (var photo in project.Images.Where(photo => photo.Enabled))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var inScope = filter.ImageSets.Count == 0 || photo.Sets.Any(filter.ImageSets.Contains);
+            if (inScope && photo.Gps is { } gps)
             {
-                cancellation.ThrowIfCancellationRequested();
-                photo.Enabled = filter.Kind == "imageSet"
-                    ? photo.Sets.Any(filter.ImageSets.Contains)
-                    : ArtifactGeographicFilter.Includes(photo, polygons, filter.PolygonMode, filter.RangeMetres);
+                photo.Enabled = !rings.Any(ring => CameraExclusion.Contains(gps, ring, filter.BufferMetres ?? 0));
             }
         }
     }
