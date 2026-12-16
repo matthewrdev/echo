@@ -13,6 +13,10 @@ struct CaptureMapView: View {
     @Binding var plannedTrack: PlannedTrack?
     let terrain: CaptureTerrain?
     let outputs: CaptureOutputs
+    let onDelete: (URL) -> String?
+    @State private var pendingDeletion: URL?
+    @State private var deletionError: String?
+    @State private var loadedPhotos: Set<URL> = []
     @State private var showExclusions = true
     @State private var allRegions = false
     private var layers: CaptureMapLayers { CaptureMapLayers(outputs: outputs, allRegions: allRegions) }
@@ -63,12 +67,21 @@ struct CaptureMapView: View {
                 .overlay(alignment: .bottomTrailing) { layersButton }
                 .overlay(alignment: .bottomLeading) {
                     if showCameras, let selected {
-                        NavigationLink {
-                            PhotoDetailView(url: selected)
-                        } label: {
-                            CaptureThumbnail(url: selected).frame(width: 60, height: 60).clipShape(
-                                RoundedRectangle(cornerRadius: 8))
-                        }.accessibilityLabel("Photograph & metadata").padding(18).padding(.bottom, 16)
+                        HStack(spacing: 12) {
+                            NavigationLink {
+                                PhotoDetailView(url: selected, onDelete: { deletePhoto(selected) })
+                            } label: {
+                                CaptureThumbnail(url: selected).id(selected).frame(width: 60, height: 60)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }.accessibilityLabel("Photograph & metadata")
+                            Button(role: .destructive) {
+                                pendingDeletion = selected
+                            } label: {
+                                Image(systemName: "trash.fill").font(.title3)
+                                    .frame(width: 44, height: 44).contentShape(Circle())
+                            }.buttonStyle(.plain).foregroundStyle(.white).shadow(color: .black, radius: 2, y: 1)
+                                .accessibilityLabel("Delete photo").accessibilityIdentifier("map-delete-photo")
+                        }.padding(18).padding(.bottom, 16)
                     }
                 }
             }
@@ -77,6 +90,29 @@ struct CaptureMapView: View {
         .onChange(of: plannedTrack) { _, _ in
             showTrack = true
             frameLocations()
+        }
+        .alert(
+            "Delete photo?",
+            isPresented: Binding(
+                get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }
+            ), presenting: pendingDeletion
+        ) { photo in
+            Button("Delete photo", role: .destructive) {
+                deletionError = deletePhoto(photo)
+            }.accessibilityIdentifier("confirm-delete-photo")
+            Button("Cancel", role: .cancel) {}
+        } message: { photo in
+            Text("This removes \(photo.lastPathComponent) from this capture. Saved processing runs remain available.")
+        }
+        .alert(
+            "Could not delete photo",
+            isPresented: Binding(
+                get: { deletionError != nil }, set: { if !$0 { deletionError = nil } }
+            )
+        ) {
+            Button("OK") { deletionError = nil }
+        } message: {
+            Text(deletionError ?? "")
         }
         .sheet(item: $selectedArea) { area in
             ScrollView {
@@ -120,12 +156,29 @@ struct CaptureMapView: View {
                 self.error = error.localizedDescription
             }
             let urls = photos
-            located = await Task.detached {
+            let remaining = Set(urls)
+            if let selected, !remaining.contains(selected) { self.selected = nil }
+            if !loading, remaining.isSubset(of: loadedPhotos) {
+                located.removeAll { !remaining.contains($0.id) }
+                loadedPhotos = remaining
+                return
+            }
+            let locations = await Task.detached {
                 urls.compactMap { url in PhotoLocation.read(url).map { LocatedPhoto(url: url, location: $0) } }
             }.value
+            guard !Task.isCancelled else { return }
+            loadedPhotos = remaining
+            located = locations
             frameLocations()
             loading = false
         }
+    }
+
+    private func deletePhoto(_ photo: URL) -> String? {
+        if let failure = onDelete(photo) { return failure }
+        if selected == photo { selected = nil }
+        located.removeAll { $0.id == photo }
+        return nil
     }
 
     private var boundaries: [SharedPolygon] {

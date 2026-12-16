@@ -43,7 +43,8 @@ struct CaptureDetailView: View {
                 .tabItem { Label("Photos", systemImage: "photo.on.rectangle") }.tag("photos")
             CaptureMapView(
                 photos: photos, project: project, library: model.library, offlineSettings: $offlineSettings,
-                plannedTrack: $plannedTrack, terrain: terrain, outputs: outputs
+                plannedTrack: $plannedTrack, terrain: terrain, outputs: outputs,
+                onDelete: { model.removePhoto($0, from: project) }
             )
             .id(outputs.activeID)
             .tabItem { Label("Map", systemImage: "map") }.tag("map")
