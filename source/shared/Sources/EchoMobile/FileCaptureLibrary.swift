@@ -58,27 +58,45 @@ public final class FileCaptureLibrary: CaptureLibrary {
         try files.removeItem(at: projectDirectory(project))
     }
 
-    public func removePhoto(_ photo: URL, from project: CaptureProject) throws {
+    public func photoGroups(in project: CaptureProject) throws -> CapturePhotoGroups {
+        let path = try projectDirectory(project).appendingPathComponent("photo-groups.json")
+        guard files.fileExists(atPath: path.path) else { return CapturePhotoGroups() }
+        return try JSONDecoder().decode(CapturePhotoGroups.self, from: Data(contentsOf: path))
+    }
+
+    public func savePhotoGroups(_ groups: CapturePhotoGroups, in project: CaptureProject) throws {
+        let path = try projectDirectory(project).appendingPathComponent("photo-groups.json")
+        try JSONEncoder().encode(groups).write(to: path, options: .atomic)
+    }
+
+    public func removePhotos(_ selected: Set<URL>, from project: CaptureProject) throws {
+        guard !selected.isEmpty else { return }
         let projectPath = try projectDirectory(project).resolvingSymlinksInPath()
         let directory = projectPath.appendingPathComponent("Images").resolvingSymlinksInPath()
         guard directory.deletingLastPathComponent().path == projectPath.path else {
             throw MobileError("Invalid capture image directory.")
         }
-        let target = photo.resolvingSymlinksInPath()
-        let values = try photo.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        guard target.deletingLastPathComponent().path == directory.path,
-            values.isRegularFile == true, values.isSymbolicLink != true,
-            try photos(in: project).contains(where: { $0.resolvingSymlinksInPath() == target })
-        else { throw MobileError("Choose a photograph belonging to this capture.") }
+        let available = Set(try photos(in: project))
+        for photo in selected {
+            let values = try photo.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard photo.deletingLastPathComponent().path == directory.path,
+                values.isRegularFile == true, values.isSymbolicLink != true, available.contains(photo)
+            else { throw MobileError("Choose a photograph belonging to this capture.") }
+        }
+
+        var groups = try photoGroups(in: project)
+        groups.remove(selected)
+        let removed = Set(selected.map(\.lastPathComponent))
         let selection = directory.deletingLastPathComponent().appendingPathComponent("preview-selection.json")
         if files.fileExists(atPath: selection.path) {
             let names = try JSONDecoder().decode([String].self, from: Data(contentsOf: selection))
-            try JSONEncoder().encode(names.filter { $0 != photo.lastPathComponent }).write(
+            try JSONEncoder().encode(names.filter { !removed.contains($0) }).write(
                 to: selection, options: .atomic)
         }
         let preview = previewURL(for: project)
         if files.fileExists(atPath: preview.path) { try files.removeItem(at: preview) }
-        try files.removeItem(at: target)
+        for photo in selected { try files.removeItem(at: photo) }
+        try savePhotoGroups(groups, in: project)
     }
 
     private func projectDirectory(_ project: CaptureProject) throws -> URL {

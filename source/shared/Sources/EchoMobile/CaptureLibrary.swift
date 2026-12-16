@@ -7,7 +7,9 @@ public protocol CaptureLibrary {
     func create(name: String) throws -> CaptureProject
     func rename(_ project: CaptureProject, to name: String) throws -> CaptureProject
     func remove(_ project: CaptureProject) throws
-    func removePhoto(_ photo: URL, from project: CaptureProject) throws
+    func removePhotos(_ photos: Set<URL>, from project: CaptureProject) throws
+    func photoGroups(in project: CaptureProject) throws -> CapturePhotoGroups
+    func savePhotoGroups(_ groups: CapturePhotoGroups, in project: CaptureProject) throws
     func photos(in project: CaptureProject) throws -> [URL]
     func add(_ data: Data, extension suffix: String, to project: CaptureProject) throws -> URL
     func imagesDirectory(for project: CaptureProject) -> URL
@@ -19,6 +21,10 @@ public protocol CaptureLibrary {
 }
 
 extension CaptureLibrary {
+    public func removePhoto(_ photo: URL, from project: CaptureProject) throws {
+        try removePhotos([photo], from: project)
+    }
+
     @discardableResult
     public func saveProcessingSettings(_ settings: PhoneProcessingSettings, in project: CaptureProject) throws
         -> CaptureProcessingConfiguration

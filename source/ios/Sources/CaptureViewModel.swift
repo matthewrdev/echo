@@ -165,14 +165,19 @@ final class CaptureViewModel: ObservableObject {
     }
 
     func removePhoto(_ photo: URL, from project: CaptureProject) -> String? {
+        removePhotos([photo], from: project)
+    }
+
+    func removePhotos(_ photos: Set<URL>, from project: CaptureProject) -> String? {
         guard canManageProjects else { return "Wait for processing or import to finish." }
         do {
-            try library.removePhoto(photo, from: project)
+            try library.removePhotos(photos, from: project)
             logger.info("capture.photo.removed")
             revision += 1
             return nil
         } catch {
             logger.failure("capture.photo.remove", error: error)
+            revision += 1
             return error.localizedDescription
         }
     }

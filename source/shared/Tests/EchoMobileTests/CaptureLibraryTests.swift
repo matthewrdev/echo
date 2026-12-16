@@ -37,6 +37,41 @@ final class CaptureLibraryTests: XCTestCase {
         XCTAssertEqual(try library.processingConfiguration(in: project).polygon, configuration.polygon)
     }
 
+    func testGroupsPersistAcrossImportsAndBatchDeletionValidatesAllFilesFirst() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = FileCaptureLibrary(root: root, files: .default)
+        let project = try library.create(name: "Groups")
+        let first = try library.add(Data([1]), extension: "jpg", to: project)
+        let second = try library.add(Data([2]), extension: "jpg", to: project)
+        let third = try library.add(Data([3]), extension: "jpg", to: project)
+        let photos = [first, second, third]
+        try library.savePreviewSelection(photos, in: project)
+        var groups = try library.photoGroups(in: project)
+        XCTAssertEqual(groups.sections(for: photos).first?.photos, photos)
+        groups.include([first, second], in: "Local")
+        let hash = first.deletingPathExtension().lastPathComponent.suffix(64)
+        let data = Data(
+            """
+            {"id":"1","name":"test.jpg","sha256":"\(hash)","sets":["Flight","Local"],"extension":"jpg","bytes":1}
+            """.utf8)
+        groups.merge(try JSONDecoder().decode(DesktopOriginalPhoto.self, from: data))
+        try library.savePhotoGroups(groups, in: project)
+        let reopened = FileCaptureLibrary(root: root, files: .default)
+        let sections = try reopened.photoGroups(in: project).sections(for: photos)
+        XCTAssertEqual(sections.map(\.name), ["Flight", "Local", nil])
+        XCTAssertEqual(sections.map(\.photos), [[first], [first, second], [third]])
+        let other = try library.create(name: "Other")
+        let outside = try library.add(Data([4]), extension: "jpg", to: other)
+        XCTAssertThrowsError(try reopened.removePhotos([first, outside], from: project))
+        XCTAssertEqual(try reopened.photos(in: project), photos)
+        XCTAssertEqual(try reopened.photoGroups(in: project), groups)
+        try reopened.removePhotos([first, second], from: project)
+        XCTAssertEqual(try reopened.photos(in: project), [third])
+        XCTAssertEqual(try reopened.previewSelection(in: project), [third])
+        XCTAssertEqual(try reopened.photoGroups(in: project), CapturePhotoGroups())
+    }
+
     func testPhotoDeletionUpdatesSelectionAndPreservesOtherOriginalsAndRuns() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
