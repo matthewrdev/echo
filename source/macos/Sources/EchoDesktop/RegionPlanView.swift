@@ -34,7 +34,7 @@ struct RegionPlanView: View {
                         path.closeSubpath()
                         context.fill(path, with: .color(tint.opacity(shape.opacity)))
                     }
-                    context.stroke(path, with: .color(tint), lineWidth: shape.closed ? 2 : 1)
+                    context.stroke(path, with: .color(tint), lineWidth: shape.lineWidth ?? (shape.closed ? 2 : 1))
                 }
                 for marker in scene.markers {
                     let p = project(marker.coordinate)
@@ -61,10 +61,9 @@ struct RegionPlanView: View {
             }
             .overlay(alignment: .topTrailing) {
                 HStack {
-                    Text("Offline").font(.caption)
                     Button("Zoom out", systemImage: "minus") { scale(0.5) }.disabled(zoom <= 0.03125)
                     Button("Zoom in", systemImage: "plus") { scale(2) }.disabled(zoom >= 128)
-                }.labelStyle(.iconOnly).padding(6).background(.regularMaterial, in: Capsule()).padding(10)
+                }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.white).shadow(radius: 3).padding(10)
             }
         }
     }

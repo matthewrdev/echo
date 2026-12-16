@@ -12,7 +12,6 @@ struct RegionView: View {
     @State private var retry = 0
     @State private var focusedPhoto: String?
     @State private var fit = 0
-    @State private var fitCameras = false
     @State private var showOutput = true
     @State private var showExclusions = true
     @State private var showFocal = true
@@ -35,18 +34,8 @@ struct RegionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(artifact.name).font(.title2.bold()).lineLimit(1)
-                Spacer()
-                if let preview {
-                    Text(
-                        "\(preview.included.count) included · \((project?.images.count ?? 0) - preview.included.count) excluded"
-                    )
-                    .monospacedDigit()
-                }
-                Button(overview ? "Browse images" : "Overview") {
-                    workspace.destination = overview ? .regionImages : .overview
-                }
+            if !overview {
+                imageControls
             }
             if let failure {
                 HStack {
@@ -56,15 +45,8 @@ struct RegionView: View {
             } else if preview == nil {
                 ProgressView("Evaluating filters…").controlSize(.small)
             }
-            if !overview { imageControls }
             if let project, overview || mode == .map {
-                mapControls
-                HStack(alignment: .top, spacing: 12) {
-                    map(project: project, photos: photos)
-                    if overview {
-                        RegionSummary(workspace: workspace).frame(width: 218)
-                    }
-                }
+                map(project: project, photos: photos)
             } else if let preview {
                 grid(photos, preview: preview)
             }
@@ -87,6 +69,7 @@ struct RegionView: View {
 
     private var imageControls: some View {
         HStack {
+            Button("Overview", systemImage: "map") { workspace.destination = .overview }
             Picker("Images", selection: $scope) {
                 ForEach(RegionPhotoScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).labelsHidden().fixedSize()
@@ -94,38 +77,6 @@ struct RegionView: View {
             Picker("View", selection: $mode) {
                 ForEach(ImagesViewMode.allCases) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).labelsHidden().fixedSize()
-        }
-    }
-
-    private var mapControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Picker("DEM", selection: $workspace.regionDEM) {
-                    Text("Off").tag("")
-                    ForEach(workspace.projectCatalog.demSources ?? []) { Text($0.name).tag($0.id) }
-                }.frame(maxWidth: 220)
-                if relief != nil {
-                    Slider(value: $opacity, in: 0...1).frame(width: 90).accessibilityLabel("DEM opacity")
-                }
-                Spacer()
-                Button("Fit cameras") {
-                    fitCameras = true
-                    focusedPhoto = nil
-                    fit += 1
-                }
-                Button("Fit region") {
-                    fitCameras = false
-                    focusedPhoto = nil
-                    fit += 1
-                }
-            }
-            if let terrainError {
-                Text(terrainError).foregroundStyle(.red).textSelection(.enabled)
-            } else if let relief {
-                Text(relief.caption).font(.caption).foregroundStyle(.secondary)
-            } else if !workspace.regionDEM.isEmpty {
-                ProgressView("Loading elevations…").controlSize(.small)
-            }
         }
     }
 
@@ -156,7 +107,7 @@ struct RegionView: View {
         let positions = cameras.map {
             GpsPolygonVertex(latitude: $0.position.latitude, longitude: $0.position.longitude)
         }
-        let area = (fitCameras || layers.focus.isEmpty) && !positions.isEmpty ? positions : layers.focus
+        let area = layers.focus.isEmpty && !positions.isEmpty ? positions : layers.focus
         let focus = point.map { [GpsPolygonVertex(latitude: $0.latitude, longitude: $0.longitude)] } ?? area
         let shapes = (showFocal ? layers.focalShapes : []) + (showExclusions ? layers.exclusions : [])
         var image = relief?.image
@@ -168,16 +119,29 @@ struct RegionView: View {
             regionShapes: shapes, regionImage: image, includedIDs: preview?.included ?? [],
             showCameras: showCameras, showFrustums: showFrustums
         )
-        return VStack(alignment: .leading, spacing: 8) {
-            Group {
-                if offline || !maps.token.hasPrefix("pk.") {
-                    RegionPlanView(scene: surface.scene, raster: relief?.raster, selection: $workspace.selectedPhotoID)
-                        .id(surface.focusIdentity)
-                } else {
-                    surface
-                }
-            }.clipShape(RoundedRectangle(cornerRadius: 9))
-                .overlay(alignment: .bottomTrailing) {
+        return Group {
+            if offline || !maps.token.hasPrefix("pk.") {
+                RegionPlanView(scene: surface.scene, raster: relief?.raster, selection: $workspace.selectedPhotoID)
+                    .id(surface.focusIdentity)
+            } else {
+                surface
+            }
+        }.clipShape(RoundedRectangle(cornerRadius: 9))
+            .overlay(alignment: .bottomTrailing) {
+                VStack(spacing: 10) {
+                    if workspace.selectedPhotoID != nil, cameras.contains(where: { $0.id == workspace.selectedPhotoID })
+                    {
+                        Button("Open photograph", systemImage: "photo") { workspace.sheet = .photo }
+                            .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.white).shadow(radius: 3).help(
+                                "Open photograph")
+                    }
+                    if overview {
+                        Button("Browse images", systemImage: "square.grid.2x2") {
+                            workspace.destination = .regionImages
+                        }
+                        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.white).shadow(radius: 3).help(
+                            "Browse images")
+                    }
                     MapLayersButton {
                         MapCameraLayers(
                             count: located.count, cameras: $showCameras,
@@ -205,21 +169,20 @@ struct RegionView: View {
                                 ForEach(sources) { Text($0.name).tag($0.id) }
                             }
                         }
+                        if let terrainError {
+                            Text(terrainError).foregroundStyle(.red)
+                        } else if let relief {
+                            Slider(value: $opacity, in: 0...1).accessibilityLabel("DEM opacity")
+                            Text(relief.caption).font(.caption).foregroundStyle(.secondary)
+                        } else if !workspace.regionDEM.isEmpty {
+                            ProgressView("Loading elevations…").controlSize(.small)
+                        }
                         if maps.token.hasPrefix("pk.") {
                             MapLayerToggle("Offline view", symbol: "square.grid.3x3", isOn: $offline)
                         }
-                    }.padding(14)
-                }
-            HStack {
-                Label("Included", systemImage: "circle.fill").foregroundStyle(.mint)
-                Label("Excluded", systemImage: "circle.fill").foregroundStyle(.red)
-                Text("\(located.count) mapped · \(photos.count - located.count) unlocated")
-                Spacer()
-                if let photo = photos.first(where: { $0.id == workspace.selectedPhotoID }) {
-                    Button(photo.name) { workspace.sheet = .photo }.lineLimit(1)
-                }
-            }.font(.caption)
-        }
+                    }
+                }.padding(14)
+            }
     }
 
     @ViewBuilder
