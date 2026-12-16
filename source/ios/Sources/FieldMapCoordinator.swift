@@ -58,7 +58,7 @@ final class FieldMapCoordinator {
             if shape.closed, let first = points.first { points.append(first) }
             var line = PolylineAnnotation(lineCoordinates: points)
             line.lineColor = StyleColor(rawValue: shape.color)
-            line.lineWidth = 1.5
+            line.lineWidth = shape.lineWidth ?? 1.5
             return line
         }
         polygons?.annotations = scene.shapes.filter { $0.closed && $0.coordinates.count >= 3 }.map { shape in

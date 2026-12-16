@@ -34,7 +34,7 @@ function render() {
  }
  if(!map.getLayer('polygons')) {
   map.addLayer({id:'polygons',type:'fill',source:'polygons',paint:{'fill-color':['get','color'],'fill-opacity':['get','opacity']}});
-  map.addLayer({id:'lines',type:'line',source:'lines',paint:{'line-color':['get','color'],'line-width':2}});
+  map.addLayer({id:'lines',type:'line',source:'lines',paint:{'line-color':['get','color'],'line-width':['coalesce',['get','lineWidth'],2]}});
   map.addLayer({id:'markers',type:'circle',source:'markers',paint:{'circle-color':['get','color'],'circle-opacity':['get','opacity'],'circle-radius':['case',['get','selected'],8,5],'circle-stroke-color':'white','circle-stroke-width':['case',['get','selected'],3,1]}});
  }
  const signature=JSON.stringify(scene.image);

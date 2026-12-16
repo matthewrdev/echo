@@ -6,10 +6,16 @@ public struct MapShape: Codable {
     public var closed: Bool
     public var opacity: Double
 
-    public init(coordinates: [MapCoordinate], color: String = "#ff9500", closed: Bool = true, opacity: Double = 0.15) {
+    public var lineWidth: Double?
+
+    public init(
+        coordinates: [MapCoordinate], color: String = "#ff9500", closed: Bool = true, opacity: Double = 0.15,
+        lineWidth: Double? = nil
+    ) {
         self.coordinates = coordinates
         self.color = color
         self.closed = closed
         self.opacity = opacity
+        self.lineWidth = lineWidth
     }
 }

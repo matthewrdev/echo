@@ -27,7 +27,7 @@ struct RegionLayers {
             MapShape(
                 coordinates: polygon.vertices.map {
                     MapCoordinate(latitude: $0.latitude, longitude: $0.longitude)
-                }, color: "#ffb431", opacity: 0.12)
+                }, color: "#ffb431", opacity: 0.12, lineWidth: 6)
         }
     }
 }
