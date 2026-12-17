@@ -288,6 +288,22 @@ public sealed class EdgeCollapse : IEdgeCollapse
                 return;
             }
 
+            var rank = Rank(a, b, va, vb);
+            if (remaining <= targetFaceCount && !WithinTolerance(a, b, rank.Candidate.Error))
+            {
+                if (!knownAbsent)
+                {
+                    queue.Remove(a, b);
+                }
+
+                return;
+            }
+
+            queue.Offer(rank.Candidate, rank.Priority, knownAbsent);
+        }
+
+        RankedEdge Rank(int a, int b, in Vertex va, in Vertex vb)
+        {
             var aBoundary = Boundary(a);
             var bBoundary = Boundary(b);
             Span<V3> options = stackalloc V3[3];
@@ -326,17 +342,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
             }
 
             var priority = best + (va.Position - vb.Position).Length * 1e-8;
-            if (remaining <= targetFaceCount && !WithinTolerance(a, b, best))
-            {
-                if (!knownAbsent)
-                {
-                    queue.Remove(a, b);
-                }
-
-                return;
-            }
-
-            queue.Offer(new Candidate(a, b, revisions[a], revisions[b], bestPoint, best), priority, knownAbsent);
+            return new RankedEdge(new Candidate(a, b, revisions[a], revisions[b], bestPoint, best), priority);
         }
 
         bool WithinTolerance(int a, int b, double error)
@@ -347,6 +353,9 @@ public sealed class EdgeCollapse : IEdgeCollapse
 
         updates.Start(SimplificationPhase.Edges, faces.Count, "triangles");
         var indexedFaces = 0;
+        // With distinct corners every incident face contributes exactly once
+        // to an undirected edge. Joined regions may omit fixed edges entirely.
+        var completeIncidence = initialVertices == null && !captureOnly;
         using var edgeScratch = work?.CreateScope();
         // Joined regions carry the original plane and boundary constraints.
         // Only this pass can omit fixed edges from the candidate index.
@@ -357,6 +366,8 @@ public sealed class EdgeCollapse : IEdgeCollapse
         {
             cancellation.ThrowIfCancellationRequested();
             var faceIndex = indexedFaces++;
+            var repeatedCorner = f.A == f.B || f.B == f.C || f.C == f.A;
+            completeIncidence &= !repeatedCorner;
             updates.Advance(faceIndex);
             for (var i = 0; i < 3; i++)
             {
@@ -374,6 +385,21 @@ public sealed class EdgeCollapse : IEdgeCollapse
         updates.Complete();
         updates.Start(SimplificationPhase.Boundaries, edges.Count, "edges");
         var constrainedEdges = 0;
+        if (completeIncidence)
+        {
+            for (var i = 0; i < boundaries.Count; i++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (Movable(i))
+                {
+                    boundaries[i] = BoundaryState.Interior;
+                }
+            }
+        }
+
+        bool Movable(int index) =>
+            (lockedVertices == null || !lockedVertices[index]) && (tolerances == null || tolerances[index] != 0);
+
         // Constrain open boundaries in their own perpendicular planes. On a flat
         // patch, face quadrics alone have zero cost for cutting away its corners.
         var boundaryEdges = initialVertices == null ? edges.Records : Array.Empty<InitialEdgeRecord>();
@@ -402,6 +428,11 @@ public sealed class EdgeCollapse : IEdgeCollapse
             for (var endpoint = 0; endpoint < 2; endpoint++)
             {
                 var vi = endpoint == 0 ? edge.A : edge.B;
+                if (completeIncidence && boundaries[vi] != BoundaryState.Unknown)
+                {
+                    boundaries[vi] = BoundaryState.Boundary;
+                }
+
                 var vertex = endpoint == 0 ? vertexA : vertexB;
                 vertex.Accumulate(contribution);
                 vertices[vi] = vertex;
@@ -425,12 +456,21 @@ public sealed class EdgeCollapse : IEdgeCollapse
 
         updates.Start(SimplificationPhase.Candidates, edges.Count, "edges");
         var rankedEdges = 0;
-        foreach (var edge in edges.Edges())
+        // Region jobs already run in parallel. For independent, unconstrained
+        // meshes all initial candidates are live and boundary reads are immutable.
+        var unconstrained = lockedVertices == null && tolerances == null && regionConstraint == null;
+        var rankAll = completeIncidence && unconstrained && remaining > targetFaceCount;
+        var ranked = rankAll && InitialCandidateRanking.TryRank(edges, queue, updates, work, planner?.Current,
+            edge => Rank(edge.A, edge.B, vertices[edge.A], vertices[edge.B]), cancellation);
+        if (!ranked)
         {
-            cancellation.ThrowIfCancellationRequested();
-            // InitialEdgeIndex emits each undirected edge exactly once.
-            Offer(edge.A, edge.B, knownAbsent: true);
-            updates.Advance(++rankedEdges);
+            foreach (var edge in edges.Edges())
+            {
+                cancellation.ThrowIfCancellationRequested();
+                // InitialEdgeIndex emits each undirected edge exactly once.
+                Offer(edge.A, edge.B, knownAbsent: true);
+                updates.Advance(++rankedEdges);
+            }
         }
 
         updates.Complete();

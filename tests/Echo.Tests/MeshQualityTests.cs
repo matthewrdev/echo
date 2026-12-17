@@ -138,6 +138,28 @@ public sealed class MeshQualityTests
             Check(parallel.Faces.Count <= 200 && parallel.Vertices.Max(point => point[2]) > .7, "Parallel reduction missed the ceiling or removed high-relief detail");
             Check(source.Faces.Count == 1200, "Parallel simplification mutated its source");
         });
+        tests.Run("Initial candidate batches retain serial queue order across equal costs and partial tails", () =>
+        {
+            const int side = 151;
+            var source = new Surface();
+            for (var i = 0; i < side * side; i++)
+            {
+                source.Vertices.Add([i % side, i / side, 0]);
+                if (i >= side && i % side != 0)
+                {
+                    source.Faces.Add([i - side - 1, i - side, i]);
+                    source.Faces.Add([i - side - 1, i, i - 1]);
+                }
+            }
+
+            // An explicit all-false lock list selects the serial admission path.
+            var target = source.Faces.Count - 256;
+            var serial = simplifier.ReduceWithLockedVertices(source, target, new bool[source.Vertices.Count], default);
+            var parallel = simplifier.Reduce(source, target, default);
+            Check(serial.Faces.Count == parallel.Faces.Count && serial.Vertices.Count == parallel.Vertices.Count, "Size changed");
+            Check(serial.Vertices.Zip(parallel.Vertices).All(pair => pair.First.SequenceEqual(pair.Second)), "Vertices changed");
+            Check(serial.Faces.Zip(parallel.Faces).All(pair => pair.First.SequenceEqual(pair.Second)), "Triangle order changed");
+        });
         tests.Run("Parallel collapse preserves protected vertices and supports cancellation", () =>
         {
             var source = DetailSurface();
