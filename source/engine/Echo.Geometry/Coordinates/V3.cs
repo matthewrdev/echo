@@ -1,5 +1,8 @@
+using System.Runtime.InteropServices;
+
 namespace Echo.Geometry;
 
+[StructLayout(LayoutKind.Sequential)]
 public readonly record struct V3(
     double X,
     double Y,

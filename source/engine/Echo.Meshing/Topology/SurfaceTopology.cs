@@ -18,7 +18,7 @@ public static class SurfaceTopology
         var mesh = Weld(main, cancellation, scratch);
         var report = new SurfaceTopologyReport { MainHullFaces = mesh.Faces.Count };
         var edges = new BinaryHashIndex<SurfaceEdge, RepairEdge>(mesh.Faces.Count,
-            new SurfaceEdgeRecordCodec(), new RepairEdgeRecordCodec(), scratch, cancellation);
+            new SurfaceEdgeRecordCodec(), new RepairEdgeRecordCodec(), scratch, cancellation, SurfaceEdgeHash.Bucket);
         foreach (var boundary in SurfaceBoundaryLoops.Find(mesh, cancellation, scratch, repairEdges: edges, topology: report))
         {
             report.Boundaries.Add(Describe(mesh, boundary));
@@ -31,31 +31,34 @@ public static class SurfaceTopology
     {
         var mesh = work?.Surface() ?? new Surface();
         var reader = new SurfaceGeometryReader(source);
-        var writer = new SurfaceGeometryWriter(mesh);
+        var writer = new BufferedSurfaceGeometryWriter(mesh);
         var positions = new BinaryHashIndex<V3, int>(source.Vertices.Count,
             new PositionKeyCodec(), new IntRecordCodec(), work, cancellation);
         IList<int> remap = work?.Filled(source.Vertices.Count, 0, new IntRecordCodec(), cancellation) ?? new int[source.Vertices.Count];
-        for (var index = 0; index < source.Vertices.Count; index++)
+        var points = new V3[Math.Min(source.Vertices.Count, 4096)];
+        for (var first = 0; first < source.Vertices.Count; first += points.Length)
         {
             cancellation.ThrowIfCancellationRequested();
-            var point = reader.Vertex(index);
-            if (!positions.TryGetValue(point, out var mapped))
+            var batch = points.AsSpan(0, Math.Min(points.Length, source.Vertices.Count - first));
+            reader.ReadVertices(first, batch);
+            for (var index = 0; index < batch.Length; index++)
             {
-                mapped = mesh.Vertices.Count;
-                positions.Add(point, mapped);
-                writer.AddVertex(point);
-            }
+                var point = batch[index];
+                if (positions.TryAdd(point, positions.Count, out var mapped))
+                {
+                    mapped = writer.AddVertex(point);
+                }
 
-            remap[index] = mapped;
+                remap[first + index] = mapped;
+            }
         }
 
-        for (var index = 0; index < source.Faces.Count; index++)
+        foreach (var face in reader.EnumerateFaces(cancellation))
         {
-            cancellation.ThrowIfCancellationRequested();
-            var face = reader.Face(index);
             writer.AddFace(new SurfaceTriangleVertices(remap[face.A], remap[face.B], remap[face.C]));
         }
 
+        writer.Flush();
         return mesh;
     }
 

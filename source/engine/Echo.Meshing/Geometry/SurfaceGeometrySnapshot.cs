@@ -8,7 +8,7 @@ namespace Echo.Meshing.Geometry;
 // A shared, immutable view of the indexed geometry. Ray queries need neither
 // page-cache locks nor per-triangle arrays. Existing vertices/faces must remain
 // unchanged for the index's lifetime; newly filled faces use its additions list.
-internal sealed class SurfaceGeometrySnapshot : IDisposable
+public sealed class SurfaceGeometrySnapshot : IDisposable
 {
     private V3[] vertices = [];
     private SurfaceTriangleVertices[] faces = [];
@@ -16,6 +16,7 @@ internal sealed class SurfaceGeometrySnapshot : IDisposable
 
     public SurfaceGeometrySnapshot(Surface mesh, CancellationToken cancellation)
     {
+        Reader = new SurfaceGeometryReader(mesh);
         var pagedFaces = mesh.Faces as PagedList<int[]>;
         var pagedVertices = mesh.Vertices as PagedList<double[]>;
         if (pagedFaces == null && pagedVertices == null)
@@ -33,47 +34,21 @@ internal sealed class SurfaceGeometrySnapshot : IDisposable
         try
         {
             cancellation.ThrowIfCancellationRequested();
-            var vertices = new V3[mesh.Vertices.Count];
-            var faces = new SurfaceTriangleVertices[mesh.Faces.Count];
-            var vertexCodec = new V3RecordCodec();
-            var faceCodec = new SurfaceTriangleVerticesCodec();
+            vertices = GC.AllocateUninitializedArray<V3>(mesh.Vertices.Count);
+            faces = GC.AllocateUninitializedArray<SurfaceTriangleVertices>(mesh.Faces.Count);
             for (var start = 0; start < vertices.Length; start += 4096)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var batch = vertices.AsSpan(start, Math.Min(4096, vertices.Length - start));
-                if (pagedVertices != null)
-                {
-                    pagedVertices.ReadRange(start, batch, vertexCodec);
-                }
-                else
-                {
-                    for (var index = 0; index < batch.Length; index++)
-                    {
-                        batch[index] = new V3(mesh.Vertices[start + index]);
-                    }
-                }
+                Reader.ReadVertices(start, vertices.AsSpan(start, Math.Min(4096, vertices.Length - start)));
             }
 
             for (var start = 0; start < faces.Length; start += 4096)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var batch = faces.AsSpan(start, Math.Min(4096, faces.Length - start));
-                if (pagedFaces != null)
-                {
-                    pagedFaces.ReadRange(start, batch, faceCodec);
-                }
-                else
-                {
-                    for (var index = 0; index < batch.Length; index++)
-                    {
-                        var face = mesh.Faces[start + index];
-                        batch[index] = new SurfaceTriangleVertices(face[0], face[1], face[2]);
-                    }
-                }
+                Reader.ReadFaces(start, faces.AsSpan(start, Math.Min(4096, faces.Length - start)));
             }
 
-            this.vertices = vertices;
-            this.faces = faces;
+            Reader = new SurfaceGeometryReader(mesh, this);
         }
         catch
         {
@@ -82,9 +57,15 @@ internal sealed class SurfaceGeometrySnapshot : IDisposable
         }
     }
 
-    public bool IsAvailable => reservation != null;
+    public SurfaceGeometryReader Reader
+    {
+        get;
+    }
+    internal ReadOnlySpan<V3> Vertices => vertices;
+    internal ReadOnlySpan<SurfaceTriangleVertices> Faces => faces;
+    internal bool IsAvailable => reservation != null;
 
-    public SurfaceTriangle Triangle(int index)
+    internal SurfaceTriangle Triangle(int index)
     {
         var face = faces[index];
         return new SurfaceTriangle(vertices[face.A], vertices[face.B], vertices[face.C]);

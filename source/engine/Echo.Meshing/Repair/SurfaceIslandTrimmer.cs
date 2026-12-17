@@ -142,7 +142,7 @@ public static class SurfaceIslandTrimmer
 
         using var sizesBuffer = scratch == null ? new PooledBuffer<int>(parents.Count, 1) : null;
         IList<int> sizes = scratch?.Filled(parents.Count, 1, new IntRecordCodec()) ?? sizesBuffer!;
-        var edges = new BinaryHashIndex<SurfaceEdge, int>(source.Faces.Count, new SurfaceEdgeRecordCodec(), new IntRecordCodec(), scratch, cancellation);
+        var edges = new BinaryHashIndex<SurfaceEdge, int>(source.Faces.Count, new SurfaceEdgeRecordCodec(), new IntRecordCodec(), scratch, cancellation, SurfaceEdgeHash.Bucket);
         var faceIndex = 0;
         foreach (var face in reader.EnumerateFaces(cancellation))
         {

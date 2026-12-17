@@ -17,11 +17,12 @@ internal static class SurfaceBoundaryLoops
         using var scratch = work?.CreateScope(preferResident: true);
         work = scratch;
         var faceCount = mesh.Faces.Count;
-        var reader = new SurfaceGeometryReader(mesh);
+        using var snapshot = new SurfaceGeometrySnapshot(mesh, cancellation);
+        var reader = snapshot.Reader;
         var halfedgeCount = checked(faceCount * 3);
         using var twinsBuffer = work == null ? new PooledBuffer<int>(halfedgeCount, -1) : null;
         IList<int> twins = work?.Filled(halfedgeCount, -1, new IntRecordCodec()) ?? twinsBuffer!;
-        var edges = repairEdges == null ? new BinaryHashIndex<SurfaceEdge, int>(faceCount, new SurfaceEdgeRecordCodec(), new IntRecordCodec(), work, cancellation) : null;
+        var edges = repairEdges == null ? new BinaryHashIndex<SurfaceEdge, int>(faceCount, new SurfaceEdgeRecordCodec(), new IntRecordCodec(), work, cancellation, SurfaceEdgeHash.Bucket) : null;
         using var faceBatch = new PooledBuffer<SurfaceTriangleVertices>(Math.Min(1024, faceCount));
         for (var first = 0; first < faceCount; first += faceBatch.Count)
         {
@@ -90,12 +91,8 @@ internal static class SurfaceBoundaryLoops
                     }
                     else
                     {
-                        found = edges!.TryGetValue(key, out other);
+                        found = !edges!.TryAdd(key, slot, out other);
                         opposite = found && other >= 0 && reader.Face(other / 3)[other % 3] == to;
-                        if (!found)
-                        {
-                            edges.Add(key, slot);
-                        }
                     }
 
                     if (!found)

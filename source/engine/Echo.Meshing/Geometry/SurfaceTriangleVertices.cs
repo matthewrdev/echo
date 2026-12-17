@@ -1,5 +1,8 @@
+using System.Runtime.InteropServices;
+
 namespace Echo.Meshing.Geometry;
 
+[StructLayout(LayoutKind.Sequential)]
 public readonly record struct SurfaceTriangleVertices(
     int A,
     int B,

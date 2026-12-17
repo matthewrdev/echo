@@ -17,10 +17,10 @@ public static class SurfaceTopologyBuilder
         {
             cancellation.ThrowIfCancellationRequested();
             var point = new V3(mesh.Vertices[index]);
-            if (!positions.TryGetValue(point, out var id))
+            var next = positions.Count;
+            if (positions.TryAdd(point, next, out var id))
             {
-                id = positions.Count;
-                positions.Add(point, id);
+                id = next;
             }
 
             welded[index] = id;
@@ -40,11 +40,7 @@ public static class SurfaceTopologyBuilder
                 var b = welded[face[(corner + 1) % 3]];
                 var key = new SurfaceTopologyEdge(Math.Min(a, b), Math.Max(a, b));
                 var slot = index * 3 + corner;
-                if (!edges.TryGetValue(key, out var other))
-                {
-                    edges.Add(key, slot);
-                }
-                else if (other >= 0)
+                if (!edges.TryAdd(key, slot, out var other) && other >= 0)
                 {
                     if (neighbours[other] < 0)
                     {

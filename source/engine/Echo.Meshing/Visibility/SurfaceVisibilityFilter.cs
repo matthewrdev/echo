@@ -36,7 +36,8 @@ public static class SurfaceVisibilityFilter
         var origin = views.Count == 0 ? default : views[0].Centre;
         using var acceleration = DepthCompute.Open(compute, backend, views, origin, cancellation);
         var accelerationFailed = false;
-        var reader = new SurfaceGeometryReader(surface);
+        using var snapshot = new SurfaceGeometrySnapshot(surface, cancellation);
+        var reader = snapshot.Reader;
         var stage = compute?.Resources ?? work?.Resources;
         var capacity = Math.Max(1, Echo.Resources.ResourceSizing.Batch(surface.Faces.Count,
             (stage?.AvailableBytes ?? 128L << 20) / 8, 192, 65536));

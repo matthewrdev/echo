@@ -24,16 +24,15 @@ internal static class TetrahedralSurface
     {
         Span<Grid> offsets = stackalloc Grid[8];
         SetOffsets(offsets);
-        // Every cube uses the same body diagonal. Shared cube faces therefore
-        // have identical subdivisions, including ambiguous saddle configurations.
-        ReadOnlySpan<int> tetrahedra = [0, 5, 1, 6, 0, 1, 2, 6, 0, 2, 3, 6,
-            0, 3, 7, 6, 0, 7, 4, 6, 0, 4, 5, 6];
+        // A cell has only 256 possible sign patterns. Resolve the six
+        // tetrahedra once per pattern, including the first use of each edge.
+        var patterns = new VolumeCellPattern?[256];
         var mesh = work?.Surface() ?? new Surface();
         var writer = new BufferedSurfaceGeometryWriter(mesh);
         using var scratch = work?.CreateScope(preferResident: true);
         var vertices = new BinaryHashIndex<VolumeEdge, int>(Math.Min(samples.Count, 262144), new VolumeEdgeRecordCodec(), new IntRecordCodec(), scratch, cancellation);
         Span<Grid> corners = stackalloc Grid[8];
-        Span<int> localEdges = stackalloc int[64];
+        Span<int> indices = stackalloc int[28];
         Span<float> values = stackalloc float[8];
         operationProgress?.Invoke(new OperationProgress("Surface extraction", "Extracting the zero crossing surface…", 0, samples.Count, "lattice cells"));
         var completed = 0;
@@ -54,7 +53,7 @@ internal static class TetrahedralSurface
         gather &= workers > 1;
         var options = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = workers };
         var field = gather ? new float[capacity * 8] : Array.Empty<float>();
-        var active = gather ? new bool[capacity] : Array.Empty<bool>();
+        var masks = gather ? new byte[capacity] : Array.Empty<byte>();
         while (batches.Read() is { } batch)
         {
             var keys = batch.Keys;
@@ -65,12 +64,12 @@ internal static class TetrahedralSurface
             completed += count;
             if (gather)
             {
-                Gather(samples, keys, count, field, active, options);
+                Gather(samples, keys, count, field, masks, options);
             }
 
             for (var cell = 0; cell < (accelerated ? activeCount : count); cell++)
             {
-                if (gather && !active[cell])
+                if (gather && masks[cell] == 0)
                 {
                     continue;
                 }
@@ -78,8 +77,7 @@ internal static class TetrahedralSurface
                 var key = accelerated ? new Grid(activeCells[cell * 12], activeCells[cell * 12 + 1], activeCells[cell * 12 + 2]) : keys[cell];
                 cancellation.ThrowIfCancellationRequested();
                 var complete = true;
-                var negative = false;
-                var positive = false;
+                var signs = gather ? (int)masks[cell] : 0;
                 for (var index = 0; index < 8; index++)
                 {
                     var offset = offsets[index];
@@ -106,20 +104,27 @@ internal static class TetrahedralSurface
                         break;
                     }
 
-                    negative |= values[index] < 0;
-                    positive |= values[index] >= 0;
+                    signs |= values[index] < 0 ? 1 << index : 0;
                 }
 
-                var crossesSurface = gather || (complete && negative && positive);
-                if (!crossesSurface)
+                if (!complete || signs is 0 or 255)
                 {
                     continue;
                 }
 
-                localEdges.Fill(-1);
-                for (var index = 0; index < tetrahedra.Length; index += 4)
+                var pattern = patterns[signs] ??= new VolumeCellPattern(signs);
+                for (var index = 0; index < pattern.Edges.Length; index++)
                 {
-                    Append(writer, vertices, corners, values, localEdges, tetrahedra.Slice(index, 4), voxelSize);
+                    var edge = pattern.Edges[index];
+                    indices[index] = Vertex(writer, vertices, corners, values, edge.First, edge.Second, voxelSize);
+                }
+
+                foreach (var triangle in pattern.Triangles)
+                {
+                    var inside = corners[triangle.Inside];
+                    var outside = corners[triangle.Outside];
+                    var direction = new V3(outside.X - inside.X, outside.Y - inside.Y, outside.Z - inside.Z);
+                    AddTriangle(writer, indices[triangle.A], indices[triangle.B], indices[triangle.C], direction, voxelSize);
                 }
             }
 
@@ -140,7 +145,7 @@ internal static class TetrahedralSurface
     }
 
     private static void Gather(IReadOnlyDictionary<Grid, float> samples, Grid[] keys, int count,
-        float[] values, bool[] active, ParallelOptions options)
+        float[] values, byte[] masks, ParallelOptions options)
     {
         const int blockSize = 256;
         Parallel.For(0, (count + blockSize - 1) / blockSize, options, block =>
@@ -172,93 +177,33 @@ internal static class TetrahedralSurface
                     }
 
                     values[cell * 8 + corner] = value;
-                    signs |= value < 0 ? 1 : 2;
+                    signs |= value < 0 ? 1 << corner : 0;
                 }
 
-                active[cell] = signs == 3;
+                masks[cell] = signs == 255 ? (byte)0 : (byte)signs;
             }
         });
     }
 
-    private static void Append(BufferedSurfaceGeometryWriter writer, BinaryHashIndex<VolumeEdge, int> vertices,
-        ReadOnlySpan<Grid> corners, ReadOnlySpan<float> values, Span<int> localEdges, ReadOnlySpan<int> tetrahedron, double voxelSize)
-    {
-        Span<int> negative = stackalloc int[4];
-        Span<int> positive = stackalloc int[4];
-        var below = 0;
-        var above = 0;
-        foreach (var corner in tetrahedron)
-        {
-            if (values[corner] < 0)
-            {
-                negative[below++] = corner;
-            }
-            else
-            {
-                positive[above++] = corner;
-            }
-        }
-
-        if (below == 0 || above == 0)
-        {
-            return;
-        }
-
-        var inside = corners[negative[0]];
-        var outside = corners[positive[0]];
-        var direction = new V3(outside.X - inside.X, outside.Y - inside.Y, outside.Z - inside.Z);
-        Span<int> polygon = stackalloc int[4];
-        if (below == 1 || above == 1)
-        {
-            var single = below == 1 ? negative[0] : positive[0];
-            var opposite = below == 1 ? positive : negative;
-            for (var index = 0; index < 3; index++)
-            {
-                polygon[index] = Vertex(writer, vertices, corners, values, localEdges, single, opposite[index], voxelSize);
-            }
-
-            AddTriangle(writer, polygon[0], polygon[1], polygon[2], direction, voxelSize);
-            return;
-        }
-
-        for (var index = 0; index < 4; index++)
-        {
-            var a = negative[index < 2 ? 0 : 1];
-            var b = positive[index is 0 or 3 ? 0 : 1];
-            polygon[index] = Vertex(writer, vertices, corners, values, localEdges, a, b, voxelSize);
-        }
-
-        AddTriangle(writer, polygon[0], polygon[1], polygon[2], direction, voxelSize);
-        AddTriangle(writer, polygon[0], polygon[2], polygon[3], direction, voxelSize);
-    }
-
     private static int Vertex(BufferedSurfaceGeometryWriter writer, BinaryHashIndex<VolumeEdge, int> vertices,
-        ReadOnlySpan<Grid> corners, ReadOnlySpan<float> values, Span<int> localEdges, int first, int second, double voxelSize)
+        ReadOnlySpan<Grid> corners, ReadOnlySpan<float> values, int first, int second, double voxelSize)
     {
-        ref var cached = ref localEdges[Math.Min(first, second) * 8 + Math.Max(first, second)];
-        if (cached >= 0)
-        {
-            return cached;
-        }
-
         var a = corners[first];
         var b = corners[second];
         var valueA = values[first];
         var valueB = values[second];
         // Zero crossings at grid vertices must weld across all incident edges.
         var edge = valueA == 0 ? new VolumeEdge(a, a) : valueB == 0 ? new VolumeEdge(b, b) : OrderedEdge(a, b);
-        if (vertices.TryGetValue(edge, out var existing))
+        // This extraction starts with an empty mesh and appends exactly one
+        // vertex per new edge. Claim its index with a single hash-chain walk.
+        if (!vertices.TryAdd(edge, vertices.Count, out var existing))
         {
-            cached = existing;
             return existing;
         }
 
         var fraction = (double)valueA / (valueA - valueB);
-        var index = writer.AddVertex(new V3((a.X + (b.X - a.X) * fraction) * voxelSize,
+        return writer.AddVertex(new V3((a.X + (b.X - a.X) * fraction) * voxelSize,
             (a.Y + (b.Y - a.Y) * fraction) * voxelSize, (a.Z + (b.Z - a.Z) * fraction) * voxelSize));
-        vertices.Add(edge, index);
-        cached = index;
-        return index;
     }
 
     private static VolumeEdge OrderedEdge(Grid a, Grid b)

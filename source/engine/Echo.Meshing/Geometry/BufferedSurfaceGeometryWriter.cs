@@ -7,24 +7,24 @@ namespace Echo.Meshing.Geometry;
 // remain readable until a bounded batch is committed in its original order.
 internal sealed class BufferedSurfaceGeometryWriter
 {
-    private readonly Surface surface;
     private readonly SurfaceGeometryWriter writer;
     private readonly SurfaceGeometryReader reader;
     private readonly V3[] vertices = new V3[1024];
     private readonly SurfaceTriangleVertices[] faces = new SurfaceTriangleVertices[2048];
+    private int committed;
     private int vertexCount;
     private int faceCount;
 
     public BufferedSurfaceGeometryWriter(Surface surface)
     {
-        this.surface = surface;
+        committed = surface.Vertices.Count;
         writer = new SurfaceGeometryWriter(surface);
         reader = new SurfaceGeometryReader(surface);
     }
 
     public int AddVertex(V3 point)
     {
-        var index = surface.Vertices.Count + vertexCount;
+        var index = committed + vertexCount;
         vertices[vertexCount++] = point;
         if (vertexCount == vertices.Length)
         {
@@ -34,8 +34,8 @@ internal sealed class BufferedSurfaceGeometryWriter
         return index;
     }
 
-    public V3 Vertex(int index) => index >= surface.Vertices.Count
-        ? vertices[index - surface.Vertices.Count] : reader.Vertex(index);
+    public V3 Vertex(int index) => index >= committed
+        ? vertices[index - committed] : reader.Vertex(index);
 
     public void AddFace(SurfaceTriangleVertices face)
     {
@@ -56,6 +56,7 @@ internal sealed class BufferedSurfaceGeometryWriter
     private void FlushVertices()
     {
         writer.AddVertices(vertices.AsSpan(0, vertexCount));
+        committed += vertexCount;
         vertexCount = 0;
     }
 }

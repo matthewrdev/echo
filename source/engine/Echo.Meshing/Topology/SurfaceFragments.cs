@@ -1,5 +1,3 @@
-using System.Buffers;
-using Echo.Geometry;
 using Echo.Meshing.Geometry;
 using Echo.Models;
 using Echo.Storage.Records;
@@ -16,16 +14,22 @@ internal static class SurfaceFragments
         cancellation.ThrowIfCancellationRequested();
         using var scratch = work?.CreateScope(preferResident: true);
         progress?.Invoke(new OperationProgress("Fragment cleanup", "Linking connected surface fragments…", 0, source.Faces.Count * 3L, "triangles"));
-        var reader = new SurfaceGeometryReader(source);
-        IList<int> parents = scratch?.List(new IntRecordCodec()) ?? new List<int>(source.Vertices.Count);
-        for (var index = 0; index < source.Vertices.Count; index++)
+        using var snapshot = new SurfaceGeometrySnapshot(source, cancellation);
+        var reader = snapshot.Reader;
+        // A single reservation covers parent links, area, count and remap.
+        // Without it, retain the existing page-backed scratch path.
+        var vertices = source.Vertices.Count;
+        using var reservation = scratch?.TryReserveMemory(20L * vertices + 256);
+        var pages = reservation == null ? scratch : null;
+        var parents = new FragmentBuffer<int>(vertices, pages, new IntRecordCodec(), cancellation);
+        for (var index = 0; index < vertices; index++)
         {
             cancellation.ThrowIfCancellationRequested();
-            parents.Add(index);
+            parents[index] = index;
         }
 
         var completed = 0L;
-        foreach (var face in ReadFaces(reader, source.Faces.Count, cancellation))
+        foreach (var face in reader.EnumerateFaces(cancellation))
         {
             cancellation.ThrowIfCancellationRequested();
             var a = Root(parents, face[0]);
@@ -42,10 +46,10 @@ internal static class SurfaceFragments
             Report("Linking connected surface fragments…");
         }
 
-        IList<int> counts = scratch?.Filled(parents.Count, 0, new IntRecordCodec()) ?? new int[parents.Count];
-        IList<double> areas = scratch?.Filled(parents.Count, 0d, new DoubleRecordCodec()) ?? new double[parents.Count];
+        var counts = new FragmentBuffer<int>(vertices, pages, new IntRecordCodec(), cancellation);
+        var areas = new FragmentBuffer<double>(vertices, pages, new DoubleRecordCodec(), cancellation);
         var largest = 0;
-        foreach (var face in ReadFaces(reader, source.Faces.Count, cancellation))
+        foreach (var face in reader.EnumerateFaces(cancellation))
         {
             cancellation.ThrowIfCancellationRequested();
             var root = Root(parents, face[0]);
@@ -63,9 +67,8 @@ internal static class SurfaceFragments
         var result = work?.Surface() ?? new Surface();
         var writer = new BufferedSurfaceGeometryWriter(result);
         Span<int> output = stackalloc int[3];
-        using var remapBuffer = scratch == null ? new PooledBuffer<int>(source.Vertices.Count, -1) : null;
-        IList<int> remap = scratch?.Filled(source.Vertices.Count, -1, new IntRecordCodec()) ?? remapBuffer!;
-        foreach (var face in ReadFaces(reader, source.Faces.Count, cancellation))
+        var remap = new FragmentBuffer<int>(vertices, pages, new IntRecordCodec(), cancellation, -1);
+        foreach (var face in reader.EnumerateFaces(cancellation))
         {
             cancellation.ThrowIfCancellationRequested();
             Report("Removing small surface fragments…");
@@ -105,7 +108,7 @@ internal static class SurfaceFragments
         }
     }
 
-    private static int Root(IList<int> parents, int vertex)
+    private static int Root(FragmentBuffer<int> parents, int vertex)
     {
         while (true)
         {
@@ -118,30 +121,6 @@ internal static class SurfaceFragments
             var grandparent = parents[parent];
             parents[vertex] = grandparent;
             vertex = grandparent;
-        }
-    }
-
-    private static IEnumerable<SurfaceTriangleVertices> ReadFaces(SurfaceGeometryReader reader, int count, CancellationToken cancellation)
-    {
-        var buffer = ArrayPool<SurfaceTriangleVertices>.Shared.Rent(4096);
-        try
-        {
-            for (var start = 0; start < count;)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                var length = Math.Min(buffer.Length, count - start);
-                reader.ReadFaces(start, buffer.AsSpan(0, length));
-                for (var index = 0; index < length; index++)
-                {
-                    yield return buffer[index];
-                }
-
-                start += length;
-            }
-        }
-        finally
-        {
-            ArrayPool<SurfaceTriangleVertices>.Shared.Return(buffer);
         }
     }
 }

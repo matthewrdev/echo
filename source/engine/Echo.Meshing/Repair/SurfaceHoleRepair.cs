@@ -44,7 +44,7 @@ internal static class SurfaceHoleRepair
         var reader = new SurfaceGeometryReader(mesh);
         var writer = new SurfaceGeometryWriter(mesh);
         var maximumLoop = supportsSurface != null || allowLargeInference ? 8192 : allowCurvedInference ? 1024 : 256;
-        var edges = new BinaryHashIndex<SurfaceEdge, RepairEdge>(mesh.Faces.Count, new SurfaceEdgeRecordCodec(), new RepairEdgeRecordCodec(), work, cancellation);
+        var edges = new BinaryHashIndex<SurfaceEdge, RepairEdge>(mesh.Faces.Count, new SurfaceEdgeRecordCodec(), new RepairEdgeRecordCodec(), work, cancellation, SurfaceEdgeHash.Bucket);
         IEnumerable<SurfaceBoundaryLoop> loops;
         HashSet<SurfaceBoundaryLoop>? exterior = null;
         if (allowLargeInference)

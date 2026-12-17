@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
 using Echo.Geometry;
 using Echo.Models;
 using Echo.Storage.Pages;
@@ -11,6 +12,7 @@ namespace Echo.Meshing.Geometry;
 public sealed class SurfaceGeometryReader
 {
     private readonly Surface surface;
+    private readonly SurfaceGeometrySnapshot? snapshot;
     private readonly V3RecordCodec vertices = new();
     private readonly SurfaceTriangleVerticesCodec faces = new();
 
@@ -19,12 +21,22 @@ public sealed class SurfaceGeometryReader
         this.surface = surface;
     }
 
+    internal SurfaceGeometryReader(Surface surface, SurfaceGeometrySnapshot snapshot) : this(surface)
+    {
+        this.snapshot = snapshot;
+    }
+
     public V3 Vertex(int index)
     {
-        if (surface.Vertices is PagedList<double[]> paged)
+        if (snapshot is { IsAvailable: true })
+        {
+            return snapshot.Vertices[index];
+        }
+
+        if (surface.Vertices is PagedList<double[]>)
         {
             Span<V3> point = stackalloc V3[1];
-            paged.ReadRange(index, point, vertices);
+            ReadVertices(index, point);
             return point[0];
         }
 
@@ -33,9 +45,15 @@ public sealed class SurfaceGeometryReader
 
     public void ReadVertices(int start, Span<V3> destination)
     {
+        if (snapshot is { IsAvailable: true })
+        {
+            snapshot.Vertices.Slice(start, destination.Length).CopyTo(destination);
+            return;
+        }
+
         if (surface.Vertices is PagedList<double[]> paged)
         {
-            paged.ReadRange(start, destination, vertices);
+            ReadBlock(paged, start, destination, vertices);
             return;
         }
 
@@ -47,9 +65,15 @@ public sealed class SurfaceGeometryReader
 
     public void ReadFaces(int start, Span<SurfaceTriangleVertices> destination)
     {
+        if (snapshot is { IsAvailable: true })
+        {
+            snapshot.Faces.Slice(start, destination.Length).CopyTo(destination);
+            return;
+        }
+
         if (surface.Faces is PagedList<int[]> paged)
         {
-            paged.ReadRange(start, destination, faces);
+            ReadBlock(paged, start, destination, faces);
             return;
         }
 
@@ -60,8 +84,33 @@ public sealed class SurfaceGeometryReader
         }
     }
 
+    // V3 and SurfaceTriangleVertices have sequential fields in record order.
+    // Direct reads include dirty pages and skip both the staging array and decoding.
+    private void ReadBlock<T, TRecord>(PagedList<T> paged, int start, Span<TRecord> destination,
+        Echo.Storage.Records.RecordCodec<TRecord> codec) where TRecord : unmanaged
+    {
+        var fits = (long)destination.Length * codec.Size <= int.MaxValue;
+        var compatible = BitConverter.IsLittleEndian && paged.Codec.Size == codec.Size;
+        if (compatible && fits)
+        {
+            var bytes = MemoryMarshal.AsBytes(destination);
+            if (bytes.Length == destination.Length * codec.Size)
+            {
+                paged.ReadEncodedRecords(start, bytes);
+                return;
+            }
+        }
+
+        paged.ReadRange(start, destination, codec);
+    }
+
     public SurfaceTriangleVertices Face(int index)
     {
+        if (snapshot is { IsAvailable: true })
+        {
+            return snapshot.Faces[index];
+        }
+
         Span<SurfaceTriangleVertices> face = stackalloc SurfaceTriangleVertices[1];
         ReadFaces(index, face);
         return face[0];

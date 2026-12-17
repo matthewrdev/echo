@@ -13,14 +13,16 @@ public sealed class BinaryHashIndex<TKey, TValue> : IReadOnlyDictionary<TKey, TV
     private readonly IList<HashIndexEntry<TKey, TValue>> entries;
     private readonly EqualityComparer<TKey> comparer = EqualityComparer<TKey>.Default;
     private readonly WorkBuffers? work;
+    private readonly Func<TKey, uint>? bucketHash;
     private readonly CancellationToken cancellation;
 
     public BinaryHashIndex(int expectedCount, RecordCodec<TKey> keys, RecordCodec<TValue> values,
-        WorkBuffers? work = null, CancellationToken cancellation = default)
+        WorkBuffers? work = null, CancellationToken cancellation = default, Func<TKey, uint>? bucketHash = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(expectedCount);
         cancellation.ThrowIfCancellationRequested();
         this.work = work;
+        this.bucketHash = bucketHash;
         this.cancellation = cancellation;
         var count = 16;
         while (count < expectedCount && count < 1 << 26)
@@ -110,15 +112,19 @@ public sealed class BinaryHashIndex<TKey, TValue> : IReadOnlyDictionary<TKey, TV
         return false;
     }
 
-    public bool TryAdd(TKey key, TValue value)
+    public bool TryAdd(TKey key, TValue value) => TryAdd(key, value, out _);
+
+    public bool TryAdd(TKey key, TValue value, out TValue existing)
     {
         var bucket = Bucket(key);
         var head = buckets[bucket];
-        if (Find(key, head, out _) >= 0)
+        if (Find(key, head, out var entry) >= 0)
         {
+            existing = entry.Value;
             return false;
         }
 
+        existing = default!;
         Append(key, value, bucket, head);
         return true;
     }
@@ -213,6 +219,11 @@ public sealed class BinaryHashIndex<TKey, TValue> : IReadOnlyDictionary<TKey, TV
 
     private int Bucket(TKey key)
     {
+        if (bucketHash != null)
+        {
+            return (int)(bucketHash(key) & (uint)(buckets.Count - 1));
+        }
+
         var hash = unchecked((uint)comparer.GetHashCode(key));
         hash ^= hash >> 16;
         hash *= 0x85ebca6bu;
