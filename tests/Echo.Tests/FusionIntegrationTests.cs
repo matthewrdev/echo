@@ -138,6 +138,20 @@ public sealed class FusionIntegrationTests
             Check(first.Count > 0 && !ReferenceEquals(first.Array, second.Array) && first.SequenceEqual(expected),
                 "The next integration overwrote a buffer still owned by checkpoint persistence");
         });
+        tests.Run("Preparing the next fusion batch preserves cell order across skipped chunks and short tails", () =>
+        {
+            var fixture = Fixture();
+            var grid = new FusionCandidateGrid([new GridSpan(0, 0, 76, 139)], 64, GridAxis.Z);
+            FusionBatchIntegrator Create() => new(fixture.Views, .125, .01,
+                new FusionIntegrationPlan(7, 64), null, ComputeBackend.Cpu, default);
+            using var serial = new FusionChunkIntegrator(Create, grid.OpenReader(), 32, default);
+            using var parallel = new FusionChunkIntegrator(Create, grid.OpenReader(), 32, default, prepareAhead: true);
+            var first = serial.Integrate(31);
+            Check(first.Count > 0 && first.SequenceEqual(parallel.Integrate(31)), "Prepared first chunk changed");
+            serial.Skip(4);
+            parallel.Skip(4);
+            Check(serial.Integrate(29).SequenceEqual(parallel.Integrate(29)), "Skipped grid range caused a stale read");
+        });
         tests.Run("Pipelined fusion preserves complete output and lazily reuses committed chunks", () =>
         {
             var fixture = new FusionFixture();

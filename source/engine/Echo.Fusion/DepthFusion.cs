@@ -109,8 +109,10 @@ public sealed class DepthFusion : IDepthFusion
         var supportsOverlap = chunks?.SupportsConcurrentWrites == true;
         using var overlapMemory = supportsOverlap ? work?.TryReserveMemory(chunkCapacity * 20L) : null;
         var overlap = supportsOverlap && (work == null || overlapMemory != null);
+        var canPrepare = !usesTiles && plan.BatchCapacity >= 65536 && chunkCapacity > plan.BatchCapacity;
+        using var preparation = canPrepare ? work?.TryReserveMemory(plan.BatchCapacity * 12L + 128) : null;
         using var batches = new FusionChunkIntegrator(PrepareIntegrator, keys.OpenReader(),
-            chunkCapacity, cancellation, doubleBuffered: overlap);
+            chunkCapacity, cancellation, doubleBuffered: overlap, prepareAhead: preparation != null);
         using var pipeline = overlap ? new FusionChunkPipeline(chunks!) : null;
         var integrationProgress = new FusionPlanningProgress(update =>
         {

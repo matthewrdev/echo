@@ -130,7 +130,12 @@ internal sealed class FusionBatchIntegrator : IDisposable
         return new ArraySegment<VolumeSample>(standalone, 0, retained);
     }
 
+    public FusionBounds Measure(ReadOnlySpan<Grid> cells) => FusionBoundsBuilder.Measure(cells, voxel);
+
     public int Integrate(int count, Span<VolumeSample> output)
+        => Integrate(Cells, count, output, null);
+
+    public int Integrate(Grid[] cells, int count, Span<VolumeSample> output, FusionBounds? prepared)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ArgumentOutOfRangeException.ThrowIfLessThan(output.Length, count);
@@ -140,12 +145,12 @@ internal sealed class FusionBatchIntegrator : IDisposable
         }
 
         cancellation.ThrowIfCancellationRequested();
-        var bounds = FusionBoundsBuilder.Measure(Cells.AsSpan(0, count), voxel);
+        var bounds = prepared ?? Measure(cells.AsSpan(0, count));
         if (gpu != null)
         {
             try
             {
-                gpu.Begin(Cells.AsSpan(0, count), voxel, origin, tolerance);
+                gpu.Begin(cells.AsSpan(0, count), voxel, origin, tolerance);
                 if (gpu.HasResidentDepths)
                 {
                     gpu.AddResident(bounds, origin, count);
@@ -159,7 +164,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
                     }
                 }
 
-                return gpu.Finish(Cells.AsSpan(0, count), output, cancellation);
+                return gpu.Finish(cells.AsSpan(0, count), output, cancellation);
             }
             catch (ComputeException) when (backend == ComputeBackend.Auto)
             {
@@ -185,7 +190,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
             {
                 var first = block * 1024;
                 var length = Math.Min(count - first, 1024);
-                FusionCpuBlockIntegrator.Integrate(Cells.AsSpan(first, length), cpuAccumulators.AsSpan(first, length),
+                FusionCpuBlockIntegrator.Integrate(cells.AsSpan(first, length), cpuAccumulators.AsSpan(first, length),
                     tiles.Windows.AsSpan(0, tiles.Count), tiles.Depths, voxel, tolerance, origin);
             });
         }
@@ -196,7 +201,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
             var value = cpuAccumulators[index];
             if (value.Support >= 2)
             {
-                var key = Cells[index];
+                var key = cells[index];
                 output[retained++] = new VolumeSample
                 {
                     X = key.X,
