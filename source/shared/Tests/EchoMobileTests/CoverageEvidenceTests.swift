@@ -62,6 +62,18 @@ final class CoverageEvidenceTests: XCTestCase {
         XCTAssertThrowsError(try MobileMesh.coverageSurface(vertices: vertices, faces: [[0, -1, 2]]))
     }
 
+    @MainActor
+    func testCoverageCameraFramesTheMeshAwayFromSparseObservations() throws {
+        let evidence = try CoverageEvidence(review: makeReview(), metric: .viewingAngle)
+        let mesh = try MobileMesh.coverageSurface(
+            vertices: [[100, 0, 0], [108, 0, 0], [100, 6, 0]], faces: [[0, 1, 2]])
+        let data = CoverageSceneData(evidence: evidence, mesh: mesh, bands: [0])
+        let scene = try XCTUnwrap(CoverageSceneBuilder.make(data) as? CoverageReviewScene)
+        XCTAssertGreaterThanOrEqual(scene.framingRadius, 4)
+        let target = try XCTUnwrap(scene.rootNode.childNode(withName: "review-orbit-target", recursively: false))
+        XCTAssertEqual(target.simdPosition.x, 104, accuracy: 0.01)
+    }
+
     private func makeReview() throws -> DesktopReview {
         try JSONDecoder().decode(
             DesktopReview.self,

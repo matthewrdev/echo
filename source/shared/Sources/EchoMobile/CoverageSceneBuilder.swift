@@ -46,9 +46,10 @@ enum CoverageSceneBuilder {
             scene.rootNode.addChildNode(node)
         }
         let centre: SIMD3<Float>
-        if data.mesh != nil {
-            // Sparse observations can extend well beyond the retained surface.
-            let bounds = scene.rootNode.boundingSphere
+        // Each band references the same mesh positions. SceneKit can return a
+        // zero radius for their parent even when the geometry has valid bounds.
+        let bounds = scene.rootNode.childNodes.map(\.boundingSphere).max { $0.radius < $1.radius }
+        if data.mesh != nil, let bounds, bounds.radius > 0 {
             centre = SIMD3(Float(bounds.center.x), Float(bounds.center.y), Float(bounds.center.z))
             scene.framingRadius = max(0.01, Double(bounds.radius))
         } else {
