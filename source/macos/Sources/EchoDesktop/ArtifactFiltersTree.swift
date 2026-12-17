@@ -3,7 +3,7 @@ import SwiftUI
 struct ArtifactFiltersTree: View {
     @ObservedObject var workspace: WorkspaceViewModel
     let artifact: ProjectArtifact
-    @State private var expanded = true
+    @State private var expanded = false
     @State private var editing: ProjectArtifactFilter?
 
     var body: some View {

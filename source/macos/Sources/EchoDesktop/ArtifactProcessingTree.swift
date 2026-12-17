@@ -111,6 +111,9 @@ struct ArtifactProcessingTree: View {
             Button("View \(group.target.title)") { select(group.target) }
             Button("Show artifact files") { workspace.revealArtifact(group.target) }
                 .disabled(!isSelected || workspace.displayedRun?.artifacts[group.target.rawValue] == nil)
+            if let first = group.stages.first {
+                outputActions(from: first)
+            }
         }
         .help(group.isExpandable ? group.runHelp : group.target.explanation)
     }
@@ -167,7 +170,17 @@ struct ArtifactProcessingTree: View {
                 .help("Use current project settings and reuse compatible saved work.")
             Button("Show artifact files") { workspace.revealArtifact(stage) }
                 .disabled(!isSelected || workspace.displayedRun?.artifacts[stage.rawValue] == nil)
+            outputActions(from: stage)
         }
+    }
+
+    @ViewBuilder
+    private func outputActions(from stage: PipelineStage) -> some View {
+        Divider()
+        Button("Reset from \(stage.shortTitle)…") { workspace.reset(from: stage) }
+            .disabled(!workspace.canEdit)
+            .help("Rebuild this stage and later stages across the project on the next run. Saved runs are kept.")
+        Button("Manage generated files…") { workspace.sheet = .storage }
     }
 
     private func summary(_ stage: PipelineStage) -> String {

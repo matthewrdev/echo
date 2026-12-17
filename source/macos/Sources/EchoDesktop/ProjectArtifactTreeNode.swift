@@ -50,6 +50,11 @@ struct ProjectArtifactTreeNode: View {
                         .frame(height: 32).contentShape(Rectangle())
                 }
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                if workspace.workingRun?.artifactID == artifact.id {
+                    ProgressView().controlSize(.small).padding(.trailing, 8)
+                        .accessibilityLabel("Processing \(artifact.name)")
+                        .help(workspace.workingRun?.progress?.message ?? "Processing")
+                }
             }
             .buttonStyle(.plain)
             .background(selected ? Color.accentColor.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 6))

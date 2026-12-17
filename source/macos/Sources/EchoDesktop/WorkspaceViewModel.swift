@@ -1404,7 +1404,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         pendingChange = ProjectEditRequest(
             title: "Reset from \(stage.shortTitle)?",
             message: ProcessingImpact().warning(from: stage)
-                + " Next time you press Process, these stages will be computed again. Earlier checkpoints are reused; no photographs or saved runs are deleted.",
+                + " This affects all artefacts in the project. The next run reuses earlier checkpoints and rebuilds these stages. No files are deleted.",
             apply: {
                 self.execute("Resetting stages…", ["pipeline", "reset", "--from", stage.rawValue])
             }, actionTitle: "Reset stages")
