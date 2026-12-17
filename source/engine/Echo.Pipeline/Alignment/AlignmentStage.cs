@@ -7,6 +7,7 @@ using Echo.Optimization;
 using Echo.Pipeline.Exporting;
 using Echo.Pipeline.Features;
 using Echo.Pipeline.Runs;
+using Echo.Pipeline.Semantics;
 using Echo.Reconstruction;
 using Echo.Storage.Matching;
 
@@ -29,11 +30,12 @@ public sealed class AlignmentStage : IPipelineStage
     private readonly ISurveyControl surveyControl;
     private readonly IComputeService compute;
     private readonly ILensRectifier rectifier;
+    private readonly ISceneSemanticArtifacts semanticArtifacts;
 
     public AlignmentStage(IFileOperations fileOperations, IJsonCodec jsonCodec, IReconstructor reconstructor, IPlyWriter plyWriter,
         IGuidedFeatureMatcher guidedMatcher, IBundleAdjuster bundleAdjuster, IImageWorkPlanner workPlanner,
         IOrderedWorkExecutor workExecutor, IFeatureSetCacheFactory cacheFactory, IAlignmentPreviewWriter previewWriter, IMatchArtifactStore matchArtifacts,
-        ISurveyControl surveyControl, IComputeService compute, ILensRectifier rectifier)
+        ISurveyControl surveyControl, IComputeService compute, ILensRectifier rectifier, ISceneSemanticArtifacts semanticArtifacts)
     {
         this.fileOperations = fileOperations;
         this.jsonCodec = jsonCodec;
@@ -49,6 +51,7 @@ public sealed class AlignmentStage : IPipelineStage
         this.surveyControl = surveyControl;
         this.compute = compute;
         this.rectifier = rectifier;
+        this.semanticArtifacts = semanticArtifacts;
     }
 
     public string Name => "alignment";
@@ -92,6 +95,7 @@ public sealed class AlignmentStage : IPipelineStage
             ["hints"] = project.Hints
         }, directory =>
         {
+            semanticArtifacts.PrepareForDepth(context);
             progress.Begin(AlignmentPhase.LoadMatches, "Loading verified image correspondences…");
             var pairs = LoadPairs();
             progress.Begin(AlignmentPhase.InitialSolve, "Initial alignment: verifying image geometry and refining camera poses.");

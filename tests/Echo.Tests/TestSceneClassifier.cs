@@ -18,6 +18,8 @@ public sealed class TestSceneClassifier : ISemanticModelProvider, ISceneSegmente
         get; set;
     }
 
+    public string? FindVerified(CancellationToken cancellation) => null;
+
     public string EnsureAvailable(string directory, CancellationToken cancellation, Action<string>? progress = null)
     {
         ModelRequests++;
@@ -54,7 +56,13 @@ public sealed class TestSceneClassifier : ISemanticModelProvider, ISceneSegmente
         return new SemanticMap { ImageId = imageId, Width = 1, Height = 1, Sky = [255], Vegetation = [0], Rock = [0] };
     }
 
+    public int Disposals
+    {
+        get; private set;
+    }
+
     public void Dispose()
     {
+        Disposals++;
     }
 }

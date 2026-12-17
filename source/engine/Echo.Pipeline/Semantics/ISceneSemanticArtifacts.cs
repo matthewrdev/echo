@@ -5,5 +5,6 @@ namespace Echo.Pipeline.Semantics;
 
 public interface ISceneSemanticArtifacts
 {
-    IReadOnlyDictionary<string, SemanticMap> Build(RunContext context, string progressStage = "depth");
+    void PrepareForDepth(RunContext context);
+    IReadOnlyDictionary<string, SemanticMap> Build(RunContext context, string progressStage = "depth", Action<SemanticMap>? onClassified = null);
 }

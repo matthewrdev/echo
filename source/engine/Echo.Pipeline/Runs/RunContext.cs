@@ -1,4 +1,5 @@
 using Echo.Pipeline.Filtering;
+using Echo.Pipeline.Semantics;
 using Echo.Resources;
 using System.Diagnostics;
 using Echo.Compute;
@@ -202,8 +203,11 @@ public sealed class RunContext : IDisposable
         }
     }
 
+    internal SemanticSessionPreparation SemanticPreparation { get; } = new();
+
     public void Dispose()
     {
+        SemanticPreparation.Dispose();
         lock (reportGate)
         {
             ReleaseStageResources();
@@ -312,7 +316,6 @@ public sealed class RunContext : IDisposable
                     traceSession?.RecordPower(Run.Progress.Stage, power);
                 }
 
-                SaveTrace();
                 Run.Progress.Resources = usage;
                 SaveProgress(true);
                 Report("resourceProgress", new Dictionary<string, object?>
@@ -323,7 +326,15 @@ public sealed class RunContext : IDisposable
                     ["resources"] = RunEventValues.Resources(usage)
                 });
             }
+            else
+            {
+                return;
+            }
         }
+
+        // Trace checkpoints have their own writer lock. Let image and pair
+        // workers publish while the trace journal is persisted.
+        SaveTrace();
     }
 
     public bool Headless
@@ -406,6 +417,16 @@ public sealed class RunContext : IDisposable
         };
     }
 
+    internal ComputeScope? BeginComputeScope() => compute?.BeginScope(ComputeBudgetBytes);
+
+    internal void AppendComputeExecutions(string stage, ComputeScope? scope, List<ProcessingExecution> executions)
+    {
+        if (scope?.Devices.Length > 0)
+        {
+            executions.AddRange(DescribeExecutions(stage + ".compute", scope));
+        }
+    }
+
     private List<ProcessingExecution> DescribeExecutions(string component, ComputeScope? scope)
     {
         var result = new List<ProcessingExecution> { DescribeCompute(component, scope) };
@@ -466,7 +487,7 @@ public sealed class RunContext : IDisposable
         }
 
         using var performance = Trace.Begin(stage, PerformanceSpanKind.Checkpoint, PerformanceBackend.Mixed, owner);
-        using var computeScope = compute?.BeginScope(ComputeBudgetBytes);
+        using var computeScope = BeginComputeScope();
         var reused = true;
         if (metadata == null)
         {
@@ -482,10 +503,7 @@ public sealed class RunContext : IDisposable
             metadata = () =>
             {
                 var result = sourceMetadata();
-                if (computeScope?.Devices.Length > 0)
-                {
-                    result.Executions.AddRange(DescribeExecutions(stage + ".compute", computeScope));
-                }
+                AppendComputeExecutions(stage, computeScope, result.Executions);
 
                 return result;
             };

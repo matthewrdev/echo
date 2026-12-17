@@ -6,5 +6,6 @@ public interface ISemanticModelProvider
     {
         get;
     }
+    string? FindVerified(CancellationToken cancellation);
     string EnsureAvailable(string directory, CancellationToken cancellation, Action<string>? progress = null);
 }

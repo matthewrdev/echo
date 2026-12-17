@@ -12,6 +12,29 @@ public sealed class ModelAssetCacheTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Classifier preparation only accepts verified weights and never downloads or repairs them", () => WithDirectory(root =>
+        {
+            var content = new byte[] { 1, 2, 3 };
+            var asset = Asset(content);
+            using var download = new TestModelDownloadHandler(content);
+            var cache = new ModelAssetCache(root, download);
+            Check(cache.FindVerified(asset, default) == null && download.Requests == 0, "No speculative model download");
+            var path = cache.EnsureAvailable(asset, root, default);
+            Check(cache.FindVerified(asset, default) == path, "Recognise the verified model");
+            File.WriteAllBytes(path, [0, 2, 3]);
+            Check(cache.FindVerified(asset, default) == null, "Reject corrupt weights with matching length");
+            Check(download.Requests == 1 && File.ReadAllBytes(path)[0] == 0, "Do not repair the cache until a real miss");
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+            try
+            {
+                cache.FindVerified(asset, cancellation.Token);
+                throw new InvalidOperationException("Cancelled speculative read completed");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }));
         tests.Run("Scene model is downloaded once and reused offline across projects", () => WithDirectory(root =>
         {
             var content = new byte[] { 1, 2, 3 };

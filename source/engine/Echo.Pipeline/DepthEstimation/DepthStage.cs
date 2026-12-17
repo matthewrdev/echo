@@ -46,9 +46,7 @@ public sealed class DepthStage : IPipelineStage
             ? $"Subject distance limit: {subjectDistance.MaximumDistance:F2}; {subjectDistance.Source}; capture extent {subjectDistance.CaptureExtent:F2}, foreground depth {subjectDistance.ForegroundDepth:F2}, {subjectDistance.EvidenceCameras} evidence cameras (metres when georeferenced)."
             : $"Subject distance: {subjectDistance.Source}.";
         context.ReportProgress(Name, subjectDescription);
-        var needsTextureSky = project.Settings.TextureSuppressSky && context.Run.Target is "texture" or "export";
-        var needsMaterials = project.Settings.OptimiseVegetation || project.Settings.RecoverCliffDepth;
-        var needsSemantics = project.Settings.DepthSuppressSky || needsMaterials || needsTextureSky;
+        var needsSemantics = SemanticRequirements.ForDepth(project.Settings, context.Run.Target);
         var steps = new List<string>();
         if (needsSemantics)
         {
@@ -69,14 +67,35 @@ public sealed class DepthStage : IPipelineStage
             context.BeginStep(Name, stepNames, stepIndex++, context.Images.Count);
         }
 
+        var plan = executionPlanner.Plan(project, scene.Cameras.Count, context.WorkingMemoryBytes, context.Resources.DepthMemoryBudgetMb);
+        var cacheBytes = plan.DecodedImageCacheBytes;
+        using var evidenceWork = context.Work?.CreateScope(preferResident: true);
+        var prepareEvidence = evidenceWork != null || (long)scene.Points.Count * 32 <= cacheBytes / 2;
+        DepthSceneEvidence? evidence;
+        using (context.Trace.Begin("Prepare sparse depth evidence", PerformanceSpanKind.Operation, PerformanceBackend.Cpu, Name))
+        {
+            evidence = prepareEvidence ? new DepthSceneEvidence(scene, cancellation, evidenceWork) : null;
+        }
+
+        var evidenceBytes = evidenceWork == null ? evidence?.StorageBytes ?? 0 : 0;
+        using var decodedImages = CreateImageCache(context, cacheBytes - evidenceBytes);
+
+        // Estimate only when a fresh classification is ready. Publication still goes
+        // through the ordinary checkpoint path with the complete semantics fingerprint.
+        var workersPerImage = plan.WorkersPerImage;
+        using var window = needsSemantics
+            ? DepthSearchPlanning.TryCreate(context, scene, plan, (camera, mask, executions, token) =>
+                depthEstimator.Estimate(store, project, scene, camera, token, workersPerImage,
+                    execution: executions.Add, subjectDistance: subjectDistance, decodedImages: decodedImages,
+                    skySemantics: mask, sceneEvidence: evidence))
+            : null;
         var sourceMaps = needsSemantics
-            ? semanticArtifacts.Build(context) : new Dictionary<string, SemanticMap>();
+            ? semanticArtifacts.Build(context, onClassified: window == null ? null : window.Offer) : new Dictionary<string, SemanticMap>();
+        window?.Finish();
         using var planes = new SemanticPlaneLease(sourceMaps, context.Work, cancellation,
             rock: project.Settings.RecoverCliffDepth, includeSky: project.Settings.DepthSuppressSky);
         var semantics = planes.Maps;
         context.BeginStep(Name, stepNames, stepIndex++, scene.Cameras.Count);
-        var plan = executionPlanner.Plan(project, scene.Cameras.Count, context.WorkingMemoryBytes, context.Resources.DepthMemoryBudgetMb);
-        var cacheBytes = plan.DecodedImageCacheBytes;
         using var lease = context.Allocation?.Acquire(new Echo.Resources.ResourceRequest("Stereo depth",
             plan.ConcurrentImages, plan.EstimatedBytesPerImage, plan.ConcurrentImages, plan.WorkersPerImage,
             SharedBytes: cacheBytes), cancellation);
@@ -97,16 +116,6 @@ public sealed class DepthStage : IPipelineStage
         var algorithmVersion = project.Settings.DepthBackend is "auto" or "metal" ? "echo-depth-pyramid13-metal-overlap1-sky1-subject2" : "echo-depth-pyramid13-cpu-overlap1-sky1-subject2";
         var budgetMode = context.Resources.DepthMemoryBudgetMb == 0 ? "automatic" : "manual";
         context.ReportProgress(Name, $"Depth: {plan.ConcurrentImages} images concurrently, {plan.WorkersPerImage} CPU workers per image; estimated {plan.EstimatedBytesPerImage / 1024 / 1024:N0} MB per job; {budgetMode} memory budget {plan.MemoryBudgetBytes / 1024 / 1024:N0} MB.", 0, scene.Cameras.Count);
-        using var evidenceWork = context.Work?.CreateScope(preferResident: true);
-        var prepareEvidence = evidenceWork != null || (long)scene.Points.Count * 32 <= cacheBytes / 2;
-        DepthSceneEvidence? evidence;
-        using (context.Trace.Begin("Prepare sparse depth evidence", PerformanceSpanKind.Operation, PerformanceBackend.Cpu, Name))
-        {
-            evidence = prepareEvidence ? new DepthSceneEvidence(scene, cancellation, evidenceWork) : null;
-        }
-
-        var evidenceBytes = evidenceWork == null ? evidence?.StorageBytes ?? 0 : 0;
-        using var decodedImages = CreateImageCache(context, cacheBytes - evidenceBytes);
         var options = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = plan.ConcurrentImages };
         var progressData = context.Data;
         Parallel.For(0, scene.Cameras.Count, options, index =>
@@ -131,6 +140,7 @@ public sealed class DepthStage : IPipelineStage
                 ["subjectDistance"] = subjectDistance
             };
             DepthMap? detected = null;
+            int? filteredCount = null;
             var processing = new ProcessingMetadata
             {
                 MemoryBudgetBytes = plan.MemoryBudgetBytes,
@@ -144,17 +154,19 @@ public sealed class DepthStage : IPipelineStage
 
             var depth = context.Build("depth-image", inputs, directory =>
             {
-                var map = depthEstimator.Estimate(store, project, scene, camera, cancellation, plan.WorkersPerImage, message =>
-                {
-                    lock (progressGate)
+                var map = window?.Take(camera.ImageId, processing.Executions)
+                    ?? depthEstimator.Estimate(store, project, scene, camera, cancellation, plan.WorkersPerImage, message =>
                     {
-                        context.ReportProgress(Name, $"Image {index + 1}/{scene.Cameras.Count} · {photo.Name} · {message}", completed, scene.Cameras.Count);
-                    }
-                }, execution: processing.Executions.Add, subjectDistance: subjectDistance, decodedImages: decodedImages,
-                    skySemantics: project.Settings.DepthSuppressSky ? semantics[camera.ImageId] : null, sceneEvidence: evidence);
+                        lock (progressGate)
+                        {
+                            context.ReportProgress(Name, $"Image {index + 1}/{scene.Cameras.Count} · {photo.Name} · {message}", completed, scene.Cameras.Count);
+                        }
+                    }, execution: processing.Executions.Add, subjectDistance: subjectDistance, decodedImages: decodedImages,
+                        skySemantics: project.Settings.DepthSuppressSky ? semantics[camera.ImageId] : null, sceneEvidence: evidence);
                 if (project.Settings.DepthSuppressSky)
                 {
-                    var removed = DepthSkyFilter.Apply(map, semantics[camera.ImageId], cancellation);
+                    var removed = DepthSkyFilter.Apply(map, semantics[camera.ImageId], cancellation, out var retained);
+                    filteredCount = retained;
                     lock (progressGate)
                     {
                         context.ReportProgress(Name, $"{photo.Name} · Removed {removed:N0} sky depth samples", completed, scene.Cameras.Count);
@@ -174,7 +186,7 @@ public sealed class DepthStage : IPipelineStage
             depthUnits[index] = depth;
             var reused = detected == null;
             var savedMap = detected ?? progressData.Read<DepthMap>(store.PathFor(depth + "/depth.json"));
-            var validSamples = CountValidSamples(savedMap, cancellation);
+            var validSamples = filteredCount ?? CountValidSamples(savedMap, cancellation);
             var sampleCount = savedMap.SampleCount;
             lock (progressGate)
             {

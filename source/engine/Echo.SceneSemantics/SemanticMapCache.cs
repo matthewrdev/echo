@@ -24,6 +24,8 @@ public sealed class SemanticMapCache : ISemanticMapCache
         this.directory = directory;
     }
 
+    public bool MayHaveEntries => Directory.Exists(directory);
+
     public SemanticMap? Read(SemanticCacheKey key, string imageId, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();

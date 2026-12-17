@@ -23,6 +23,14 @@ public sealed class ModelAssetCache : IModelAssetCache
         this.handler = handler;
     }
 
+    // A speculative read must never acquire a download lock, repair files or contact the network.
+    public string? FindVerified(ModelAsset asset, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var path = Path.Combine(directory, asset.Fingerprint, asset.FileName);
+        return Matches(path, asset, cancellation) ? path : null;
+    }
+
     public string EnsureAvailable(ModelAsset asset, string legacyDirectory, CancellationToken cancellation, Action<string>? progress = null)
     {
         cancellation.ThrowIfCancellationRequested();

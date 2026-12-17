@@ -23,7 +23,65 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
         this.cache = cache;
     }
 
-    public IReadOnlyDictionary<string, SemanticMap> Build(RunContext context, string progressStage = "depth")
+    public void PrepareForDepth(RunContext context)
+    {
+        // A cold Core ML session can take longer to compile than the initial solve.
+        // Only prepare the model. Classification must use the final rectified pixels.
+        var settings = context.Run.Snapshot.Settings;
+        var depthTarget = context.Run.Target is "depth" or "cloud" or "fusion" or "mesh" or "texture" or "export";
+        var enabled = settings.SemanticMode != SemanticMode.Off && !settings.ExcludeVegetationFromMatching;
+        var requested = depthTarget && enabled && SemanticRequirements.ForDepth(settings, context.Run.Target);
+        if (!requested)
+        {
+            return;
+        }
+
+        var resources = context.Allocation;
+        var hasCapacity = resources is { AvailableWorkers: >= 8, AvailableBytes: >= 8L << 30, UnderPressure: false };
+        var supportsCoreML = OperatingSystem.IsMacOS() && settings.ComputeBackend != ComputeBackend.Cpu;
+        if (!hasCapacity || !supportsCoreML)
+        {
+            return;
+        }
+
+        if (cache.MayHaveEntries || Directory.Exists(context.Store.PathFor("artifacts/semantic-image")))
+        {
+            return;
+        }
+
+        var backend = settings.ComputeBackend;
+        var cancellation = context.Cancellation;
+        var lease = resources!.TryAcquire(new Echo.Resources.ResourceRequest("Prepare classifier", 1, 2L << 30, 1), cancellation);
+        if (lease == null)
+        {
+            return;
+        }
+
+        context.SemanticPreparation.Start(() =>
+        {
+            using (lease)
+            {
+                try
+                {
+                    var model = modelProvider.FindVerified(cancellation);
+                    if (model == null || segmenter.GetImplementation(backend) != SceneSegmenter.CoreMLImplementation)
+                    {
+                        return null;
+                    }
+
+                    cancellation.ThrowIfCancellationRequested();
+                    return segmenter.Open(model, backend);
+                }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    // Setup is speculative. A real miss still uses the normal, diagnostic load path.
+                    return null;
+                }
+            }
+        });
+    }
+
+    public IReadOnlyDictionary<string, SemanticMap> Build(RunContext context, string progressStage = "depth", Action<SemanticMap>? onClassified = null)
     {
         var maps = new Dictionary<string, SemanticMap>();
         var units = new Dictionary<string, string>();
@@ -113,7 +171,12 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
                 var photo = context.Images[index];
                 units.Add(photo.Id, checkpoint.Unit);
                 maps.Add(photo.Id, checkpoint.Map);
-                classified += checkpoint.Source == SemanticMapSource.Inference ? 1 : 0;
+                if (checkpoint.Source == SemanticMapSource.Inference)
+                {
+                    classified++;
+                    onClassified?.Invoke(checkpoint.Map);
+                }
+
                 shared += checkpoint.Source == SemanticMapSource.SharedCache ? 1 : 0;
                 var action = checkpoint.Source switch
                 {
@@ -128,6 +191,7 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
         finally
         {
             session?.Dispose();
+            context.SemanticPreparation.Dispose();
         }
 
         var artifact = context.Build("semantics", units, directory => files.AtomicJson(Path.Combine(directory, "units.json"), units),
@@ -140,6 +204,7 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
         {
             lock (sessionGate)
             {
+                session ??= context.SemanticPreparation.Take();
                 if (session == null)
                 {
                     var model = modelProvider.EnsureAvailable(context.Store.PathFor("models"), context.Cancellation,

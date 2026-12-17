@@ -51,6 +51,83 @@ public sealed class DepthBackendTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Metal cost validation preserves exceptional values in every SIMD lane and tail", () =>
+        {
+            var costs = new float[System.Numerics.Vector<float>.Count * 2 + 1];
+            foreach (var valid in new[] { 0f, -0f, float.Epsilon, 2f, float.PositiveInfinity })
+            {
+                Array.Fill(costs, valid);
+                DepthCostValidation.ValidateCosts(costs);
+            }
+
+            foreach (var invalid in new[] { float.NaN, float.NegativeInfinity, -float.Epsilon, MathF.BitIncrement(2) })
+            {
+                for (var index = 0; index < costs.Length; index++)
+                {
+                    costs[index] = invalid;
+                    try
+                    {
+                        DepthCostValidation.ValidateCosts(costs);
+                        throw new InvalidOperationException($"Accepted {invalid} at {index}");
+                    }
+                    catch (DepthAccelerationException)
+                    {
+                        // Expected rejection.
+                    }
+
+                    costs[index] = 0;
+                }
+            }
+        });
+
+        tests.Run("Early depth searches retain execution records and leave cached and CPU work to the ordinary pass", () =>
+        {
+            WithScene((store, project, scene) =>
+            {
+                project.Settings.DepthSuppressSky = true;
+                project.Settings.SemanticMode = SemanticMode.Full;
+                project.Settings.DepthBackend = "auto";
+                project.Settings.ComputeBackend = ComputeBackend.Cpu;
+                var run = new RunData { Id = Guid.NewGuid().ToString("N"), Target = "depth", Snapshot = project };
+                using var context = contexts.Create(store, run, default, null);
+                context.Start();
+                context.PrepareStageResources("depth");
+                using var resources = context.BeginResources("depth");
+                var plan = new DepthExecutionPlan(1, 1, 1 << 20, 64L << 20);
+                var execution = new ProcessingExecution { Component = "stereo" };
+                var map = new SemanticMap { ImageId = scene.Cameras[0].ImageId };
+                DepthMap Estimate(CameraPose camera, SemanticMap mask, List<ProcessingExecution> executions, CancellationToken token)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Check(mask == map && camera.ImageId == mask.ImageId, "Wrong mask for the camera");
+                    executions.Add(execution);
+                    return new DepthMap { ImageId = camera.ImageId };
+                }
+
+                using var cpu = DepthSearchPlanning.TryCreate(context, scene, plan, Estimate);
+                Check(cpu == null, "CPU-only work should not start during classification");
+                project.Settings.ComputeBackend = ComputeBackend.Auto;
+                var available = resources.AvailableBytes;
+                using (var window = DepthSearchPlanning.TryCreate(context, scene, plan, Estimate))
+                {
+                    if (window != null)
+                    {
+                        window.Offer(map);
+                        window.Finish();
+                        var executions = new List<ProcessingExecution>();
+                        Check(window.Take(map.ImageId, executions)?.ImageId == map.ImageId, "Prepared map lost");
+                        Check(window.Take(map.ImageId, executions) == null, "A map must only be consumed once");
+                        Check(executions.SequenceEqual([execution]), "Execution records did not follow the early result");
+                    }
+                }
+
+                Check(resources.AvailableBytes == available, "Search reservation leaked");
+                Directory.CreateDirectory(store.PathFor("artifacts/depth-image"));
+                using var cached = DepthSearchPlanning.TryCreate(context, scene, plan, Estimate);
+                Check(cached == null, "A resumed run must check depth checkpoints first");
+                context.Complete();
+            });
+        });
         tests.Run("Depth image caching scales with available memory without borrowing worker reservations", () =>
         {
             var roomy = new DepthExecutionPlan(8, 2, 1065L << 20, 42L << 30);
@@ -530,6 +607,7 @@ public sealed class DepthBackendTests
         Check(session.Calculate(default, samples, expected, default) == expected.Length, "Incomplete reference batch");
         Check(expected.Count(float.IsFinite) > expected.Length / 2, "Batch fixture needs valid costs");
         VerifyProjectedPatchBounds(session, samples[0]);
+        VerifySummaries(session, samples);
         var independent = samples.Select(sample => sample with { Hypotheses = sample.Hypotheses.ToArray() }).ToArray();
         var expanded = new float[expected.Length];
         Check(session.Calculate(default, independent, expanded, default) == expanded.Length, "Incomplete expanded batch");
@@ -571,6 +649,61 @@ public sealed class DepthBackendTests
             Check(compactCosts.Select(BitConverter.SingleToInt32Bits).SequenceEqual(separateCosts.Select(BitConverter.SingleToInt32Bits)),
                 "Replacing shared global planes changed an in-flight batch");
         });
+    }
+
+    private void VerifySummaries(IDepthCostSession session, DepthSearchSample[] source)
+    {
+        foreach (var planes in new[] { 32, 65, 96 })
+        {
+            // Repeated depths force ties, including across the mask word boundary.
+            var depths = Enumerable.Range(0, planes).Select(i => 8d + i % 11 * .75).ToArray();
+            var samples = source.Select(sample => sample with { Hypotheses = depths }).ToArray();
+            samples[0] = samples[0] with
+            {
+                Ray = new V3(0, 0, -1)
+            };
+            var full = new float[samples.Length * planes];
+            session.Calculate(default, samples, full, default);
+            var packed = Enumerable.Repeat(float.NaN, full.Length).ToArray();
+            var written = session.CalculateGlobal(default, samples, packed, default, out var summarized);
+            var stride = DepthCostSummary.Stride(planes);
+            Check(summarized && written == samples.Length * stride, "Large shared-plane batch was not summarized");
+            Check(packed.Skip(written).All(float.IsNaN), "Summary wrote beyond its logical length");
+            DepthCostSummary.Validate(packed.AsSpan(0, written), planes);
+            for (var i = 0; i < samples.Length; i++)
+            {
+                var costs = full.AsSpan(i * planes, planes);
+                var summary = packed.AsSpan(i * stride, stride);
+                var winner = 0;
+                for (var j = 1; j < planes; j++)
+                {
+                    if (costs[j] < costs[winner])
+                    {
+                        winner = j;
+                    }
+                }
+
+                Check(winner == BitConverter.SingleToInt32Bits(summary[0]), "Minimum tie order changed");
+                for (var delta = -1; delta <= 1; delta++)
+                {
+                    var expected = (uint)(winner + delta) < planes ? costs[winner + delta] : float.PositiveInfinity;
+                    Check(BitConverter.SingleToInt32Bits(expected) == BitConverter.SingleToInt32Bits(summary[delta + 2]),
+                        "Summary changed an interpolation cost");
+                }
+
+                if (costs[winner] >= .18)
+                {
+                    continue;
+                }
+
+                for (var plane = 0; plane < planes; plane++)
+                {
+                    var expected = plane != winner && (double)costs[plane] - costs[winner] < .015;
+                    var word = BitConverter.SingleToUInt32Bits(summary[4 + plane / 32]);
+                    Check(expected == ((word & (1u << (plane % 32))) != 0), "Competitor mask changed");
+                }
+            }
+        }
     }
 
     private void VerifyProjectedPatchBounds(IDepthCostSession session, DepthSearchSample sample)

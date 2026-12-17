@@ -24,6 +24,65 @@ public sealed class SemanticArtifactReuseTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Classifier preparation transfers ownership once and drains unused sessions", () =>
+        {
+            var classifier = new TestSceneClassifier();
+            using (var preparation = new SemanticSessionPreparation())
+            {
+                preparation.Start(() => classifier);
+                Check(preparation.Take() == classifier, "Transfer prepared session to the classifier");
+                Check(preparation.Take() == null, "Only one consumer owns the session");
+            }
+
+            Check(classifier.Disposals == 0, "Do not dispose a transferred session");
+            classifier.Dispose();
+            var unused = new SemanticSessionPreparation();
+            unused.Start(() => classifier);
+            unused.Dispose();
+            unused.Dispose();
+            Check(classifier.Disposals == 2, "Dispose an unclaimed session once");
+        });
+
+        tests.Run("Prepared classification sessions serve misses and respect project cache hits", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "echo-prepared-session-" + Guid.NewGuid().ToString("N"));
+            var classifier = new TestSceneClassifier { AllowProcessing = false };
+            var cache = new SemanticMapCache(Path.Combine(root, "cache"));
+            var artifacts = new SceneSemanticArtifacts(classifier, classifier, files, new OrderedWorkExecutor(), cache);
+            try
+            {
+                var store = stores.Open(Path.Combine(root, "project"));
+                store.Init();
+                store.Edit(project => project.Images.Add(new Photo
+                {
+                    Id = "a",
+                    Name = "a",
+                    Source = "a",
+                    Hash = "a",
+                    SourceHash = new string('a', 64)
+                }));
+                Check(!cache.MayHaveEntries, "No shared map directory on a fresh cache");
+                var ready = new List<SemanticMap>();
+                for (var i = 0; i < 2; i++)
+                {
+                    var run = new RunData { Id = Guid.NewGuid().ToString("N"), Target = "depth", Snapshot = store.Load() };
+                    using var context = contexts.Create(store, run, default, null);
+                    context.Start();
+                    context.SemanticPreparation.Start(() => classifier);
+                    artifacts.Build(context, onClassified: ready.Add);
+                    context.Complete();
+                    Check(ready.Count == 1 && ready[0].ImageId == "a", "Only a new inference should trigger an early search");
+                    Check(cache.MayHaveEntries, "Existing shared maps suppress eager classification setup");
+                    Check(classifier.Classifications == 1 && classifier.ModelRequests == 0, "Only process the first miss");
+                    Check(classifier.Disposals == i + 1, "Dispose used and unused sessions after classification");
+                }
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
+
         tests.Run("Shared classifications rebind photo identity, preserve all planes and validate content", () =>
         {
             var root = Path.Combine(Path.GetTempPath(), "echo-shared-maps-" + Guid.NewGuid().ToString("N"));

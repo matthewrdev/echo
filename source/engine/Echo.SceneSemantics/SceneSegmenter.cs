@@ -7,6 +7,7 @@ namespace Echo.SceneSemantics;
 
 public sealed class SceneSegmenter : ISceneSegmenter
 {
+    public const string CoreMLImplementation = "onnx-coreml-mlprogram-all-static-1";
     private readonly IRasterImageService images;
     private readonly IPerformanceTrace trace;
 
@@ -24,7 +25,7 @@ public sealed class SceneSegmenter : ISceneSegmenter
         }
 
         return OrtEnv.Instance().GetAvailableProviders().Contains("CoreMLExecutionProvider", StringComparer.Ordinal)
-            ? "onnx-coreml-mlprogram-all-static-1" : "onnx-cpu-1";
+            ? CoreMLImplementation : "onnx-cpu-1";
     }
 
     public ISceneSegmentationSession Open(string modelPath, ComputeBackend backend = ComputeBackend.Auto)
