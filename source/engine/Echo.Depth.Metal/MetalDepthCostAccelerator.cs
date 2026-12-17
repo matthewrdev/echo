@@ -95,6 +95,12 @@ public sealed class MetalDepthCostAccelerator : IDepthCostAccelerator, IDisposab
         using var reader = new StreamReader(stream);
         var source = MetalShaderSource.WithoutDocumentation(reader.ReadToEnd());
         var fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
+        // The summary pass changes only the readback representation. The
+        // arithmetic shader above remains the reconstruction fingerprint.
+        using var summary = typeof(MetalDepthCostAccelerator).Assembly.GetManifestResourceStream("Echo.Depth.Metal.Native.StereoSummary.metal")
+            ?? throw new IOException("The embedded stereo summary shader is missing.");
+        using var summaryReader = new StreamReader(summary);
+        source += "\n" + summaryReader.ReadToEnd();
         var details = new StringBuilder(2048);
         var pointer = MetalDepthNative.Compile(source, details, details.Capacity);
         if (pointer == IntPtr.Zero)

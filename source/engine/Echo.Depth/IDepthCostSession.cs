@@ -17,4 +17,12 @@ public interface IDepthCostSession : IDisposable
     // Calls may arrive concurrently. Input and output buffers belong to the caller
     // and must not be retained after this synchronous call completes.
     int Calculate(V3 centre, IReadOnlyList<DepthSearchSample> samples, float[] costs, CancellationToken cancellation);
+
+    // A shared-plane search may return compact rows instead. The buffer must
+    // still fit the full matrix for backends and batches requiring exact replay.
+    int CalculateGlobal(V3 centre, IReadOnlyList<DepthSearchSample> samples, float[] costs, CancellationToken cancellation, out bool summarized)
+    {
+        summarized = false;
+        return Calculate(centre, samples, costs, cancellation);
+    }
 }

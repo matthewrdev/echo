@@ -20,7 +20,7 @@ public sealed class DepthSkyFilterTests
                 Height = 4,
                 Sky = [255, 255, 255, 255, 255, 255, 255, 255, 255, 100, 255, 255, 0, 0, 255, 255]
             };
-            foreach (var width in new[] { 3, 17, 32 })
+            foreach (var width in new[] { 1, 2, 3, 17, 32 })
             {
                 const int height = 19;
                 var mask = DepthSkyFilter.CreateSearchMask(semantics, "guard", width, height, default);
@@ -32,25 +32,24 @@ public sealed class DepthSkyFilterTests
                     Depth = Enumerable.Repeat(10f, width * height).ToArray(),
                     Confidence = Enumerable.Repeat(.9f, width * height).ToArray()
                 };
-                DepthSkyFilter.Apply(map, semantics, default);
+                DepthSkyFilter.Apply(map, semantics, default, out var retained);
+                Check(retained == map.Depth.Count(value => value > 0 && float.IsFinite(value)), "Incorrect retained depth count");
                 Check(mask.Any(skip => skip), "The interior still permits useful work reduction");
                 for (var y = 0; y < height; y++)
                 {
                     for (var x = 0; x < width; x++)
                     {
-                        if (!mask[y * width + x])
-                        {
-                            continue;
-                        }
-
+                        var allSky = true;
                         for (var dy = -1; dy <= 1; dy++)
                         {
                             for (var dx = -1; dx <= 1; dx++)
                             {
                                 var sample = Math.Clamp(y + dy, 0, height - 1) * width + Math.Clamp(x + dx, 0, width - 1);
-                                Check(map.Depth[sample] == 0, "An omitted search must never influence a surviving filter output");
+                                allSky &= map.Depth[sample] == 0;
                             }
                         }
+
+                        Check(mask[y * width + x] == allSky, "The separable filter changed the sky guard");
                     }
                 }
             }

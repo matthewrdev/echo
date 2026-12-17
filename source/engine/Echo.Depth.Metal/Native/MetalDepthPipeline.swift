@@ -4,6 +4,7 @@ import Metal
 final class MetalDepthPipeline {
     let device: MTLDevice
     let pipeline: MTLComputePipelineState
+    let summary: MTLComputePipelineState?
 
     init(source: String) throws {
         guard let device = MTLCreateSystemDefaultDevice() else {
@@ -22,5 +23,8 @@ final class MetalDepthPipeline {
             throw MetalDepthSession.failure("Missing stereo_cost kernel")
         }
         pipeline = try device.makeComputePipelineState(function: function)
+        summary = try library.makeFunction(name: "stereo_summary").map {
+            try device.makeComputePipelineState(function: $0)
+        }
     }
 }

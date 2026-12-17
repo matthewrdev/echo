@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Numerics;
 using System.Diagnostics;
 using System.Runtime.Intrinsics;
 using Echo.Models;
@@ -449,18 +450,60 @@ public sealed class DepthEstimator : IDepthEstimator
         ReadOnlySpan<float> values, bool checkAmbiguity, out double selectedDepth, out double best)
     {
         var costs = new DepthCostValues(values);
-        best = double.PositiveInfinity;
-        var bestPlane = -1;
-        for (var plane = 0; plane < costs.Length; plane++)
+        // Costs are validated before selection. Find the first occurrence to
+        // preserve the original strict tie rule and the sign of the chosen zero.
+        var minimum = new Vector<float>(float.PositiveInfinity);
+        var plane = 0;
+        for (; plane <= values.Length - Vector<float>.Count; plane += Vector<float>.Count)
         {
-            if (costs[plane] < best)
+            minimum = Vector.Min(minimum, new Vector<float>(values[plane..]));
+        }
+
+        var lowest = float.PositiveInfinity;
+        for (var lane = 0; lane < Vector<float>.Count; lane++)
+        {
+            lowest = Math.Min(lowest, minimum[lane]);
+        }
+
+        for (; plane < values.Length; plane++)
+        {
+            lowest = Math.Min(lowest, values[plane]);
+        }
+
+        var bestPlane = float.IsPositiveInfinity(lowest) ? -1 : values.IndexOf(lowest);
+        best = bestPlane < 0 ? double.PositiveInfinity : values[bestPlane];
+
+        return AcceptDepth(views, centre, ray, hypotheses, costs, checkAmbiguity, bestPlane, best, out selectedDepth);
+    }
+
+    private bool SelectSummary(ReadOnlySpan<StereoView> views, V3 centre, V3 ray, ReadOnlySpan<double> hypotheses,
+        ReadOnlySpan<float> summary, out double selectedDepth, out double best)
+    {
+        selectedDepth = 0;
+        best = summary[2];
+        if (best >= .18)
+        {
+            return false;
+        }
+
+        var winner = BitConverter.SingleToInt32Bits(summary[0]);
+        for (var index = 4; index < summary.Length; index++)
+        {
+            var mask = BitConverter.SingleToUInt32Bits(summary[index]);
+            while (mask != 0)
             {
-                best = costs[plane];
-                bestPlane = plane;
+                var plane = (index - 4) * 32 + BitOperations.TrailingZeroCount(mask);
+                if (DistinctProjection(views, centre, ray, hypotheses[winner], hypotheses[plane]))
+                {
+                    return false;
+                }
+
+                mask &= mask - 1;
             }
         }
 
-        return AcceptDepth(views, centre, ray, hypotheses, costs, checkAmbiguity, bestPlane, best, out selectedDepth);
+        selectedDepth = InterpolateNeighbours(hypotheses, winner, best, summary[1], summary[3]);
+        return true;
     }
 
     private bool AcceptDepth(ReadOnlySpan<StereoView> views, V3 centre, V3 ray, ReadOnlySpan<double> hypotheses,
@@ -570,7 +613,9 @@ public sealed class DepthEstimator : IDepthEstimator
         }
 
         var acceleratedCosts = scratch.Batch!.Costs;
-        var accelerated = CalculateAcceleratedCosts(centre, samples, acceleratedCosts, acceleration, cancellation);
+        var accelerated = CalculateAcceleratedCosts(centre, samples, acceleratedCosts, acceleration, cancellation, checkAmbiguity, out var summarized);
+        var planes = samples[0].Hypotheses.Length;
+        var stride = summarized ? DepthCostSummary.Stride(planes) : planes;
         for (var index = 0; index < samples.Count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -586,10 +631,10 @@ public sealed class DepthEstimator : IDepthEstimator
             }
             else
             {
-                var costs = acceleratedCosts.AsSpan(index * sample.Hypotheses.Length, sample.Hypotheses.Length);
-
-                found = SelectDepth(views, centre, sample.Ray, sample.Hypotheses.Span, costs,
-                    checkAmbiguity, out depth, out cost);
+                var costs = acceleratedCosts.AsSpan(index * stride, stride);
+                found = summarized
+                    ? SelectSummary(views, centre, sample.Ray, sample.Hypotheses.Span, costs, out depth, out cost)
+                    : SelectDepth(views, centre, sample.Ray, sample.Hypotheses.Span, costs, checkAmbiguity, out depth, out cost);
                 scratch.AcceleratedSearches++;
                 if (validate)
                 {
@@ -632,8 +677,9 @@ public sealed class DepthEstimator : IDepthEstimator
     }
 
     private bool CalculateAcceleratedCosts(V3 centre, List<DepthSearchSample> samples, float[] costs,
-        DepthAccelerationState acceleration, CancellationToken cancellation)
+        DepthAccelerationState acceleration, CancellationToken cancellation, bool global, out bool summarized)
     {
+        summarized = false;
         if (acceleration.Failure != null)
         {
             return false;
@@ -641,20 +687,23 @@ public sealed class DepthEstimator : IDepthEstimator
 
         try
         {
-            var count = acceleration.Session!.Calculate(centre, samples, costs, cancellation);
-            if (count != checked(samples.Count * samples[0].Hypotheses.Length))
+            var count = global
+                ? acceleration.Session!.CalculateGlobal(centre, samples, costs, cancellation, out summarized)
+                : acceleration.Session!.Calculate(centre, samples, costs, cancellation);
+            var planes = samples[0].Hypotheses.Length;
+            var stride = summarized ? DepthCostSummary.Stride(planes) : planes;
+            if (count != checked(samples.Count * stride))
             {
                 throw new DepthAccelerationException("Metal returned an invalid cost count.");
             }
 
-            foreach (var cost in costs.AsSpan(0, count))
+            if (summarized)
             {
-                // Positive infinity means insufficient support, as on the CPU.
-                var invalidCost = float.IsNaN(cost) || cost < 0 || cost > 2 && !float.IsPositiveInfinity(cost);
-                if (invalidCost)
-                {
-                    throw new DepthAccelerationException("Metal returned an invalid stereo cost.");
-                }
+                DepthCostSummary.Validate(costs.AsSpan(0, count), planes);
+            }
+            else
+            {
+                DepthCostValidation.ValidateCosts(costs.AsSpan(0, count));
             }
 
             return true;
@@ -843,17 +892,23 @@ public sealed class DepthEstimator : IDepthEstimator
 
     private double InterpolateDepth(ReadOnlySpan<double> hypotheses, DepthCostValues costs, int bestPlane, double best)
     {
-        var selectedDepth = hypotheses[bestPlane];
-        var hasFiniteNeighbours = bestPlane > 0
-            && bestPlane + 1 < costs.Length
-            && double.IsFinite(costs[bestPlane - 1])
-            && double.IsFinite(costs[bestPlane + 1]);
-        if (hasFiniteNeighbours)
+        if (bestPlane == 0 || bestPlane + 1 >= costs.Length)
         {
-            var curve = costs[bestPlane - 1] - 2 * best + costs[bestPlane + 1];
+            return hypotheses[bestPlane];
+        }
+
+        return InterpolateNeighbours(hypotheses, bestPlane, best, costs[bestPlane - 1], costs[bestPlane + 1]);
+    }
+
+    private double InterpolateNeighbours(ReadOnlySpan<double> hypotheses, int bestPlane, double best, double left, double right)
+    {
+        var selectedDepth = hypotheses[bestPlane];
+        if (double.IsFinite(left) && double.IsFinite(right))
+        {
+            var curve = left - 2 * best + right;
             if (curve > 1e-8)
             {
-                var offset = Math.Clamp(.5 * (costs[bestPlane - 1] - costs[bestPlane + 1]) / curve, -.5, .5);
+                var offset = Math.Clamp(.5 * (left - right) / curve, -.5, .5);
                 var inverseStep = 1 / hypotheses[1] - 1 / hypotheses[0];
                 selectedDepth = 1 / (1 / selectedDepth + offset * inverseStep);
             }

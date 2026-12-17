@@ -61,15 +61,16 @@ public func echoMetalCalculateCompact(
 ) -> Int32 {
     autoreleasepool {
         do {
-            guard sampleCount > 0, planeCount > 0, (0...1).contains(depthStride), (0..<2).contains(slot) else {
+            guard sampleCount > 0, planeCount > 0, (0...2).contains(depthStride), (0..<2).contains(slot) else {
                 throw MetalDepthSession.failure("Empty Metal search batch")
             }
             let session = Unmanaged<MetalDepthSession>.fromOpaque(handle).takeUnretainedValue()
-            gpuMilliseconds.pointee = try session.calculate(
+            gpuMilliseconds.pointee = 0
+            let reduced = try session.calculate(
                 jobs: jobs, sampleCount: Int(sampleCount), depths: depths, planeCount: Int(planeCount),
-                depthStride: Int(depthStride), output: output,
-                slot: Int(slot))
-            return 0
+                depthStride: depthStride == 1 ? 1 : 0, output: output,
+                slot: Int(slot), reduce: depthStride == 2, gpuMilliseconds: &gpuMilliseconds.pointee)
+            return reduced ? 2 : 0
         } catch {
             writeDetails(error.localizedDescription, to: details, capacity: capacity)
             return 1

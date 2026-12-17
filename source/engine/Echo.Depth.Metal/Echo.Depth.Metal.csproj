@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <EmbeddedResource Include="Native/StereoCost.metal" />
+    <EmbeddedResource Include="Native/StereoSummary.metal" />
     <ProjectReference Include="../Echo.Depth/Echo.Depth.csproj" />
     <Content Include="Native/StereoCost.metal" Link="StereoCost.metal" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="obj/$(Configuration)/native/libEchoDepthMetal.dylib" Link="libEchoDepthMetal.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="$([MSBuild]::IsOSPlatform('OSX')) and !$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('ios'))" />

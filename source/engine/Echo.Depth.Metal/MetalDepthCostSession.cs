@@ -1,4 +1,5 @@
 using System.Text;
+using System.Runtime.Intrinsics;
 using Echo.Telemetry;
 using Echo.Models;
 using System.Buffers;
@@ -37,8 +38,32 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
         get;
     }
 
-    public int Calculate(V3 centre, IReadOnlyList<DepthSearchSample> samples, float[] costs, CancellationToken cancellation)
+    private void Pack(ReadOnlySpan<double> input, Span<float> output)
     {
+        var index = 0;
+        for (; index <= input.Length - 4; index += 4)
+        {
+            var first = Vector128.Create(input[index..]);
+            var second = Vector128.Create(input[(index + 2)..]);
+            Vector128.Narrow(first, second).CopyTo(output[index..]);
+        }
+
+        for (; index < input.Length; index++)
+        {
+            output[index] = (float)input[index];
+        }
+    }
+
+    public int Calculate(V3 centre, IReadOnlyList<DepthSearchSample> samples, float[] costs, CancellationToken cancellation)
+        => CalculateBatch(centre, samples, costs, cancellation, false, out _);
+
+    public int CalculateGlobal(V3 centre, IReadOnlyList<DepthSearchSample> samples, float[] costs, CancellationToken cancellation, out bool summarized)
+        => CalculateBatch(centre, samples, costs, cancellation, true, out summarized);
+
+    private int CalculateBatch(V3 centre, IReadOnlyList<DepthSearchSample> samples, float[] costs,
+        CancellationToken cancellation, bool global, out bool summarized)
+    {
+        summarized = false;
         cancellation.ThrowIfCancellationRequested();
         if (samples.Count == 0)
         {
@@ -55,6 +80,7 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
         var gpu = 0.0;
         var planeCount = samples[0].Hypotheses.Length;
         var costCount = checked(samples.Count * planeCount);
+        var written = costCount;
         if (costs.Length < costCount)
         {
             throw new ArgumentException("The result buffer is too small for the depth batch.", nameof(costs));
@@ -70,6 +96,7 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
         var depths = ArrayPool<float>.Shared.Rent(sharedPlanes ? planeCount : costCount);
         try
         {
+            var relative = centre - origin;
             for (var index = 0; index < samples.Count; index++)
             {
                 var sample = samples[index];
@@ -81,24 +108,18 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
                 var job = jobs.AsSpan(index * 32, 32);
                 var patch = sample.Patch.Span;
                 var hypotheses = sample.Hypotheses.Span;
-                job[0] = (float)(centre.X - origin.X);
-                job[1] = (float)(centre.Y - origin.Y);
-                job[2] = (float)(centre.Z - origin.Z);
+                job[0] = (float)relative.X;
+                job[1] = (float)relative.Y;
+                job[2] = (float)relative.Z;
                 job[3] = (float)sample.Ray.X;
                 job[4] = (float)sample.Ray.Y;
                 job[5] = (float)sample.Ray.Z;
                 job[6] = (float)sample.Norm;
-                for (var element = 0; element < 25; element++)
-                {
-                    job[7 + element] = (float)patch[element];
-                }
+                Pack(patch, job[7..]);
 
                 if (!sharedPlanes || index == 0)
                 {
-                    for (var plane = 0; plane < planeCount; plane++)
-                    {
-                        depths[(sharedPlanes ? 0 : index * planeCount) + plane] = (float)hypotheses[plane];
-                    }
+                    Pack(hypotheses, depths.AsSpan(index * planeCount, planeCount));
                 }
             }
 
@@ -116,7 +137,15 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
                 cancellation.ThrowIfCancellationRequested();
                 var error = errors[slot];
                 error.Clear();
-                if (MetalDepthNative.Calculate(handle, jobs, samples.Count, depths, planeCount, sharedPlanes ? 0 : 1, costs, slot, out gpu, error, error.Capacity) != 0)
+                // Mode 0 shares planes, 1 supplies one row per sample, and 2
+                // permits summarized output for large shared-plane batches.
+                var largeBatch = planeCount >= 32 && samples.Count >= 128;
+                var reduce = global && sharedPlanes && largeBatch;
+                var mode = reduce ? 2 : sharedPlanes ? 0 : 1;
+                var result = MetalDepthNative.Calculate(handle, jobs, samples.Count, depths, planeCount, mode,
+                    costs, slot, out gpu, error, error.Capacity);
+                summarized = reduce && result == 2;
+                if (result != 0 && !summarized)
                 {
                     throw new DepthAccelerationException(error.ToString());
                 }
@@ -134,7 +163,12 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
             }
 
             cancellation.ThrowIfCancellationRequested();
-            return costCount;
+            if (summarized)
+            {
+                written = samples.Count * DepthCostSummary.Stride(planeCount);
+            }
+
+            return written;
         }
         catch (OperationCanceledException)
         {
@@ -159,6 +193,7 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
                 Measurement("Depth buffer queue wait", Stopwatch.GetElapsedTime(packedAt, acquiredAt).TotalMilliseconds, "ms");
                 Measurement("Depth native execution and readback", Stopwatch.GetElapsedTime(acquiredAt, finishedAt).TotalMilliseconds, "ms");
                 Measurement("Depth samples per batch", samples.Count, "samples");
+                Measurement("Depth cost readback", written * sizeof(float), "bytes");
             }
 
             batchTrace?.Record(Stopwatch.GetElapsedTime(packingStarted).TotalMilliseconds, costCount, gpu, status);

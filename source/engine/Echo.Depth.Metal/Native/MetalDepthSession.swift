@@ -5,6 +5,7 @@ final class MetalDepthSession {
     let device: MTLDevice
     let queue: MTLCommandQueue
     let pipeline: MTLComputePipelineState
+    let summary: MTLComputePipelineState?
     let views: MTLBuffer
     let gray: MTLBuffer
     let viewCount: Int
@@ -26,6 +27,7 @@ final class MetalDepthSession {
         self.queue = queue
         self.viewCount = viewCount
         pipeline = program.pipeline
+        summary = program.summary
         guard
             let viewBuffer = device.makeBuffer(bytes: views, length: viewCount * 24 * 4, options: .storageModeShared),
             let grayBuffer = device.makeBuffer(bytes: gray, length: grayCount * 4, options: .storageModeShared)
@@ -38,8 +40,8 @@ final class MetalDepthSession {
 
     func calculate(
         jobs: UnsafePointer<Float>, sampleCount: Int, depths: UnsafePointer<Float>, planeCount: Int, depthStride: Int,
-        output: UnsafeMutablePointer<Float>, slot: Int
-    ) throws -> Double {
+        output: UnsafeMutablePointer<Float>, slot: Int, reduce: Bool, gpuMilliseconds: inout Double
+    ) throws -> Bool {
         let batch = batches[slot]
         let costCount = sampleCount * planeCount
         let jobBuffer = try reusable(&batch.jobs, bytes: sampleCount * 32 * 4)
@@ -47,7 +49,7 @@ final class MetalDepthSession {
         if depthStride == 0 {
             depthBuffer = try sharedPlanes(depths, count: planeCount)
         } else {
-            depthBuffer = try reusable(&batch.depths, bytes: costCount * 4)
+            depthBuffer = try reusable(&batch.localOrSummary, bytes: costCount * 4)
             memcpy(depthBuffer.contents(), depths, costCount * 4)
         }
         let costBuffer = try reusable(&batch.costs, bytes: costCount * 4)
@@ -69,16 +71,46 @@ final class MetalDepthSession {
             threadsPerThreadgroup: MTLSize(width: min(256, pipeline.maxTotalThreadsPerThreadgroup), height: 1, depth: 1)
         )
         encoder.endEncoding()
+        let stride = 4 + (planeCount + 31) / 32
+        let summaryCount = sampleCount * stride
+        var reducedOutput: MTLBuffer?
+        if reduce, depthStride == 0, let summary, stride < planeCount {
+            let records = try reusable(&batch.localOrSummary, bytes: summaryCount * 4)
+            let fallback = try reusable(&batch.fallback, bytes: 4)
+            memset(fallback.contents(), 0, 4)
+            guard let reduction = command.makeComputeCommandEncoder() else {
+                throw Self.failure("Could not allocate stereo summary encoder")
+            }
+            reduction.setComputePipelineState(summary)
+            reduction.setBuffer(costBuffer, offset: 0, index: 0)
+            reduction.setBuffer(records, offset: 0, index: 1)
+            reduction.setBuffer(fallback, offset: 0, index: 2)
+            var planes = UInt32(planeCount)
+            reduction.setBytes(&planes, length: 4, index: 3)
+            reduction.dispatchThreads(
+                MTLSize(width: sampleCount, height: 1, depth: 1),
+                threadsPerThreadgroup: MTLSize(
+                    width: min(128, summary.maxTotalThreadsPerThreadgroup), height: 1, depth: 1)
+            )
+            reduction.endEncoding()
+            reducedOutput = records
+        }
         command.commit()
         command.waitUntilCompleted()
         guard command.status == .completed else {
             throw command.error ?? Self.failure("Metal command did not complete")
         }
-        output.update(from: costBuffer.contents().assumingMemoryBound(to: Float.self), count: costCount)
         if command.gpuStartTime > 0, command.gpuEndTime >= command.gpuStartTime {
-            return (command.gpuEndTime - command.gpuStartTime) * 1000
+            gpuMilliseconds = (command.gpuEndTime - command.gpuStartTime) * 1000
         }
-        return 0
+        if let records = reducedOutput, let fallback = batch.fallback,
+            fallback.contents().load(as: UInt32.self) == 0
+        {
+            memcpy(output, records.contents(), summaryCount * 4)
+            return true
+        }
+        output.update(from: costBuffer.contents().assumingMemoryBound(to: Float.self), count: costCount)
+        return false
     }
 
     private func sharedPlanes(_ depths: UnsafePointer<Float>, count: Int) throws -> MTLBuffer {

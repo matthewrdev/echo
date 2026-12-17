@@ -5,8 +5,13 @@ namespace Echo.Depth;
 public static class DepthSkyFilter
 {
     public static int Apply(DepthMap map, SemanticMap semantics, CancellationToken cancellation)
+        => Apply(map, semantics, cancellation, out _);
+
+    public static int Apply(DepthMap map, SemanticMap semantics, CancellationToken cancellation, out int validSamples)
     {
         var cells = ClassifyCells(semantics, map.ImageId, cancellation);
+        var columns = CellColumns(map.Width, semantics.Width);
+        validSamples = 0;
         var removed = 0;
         for (var y = 0; y < map.Height; y++)
         {
@@ -15,9 +20,15 @@ public static class DepthSkyFilter
             for (var x = 0; x < map.Width; x++)
             {
                 var index = y * map.Width + x;
-                var sx = CellCoordinate(x, map.Width, semantics.Width);
-                if (map.Depth[index] <= 0 || !cells[sy * semantics.Width + sx])
+                var depth = map.Depth[index];
+                if (depth <= 0)
                 {
+                    continue;
+                }
+
+                if (!cells[sy * semantics.Width + columns[x]])
+                {
+                    validSamples += float.IsFinite(depth) ? 1 : 0;
                     continue;
                 }
 
@@ -39,42 +50,44 @@ public static class DepthSkyFilter
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         var cells = ClassifyCells(semantics, imageId, cancellation);
         var mask = new bool[checked(width * height)];
-        var columns = new int[width];
-        for (var x = 0; x < width; x++)
-        {
-            columns[x] = CellCoordinate(x, width, semantics.Width);
-        }
-
-        Span<int> rows = stackalloc int[3];
+        var columns = CellColumns(width, semantics.Width);
+        var vertical = new bool[width];
         for (var y = 0; y < height; y++)
         {
             cancellation.ThrowIfCancellationRequested();
-            for (var dy = -1; dy <= 1; dy++)
-            {
-                rows[dy + 1] = CellCoordinate(Math.Clamp(y + dy, 0, height - 1), height, semantics.Height) * semantics.Width;
-            }
-
+            var top = CellCoordinate(Math.Max(0, y - 1), height, semantics.Height) * semantics.Width;
+            var middle = CellCoordinate(y, height, semantics.Height) * semantics.Width;
+            var bottom = CellCoordinate(Math.Min(height - 1, y + 1), height, semantics.Height) * semantics.Width;
             for (var x = 0; x < width; x++)
             {
-                var sky = true;
-                for (var dy = -1; dy <= 1 && sky; dy++)
-                {
-                    for (var dx = -1; dx <= 1; dx++)
-                    {
-                        var sx = columns[Math.Clamp(x + dx, 0, width - 1)];
-                        if (!cells[rows[dy + 1] + sx])
-                        {
-                            sky = false;
-                            break;
-                        }
-                    }
-                }
-
-                mask[y * width + x] = sky;
+                var sx = columns[x];
+                vertical[x] = cells[top + sx] & cells[middle + sx] & cells[bottom + sx];
             }
+
+            // Horizontal erosion of the vertical triples gives the same
+            // clamped 3 by 3 guard without nine lookups per pixel.
+            var row = mask.AsSpan(y * width, width);
+            row[0] = vertical[0] && vertical[Math.Min(1, width - 1)];
+            for (var x = 1; x < width - 1; x++)
+            {
+                row[x] = vertical[x - 1] & vertical[x] & vertical[x + 1];
+            }
+
+            row[^1] = vertical[^1] && vertical[Math.Max(0, width - 2)];
         }
 
         return mask;
+    }
+
+    private static int[] CellColumns(int width, int cells)
+    {
+        var columns = new int[width];
+        for (var x = 0; x < width; x++)
+        {
+            columns[x] = CellCoordinate(x, width, cells);
+        }
+
+        return columns;
     }
 
     private static bool[] ClassifyCells(SemanticMap semantics, string imageId, CancellationToken cancellation)
