@@ -87,7 +87,7 @@ public sealed class DepthStage : IPipelineStage
             ? DepthSearchPlanning.TryCreate(context, scene, plan, (camera, mask, executions, token) =>
                 depthEstimator.Estimate(store, project, scene, camera, token, workersPerImage,
                     execution: executions.Add, subjectDistance: subjectDistance, decodedImages: decodedImages,
-                    skySemantics: mask, sceneEvidence: evidence))
+                    skySemantics: mask, sceneEvidence: evidence, largeBatches: plan.LargeBatches))
             : null;
         var sourceMaps = needsSemantics
             ? semanticArtifacts.Build(context, onClassified: window == null ? null : window.Offer) : new Dictionary<string, SemanticMap>();
@@ -162,7 +162,7 @@ public sealed class DepthStage : IPipelineStage
                             context.ReportProgress(Name, $"Image {index + 1}/{scene.Cameras.Count} · {photo.Name} · {message}", completed, scene.Cameras.Count);
                         }
                     }, execution: processing.Executions.Add, subjectDistance: subjectDistance, decodedImages: decodedImages,
-                        skySemantics: project.Settings.DepthSuppressSky ? semantics[camera.ImageId] : null, sceneEvidence: evidence);
+                        skySemantics: project.Settings.DepthSuppressSky ? semantics[camera.ImageId] : null, sceneEvidence: evidence, largeBatches: plan.LargeBatches);
                 if (project.Settings.DepthSuppressSky)
                 {
                     var removed = DepthSkyFilter.Apply(map, semantics[camera.ImageId], cancellation, out var retained);

@@ -19,5 +19,6 @@ public interface IDepthEstimator
         SubjectDistancePlan? subjectDistance = null,
         DepthDecodedImageCache? decodedImages = null,
         SemanticMap? skySemantics = null,
-        DepthSceneEvidence? sceneEvidence = null);
+        DepthSceneEvidence? sceneEvidence = null,
+        bool largeBatches = false);
 }

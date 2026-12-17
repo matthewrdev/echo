@@ -41,7 +41,8 @@ public sealed class DepthEstimator : IDepthEstimator
         SubjectDistancePlan? subjectDistance = null,
         DepthDecodedImageCache? decodedImages = null,
         SemanticMap? skySemantics = null,
-        DepthSceneEvidence? sceneEvidence = null)
+        DepthSceneEvidence? sceneEvidence = null,
+        bool largeBatches = false)
     {
         trace?.Operation(new OperationProgress("Depth range and neighbours", "Planning depth search"));
         var photo = FindPhoto(project.Images, camera.ImageId);
@@ -100,7 +101,7 @@ public sealed class DepthEstimator : IDepthEstimator
             try
             {
                 prior = EstimateLevel(project, photo, camera, neighbours, range, width, prior, sources, maxWorkers, cancellation, label, progress, metrics, execution,
-                    width == project.Settings.DepthWidth && project.Settings.DepthSuppressSky ? skySemantics : null);
+                    width == project.Settings.DepthWidth && project.Settings.DepthSuppressSky ? skySemantics : null, largeBatches);
             }
             finally
             {
@@ -154,7 +155,7 @@ public sealed class DepthEstimator : IDepthEstimator
         Action<string>? progress,
         Action<DepthLevelMetrics>? metrics,
         Action<ProcessingExecution>? execution,
-        SemanticMap? skySemantics)
+        SemanticMap? skySemantics, bool largeBatches)
     {
         trace?.Operation(new OperationProgress($"Depth preparation {levelWidth}px", "Preparing image pyramid"));
         var preparationStart = Stopwatch.GetTimestamp();
@@ -252,7 +253,7 @@ public sealed class DepthEstimator : IDepthEstimator
         // is the minimum unit; no hypotheses or usable pixels are discarded.
         var rowCount = Math.Max(0, height - 2 * margin);
         var rowsPerBatch = acceleration.Session == null ? 1 : DepthBatchSizing.Rows(columns, maximumPlanes,
-            rowCount, options.MaxDegreeOfParallelism, compute?.MaximumBufferBytes ?? int.MaxValue);
+            rowCount, options.MaxDegreeOfParallelism, compute?.MaximumBufferBytes ?? int.MaxValue, largeBatches);
         var batches = (rowCount + rowsPerBatch - 1) / rowsPerBatch;
         Parallel.For(0, batches, options,
             () => new DepthRowScratch(project.Settings.DepthRefinementSamples, maximumPlanes,

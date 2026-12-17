@@ -76,7 +76,26 @@ public sealed class DepthExecutionPlanner : IDepthExecutionPlanner
             var bytesPerImage = baseBytes + workerBytes * perImageWorkers;
             if (perImageWorkers >= 1 && bytesPerImage <= perImageBudget)
             {
-                return new DepthExecutionPlan(images, perImageWorkers, bytesPerImage, memoryBudgetBytes);
+                // Grow only within spare desktop memory after preserving the
+                // worker count and the entire decoded-image cache allowance.
+                var plan = new DepthExecutionPlan(images, perImageWorkers, bytesPerImage, memoryBudgetBytes);
+                var automaticMetal = OperatingSystem.IsMacOS() && settings.DepthBackend is "auto" or "metal";
+                if (automaticMetal && settings.ComputeBackend != ComputeBackend.Cpu)
+                {
+                    var expanded = DepthBatchSizing.WorkerBytes(settings.DepthWidth,
+                        Math.Max(settings.DepthPlanes, settings.DepthRefinementSamples), settings.DepthRefinementSamples, largeBatches: true);
+                    var largerImage = baseBytes + expanded * perImageWorkers;
+                    if (largerImage <= (memoryBudgetBytes - plan.DecodedImageCacheBytes) / images)
+                    {
+                        return plan with
+                        {
+                            EstimatedBytesPerImage = largerImage,
+                            LargeBatches = true
+                        };
+                    }
+                }
+
+                return plan;
             }
         }
 

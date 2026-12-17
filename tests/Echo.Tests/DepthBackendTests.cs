@@ -128,6 +128,24 @@ public sealed class DepthBackendTests
                 context.Complete();
             });
         });
+        tests.Run("Larger Metal batches use only spare memory after worker and image cache reservations", () =>
+        {
+            var project = new ProjectData { Images = [new Photo { Width = 2048, Height = 1152 }] };
+            project.Settings.DepthConcurrency = 2;
+            project.Settings.DepthWorkerThreads = 4;
+            project.Settings.DepthBackend = "metal-validated";
+            var original = planner.Plan(project, 10, 8L << 30);
+            project.Settings.DepthBackend = "metal";
+            var expanded = planner.Plan(project, 10, 8L << 30);
+            Check(expanded.LargeBatches == OperatingSystem.IsMacOS(), "Unexpected platform for larger batches");
+            Check(expanded.DecodedImageCacheBytes == original.DecodedImageCacheBytes, "Cache reservation changed");
+            Check(expanded.ConcurrentImages == original.ConcurrentImages && expanded.WorkersPerImage == original.WorkersPerImage,
+                "Larger batches displaced a worker");
+            var tight = planner.Plan(project, 10, original.EstimatedBytesPerImage * original.ConcurrentImages);
+            Check(!tight.LargeBatches && tight.EstimatedBytesPerImage == original.EstimatedBytesPerImage, "Exceeded the original reservation");
+            project.Settings.ComputeBackend = ComputeBackend.Cpu;
+            Check(!planner.Plan(project, 10, 8L << 30).LargeBatches, "CPU jobs should retain the standard plan");
+        });
         tests.Run("Depth image caching scales with available memory without borrowing worker reservations", () =>
         {
             var roomy = new DepthExecutionPlan(8, 2, 1065L << 20, 42L << 30);
@@ -138,6 +156,10 @@ public sealed class DepthBackendTests
             Check(DepthBatchSizing.Rows(128, 64, 64, 8) == 8, "One batch monopolised the coarse level");
             Check(DepthBatchSizing.Rows(128, 64, 1024, 8, 65536) == 2, "Cost buffer exceeded the device limit");
             Check(DepthBatchSizing.Rows(2038, 96) > 2, "Fine-resolution Metal batches still contain only two rows");
+            Check(DepthBatchSizing.Rows(2038, 96, largeBatches: true) == 10, "Spare memory should increase work per submission");
+            Check(DepthBatchSizing.Rows(128, 64, 1024, 8, 65536, true) == 2, "Expanded batches exceeded the device limit");
+            Check(DepthBatchSizing.WorkerBytes(2048, 96, 9, true) >= 2 * DepthBatchSizing.WorkerBytes(2048, 96, 9),
+                "Expanded scratch was not charged to the memory plan");
         });
         tests.Run("Float cost spans retain double interpolation arithmetic exactly", () =>
         {
