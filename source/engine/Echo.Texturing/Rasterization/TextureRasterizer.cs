@@ -156,6 +156,11 @@ public sealed class TextureRasterizer : ITextureRasterizer
                     if (completion != null)
                     {
                         var pixel = TextureSampling.Bilinear(pixels, source.Width, source.Height, projected[corner].X, projected[corner].Y, skyGuard);
+                        if (pixel.Alpha == 0)
+                        {
+                            continue;
+                        }
+
                         var colour = new V3(swapRedBlue ? pixel.Blue : pixel.Red, pixel.Green, swapRedBlue ? pixel.Red : pixel.Blue) + corrections[corner];
                         colour = new V3(Math.Clamp(colour.X, 0, 255), Math.Clamp(colour.Y, 0, 255), Math.Clamp(colour.Z, 0, 255));
                         var vertex = completion.WeldedVertices[face[corner]];
@@ -344,7 +349,12 @@ public sealed class TextureRasterizer : ITextureRasterizer
                             var depth = a * projected[0].Z + b * projected[1].Z + c * projected[2].Z;
                             var sx = (a * projected[0].X * projected[0].Z + b * projected[1].X * projected[1].Z + c * projected[2].X * projected[2].Z) / depth;
                             var sy = (a * projected[0].Y * projected[0].Z + b * projected[1].Y * projected[1].Z + c * projected[2].Y * projected[2].Z) / depth;
-                            var colour = TextureSampling.Bilinear(source, width, height, sx, sy, skyGuard);
+                            if (skyGuard != null && !skyGuard.TryAdjust(ref sx, ref sy))
+                            {
+                                continue;
+                            }
+
+                            var colour = TextureSampling.Bilinear(source, width, height, sx, sy);
                             var correction = corrections[0] * a + corrections[1] * b + corrections[2] * c;
                             red += (int)Math.Clamp((swapRedBlue ? colour.Blue : colour.Red) + correction.X, 0, 255);
                             green += (int)Math.Clamp(colour.Green + correction.Y, 0, 255);

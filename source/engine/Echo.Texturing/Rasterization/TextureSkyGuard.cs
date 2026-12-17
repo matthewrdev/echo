@@ -1,10 +1,13 @@
-using Echo.Texturing.Charts;
 namespace Echo.Texturing.Rasterization;
 
 // A conservative image heuristic, not semantic sky segmentation. Only smooth,
 // sky-coloured regions connected to the top border can move texture samples.
 internal sealed class TextureSkyGuard
 {
+    // Negative cells can still be reached by the bounded edge extension.
+    // Only unreached, semantically confirmed sky is excluded from the bake.
+    internal const int Rejected = -2;
+
     private readonly int width;
     private readonly int cellSize;
     private readonly int[] nearest;
@@ -16,7 +19,7 @@ internal sealed class TextureSkyGuard
         this.nearest = nearest;
     }
 
-    public TextureCoordinate Adjust(double x, double y)
+    public bool TryAdjust(ref double x, ref double y)
     {
         var column = Math.Clamp((int)(x / cellSize), 0, width - 1);
         var row = Math.Clamp((int)(y / cellSize), 0, nearest.Length / width - 1);
@@ -24,10 +27,11 @@ internal sealed class TextureSkyGuard
         var safe = nearest[index];
         if (safe < 0 || safe == index)
         {
-            return new TextureCoordinate(x, y);
+            return safe != Rejected;
         }
 
-        return new TextureCoordinate((safe % width + .5) * cellSize, (safe / width + .5) * cellSize);
+        x = (safe % width + .5) * cellSize;
+        y = (safe / width + .5) * cellSize;
+        return true;
     }
-
 }

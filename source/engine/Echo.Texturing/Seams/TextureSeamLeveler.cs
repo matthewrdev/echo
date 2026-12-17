@@ -225,6 +225,11 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
                 }
 
                 var colour = TextureSampling.Bilinear(pixels, bitmap.Width, bitmap.Height, pixel.Value.X, pixel.Value.Y, skyGuard);
+                if (colour.Alpha == 0)
+                {
+                    continue;
+                }
+
                 var value = new V3(swap ? colour.Blue : colour.Red, colour.Green, swap ? colour.Red : colour.Blue);
                 nodes[sample.Node].Colour += value * sample.Weight;
                 nodes[sample.Node].Weight += sample.Weight;

@@ -6,11 +6,10 @@ internal static class TextureSampling
 {
     public static SKColor Bilinear(ReadOnlySpan<SKColor> source, int width, int height, double x, double y, TextureSkyGuard? skyGuard = null)
     {
-        if (skyGuard != null)
+        if (skyGuard != null && !skyGuard.TryAdjust(ref x, ref y))
         {
-            var guarded = skyGuard.Adjust(x, y);
-            x = guarded.X;
-            y = guarded.Y;
+            // All valid samples are opaque, including samples from black rock.
+            return default;
         }
 
         x = Math.Clamp(x, 0, width - 1);

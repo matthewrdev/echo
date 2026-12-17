@@ -41,7 +41,7 @@ internal static class TextureSkyGuardBuilder
         Array.Resize(ref eligible, colours.Length);
         ClassifyRows(pixels, width, height, swapRedBlue, cellSize, columns, colours, eligible, seedRows, rows, cancellation, semantics);
         var sky = FloodSky(colours, eligible, columns, seeds, cancellation);
-        if (sky.All(value => value))
+        if (semantics == null && sky.All(value => value))
         {
             return null;
         }
@@ -51,7 +51,7 @@ internal static class TextureSkyGuardBuilder
         var distance = Distances(sky, columns, firstSafeDistance, cancellation);
         // Limit colour extension to a narrow band. Large projection errors or
         // invented geometry must not be concealed by unlimited edge stretching.
-        var nearest = NearestSafe(distance, columns, firstSafeDistance, radius * 4, cancellation);
+        var nearest = NearestSafe(distance, columns, firstSafeDistance, radius * 4, semantics != null, cancellation);
         return new TextureSkyGuard(columns, cellSize, nearest);
     }
 
@@ -63,6 +63,14 @@ internal static class TextureSkyGuardBuilder
             cancellation.ThrowIfCancellationRequested();
             for (var column = 0; column < columns; column++)
             {
+                // Ineligible cells never seed or extend the flood. Skip the source
+                // pixel statistics entirely when the semantic map rules out sky.
+                if (semantics != null && !TextureSkyClassification.IsSky(semantics,
+                    (column + .5) * cellSize / width, (row + .5) * cellSize / height))
+                {
+                    continue;
+                }
+
                 var sum = new V3();
                 var squares = new V3();
                 var count = 0;
@@ -89,9 +97,7 @@ internal static class TextureSkyGuardBuilder
                 var index = row * columns + column;
                 colours[index] = mean;
                 var skyColour = blueSky || paleSky;
-                var confirmedSky = semantics == null || TextureSkyClassification.IsSky(semantics,
-                    (column + .5) * cellSize / width, (row + .5) * cellSize / height);
-                eligible[index] = smooth && skyColour && confirmedSky;
+                eligible[index] = smooth && skyColour;
             }
         }
     }
@@ -200,14 +206,15 @@ internal static class TextureSkyGuardBuilder
         return distance;
     }
 
-    private static int[] NearestSafe(int[] fromSky, int width, int firstSafeDistance, int limit, CancellationToken cancellation)
+    private static int[] NearestSafe(int[] fromSky, int width, int firstSafeDistance, int limit, bool confirmed, CancellationToken cancellation)
     {
         var nearest = new int[fromSky.Length];
         var distance = new int[fromSky.Length];
         var pending = new Queue<int>();
         for (var index = 0; index < fromSky.Length; index++)
         {
-            nearest[index] = fromSky[index] >= firstSafeDistance ? index : -1;
+            var reject = confirmed && fromSky[index] == 0;
+            nearest[index] = fromSky[index] >= firstSafeDistance ? index : reject ? TextureSkyGuard.Rejected : -1;
             // Only safe cells touching the unsafe band can extend into it.
             // Seed them in row order to keep equal-distance choices stable.
             if (fromSky[index] == firstSafeDistance)

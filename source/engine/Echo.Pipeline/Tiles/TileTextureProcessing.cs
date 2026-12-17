@@ -43,7 +43,7 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
         settings.TextureRestoration?.ValidateAlignment(alignment);
         var inputs = new Dictionary<string, object?>
         {
-            ["tileTextureVersion"] = 4,
+            ["tileTextureVersion"] = settings.TextureSuppressSky && semanticPath != null ? 5 : 4,
             ["vegetationClassificationVersion"] = 1,
             ["vegetationBudgetVersion"] = 2,
             ["chartLabelSmoothingVersion"] = 1,
