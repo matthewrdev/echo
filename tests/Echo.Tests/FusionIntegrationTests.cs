@@ -3,6 +3,7 @@ using Echo.Compute;
 using Echo.Fusion;
 using Echo.Geometry;
 using Echo.Models;
+using Echo.Storage.Artifacts;
 using Echo.Storage.Records;
 using Echo.Storage;
 
@@ -19,6 +20,46 @@ public sealed class FusionIntegrationTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Column collisions, gaps and repeated rays preserve every fusion cell across batches", () =>
+        {
+            using var data = new BulkDataSession(16L << 20, 0);
+            foreach (var axis in Enum.GetValues<GridAxis>())
+            {
+                using var records = data.TemporaryRecords(Path.GetTempPath(), new GridSpanRecordCodec(), preferResident: true);
+                var runs = new FusionGridRuns(records, default);
+                var batch = new FusionGridBatch(17, runs, axis);
+                var expected = new HashSet<Grid>();
+                var random = new Random(251);
+                for (var i = 0; i < 2000; i++)
+                {
+                    var cell = new Grid(random.Next(-3, 4), random.Next(-3, 4), random.Next(-30, 31));
+                    batch.Add(FusionGridAxes.ToWorld(cell, axis));
+                    for (var z = cell.Z - 1; z <= cell.Z + 2; z++)
+                    {
+                        expected.Add(new Grid(cell.X, cell.Y, z));
+                    }
+                }
+
+                batch.Flush();
+                GridSpan? previous = null;
+                foreach (var span in runs.Finish().Read())
+                {
+                    if (previous is { } last)
+                    {
+                        Check(last.CompareTo(span) < 0 && !last.Joins(span), "Unmerged or unordered fusion span");
+                    }
+
+                    for (var z = span.FirstZ; z <= span.LastZ; z++)
+                    {
+                        Check(expected.Remove(new Grid(span.X, span.Y, z)), "Unexpected or duplicate fusion cell");
+                    }
+
+                    previous = span;
+                }
+
+                Check(expected.Count == 0, "Missing fusion cells");
+            }
+        });
         tests.Run("Fusion overlaps integration with persistence and joins writers before releasing output buffers", () =>
         {
             using var firstSaving = new ManualResetEventSlim();

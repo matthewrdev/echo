@@ -66,6 +66,46 @@ public sealed class FusionCandidateTests
             Check(grid.Take(3).SequenceEqual(new[] { new Grid(0, 1, 2), new Grid(1, 1, 2), new Grid(2, 1, 2) }),
                 "Only the requested cells are expanded and restored to world axes");
         });
+        tests.Run("Parallel fusion slices preserve negative columns, ties, gaps and exact capacity", () => InDirectory(directory =>
+        {
+            using var session = new BulkDataSession(64L << 20, 0);
+            using var work = new WorkBuffers(session, directory);
+            using var files = work.TemporaryRecords(new GridSpanRecordCodec(), preferResident: true);
+            var ranges = Enumerable.Range(0, 40000)
+                .Select(i => new GridSpan(i / 4000 - 5, i / 4 % 1000 - 500, i % 4 * 6, i % 4 * 6 + 1)).ToArray();
+            var input = files.Write(ranges);
+            var second = files.Write(ranges.Select(span => span with { FirstZ = span.FirstZ + 2, LastZ = span.LastZ + 3 }));
+            var options = new FusionGridPlanningOptions(4, 1024);
+            var progress = new FusionPlanningProgress(null);
+            var merged = FusionRangeMerge.Merge([input, second], FusionPhase.Merge, options,
+                200000, work, progress, default, []).ToArray();
+            Check(merged.SequenceEqual(ranges.Select(span => span with { LastZ = span.LastZ + 3 })),
+                "Merging a column across workers lost a touching interval");
+            var single = new FusionGridRuns(files, default);
+            foreach (var phase in new[] { FusionPhase.HaloExpansion, FusionPhase.HaloCompletion })
+            {
+                var expected = single.StreamSorted(Enumerable.Range(-1, 4).Select(shift =>
+                    ranges.Select(span => phase == FusionPhase.HaloExpansion
+                        ? span with
+                        {
+                            X = span.X + shift
+                        } : span with
+                        {
+                            Y = span.Y + shift
+                        }))).ToArray();
+                var cells = expected.Sum(span => span.CellCount);
+                var actual = FusionRangeMerge.Merge([input], phase, options, cells, work, progress, default, []).ToArray();
+                Check(actual.SequenceEqual(expected), "Parallel halo differs from the streamed merge");
+                try
+                {
+                    FusionRangeMerge.Merge([input], phase, options, cells - 1, work, progress, default, [], countOnly: true).ToArray();
+                    throw new InvalidOperationException("The capacity check accepted an extra cell");
+                }
+                catch (FusionGridCapacityException)
+                {
+                }
+            }
+        }));
         tests.Run("Parallel fusion range merging retains every ray cell and extraction neighbour", () => InDirectory(directory =>
         {
             var fixture = RandomCloud();

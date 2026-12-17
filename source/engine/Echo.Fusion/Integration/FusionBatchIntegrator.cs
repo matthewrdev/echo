@@ -16,7 +16,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
     private readonly ComputeBackend backend;
     private readonly FusionDepthTiles tiles;
     private FusionAccumulator[]? accumulators;
-    private readonly VolumeSample[] output;
+    private VolumeSample[]? standalone;
     private readonly Action<string>? progress;
     private IComputeSession? session;
     private FusionCompute? gpu;
@@ -37,7 +37,6 @@ internal sealed class FusionBatchIntegrator : IDisposable
         origin = views.Count == 0 ? default : views[0].Centre;
         Capacity = plan.BatchCapacity;
         Cells = ArrayPool<Grid>.Shared.Rent(Capacity);
-        output = ArrayPool<VolumeSample>.Shared.Rent(Capacity);
         tiles = new FusionDepthTiles(plan.DepthCapacity, cancellation);
         try
         {
@@ -126,6 +125,15 @@ internal sealed class FusionBatchIntegrator : IDisposable
     public ArraySegment<VolumeSample> Integrate(int count)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        standalone ??= ArrayPool<VolumeSample>.Shared.Rent(Capacity);
+        var retained = Integrate(count, standalone);
+        return new ArraySegment<VolumeSample>(standalone, 0, retained);
+    }
+
+    public int Integrate(int count, Span<VolumeSample> output)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentOutOfRangeException.ThrowIfLessThan(output.Length, count);
         if (count < 1 || count > Capacity)
         {
             throw new ArgumentOutOfRangeException(nameof(count));
@@ -151,7 +159,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
                     }
                 }
 
-                return new ArraySegment<VolumeSample>(output, 0, gpu.Finish(Cells.AsSpan(0, count), output, cancellation));
+                return gpu.Finish(Cells.AsSpan(0, count), output, cancellation);
             }
             catch (ComputeException) when (backend == ComputeBackend.Auto)
             {
@@ -200,7 +208,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
             }
         }
 
-        return new ArraySegment<VolumeSample>(output, 0, retained);
+        return retained;
     }
 
     public void Dispose()
@@ -220,7 +228,11 @@ internal sealed class FusionBatchIntegrator : IDisposable
         {
             tiles.Dispose();
             ArrayPool<Grid>.Shared.Return(Cells);
-            ArrayPool<VolumeSample>.Shared.Return(output);
+            if (standalone != null)
+            {
+                ArrayPool<VolumeSample>.Shared.Return(standalone);
+            }
+
             if (accumulators != null)
             {
                 ArrayPool<FusionAccumulator>.Shared.Return(accumulators);

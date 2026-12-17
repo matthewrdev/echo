@@ -51,9 +51,8 @@ internal sealed class FusionChunkIntegrator : IDisposable
                 throw new InvalidDataException("Fusion grid ranges ended before their declared cell count.");
             }
 
-            var samples = integrator.Integrate(length);
-            samples.AsSpan().CopyTo(output.AsSpan(retained));
-            retained += samples.Count;
+            // Each batch writes directly into its checkpoint's uncommitted tail.
+            retained += integrator.Integrate(length, output.AsSpan(retained, length));
             progress?.Invoke(first + length);
         }
 

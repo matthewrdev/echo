@@ -1,8 +1,11 @@
+using System.Numerics;
+
 namespace Echo.Fusion;
 
 internal sealed class FusionGridBatch
 {
-    private readonly HashSet<GridSpan> ranges;
+    private readonly int[] columns;
+    private int count;
     private readonly GridSpan[] spans;
     private readonly FusionGridRuns runs;
     private readonly GridAxis axis;
@@ -10,7 +13,7 @@ internal sealed class FusionGridBatch
 
     public FusionGridBatch(int capacity, FusionGridRuns runs, GridAxis axis)
     {
-        ranges = new HashSet<GridSpan>(capacity);
+        columns = new int[BitOperations.RoundUpToPowerOf2((uint)capacity)];
         spans = new GridSpan[capacity];
         this.runs = runs;
         this.axis = axis;
@@ -48,9 +51,29 @@ internal sealed class FusionGridBatch
         {
             // Expand exactly once before sorting. Each worker can now
             // coalesce the halo before writing any temporary runs.
-            ranges.Add(new GridSpan(span.X, span.Y, span.FirstZ - 1, span.LastZ + 2));
             pending = null;
-            if (ranges.Count == spans.Length)
+            var expanded = new GridSpan(span.X, span.Y, span.FirstZ - 1, span.LastZ + 2);
+            // Neighbouring rays often revisit a column in the previous image row.
+            // Only join touching intervals. A hash collision or gap leaves the old
+            // interval intact for the exact sorted merge at the end of the batch.
+            var hash = unchecked((uint)span.X * 0x9e3779b1u ^ (uint)span.Y * 0x85ebca6bu);
+            var bucket = (int)((hash ^ (hash >> 16)) & (uint)(columns.Length - 1));
+            var previous = columns[bucket] - 1;
+            if (previous >= 0)
+            {
+                ref var existing = ref spans[previous];
+                var sameColumn = existing.X == span.X && existing.Y == span.Y;
+                var touches = expanded.FirstZ <= (long)existing.LastZ + 1 && existing.FirstZ <= (long)expanded.LastZ + 1;
+                if (sameColumn && touches)
+                {
+                    existing = new GridSpan(span.X, span.Y, Math.Min(existing.FirstZ, expanded.FirstZ), Math.Max(existing.LastZ, expanded.LastZ));
+                    return;
+                }
+            }
+
+            spans[count++] = expanded;
+            columns[bucket] = count;
+            if (count == spans.Length)
             {
                 FlushRanges();
             }
@@ -59,15 +82,14 @@ internal sealed class FusionGridBatch
 
     private void FlushRanges()
     {
-        var count = ranges.Count;
         if (count == 0)
         {
             return;
         }
 
-        ranges.CopyTo(spans);
         Array.Sort(spans, 0, count);
         runs.Add(spans.Take(count));
-        ranges.Clear();
+        count = 0;
+        Array.Clear(columns);
     }
 }

@@ -44,7 +44,7 @@ internal static class FusionCandidatePlanner
         using var session = work == null ? new BulkDataSession(Math.Max(65536, options.Workers * (long)options.BatchCapacity * 16), 0) : null;
         using var records = work?.TemporaryRecords(new GridSpanRecordCodec(), preferResident: true)
             ?? session!.TemporaryRecords(Path.GetTempPath(), new GridSpanRecordCodec(), preferResident: true);
-        var occupied = Coverage(cloud, sources, tolerance, voxel, limit, options, cancellation, records, status, sample);
+        var occupied = Coverage(cloud, sources, tolerance, voxel, limit, options, cancellation, records, status, sample, work);
         if (occupied == null)
         {
             throw new FusionGridCapacityException();
@@ -52,10 +52,14 @@ internal static class FusionCandidatePlanner
 
         status.Start(FusionPhase.HaloExpansion, occupied.Count * 4, "cell ranges");
         var runs = new FusionGridRuns(records, cancellation, limit);
-        var expandedX = runs.MergeSorted(Enumerable.Range(-1, 4).Select(x => Expand(occupied, x, 0, cancellation, status)));
+        var shiftedX = runs.StreamSorted(Enumerable.Range(-1, 4).Select(x => Expand(occupied, x, 0, cancellation, status)));
+        var expandedX = records.Write(FusionRangeMerge.Merge([occupied], FusionPhase.HaloExpansion,
+            options, limit, work, status, cancellation, shiftedX));
         records.Delete(occupied);
         status.Start(FusionPhase.HaloCompletion, expandedX.Count * 4, "cell ranges");
-        var candidates = runs.StreamSorted(Enumerable.Range(-1, 4).Select(y => Expand(expandedX, 0, y, cancellation, status)));
+        var shiftedY = runs.StreamSorted(Enumerable.Range(-1, 4).Select(y => Expand(expandedX, 0, y, cancellation, status)));
+        var candidates = FusionRangeMerge.Merge([expandedX], FusionPhase.HaloCompletion, options, limit, work,
+            status, cancellation, shiftedY, countOnly: sample != null);
         if (sample != null)
         {
             // Coalescing enforces the cell limit. No final scratch file or
@@ -73,7 +77,7 @@ internal static class FusionCandidatePlanner
 
     private static TemporaryRecordFile<GridSpan>? Coverage(DenseCloudData? cloud, DepthView?[] sources,
         double tolerance, double voxel, long limit, FusionGridPlanningOptions options, CancellationToken cancellation,
-        TemporaryRecordSet<GridSpan> records, FusionPlanningProgress status, PreparedFusionRay[]? sample)
+        TemporaryRecordSet<GridSpan> records, FusionPlanningProgress status, PreparedFusionRay[]? sample, WorkBuffers? work)
     {
         var pointCount = sample?.Length ?? cloud!.Samples.Count;
         status.Start(FusionPhase.Coverage, pointCount, "cloud points");
@@ -145,7 +149,8 @@ internal static class FusionCandidatePlanner
 
         status.Start(FusionPhase.Merge, outputs.Sum(output => output!.Count), "cell ranges");
         var combined = new FusionGridRuns(records, cancellation, limit);
-        var result = combined.MergeSorted(outputs.Select(output => ReportRead(output!, cancellation, status)));
+        var streamed = combined.StreamSorted(outputs.Select(output => ReportRead(output!, cancellation, status)));
+        var result = records.Write(FusionRangeMerge.Merge(outputs!, FusionPhase.Merge, options, limit, work, status, cancellation, streamed));
         foreach (var output in outputs)
         {
             records.Delete(output!);

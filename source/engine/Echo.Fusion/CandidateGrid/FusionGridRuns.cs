@@ -95,12 +95,16 @@ internal sealed class FusionGridRuns
                 }
             }
 
-            while (queue.TryDequeue(out var reader, out var span))
+            while (queue.TryPeek(out var reader, out var span))
             {
                 yield return span;
                 if (reader.MoveNext())
                 {
-                    queue.Enqueue(reader, reader.Current);
+                    queue.DequeueEnqueue(reader, reader.Current);
+                }
+                else
+                {
+                    queue.Dequeue();
                 }
             }
         }
