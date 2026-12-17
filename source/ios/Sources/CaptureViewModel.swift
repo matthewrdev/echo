@@ -24,12 +24,16 @@ final class CaptureViewModel: ObservableObject {
     @Published var revision = 0
     @Published var importing = false
 
+    let activity: ForegroundActivity
+
     init(
+        activity: ForegroundActivity,
         library: CaptureLibrary, transfer: DesktopTransferClient, reviews: DesktopReviewClient,
         reviewLibrary: FileReviewLibrary, engine: NativeAlignmentEngine, location: CaptureLocationService,
         droneImport: DroneImportModel, photoSampler: any PhotoSubsetSampling, storage: CaptureStorageService,
         logger: any EchoLogging, pairings: any DesktopPairingStore
     ) {
+        self.activity = activity
         self.logger = logger
         self.pairings = pairings
         self.library = library
@@ -156,12 +160,22 @@ final class CaptureViewModel: ObservableObject {
         }
     }
 
-    func photos(_ project: CaptureProject) -> [URL] {
-        do { return try library.photos(in: project) } catch {
-            logger.failure("capture.photos.list", error: error)
-            self.error = error.localizedDescription
-            return []
-        }
+    func savedReviews() async throws -> [SavedDesktopReview] {
+        try Task.checkCancellation()
+        let reviews = try await Task.detached(priority: .userInitiated) { [reviewLibrary] in
+            try reviewLibrary.reviews()
+        }.value
+        try Task.checkCancellation()
+        return reviews
+    }
+
+    func photos(_ project: CaptureProject) async throws -> [URL] {
+        try Task.checkCancellation()
+        let photos = try await Task.detached(priority: .userInitiated) { [library] in
+            try library.photos(in: project)
+        }.value
+        try Task.checkCancellation()
+        return photos
     }
 
     func removePhoto(_ photo: URL, from project: CaptureProject) -> String? {
@@ -182,22 +196,35 @@ final class CaptureViewModel: ObservableObject {
         }
     }
 
-    @discardableResult
-    func save(_ data: Data, to project: CaptureProject) -> String? {
-        do {
+    func cameraSaver(
+        for project: CaptureProject, didSave: @escaping @MainActor (URL) -> Void
+    ) -> @Sendable (Data) -> String? {
+        { [library, logger, self] data in
+            do {
+                let url = try library.add(data, extension: "jpg", to: project)
+                logger.info("capture.photo.saved", fields: ["bytes": String(data.count), "format": "jpg"])
+                DispatchQueue.main.async { didSave(url) }
+                return nil
+            } catch {
+                logger.failure("capture.photo.save", error: error)
+                let message = error.localizedDescription
+                DispatchQueue.main.async { self.error = message }
+                return message
+            }
+        }
+    }
+
+    func save(_ data: Data, to project: CaptureProject) async throws {
+        try Task.checkCancellation()
+        let suffix = try await Task.detached(priority: .userInitiated) { [library] in
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                 let identifier = CGImageSourceGetType(source),
                 let suffix = UTType(identifier as String)?.preferredFilenameExtension
             else { throw MobileError("This file could not be read as a photograph.") }
             _ = try library.add(data, extension: suffix, to: project)
-            logger.info("capture.photo.saved", fields: ["bytes": String(data.count), "format": suffix])
-            revision += 1
-            return nil
-        } catch {
-            logger.failure("capture.photo.save", error: error)
-            self.error = error.localizedDescription
-            return error.localizedDescription
-        }
+            return suffix
+        }.value
+        logger.info("capture.photo.saved", fields: ["bytes": String(data.count), "format": suffix])
     }
 
     func importPhotos(_ items: [PhotosPickerItem], to project: CaptureProject) async {
@@ -205,14 +232,20 @@ final class CaptureViewModel: ObservableObject {
             "capture.photos.import", logger: logger, fields: ["requested": String(items.count)])
         var saved = 0
         importing = true
-        defer { importing = false }
+        defer {
+            importing = false
+            if saved > 0 { revision += 1 }
+        }
         for item in items {
             do {
                 guard let data = try await item.loadTransferable(type: Data.self) else {
                     throw MobileError(
                         "A selected photo could not be downloaded. Try again when it is available on this device.")
                 }
-                if save(data, to: project) == nil { saved += 1 }
+                try await save(data, to: project)
+                saved += 1
+            } catch is CancellationError {
+                break
             } catch {
                 logger.failure("capture.photo.load", error: error)
                 self.error = error.localizedDescription

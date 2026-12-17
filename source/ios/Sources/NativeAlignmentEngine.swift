@@ -33,10 +33,14 @@ final class NativeAlignmentEngine: ObservableObject {
     private var cancellationReason = "Processing cancelled."
     @Published private(set) var saved: SavedDesktopReview?
 
+    private let foreground: ForegroundActivity
+
     init(
+        activity: ForegroundActivity,
         preparer: NativePhotoPreparer, library: FileReviewLibrary, captures: CaptureLibrary,
         jobs: any ProcessingJobStore, logger: any EchoLogging
     ) {
+        self.foreground = activity
         self.logger = logger
         self.preparer = preparer
         self.library = library
@@ -88,8 +92,6 @@ final class NativeAlignmentEngine: ObservableObject {
         activity = []
         lastActivity = ""
         cancellationReason = "Processing cancelled."
-        let previousIdleTimerState = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
         working = true
         saved = nil
         total = 0
@@ -99,9 +101,8 @@ final class NativeAlignmentEngine: ObservableObject {
             fields: [
                 "captureId": project.id.uuidString, "photos": String(photos.count), "target": target,
             ])
-        operation = Task {
+        operation = foreground.keepAwake { [self] in
             defer {
-                UIApplication.shared.isIdleTimerDisabled = previousIdleTimerState
                 dutyPercent = 100
                 finishedAt = Date()
                 working = false

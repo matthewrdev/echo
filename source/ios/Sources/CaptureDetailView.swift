@@ -29,6 +29,9 @@ struct CaptureDetailView: View {
     @State private var alignment = false
     @State private var drone = false
     @State private var macImport = false
+    @State private var refreshID = 0
+    @State private var loadedPhotos = false
+    @State private var photoIDs: Set<String> = []
     @State private var runs: [SavedDesktopReview] = []
     @State private var activeRunID = ""
     @State private var lastProcessedRunID: String?
@@ -57,11 +60,8 @@ struct CaptureDetailView: View {
             )
             .tabItem { Label("Results", systemImage: "clock.arrow.circlepath") }.tag("results")
         }
-        .onChange(of: selectedTab) { _, tab in
-            selectingPhotos = false
-            if tab == "workflow" { reload() }
-        }
-        .onReceive(model.droneImport.$imported) { _ in photos = model.photos(project) }
+        .onChange(of: selectedTab) { _, _ in selectingPhotos = false }
+        .task(id: refreshID) { await refreshProject() }
         .navigationTitle(currentProject.name).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -104,10 +104,7 @@ struct CaptureDetailView: View {
             isPresented: $libraryPicker, selection: $selected, selectionBehavior: .ordered,
             matching: .images, preferredItemEncoding: .current
         )
-        .onAppear {
-            reload()
-            loadTrack()
-        }
+        .onAppear { loadTrack() }
         .onChange(of: model.revision) { _, _ in
             if model.projects.contains(where: { $0.id == project.id }) { reload() } else { dismiss() }
         }
@@ -118,11 +115,17 @@ struct CaptureDetailView: View {
                 selected = []
             }
         }
-        .fullScreenCover(isPresented: $camera) {
+        .fullScreenCover(isPresented: $camera, onDismiss: { model.revision += 1 }) {
             CaptureCameraScreen(
                 logger: model.logger, location: model.location, photos: photos, plannedTrack: plannedTrack,
                 terrain: terrain,
-                onPhoto: { model.save($0, to: project) })
+                onPhoto: model.cameraSaver(for: project) { url in
+                    if !camera {
+                        model.revision += 1
+                    } else if !photos.contains(url) {
+                        photos.append(url)
+                    }
+                })
         }
         .sheet(isPresented: $managing) { CaptureProjectManagerView(model: model, project: currentProject) }
         .sheet(isPresented: $storage) {
@@ -168,7 +171,9 @@ struct CaptureDetailView: View {
                 MacConnectionView(
                     client: model.transfer, pairings: model.pairings, linkedProjectID: outputs.baseline?.projectId
                 ) { pairing in
-                    TransferView(client: model.transfer, project: currentProject, photos: photos, pairing: pairing)
+                    TransferView(
+                        client: model.transfer, activity: model.activity, project: currentProject, photos: photos,
+                        pairing: pairing)
                 }
                 .navigationTitle("Send to Mac")
                 .toolbar { Button("Done") { transfer = false } }
@@ -194,8 +199,9 @@ struct CaptureDetailView: View {
                 Button("Add images", systemImage: "plus") { addingPhotos = true }
                     .accessibilityIdentifier("add-images").disabled(!model.canManageProjects)
                 if model.importing { ProgressView("Importing photographs…") }
+                if !loadedPhotos && error == nil { ProgressView("Loading photos…") }
                 Button("Process", systemImage: "play.fill") { alignment = true }
-                    .disabled(model.importing)
+                    .disabled(model.importing || !loadedPhotos)
             }
             Section("Outputs") {
                 Picker("Active output", selection: Binding(get: { outputs.activeID }, set: selectOutput)) {
@@ -205,11 +211,11 @@ struct CaptureDetailView: View {
                 Button("Add output", systemImage: "plus") {
                     outputName = ""
                     addingOutput = true
-                }.accessibilityIdentifier("add-output")
+                }.accessibilityIdentifier("add-output").disabled(!loadedPhotos)
                 if let active = outputs.active {
                     Button("Edit output and filters", systemImage: "slider.horizontal.3") { editingOutput = true }
-                    if let ids = active.imageIds {
-                        let missing = Set(ids).subtracting(photos.map(SharedOutput.photoID)).count
+                    if loadedPhotos, let ids = active.imageIds {
+                        let missing = Set(ids).subtracting(photoIDs).count
                         if missing > 0 { Text("\(missing) selected photos are not on this device.").font(.footnote) }
                     }
                 }
@@ -302,10 +308,19 @@ struct CaptureDetailView: View {
     }
 
     private func reload() {
-        photos = model.photos(project)
+        refreshID += 1
+    }
+
+    private func refreshProject() async {
         do {
             outputs = try model.library.outputs(in: project)
-            runs = try model.reviewLibrary.reviews().filter { $0.review.projectId == "mobile-" + project.id.uuidString }
+            let available = try await model.photos(project)
+            if !camera {
+                photos = available
+                loadedPhotos = true
+                photoIDs = Set(available.map(SharedOutput.photoID))
+            }
+            runs = try await model.savedReviews().filter { $0.review.projectId == "mobile-" + project.id.uuidString }
             if let completed = model.engine.saved, completed.review.projectId == "mobile-" + project.id.uuidString,
                 completed.id != lastProcessedRunID
             {
@@ -313,6 +328,8 @@ struct CaptureDetailView: View {
                 lastProcessedRunID = completed.id
             }
             if !runs.contains(where: { $0.id == activeRunID }) { activeRunID = runs.first?.id ?? "" }
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
     }
 }

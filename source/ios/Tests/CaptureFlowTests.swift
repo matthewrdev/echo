@@ -602,6 +602,27 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Process through Alignment"].isEnabled)
     }
 
+    func testLargeCaptureWorkflowRespondsWhenFixtureInstalled() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let fixture = findRow(app, named: "400 photo validation")
+        guard fixture.exists else { throw XCTSkip("Install the 400-photo capture fixture.") }
+        fixture.tap()
+        let add = app.buttons["add-images"]
+        XCTAssertTrue(add.waitForExistence(timeout: 3))
+        add.tap()
+        XCTAssertTrue(app.buttons["Camera"].waitForExistence(timeout: 2))
+        app.buttons["Import from Mac"].tap()
+        XCTAssertTrue(app.navigationBars["Import from Mac"].waitForExistence(timeout: 3))
+        app.buttons["Done"].tap()
+        app.tabBars.buttons["Photos"].tap()
+        XCTAssertTrue(app.buttons["capture-photo-detail"].firstMatch.waitForExistence(timeout: 4))
+        app.tabBars.buttons["Workflow"].tap()
+        app.buttons["Link to Mac project"].tap()
+        XCTAssertTrue(app.buttons["Connect"].waitForExistence(timeout: 3))
+        app.buttons["Done"].tap()
+    }
+
     func testLargeCaptureUsesASelectableProcessingSubsetWhenFixtureInstalled() throws {
         let app = XCUIApplication()
         app.launch()

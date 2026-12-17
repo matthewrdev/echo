@@ -87,7 +87,7 @@ struct EchoAboutView: View {
             .navigationTitle("About Echo").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .task {
-                runs = (try? model.reviewLibrary.reviews().count) ?? 0
+                runs = (try? await model.savedReviews().count) ?? 0
                 if let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
                     let bytes = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
                         .volumeAvailableCapacityForImportantUsage

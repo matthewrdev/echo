@@ -8,7 +8,7 @@ struct CaptureCameraScreen: View {
     let photos: [URL]
     let plannedTrack: PlannedTrack?
     let terrain: CaptureTerrain?
-    let onPhoto: (Data) -> String?
+    let onPhoto: @Sendable (Data) -> String?
     @Environment(\.dismiss) private var dismiss
     @AppStorage("capture-mini-map-visible") private var showMap = true
     @AppStorage("capture-alignment-grid-visible") private var showGrid = false
@@ -17,14 +17,15 @@ struct CaptureCameraScreen: View {
     @GestureState private var translation = CGSize.zero
 
     var body: some View {
+        let save: @Sendable (Data) -> String? = onPhoto
         ZStack {
-            CameraCaptureView(logger: logger, location: location, onPhoto: onPhoto).ignoresSafeArea()
+            CameraCaptureView(logger: logger, location: location, onPhoto: save).ignoresSafeArea()
             if showGrid { CaptureAlignmentGrid().ignoresSafeArea() }
             GeometryReader { geometry in
                 let landscape = geometry.size.width > geometry.size.height
                 let width = 160.0
                 let top = 90.0
-                let bottom = landscape ? 56.0 : 168.0
+                let bottom = landscape ? 96.0 : 200.0
                 let height = min(184.0, max(100, geometry.size.height - top - bottom))
                 let travelX = max(0, geometry.size.width - width - 24 - (landscape ? 108 : 0))
                 let travelY = max(0, geometry.size.height - height - top - bottom)

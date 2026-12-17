@@ -7,6 +7,25 @@ import XCTest
 
 @MainActor
 final class ProcessingIdleTimerTests: XCTestCase {
+    func testOverlappingTransfersRestoreIdleTimerOnlyAfterLastExit() async {
+        let app = UIApplication.shared
+        let original = app.isIdleTimerDisabled
+        defer { app.isIdleTimerDisabled = original }
+        let activity = ForegroundActivity(application: app)
+        for previous in [false, true] {
+            app.isIdleTimerDisabled = previous
+            let first = activity.keepAwake {}
+            let second = activity.keepAwake {
+                try? await Task.sleep(for: .seconds(60))
+            }
+            await first.value
+            XCTAssertTrue(app.isIdleTimerDisabled)
+            second.cancel()
+            await second.value
+            XCTAssertEqual(app.isIdleTimerDisabled, previous)
+        }
+    }
+
     func testIdleTimerRestoredAfterCancellationAndPreparationFailure() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -20,6 +39,7 @@ final class ProcessingIdleTimerTests: XCTestCase {
         let captures = FileCaptureLibrary(root: root, files: files)
         let project = try captures.create(name: "Idle timer")
         let engine = NativeAlignmentEngine(
+            activity: ForegroundActivity(application: app),
             preparer: NativePhotoPreparer(), library: FileReviewLibrary(root: root, files: files),
             captures: captures, jobs: FileProcessingJobStore(captures: captures, files: files),
             logger: ConsoleEchoLogger(subsystem: "EchoMobileUnitTests"))

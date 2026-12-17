@@ -26,15 +26,18 @@ struct DesktopReviewsView: View {
             if let error { Text(error).foregroundStyle(.red) }
         }
         .navigationTitle("Saved results")
-        .onAppear { reload() }
-        .onChange(of: model.revision) { _, _ in reload() }
-        .sheet(isPresented: $connect, onDismiss: reload) {
+        .task(id: model.revision) { await reload() }
+        .sheet(isPresented: $connect, onDismiss: refreshLibrary) {
             DesktopDownloadsView(
                 transfer: model.transfer, client: model.reviews, library: model.reviewLibrary, pairings: model.pairings)
         }
     }
 
-    private func reload() {
-        do { saved = try model.reviewLibrary.reviews() } catch { self.error = error.localizedDescription }
+    private func refreshLibrary() { model.revision += 1 }
+
+    private func reload() async {
+        do { saved = try await model.savedReviews() } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
     }
 }

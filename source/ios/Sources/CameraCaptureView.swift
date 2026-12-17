@@ -4,7 +4,7 @@ import SwiftUI
 struct CameraCaptureView: UIViewControllerRepresentable {
     let logger: any EchoLogging
     let location: CaptureLocationService
-    let onPhoto: (Data) -> String?
+    let onPhoto: @Sendable (Data) -> String?
     func makeUIViewController(context: Context) -> CameraCaptureController {
         CameraCaptureController(location: location, logger: logger, onPhoto: onPhoto)
     }

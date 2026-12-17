@@ -29,17 +29,23 @@ final class CameraCaptureController: UIViewController {
     private var mode = CaptureGuidanceMode.load(from: .standard)
     private var guidanceEnabled: Bool { mode == .guided }
     private let queue = DispatchQueue(label: "echo.camera")
-    private let onPhoto: (Data) -> String?
+    private let onPhoto: @Sendable (Data) -> String?
     private let location: CaptureLocationService
     private let shutter = UIButton(type: .system)
     private let message = UILabel()
     private var layer: AVCaptureVideoPreviewLayer?
-    private var capture: PhotoCaptureDelegate?
+    private let saveQueue = DispatchQueue(label: "echo.camera.save", qos: .userInitiated)
+    private var captures: [Int64: PhotoCaptureDelegate] = [:]
+    private lazy var readiness = AVCapturePhotoOutputReadinessCoordinator(photoOutput: output)
+    private let zoomControl = UISegmentedControl()
+    private var zooms: [CameraZoom] = []
+    private var camera: AVCaptureDevice?
+    private var selectedZoom = 0
     private var rotation: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
     private var visible = false
 
-    init(location: CaptureLocationService, logger: any EchoLogging, onPhoto: @escaping (Data) -> String?) {
+    init(location: CaptureLocationService, logger: any EchoLogging, onPhoto: @escaping @Sendable (Data) -> String?) {
         self.logger = logger
         self.onPhoto = onPhoto
         self.location = location
@@ -151,6 +157,14 @@ final class CameraCaptureController: UIViewController {
                     self.alignedGhostEnabled ? (result?.warp == nil ? "Waiting for alignment" : "On") : "Off"
             })
         updateGuidance()
+        zoomControl.backgroundColor = .black.withAlphaComponent(0.6)
+        zoomControl.selectedSegmentTintColor = .systemYellow
+        zoomControl.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .normal)
+        zoomControl.setTitleTextAttributes([.foregroundColor: UIColor.black], for: .selected)
+        zoomControl.accessibilityIdentifier = "capture-zoom"
+        zoomControl.isHidden = true
+        zoomControl.addTarget(self, action: #selector(changeZoom), for: .valueChanged)
+        view.addSubview(zoomControl)
         view.addSubview(shutter)
         view.addSubview(message)
         Task {
@@ -196,6 +210,10 @@ final class CameraCaptureController: UIViewController {
             x: safe.left + 16,
             y: view.bounds.height - safe.bottom - (landscape ? 42 : 142),
             width: usableWidth - (landscape ? 132 : 32), height: 32)
+        let zoomWidth = min(usableWidth - 32, CGFloat(zooms.count) * 56)
+        zoomControl.frame = CGRect(
+            x: safe.left + (usableWidth - zoomWidth) / 2,
+            y: guidanceMessage.frame.minY - 48, width: zoomWidth, height: 40)
         message.font = .systemFont(ofSize: 11)
         message.frame = CGRect(x: safe.left + 16, y: safe.top + 56, width: usableWidth - 32, height: 28)
         guidanceToggle.frame = CGRect(
@@ -218,7 +236,14 @@ final class CameraCaptureController: UIViewController {
         view.setNeedsLayout()
         queue.async { [self] in
             do {
-                guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+                let types: [AVCaptureDevice.DeviceType] = [
+                    .builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera,
+                ]
+                guard
+                    let device = types.lazy.compactMap({
+                        AVCaptureDevice.default($0, for: .video, position: .back)
+                    }).first
+                else {
                     throw NSError(
                         domain: "EchoCamera", code: 2,
                         userInfo: [
@@ -235,14 +260,25 @@ final class CameraCaptureController: UIViewController {
                 }
                 session.addInput(input)
                 session.addOutput(output)
-                output.maxPhotoQualityPrioritization = .quality
+                output.maxPhotoQualityPrioritization = .balanced
                 videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
                 videoOutput.alwaysDiscardsLateVideoFrames = true
                 if session.canAddOutput(videoOutput), let guidance {
                     session.addOutput(videoOutput)
                     videoOutput.setSampleBufferDelegate(guidance, queue: guidance.queue)
                 }
+                if output.isResponsiveCaptureSupported { output.isResponsiveCaptureEnabled = true }
+                if output.isFastCapturePrioritizationSupported { output.isFastCapturePrioritizationEnabled = true }
                 session.commitConfiguration()
+                let presets = CameraZoom.presets(
+                    hasUltraWide: device.constituentDevices.contains { $0.deviceType == .builtInUltraWideCamera },
+                    switches: device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat($0.doubleValue) },
+                    range: device.minAvailableVideoZoomFactor...device.maxAvailableVideoZoomFactor)
+                guard !presets.isEmpty else { throw MobileError("No camera zoom is available.") }
+                let initial = presets.firstIndex { $0.magnification == 1 } ?? 0
+                try device.lockForConfiguration()
+                device.videoZoomFactor = presets[initial].factor
+                device.unlockForConfiguration()
                 session.startRunning()
                 logger.info("camera.session.started")
                 DispatchQueue.main.async { [self] in
@@ -251,7 +287,14 @@ final class CameraCaptureController: UIViewController {
                         return
                     }
                     message.text = nil
-                    location.lensFieldOfView = Double(device.activeFormat.videoFieldOfView)
+                    camera = device
+                    zooms = presets
+                    for (index, zoom) in presets.enumerated() {
+                        zoomControl.insertSegment(withTitle: zoom.title, at: index, animated: false)
+                    }
+                    zoomControl.isHidden = presets.count < 2
+                    applyZoomSelection(initial, device: device)
+                    view.setNeedsLayout()
                     let dimensions = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
                     location.sensorAspectRatio = Double(dimensions.width) / Double(dimensions.height)
                     let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: preview)
@@ -262,12 +305,37 @@ final class CameraCaptureController: UIViewController {
                         let angle = coordinator.videoRotationAngleForHorizonLevelPreview
                         DispatchQueue.main.async { self?.updatePreviewRotation(angle) }
                     }
-                    shutter.isEnabled = true
+                    readiness.delegate = self
                 }
             } catch {
                 logger.failure("camera.configure", error: error)
                 DispatchQueue.main.async { [self] in message.text = error.localizedDescription }
             }
+        }
+    }
+
+    private func applyZoomSelection(_ index: Int, device: AVCaptureDevice) {
+        selectedZoom = index
+        zoomControl.selectedSegmentIndex = index
+        location.lensFieldOfView = zooms[index].fieldOfView(
+            atMinimumZoom: Double(device.activeFormat.videoFieldOfView))
+    }
+
+    @objc private func changeZoom() {
+        let index = zoomControl.selectedSegmentIndex
+        guard let camera, zooms.indices.contains(index) else { return }
+        do {
+            try camera.lockForConfiguration()
+            defer { camera.unlockForConfiguration() }
+            let factor = zooms[index].factor
+            guard (camera.minAvailableVideoZoomFactor...camera.maxAvailableVideoZoomFactor).contains(factor) else {
+                throw MobileError("This zoom is currently unavailable.")
+            }
+            camera.videoZoomFactor = factor
+            applyZoomSelection(index, device: camera)
+        } catch {
+            zoomControl.selectedSegmentIndex = selectedZoom
+            showStatus(error.localizedDescription)
         }
     }
 
@@ -377,7 +445,7 @@ final class CameraCaptureController: UIViewController {
             })
     }
 
-    private func rememberReference(_ data: Data) {
+    private func rememberReference(_ data: Data, thumbnail: CGImage?) {
         referenceVersion += 1
         matchQuality.update(quality: 0, available: true)
         features.lines = []
@@ -388,15 +456,7 @@ final class CameraCaptureController: UIViewController {
         referenceImage.isHidden = true
         ghostToggle.isEnabled = false
         guidance?.saveReference(data, version: referenceVersion)
-        if let source = CGImageSourceCreateWithData(data as CFData, nil),
-            let image = CGImageSourceCreateThumbnailAtIndex(
-                source, 0,
-                [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 1024,
-                ] as CFDictionary)
-        {
+        if let image = thumbnail {
             let reference = UIImage(cgImage: image)
             referenceImage.image = reference
             referenceImage.isHidden = false
@@ -405,58 +465,103 @@ final class CameraCaptureController: UIViewController {
         }
     }
 
+    private nonisolated static func thumbnail(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(
+            source, 0,
+            [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1024,
+            ] as CFDictionary)
+    }
+
+    private func showStatus(_ text: String) {
+        message.text = text
+        statusVersion += 1
+        let version = statusVersion
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.statusVersion == version else { return }
+            self.message.text = nil
+        }
+    }
+
+    private func updateShutter() {
+        // Bound JPEG memory even when storage can't keep up with the camera.
+        shutter.isEnabled = readiness.captureReadiness == .ready && captures.count < 4
+    }
+
     @objc private func takePhoto() {
-        guard capture == nil else { return }
+        guard shutter.isEnabled else { return }
         let trace = EchoLogOperation("camera.capture", logger: logger)
-        shutter.isEnabled = false
         let photoLocation = location.snapshot()
-        capture = PhotoCaptureDelegate { [weak self] result in
-            DispatchQueue.main.async {
-                guard let self else { return }
+        let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
+        settings.photoQualityPrioritization = .balanced
+        let id = settings.uniqueID
+        let delegate = PhotoCaptureDelegate { [self, saveQueue, onPhoto, logger] result in
+            saveQueue.async {
                 switch result {
                 case .success(let data):
+                    let jpeg: Data
+                    var attached = false
                     do {
-                        let locatedData = try photoLocation?.adding(to: data) ?? data
-                        let error = self.onPhoto(locatedData)
-                        trace.complete(fields: [
-                            "bytes": String(data.count), "saved": String(error == nil),
-                            "locationAttached": String(photoLocation != nil),
-                        ])
-                        if error == nil { self.rememberReference(locatedData) }
-                        self.message.text =
-                            error
-                            ?? (photoLocation == nil
-                                ? "Photo saved without GPS. " + self.location.status
-                                : "Photo saved")
+                        jpeg = try photoLocation?.adding(to: data) ?? data
+                        attached = photoLocation != nil
                     } catch {
-                        self.logger.failure("camera.locationMetadata", error: error)
-                        let error = self.onPhoto(data)
-                        trace.complete(fields: [
-                            "bytes": String(data.count), "saved": String(error == nil), "locationAttached": "false",
-                        ])
-                        if error == nil { self.rememberReference(data) }
-                        self.message.text = error ?? "Photo saved, but GPS metadata could not be attached."
+                        logger.failure("camera.locationMetadata", error: error)
+                        jpeg = data
+                    }
+                    let failure = onPhoto(jpeg)
+                    trace.complete(fields: [
+                        "bytes": String(data.count), "saved": String(failure == nil),
+                        "locationAttached": String(attached),
+                    ])
+                    let thumbnail = failure == nil ? Self.thumbnail(jpeg) : nil
+                    let savedWithLocation = attached
+                    DispatchQueue.main.async { [self] in
+                        if let failure {
+                            showStatus(failure)
+                        } else {
+                            if visible { rememberReference(jpeg, thumbnail: thumbnail) }
+                            if photoLocation == nil {
+                                showStatus("Photo saved without GPS. " + location.status)
+                            } else {
+                                showStatus(
+                                    savedWithLocation
+                                        ? "Photo saved" : "Photo saved, but GPS metadata could not be attached.")
+                            }
+                        }
+                        captures[id] = nil
+                        updateShutter()
                     }
                 case .failure(let error):
                     trace.fail(error)
-                    self.message.text = error.localizedDescription
+                    DispatchQueue.main.async { [self] in
+                        showStatus(error.localizedDescription)
+                        captures[id] = nil
+                        updateShutter()
+                    }
                 }
-                self.statusVersion += 1
-                let version = self.statusVersion
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-                    guard let self, self.statusVersion == version else { return }
-                    self.message.text = nil
-                }
-                self.capture = nil
-                self.shutter.isEnabled = true
             }
         }
-        let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
-        settings.photoQualityPrioritization = .quality
+        captures[id] = delegate
+        readiness.startTrackingCaptureRequest(using: settings)
+        updateShutter()
         let angle = rotation?.videoRotationAngleForHorizonLevelCapture ?? 90
-        if let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(angle) {
-            connection.videoRotationAngle = angle
+        queue.async { [output] in
+            if let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(angle) {
+                connection.videoRotationAngle = angle
+            }
+            output.capturePhoto(with: settings, delegate: delegate)
         }
-        output.capturePhoto(with: settings, delegate: capture!)
+    }
+}
+
+extension CameraCaptureController: AVCapturePhotoOutputReadinessCoordinatorDelegate {
+    func readinessCoordinator(
+        _ coordinator: AVCapturePhotoOutputReadinessCoordinator,
+        captureReadinessDidChange captureReadiness: AVCapturePhotoOutput.CaptureReadiness
+    ) {
+        updateShutter()
     }
 }

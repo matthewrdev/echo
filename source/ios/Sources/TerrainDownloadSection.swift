@@ -5,6 +5,7 @@ struct TerrainDownloadSection: View {
     let snapshot: SharedProjectSnapshot
     let pairing: DesktopPairing
     let client: DesktopTransferClient
+    let activity: ForegroundActivity
     let store: CaptureTerrainStore
     @Binding var working: Bool
     @State private var source = ""
@@ -63,7 +64,7 @@ struct TerrainDownloadSection: View {
     private func download() {
         working = true
         message = "Preparing elevation grid on Mac…"
-        operation = Task {
+        operation = activity.keepAwake {
             defer { working = false }
             do {
                 let result = try await client.terrain(pairing: pairing, sourceID: source, area: area)

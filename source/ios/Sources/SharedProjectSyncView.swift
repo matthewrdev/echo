@@ -9,6 +9,7 @@ struct SharedProjectSyncView: View {
     private var directory: URL { model.library.imagesDirectory(for: project).deletingLastPathComponent() }
     @State private var upload = false
     @State private var download = false
+    @State private var saving = false
     @State private var working = false
     @State private var status = ""
     @State private var resolutions: [String: Bool] = [:]
@@ -31,7 +32,14 @@ struct SharedProjectSyncView: View {
             Section {
                 if working { ProgressView() }
                 if !status.isEmpty { Text(status) }
-                if let conflict {
+                if let operation {
+                    Button("Stop sync", role: .cancel) {
+                        operation.cancel()
+                        status = "Stopping sync…"
+                    }
+                    .disabled(saving || operation.isCancelled)
+                    .accessibilityIdentifier("stop-shared-project-sync")
+                } else if let conflict {
                     Text(conflict.localizedDescription)
                     Button("Keep Mac values") { start(preferPhone: false) }
                     Button("Keep iPhone values") { start(preferPhone: true) }
@@ -42,7 +50,7 @@ struct SharedProjectSyncView: View {
             }
             if let snapshot, snapshot.projectId == pairing.projectId {
                 TerrainDownloadSection(
-                    snapshot: snapshot, pairing: pairing, client: model.transfer,
+                    snapshot: snapshot, pairing: pairing, client: model.transfer, activity: model.activity,
                     store: CaptureTerrainStore(directory: directory), working: $working
                 )
                 .id(snapshot.revision)
@@ -58,16 +66,22 @@ struct SharedProjectSyncView: View {
         working = true
         status = "Checking project…"
         conflict = nil
-        operation = Task {
-            defer { working = false }
+        operation = model.activity.keepAwake {
+            defer {
+                operation = nil
+                saving = false
+                working = false
+            }
             do {
                 var local = try model.library.outputs(in: project)
                 if let linked = local.baseline, linked.projectId != pairing.projectId {
                     throw MobileError("Pair with the linked Mac project, \(local.desktopName ?? linked.projectId).")
                 }
                 var remote = try await model.transfer.sharedProject(pairing: pairing, changes: nil)
+                try Task.checkCancellation()
                 if upload || download {
                     try await syncPhotos()
+                    try Task.checkCancellation()
                     remote = try await model.transfer.sharedProject(pairing: pairing, changes: nil)
                 }
                 try Task.checkCancellation()
@@ -75,6 +89,7 @@ struct SharedProjectSyncView: View {
                 let track = try tracks.load()
                 let merge = try SharedProjectMerge(local: local, remote: remote, track: track, resolutions: resolutions)
                 if !merge.changes.isEmpty {
+                    saving = true
                     status = "Saving shared settings and outputs…"
                     remote = try await model.transfer.sharedProject(pairing: pairing, changes: merge.changes)
                 }
@@ -89,6 +104,9 @@ struct SharedProjectSyncView: View {
                         " Some selections are waiting for iPhone originals. Enable Send missing photos to Mac to finish."
                 }
                 if !merge.copies.isEmpty { status += " Kept \(merge.copies.count) iPhone copies." }
+            } catch _ where Task.isCancelled {
+                model.revision += 1
+                status = "Sync stopped. Saved photos are kept. Tap Sync now to resume."
             } catch let error as SharedSettingsConflict {
                 conflict = error
                 status = ""
@@ -100,8 +118,9 @@ struct SharedProjectSyncView: View {
 
     private func syncPhotos() async throws {
         let catalog = try await model.reviews.photos(pairing: pairing)
+        try Task.checkCancellation()
         guard catalog.projectId == pairing.projectId else { throw MobileError("Pair again with the same project.") }
-        let photos = try model.library.photos(in: project)
+        let photos = try await model.photos(project)
         let hashes = Set(photos.map { String($0.deletingPathExtension().lastPathComponent.suffix(64)) })
         if upload {
             let existing = Set(catalog.photos.map(\.sha256))
@@ -113,9 +132,11 @@ struct SharedProjectSyncView: View {
                 files: missing, captureSet: "\(project.name.prefix(55)) · \(project.id.uuidString.prefix(8))",
                 pairing: pairing
             ) { progress in
+                guard !Task.isCancelled else { return }
                 status = "Sent \(progress.confirmed) of \(missing.count)"
             }
         }
+        try Task.checkCancellation()
         if download {
             var groups = try model.library.photoGroups(in: project)
             for photo in catalog.photos where hashes.contains(photo.sha256) { groups.merge(photo) }
@@ -125,7 +146,10 @@ struct SharedProjectSyncView: View {
                 try Task.checkCancellation()
                 status = "Downloading \(index + 1) of \(missing.count)…"
                 let data = try await model.reviews.original(photo: photo, pairing: pairing)
-                _ = try model.library.add(data, extension: photo.extension, to: project)
+                try Task.checkCancellation()
+                _ = try await Task.detached(priority: .userInitiated) { [library = model.library, project] in
+                    try library.add(data, extension: photo.extension, to: project)
+                }.value
                 groups.merge(photo)
                 try model.library.savePhotoGroups(groups, in: project)
             }

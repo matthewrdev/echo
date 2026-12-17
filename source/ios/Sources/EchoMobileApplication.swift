@@ -77,12 +77,15 @@ struct EchoMobileApplication: App {
                 transport: DJIUDPConnection(logger: logger), identity: mediaIdentity, logger: logger,
                 localRoutingID: routingID),
             downloader: DJIPhotoDownloader(), library: library, logger: logger)
+        let activity = ForegroundActivity(application: .shared)
         _model = StateObject(
             wrappedValue: CaptureViewModel(
+                activity: activity,
                 library: library, transfer: HTTPSDesktopTransferClient(logger: logger),
                 reviews: HTTPSDesktopReviewClient(logger: logger),
                 reviewLibrary: reviewLibrary,
                 engine: NativeAlignmentEngine(
+                    activity: activity,
                     preparer: NativePhotoPreparer(), library: reviewLibrary, captures: library,
                     jobs: FileProcessingJobStore(captures: library, files: files), logger: logger),
                 location: CaptureLocationService(

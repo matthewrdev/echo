@@ -43,9 +43,7 @@ struct CaptureLibraryView: View {
                 }
             }
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-            .onAppear { loadPreviews() }
-            .onChange(of: model.revision) { _, _ in loadPreviews() }
-            .onChange(of: model.engine.saved?.id) { _, _ in loadPreviews() }
+            .task(id: "\(model.revision)-\(model.engine.saved?.id ?? "")") { await loadPreviews() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
@@ -137,11 +135,13 @@ struct CaptureLibraryView: View {
         }
     }
 
-    private func loadPreviews() {
+    private func loadPreviews() async {
         do {
-            let runs = try model.reviewLibrary.reviews()
+            let runs = try await model.savedReviews()
             latest = Dictionary(runs.map { ($0.review.projectId, $0) }, uniquingKeysWith: { first, _ in first })
             for run in runs where run.isProjectBanner { latest[run.review.projectId] = run }
-        } catch { model.error = error.localizedDescription }
+        } catch {
+            if !Task.isCancelled { model.error = error.localizedDescription }
+        }
     }
 }

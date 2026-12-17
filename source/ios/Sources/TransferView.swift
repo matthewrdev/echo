@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TransferView: View {
     let client: DesktopTransferClient
+    let activity: ForegroundActivity
     let project: CaptureProject
     let photos: [URL]
     let pairing: DesktopPairing
@@ -42,7 +43,7 @@ struct TransferView: View {
         sent = 0
         skipped = 0
         message = nil
-        operation = Task {
+        operation = activity.keepAwake {
             defer { working = false }
             do {
                 try await client.upload(

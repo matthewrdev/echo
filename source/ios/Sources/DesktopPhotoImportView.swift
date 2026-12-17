@@ -1,18 +1,16 @@
 import EchoMobile
 import SwiftUI
-import VisionKit
 
 struct DesktopPhotoImportView: View {
     @ObservedObject var model: CaptureViewModel
     let project: CaptureProject
     @Environment(\.dismiss) private var dismiss
-    @State private var code = ""
+    @State private var pending: DesktopPairing?
     @State private var pairing: DesktopPairing?
     @State private var photos: [DesktopOriginalPhoto] = []
     @State private var selected: Set<String> = []
     @State private var captureSet = ""
     @State private var query = ""
-    @State private var scanning = false
     @State private var working = false
     @State private var completed = 0
     @State private var total = 0
@@ -44,22 +42,13 @@ struct DesktopPhotoImportView: View {
                             self.pairing = nil
                             photos = []
                             selected = []
-                            code = ""
+                            pending = nil
                         }.disabled(working)
                     } else {
                         Text(
                             "On your Mac, open the project and choose Receive from iPhone. Keep the connection window open."
                         )
-                        if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
-                            Button("Scan pairing QR code", systemImage: "qrcode.viewfinder") { scanning = true }
-                        }
-                        TextField("Paste pairing code", text: $code, axis: .vertical)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
-                        Button("Connect") {
-                            do {
-                                connect(try JSONDecoder().decode(DesktopPairing.self, from: Data(code.utf8)))
-                            } catch { message = error.localizedDescription }
-                        }.disabled(code.isEmpty || working)
+                        PairingControls(candidate: $pending, message: $message, working: working, connect: connect)
                     }
                 }
                 if pairing != nil {
@@ -133,22 +122,11 @@ struct DesktopPhotoImportView: View {
             }
             .navigationTitle("Import from Mac").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
-            .sheet(isPresented: $scanning) {
-                NavigationStack {
-                    PairingScannerView { value in
-                        code = value
-                        scanning = false
-                        do { connect(try JSONDecoder().decode(DesktopPairing.self, from: Data(value.utf8))) } catch {
-                            message = error.localizedDescription
-                        }
-                    }
-                    .toolbar { Button("Cancel") { scanning = false } }
-                }
-            }
             .onAppear {
-                if pairing == nil, let linked = try? model.library.outputs(in: project).baseline,
+                if pending == nil, pairing == nil, let linked = try? model.library.outputs(in: project).baseline,
                     let remembered = try? model.pairings.load(), remembered.matches(linkedProjectID: linked.projectId)
                 {
+                    pending = remembered
                     connect(remembered)
                 }
             }
@@ -171,14 +149,14 @@ struct DesktopPhotoImportView: View {
         working = true
         total = 0
         message = nil
-        operation = Task {
+        operation = model.activity.keepAwake {
             defer { working = false }
             do {
-                _ = try await model.transfer.project(pairing: candidate)
-                let catalog = try await model.reviews.photos(pairing: candidate)
+                let verified = try await model.transfer.connect(to: candidate)
+                let catalog = try await model.reviews.photos(pairing: verified)
                 try Task.checkCancellation()
-                try model.pairings.save(candidate)
-                pairing = candidate
+                try model.pairings.save(verified)
+                pairing = verified
                 photos = catalog.photos
                 if let data = try? Data(contentsOf: journalURL),
                     let journal = try? JSONDecoder().decode(DesktopImportJournal.self, from: data)
@@ -217,15 +195,17 @@ struct DesktopPhotoImportView: View {
         completed = 0
         total = chosen.count
         message = nil
-        operation = Task {
+        operation = model.activity.keepAwake {
+            var added = false
             defer {
+                if added { model.revision += 1 }
                 working = false
                 model.importing = false
             }
             do {
                 var groups = try model.library.photoGroups(in: project)
                 var existing = Set(
-                    model.photos(project).map {
+                    try await model.photos(project).map {
                         $0.deletingPathExtension().lastPathComponent.components(separatedBy: "-").last ?? ""
                     })
                 for photo in chosen {
@@ -233,7 +213,8 @@ struct DesktopPhotoImportView: View {
                     if !existing.contains(photo.sha256) {
                         let bytes = try await model.reviews.original(photo: photo, pairing: pairing)
                         try Task.checkCancellation()
-                        if let failure = model.save(bytes, to: project) { throw MobileError(failure) }
+                        try await model.save(bytes, to: project)
+                        added = true
                         existing.insert(photo.sha256)
                     }
                     if !photo.sets.isEmpty {
