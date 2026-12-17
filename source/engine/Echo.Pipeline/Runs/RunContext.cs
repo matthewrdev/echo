@@ -531,25 +531,32 @@ public sealed class RunContext : IDisposable
             throw;
         }
 
+        var reference = new ArtifactProcessingReference
+        {
+            Stage = stage,
+            Reused = reused,
+            MetadataPath = recorded ? artifact + "/processing.json" : null,
+            ProvenanceStatus = recorded ? "recorded" : "unknown-legacy"
+        };
+        var payload = new Dictionary<string, object?>
+        {
+            ["stage"] = stage,
+            ["artifact"] = artifact,
+            ["processing"] = RunEventValues.Processing(reference)
+        };
+
+        var queued = Stopwatch.GetTimestamp();
+        long admitted;
         lock (reportGate)
         {
-            var path = artifact + "/processing.json";
-            var reference = new ArtifactProcessingReference
-            {
-                Stage = stage,
-                Reused = reused,
-                MetadataPath = recorded ? path : null,
-                ProvenanceStatus = recorded ? "recorded" : "unknown-legacy"
-            };
+            admitted = Stopwatch.GetTimestamp();
             processing.Append(artifact, reference);
-            Report("artifactProcessing", new Dictionary<string, object?>
-            {
-                ["stage"] = stage,
-                ["artifact"] = artifact,
-                ["processing"] = RunEventValues.Processing(reference)
-            });
+            Report("artifactProcessing", payload);
         }
 
+        var finished = Stopwatch.GetTimestamp();
+        Trace.Measurement("Artifact reporting lock wait", Stopwatch.GetElapsedTime(queued, admitted).TotalMilliseconds, "ms");
+        Trace.Measurement("Artifact reporting lock held", Stopwatch.GetElapsedTime(admitted, finished).TotalMilliseconds, "ms");
         return artifact;
     }
 

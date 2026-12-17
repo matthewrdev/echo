@@ -221,14 +221,21 @@ public sealed class MatchingStage : IPipelineStage
             var b = cache.Read(context.Store.PathFor(featureUnits[pair.B] + "/features.json"), cancellation);
             context.Trace.Operation(new OperationProgress("Descriptor matching", "Matching image pair"));
             ImagePair matches;
-            descriptors?.Wait(cancellation);
+            SemaphoreSlim? admission = null;
             try
             {
+                if (descriptors != null)
+                {
+                    using var wait = context.Trace.Begin("Wait for Metal pair admission", PerformanceSpanKind.Wait, PerformanceBackend.Metal, "matching");
+                    descriptors.Wait(cancellation);
+                    admission = descriptors;
+                }
+
                 matches = featureMatcher.Match(a, b, project.Settings, cancellation);
             }
             finally
             {
-                descriptors?.Release();
+                admission?.Release();
             }
 
             foreach (var hint in hints)
