@@ -6,9 +6,9 @@ internal static class ComputeKernelOperation
     {
         return kernel switch
         {
-            ComputeKernel.GaussianHorizontal or ComputeKernel.GaussianVertical => ComputeOperation.Features,
+            ComputeKernel.GaussianHorizontal or ComputeKernel.GaussianVertical or ComputeKernel.ScaleExtrema => ComputeOperation.Features,
             ComputeKernel.DescriptorPairs or ComputeKernel.DescriptorLeft or ComputeKernel.DescriptorRight
-                or ComputeKernel.DescriptorTiles or ComputeKernel.GuidedDescriptorTiles
+                or ComputeKernel.DescriptorTiles or ComputeKernel.GuidedDescriptorTiles or ComputeKernel.PointDescriptorTiles
                 or ComputeKernel.DescriptorTileLeft or ComputeKernel.DescriptorTileRight => ComputeOperation.Matching,
             ComputeKernel.EpipolarCandidates or ComputeKernel.EpipolarCounts or ComputeKernel.TriangulatePairs
                 or ComputeKernel.EpipolarPartialCounts or ComputeKernel.EpipolarReduceCounts => ComputeOperation.Alignment,

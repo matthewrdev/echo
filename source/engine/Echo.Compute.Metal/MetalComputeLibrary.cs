@@ -25,6 +25,8 @@ internal sealed class MetalComputeLibrary
     {
         // GuidedDescriptors skips invalid lane loads only. It retains the predicate,
         // compensated distance and reduction order of 01Descriptors.
+        // PointDescriptors regroups four existing tiles without changing
+        // the per-pair arithmetic or order of either minimum reduction.
         // EpipolarReduction preserves the conservative predicate and exact integer
         // counts of 07Epipolar; its temporary layout does not change geometry.
         // Integer-only LOD boundary indexing preserves every CPU boundary flag,

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Numerics;
 using Echo.Compute;
 
 namespace Echo.Features;
@@ -50,7 +51,23 @@ public static class GaussianBlur
                     intermediate[row + x] = (float)value;
                 }
 
-                for (var x = interiorStart; x < interiorEnd; x++)
+                var horizontal = interiorStart;
+                if (Vector.IsHardwareAccelerated)
+                {
+                    for (; horizontal <= interiorEnd - Vector<float>.Count; horizontal += Vector<float>.Count)
+                    {
+                        var low = Vector<double>.Zero;
+                        var high = Vector<double>.Zero;
+                        for (var tap = 0; tap < kernel.Length; tap++)
+                        {
+                            Accumulate(source[(row + horizontal - radius + tap)..], kernel[tap], ref low, ref high);
+                        }
+
+                        Vector.Narrow(low, high).CopyTo(intermediate[(row + horizontal)..]);
+                    }
+                }
+
+                for (var x = horizontal; x < interiorEnd; x++)
                 {
                     double value = 0;
                     for (var offset = -radius; offset <= radius; offset++)
@@ -84,7 +101,23 @@ public static class GaussianBlur
                     rows[offset + radius] = Math.Clamp(y + offset, 0, height - 1) * width;
                 }
 
-                for (var x = 0; x < width; x++)
+                var vertical = 0;
+                if (Vector.IsHardwareAccelerated)
+                {
+                    for (; vertical <= width - Vector<float>.Count; vertical += Vector<float>.Count)
+                    {
+                        var low = Vector<double>.Zero;
+                        var high = Vector<double>.Zero;
+                        for (var tap = 0; tap < kernel.Length; tap++)
+                        {
+                            Accumulate(intermediate[(rows[tap] + vertical)..], kernel[tap], ref low, ref high);
+                        }
+
+                        Vector.Narrow(low, high).CopyTo(destination[(y * width + vertical)..]);
+                    }
+                }
+
+                for (var x = vertical; x < width; x++)
                 {
                     double value = 0;
                     for (var offset = -radius; offset <= radius; offset++)
@@ -100,5 +133,14 @@ public static class GaussianBlur
         {
             ArrayPool<float>.Shared.Return(buffer);
         }
+    }
+
+    // Each lane is an independent pixel. Widen before multiplying so that
+    // every tap and the final float conversion match the scalar filter.
+    private static void Accumulate(ReadOnlySpan<float> pixels, double weight, ref Vector<double> low, ref Vector<double> high)
+    {
+        Vector.Widen(new Vector<float>(pixels), out var first, out var second);
+        low += first * weight;
+        high += second * weight;
     }
 }

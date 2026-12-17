@@ -151,7 +151,12 @@ public sealed class ComputePassTests
         const int width = 256;
         var random = new Random(912);
         var source = Enumerable.Range(0, width * width).Select(_ => (float)random.NextDouble()).ToArray();
-        var expected = ScaleSpaceFeatures.Detect(source, width, width, 128, default, compute, ComputeBackend.Metal);
+        // The smaller budget fits one traditional blur but cannot retain the full octave.
+        List<Feature> expected;
+        using (compute.BeginScope(width * width * 16))
+        {
+            expected = ScaleSpaceFeatures.Detect(source, width, width, 128, default, compute, ComputeBackend.Metal);
+        }
         Check(expected.Count > 0, "Feature fixture must produce descriptors");
         Parallel.For(0, 3, _ =>
         {

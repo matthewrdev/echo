@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Numerics;
 using Echo.Models;
 using Echo.Compute;
 
@@ -76,23 +77,39 @@ public static class ScaleSpaceFeatures
         var gaussian = new float[6][];
         var differences = new float[5][];
         gaussian[0] = basis;
+        byte[]? mask = null;
         try
         {
             for (var layer = 1; layer < gaussian.Length; layer++)
             {
-                var previousSigma = 1.6 * Math.Pow(2, (layer - 1) / 3.0);
-                var nextSigma = 1.6 * Math.Pow(2, layer / 3.0);
                 gaussian[layer] = ArrayPool<float>.Shared.Rent(length);
-                Blur(gaussian[layer - 1].AsSpan(0, length), gaussian[layer].AsSpan(0, length), width, height,
-                    Math.Sqrt(nextSigma * nextSigma - previousSigma * previousSigma), cancellation, compute, backend);
                 differences[layer - 1] = ArrayPool<float>.Shared.Rent(length);
-                for (var pixel = 0; pixel < length; pixel++)
+            }
+
+            var eligible = compute != null && length >= 16384 && 29L * length + 1024 <= compute.MemoryBudgetBytes;
+            if (eligible)
+            {
+                using var session = compute!.Open(backend, cancellation);
+                if (session is IComputeStreamingSession { SupportsStreaming: true } streaming)
                 {
-                    differences[layer - 1][pixel] = gaussian[layer][pixel] - gaussian[layer - 1][pixel];
+                    mask = ArrayPool<byte>.Shared.Rent(length);
+                    GaussianCompute.BuildOctave(streaming, gaussian, width, height, mask.AsSpan(0, length), cancellation);
                 }
             }
 
-            var keypoints = ScaleSpaceExtrema.Find(differences, width, height, cancellation);
+            for (var layer = 1; layer < gaussian.Length; layer++)
+            {
+                var previous = gaussian[layer - 1].AsSpan(0, length);
+                var current = gaussian[layer].AsSpan(0, length);
+                if (mask == null)
+                {
+                    Blur(previous, current, width, height, GaussianCompute.LayerSigma(layer), cancellation, compute, backend);
+                }
+
+                Difference(current, previous, differences[layer - 1].AsSpan(0, length));
+            }
+
+            var keypoints = ScaleSpaceExtrema.Find(differences, width, height, cancellation, mask);
             Span<double> angles = stackalloc double[36];
             Span<float> descriptor = stackalloc float[128];
             var order = (int)Math.Log2(octaveScale) * limit * 36;
@@ -143,6 +160,11 @@ public static class ScaleSpaceFeatures
         }
         finally
         {
+            if (mask != null)
+            {
+                ArrayPool<byte>.Shared.Return(mask);
+            }
+
             for (var layer = 1; layer < gaussian.Length; layer++)
             {
                 if (gaussian[layer] != null)
@@ -155,6 +177,21 @@ public static class ScaleSpaceFeatures
                     ArrayPool<float>.Shared.Return(differences[layer - 1]);
                 }
             }
+        }
+    }
+
+    private static void Difference(ReadOnlySpan<float> current, ReadOnlySpan<float> previous, Span<float> result)
+    {
+        var index = 0;
+        for (; index <= result.Length - Vector<float>.Count; index += Vector<float>.Count)
+        {
+            var difference = new Vector<float>(current[index..]) - new Vector<float>(previous[index..]);
+            difference.CopyTo(result[index..]);
+        }
+
+        for (; index < result.Length; index++)
+        {
+            result[index] = current[index] - previous[index];
         }
     }
 }

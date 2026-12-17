@@ -4,7 +4,7 @@ public static class ScaleSpaceExtrema
 {
     /// <summary>Refines difference-of-Gaussian extrema and rejects weak or edge-like keypoints.</summary>
     /// <seealso href="https://www.cs.ubc.ca/~lowe/papers/ijcv04.pdf">Lowe (2004), SIFT</seealso>
-    public static List<ScaleKeypoint> Find(float[][] differences, int width, int height, CancellationToken cancellation)
+    public static List<ScaleKeypoint> Find(float[][] differences, int width, int height, CancellationToken cancellation, ReadOnlySpan<byte> mask = default)
     {
         var result = new List<ScaleKeypoint>();
         var locations = new HashSet<int>();
@@ -15,7 +15,13 @@ public static class ScaleSpaceExtrema
                 cancellation.ThrowIfCancellationRequested();
                 for (var x = 5; x < width - 5; x++)
                 {
-                    var value = differences[layer][y * width + x];
+                    var pixel = y * width + x;
+                    if (!mask.IsEmpty && (mask[pixel] & (1 << (layer - 1))) == 0)
+                    {
+                        continue;
+                    }
+
+                    var value = differences[layer][pixel];
                     if (Math.Abs(value) < .04 / 6 || !IsExtremum(differences, width, x, y, layer, value))
                     {
                         continue;
