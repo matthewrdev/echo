@@ -24,7 +24,7 @@ internal sealed class SchurEliminator
             offsets[i + 1] = capacity;
         }
 
-        transformed = new BundleCrossTerm[capacity];
+        transformed = GC.AllocateUninitializedArray<BundleCrossTerm>(capacity);
         columns = new int[workers + 1];
         for (var i = 0; i <= workers; i++)
         {
@@ -34,9 +34,9 @@ internal sealed class SchurEliminator
         }
     }
 
-    // Assembly and elimination never overlap. Reuse only the prefix needed for
-    // one batch. Prepare overwrites every active term before Accumulate reads it.
-    internal Span<double> AssemblyScratch(int length)
+    // Assembly, elimination and final median sorting never overlap. Each phase
+    // overwrites its live prefix before reading it.
+    internal Span<double> Scratch(int length)
     {
         var prefix = transformed.AsSpan(0, Math.Min(transformed.Length, length));
         var values = System.Runtime.InteropServices.MemoryMarshal.Cast<BundleCrossTerm, double>(prefix);

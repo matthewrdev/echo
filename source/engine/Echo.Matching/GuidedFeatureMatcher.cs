@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Buffers;
-using System.Runtime.InteropServices;
 using Echo.Models;
 using Echo.Compute;
 using Echo.Geometry;
@@ -20,10 +19,10 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
 
     public ImagePair? Recover(FeatureSet left, FeatureSet right, IReadOnlyList<Match> initialMatches, Settings settings,
         double thresholdPixels, CancellationToken cancellation, GuidedFeatureCache? cache = null,
-        Action<string, double>? milliseconds = null)
+        Action<string, double>? milliseconds = null, FundamentalMatrixEstimate? verifiedSeed = null)
     {
         var start = Stopwatch.GetTimestamp();
-        var seed = FundamentalMatrixEstimator.Estimate(initialMatches, thresholdPixels, cancellation, compute, settings.ComputeBackend);
+        var seed = verifiedSeed ?? FundamentalMatrixEstimator.Estimate(initialMatches, thresholdPixels, cancellation, compute, settings.ComputeBackend);
         milliseconds?.Invoke("Guided seed estimation", Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         if (seed == null || seed.Inliers.Count < 20)
         {
@@ -114,7 +113,7 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
                         continue;
                     }
 
-                    var distance = Distance(feature.DescriptorData.Span, other.DescriptorData.Span);
+                    var distance = DescriptorMatcher.Distance(feature.DescriptorData.Span, other.DescriptorData.Span, false);
                     if (distance < rightBest[rightIndex])
                     {
                         rightBest[rightIndex] = distance;
@@ -164,23 +163,6 @@ public sealed class GuidedFeatureMatcher : IGuidedFeatureMatcher
             ArrayPool<int>.Shared.Return(indices);
             ArrayPool<int>.Shared.Return(candidates);
         }
-    }
-
-    private double Distance(ReadOnlySpan<float> left, ReadOnlySpan<float> right)
-    {
-        if (left.Length == 0 || left.Length != right.Length)
-        {
-            return double.PositiveInfinity;
-        }
-
-        double distance = 0;
-        for (var index = 0; index < left.Length; index++)
-        {
-            var difference = left[index] - right[index];
-            distance += difference * difference;
-        }
-
-        return distance;
     }
 
     private MatchPixelKey Key(Match match)

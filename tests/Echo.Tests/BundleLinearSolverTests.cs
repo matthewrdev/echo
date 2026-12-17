@@ -17,6 +17,48 @@ public sealed class BundleLinearSolverTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Prepared cameras preserve rotated projection derivatives and focal fallback", () =>
+        {
+            var photo = new Photo { Width = 1000, Height = 800, FocalPixels = 8 };
+            var pose = new CameraPose { Centre = [1, 2, 3], Rotation = [0, 0, 1, 1, 0, 0, 0, 1, 0], FocalPixels = 0 };
+            var camera = new PreparedBundleCamera(photo, pose);
+            var evaluation = new Evaluation();
+            var point = new V3(5, 4, 2);
+            Check(evaluation.Project(camera, point), "Front-facing point rejected");
+            Check(evaluation.U == 504 && evaluation.V == 398, "Incorrect projection");
+            Check(evaluation.PointU.SequenceEqual([-1.0, 2, 0]) && evaluation.PointV.SequenceEqual([.5, 0, 2]), "Incorrect point derivatives");
+            Check(evaluation.CameraU.SequenceEqual([1.0, -2, 0, -1, -10, -2]), "Incorrect horizontal pose derivative");
+            Check(evaluation.CameraV.SequenceEqual([-.5, 0, -2, 8.5, 1, -4]), "Incorrect vertical pose derivative");
+            pose.Centre[0] = 6;
+            Check(evaluation.Project(camera, point), "Mutating the camera changed an existing snapshot");
+            Check(!evaluation.Project(new PreparedBundleCamera(photo, pose), point), "Updated pose should hide the point");
+        });
+        tests.Run("Mixed track lengths and fixed camera columns have independent cross terms", () =>
+        {
+            int[][] poses = [[-1, -1, -1, -1, -1, -1], [0, 1, 2, 3, 4, 5]];
+            var fixedPose = new Observation(0, []);
+            var variable = new Observation(1, []);
+            Track[] tracks =
+            [
+                new Track { Observations = [fixedPose] },
+                new Track { Observations = [variable, fixedPose] },
+                new Track { Observations = [variable] }
+            ];
+            var blocks = tracks.Select(track => new PointBlock(track, poses, [6, 6], 7, 7, new int[7])).ToArray();
+            foreach (var block in blocks)
+            {
+                block.Reset();
+            }
+
+            blocks[0].GetCross(6, 6).X = 123;
+            blocks[1].GetCross(6, 6).X = 456;
+            blocks[1].GetCross(13, 6).X++;
+            blocks[2].GetCross(0, 0).X = 789;
+            Check(blocks[1].Cross.Length == 1 && blocks[1].Cross[0].X == 457, "Shared focal slots were not merged");
+            blocks[1].Reset();
+            Check(blocks[1].GetCross(0, 0).X == 0, "Reactivated term retained stale values");
+            Check(blocks[0].Cross[0].X == 123 && blocks[2].Cross[0].X == 789, "Reset damaged neighbouring tracks");
+        });
         tests.Run("Parallel bundle assembly preserves serial camera and point systems across batches", VerifyAssembly);
         tests.Run("Parallel Schur columns preserve full serial lower entries with missing observations", VerifySchur);
         tests.Run("Sparse parameter indices preserve long tracks, fixed poses and shared lens terms", () =>

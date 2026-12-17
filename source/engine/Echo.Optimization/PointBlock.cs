@@ -5,6 +5,7 @@ internal sealed class PointBlock
     private readonly int[] slots;
     private readonly int[] active;
     private readonly BundleCrossTerm[] terms;
+    private PointSystem system;
     private int count;
 
     public PointBlock(Track track, int[][] cameraIndices, int[] focalIndices, int radialIndex, int dimension, int[] lookup)
@@ -52,16 +53,15 @@ internal sealed class PointBlock
         terms = new BundleCrossTerm[unique];
     }
 
-    public double[] H { get; } = new double[9];
-    public double[] B { get; } = new double[3];
-    public double[] Inverse { get; } = new double[9];
+    public Span<double> H => system[..9];
+    public Span<double> B => system[9..12];
+    public Span<double> Inverse => system[12..];
     public ReadOnlySpan<BundleCrossTerm> Cross => terms.AsSpan(0, count);
     public ReadOnlySpan<int> SortedSlots => active;
 
     public void Reset()
     {
-        H.AsSpan().Clear();
-        B.AsSpan().Clear();
+        system[..12].Clear();
         active.AsSpan().Fill(-1);
         count = 0;
     }

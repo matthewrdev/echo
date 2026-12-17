@@ -18,6 +18,29 @@ public sealed class GuidedMatchingTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Guided seeds require the exact verified inputs and preserve consensus order", () =>
+        {
+            var seeds = new GuidedSeedCache();
+            var left = new Photo { Id = "left", Width = 1000 };
+            var right = new Photo { Id = "right", Width = 1000 };
+            var pair = new ImagePair { A = left.Id, B = right.Id, Matches = Matches(80) };
+            var reference = FundamentalMatrixEstimator.Estimate(pair.Matches, 1, default)!;
+            ImagePairVerifier.Verify(left, right, pair, default, seeds: seeds);
+            Check(!seeds.TryGet(pair, 2, null, ComputeBackend.Auto, out _), "Threshold change must invalidate the seed");
+            Check(!seeds.TryGet(pair, 1, null, ComputeBackend.Cpu, out _), "Implementation change must invalidate the seed");
+            pair.Matches[0].Manual = true;
+            Check(!seeds.TryGet(pair, 1, null, ComputeBackend.Auto, out _), "Manual ties require independent estimation");
+            pair.Matches[0].Manual = false;
+            Check(seeds.TryGet(pair, 1, null, ComputeBackend.Auto, out var seed) && seed != null, "Missing matching seed");
+            Check(seed!.Matrix.SequenceEqual(reference.Matrix) && seed.Inliers.SequenceEqual(reference.Inliers), "Guided seed changed");
+            Check(!seeds.TryGet(pair, 1, null, ComputeBackend.Auto, out _), "An uncached matrix must be fitted again");
+
+            var weak = new ImagePair { A = left.Id, B = right.Id, Matches = Matches(15) };
+            ImagePairVerifier.Verify(left, right, weak, default);
+            Check(seeds.TryGet(weak, 1, null, ComputeBackend.Auto, out var rejected) && rejected == null, "Weak consensus must skip search");
+            weak.Matches[0].A[0]++;
+            Check(!seeds.TryGet(weak, 1, null, ComputeBackend.Auto, out _), "Stale certificates cannot reject a pair");
+        });
         tests.Run("Epipolar cells conservatively cover exact hits including vertical and boundary lines", () =>
         {
             var random = new Random(617);

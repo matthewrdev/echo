@@ -7,6 +7,7 @@ internal sealed class BundleAssembler
 {
     private const int BatchTracks = 2048;
     private const int PartitionTracks = 64;
+    private readonly PreparedBundleCamera[] prepared;
     private readonly Photo[] photos;
     private readonly List<CameraPose> cameras;
     private readonly List<Track> tracks;
@@ -21,11 +22,15 @@ internal sealed class BundleAssembler
     private readonly int[] offsets = new int[BatchTracks + 1];
     private readonly Evaluation[] evaluations;
     private readonly int capacity;
+    private readonly int[] cameraOffsets;
+    private readonly int[] sampleOffsets;
+    private readonly int[] sampleCameras;
 
     public BundleAssembler(Photo[] photos, List<CameraPose> cameras, List<Track> tracks, PointBlock[] blocks,
         int[][] cameraIndices, int[] focalIndices, int radialIndex, int dimension, SchurEliminator eliminator,
         bool lowerOnly, int workers, IWorkPacing? pacing, CancellationToken cancellation)
     {
+        prepared = new PreparedBundleCamera[cameras.Count];
         this.photos = photos;
         this.cameras = cameras;
         this.tracks = tracks;
@@ -53,11 +58,19 @@ internal sealed class BundleAssembler
 
         // Weight, two residuals and the two camera Jacobians per observation.
         stride = 3 + 2 * dimension;
-        capacity = eliminator.AssemblyScratch(checked(stride * Math.Max(16384, cameras.Count))).Length;
+        capacity = eliminator.Scratch(checked(stride * Math.Max(16384, cameras.Count))).Length;
+        cameraOffsets = new int[cameras.Count + 1];
+        sampleOffsets = new int[capacity / stride];
+        sampleCameras = new int[capacity / stride];
     }
 
     public void Assemble(RadialLens lens, double[] matrix, double[] rhs)
     {
+        for (var i = 0; i < cameras.Count; i++)
+        {
+            prepared[i] = new PreparedBundleCamera(photos[i], cameras[i]);
+        }
+
         var first = 0;
         while (first < tracks.Count)
         {
@@ -89,7 +102,16 @@ internal sealed class BundleAssembler
                     Prepare(first, partition, Math.Min(count, (partition + 1) * PartitionTracks), lens));
             }
 
-            Accumulate(first, count, matrix, rhs);
+            var parallel = lowerOnly && options.MaxDegreeOfParallelism > 1 && offsets[count] >= 2048 * stride;
+            if (parallel)
+            {
+                AccumulateByCamera(first, count, matrix, rhs);
+            }
+            else
+            {
+                Accumulate(first, count, matrix, rhs);
+            }
+
             first += count;
         }
     }
@@ -97,7 +119,7 @@ internal sealed class BundleAssembler
     private void Prepare(int first, int partition, int end, RadialLens lens)
     {
         var evaluation = evaluations[partition];
-        var scratch = eliminator.AssemblyScratch(capacity);
+        var scratch = eliminator.Scratch(capacity);
         var start = partition * PartitionTracks;
         var offset = offsets[start];
         Span<double> pu = stackalloc double[3];
@@ -122,12 +144,12 @@ internal sealed class BundleAssembler
                 sample[0] = 0;
                 var ju = sample.Slice(3, dimension);
                 var jv = sample.Slice(3 + dimension, dimension);
-                if (!evaluation.Project(photos[ci], cameras[ci], track.Point))
+                if (!evaluation.Project(prepared[ci], track.Point))
                 {
                     continue;
                 }
 
-                var scale = 1000.0 / photos[ci].Width;
+                var scale = prepared[ci].Scale;
                 if (dimension == 9)
                 {
                     evaluation.ApplyLens(lens, cameras[ci].FocalPixels, scale, ju, jv);
@@ -181,45 +203,95 @@ internal sealed class BundleAssembler
         }
     }
 
-    // Shared focal and radial entries must receive exactly the serial sequence
-    // of additions, even when a projection disappears between iterations.
+    // Each pose column belongs to one camera. Counting backwards into prefix sums keeps
+    // that camera's samples in observation order. The shared lens columns retain global order.
+    private void AccumulateByCamera(int first, int count, double[] matrix, double[] rhs)
+    {
+        Array.Clear(cameraOffsets);
+        var samples = 0;
+        for (var index = first; index < first + count; index++)
+        {
+            foreach (var observation in tracks[index].Observations)
+            {
+                sampleCameras[samples++] = observation.Camera;
+                cameraOffsets[observation.Camera]++;
+            }
+        }
+
+        for (var i = 1; i < cameraOffsets.Length; i++)
+        {
+            cameraOffsets[i] += cameraOffsets[i - 1];
+        }
+
+        for (var i = samples - 1; i >= 0; i--)
+        {
+            sampleOffsets[--cameraOffsets[sampleCameras[i]]] = i * stride;
+        }
+
+        Parallel.For(0, cameras.Count + 1, options, camera =>
+        {
+            var scratch = eliminator.Scratch(capacity);
+            if (camera == cameras.Count)
+            {
+                for (var i = 0; i < samples; i++)
+                {
+                    AccumulateSample(scratch.Slice(i * stride, stride), parameters[sampleCameras[i]], matrix, rhs, 6, dimension);
+                }
+
+                return;
+            }
+
+            var indices = parameters[camera];
+            for (var i = cameraOffsets[camera]; i < cameraOffsets[camera + 1]; i++)
+            {
+                AccumulateSample(scratch.Slice(sampleOffsets[i], stride), indices, matrix, rhs, 0, 6);
+            }
+        });
+    }
+
     private void Accumulate(int first, int count, double[] matrix, double[] rhs)
     {
-        var scratch = eliminator.AssemblyScratch(capacity);
+        var scratch = eliminator.Scratch(capacity);
         var offset = 0;
         for (var index = first; index < first + count; index++)
         {
             foreach (var observation in tracks[index].Observations)
             {
-                var sample = scratch.Slice(offset, stride);
+                AccumulateSample(scratch.Slice(offset, stride), parameters[observation.Camera], matrix, rhs, 0, dimension);
                 offset += stride;
-                var weight = sample[0];
-                if (weight == 0)
-                {
-                    continue;
-                }
+            }
+        }
+    }
 
-                var indices = parameters[observation.Camera];
-                var ju = sample.Slice(3, dimension);
-                var jv = sample.Slice(3 + dimension, dimension);
-                for (var j = 0; j < dimension; j++)
-                {
-                    var row = indices[j];
-                    if (row < 0)
-                    {
-                        continue;
-                    }
+    private void AccumulateSample(ReadOnlySpan<double> sample, int[] indices, double[] matrix, double[] rhs, int first, int end)
+    {
+        var weight = sample[0];
+        if (weight == 0)
+        {
+            return;
+        }
 
-                    rhs[row] += weight * (ju[j] * sample[1] + jv[j] * sample[2]);
-                    // Pose indices precede focal and radial parameters.
-                    var columns = lowerOnly ? j + 1 : dimension;
-                    for (var k = 0; k < columns; k++)
-                    {
-                        if (indices[k] >= 0)
-                        {
-                            matrix[indices[k] * rhs.Length + row] += weight * (ju[j] * ju[k] + jv[j] * jv[k]);
-                        }
-                    }
+        var ju = sample.Slice(3, dimension);
+        var jv = sample.Slice(3 + dimension, dimension);
+        for (var j = first; j < dimension; j++)
+        {
+            var row = indices[j];
+            if (row < 0)
+            {
+                continue;
+            }
+
+            if (j < end)
+            {
+                rhs[row] += weight * (ju[j] * sample[1] + jv[j] * sample[2]);
+            }
+
+            var columns = lowerOnly ? Math.Min(j + 1, end) : dimension;
+            for (var k = first; k < columns; k++)
+            {
+                if (indices[k] >= 0)
+                {
+                    matrix[indices[k] * rhs.Length + row] += weight * (ju[j] * ju[k] + jv[j] * jv[k]);
                 }
             }
         }

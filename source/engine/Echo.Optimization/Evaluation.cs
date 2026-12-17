@@ -5,6 +5,8 @@ namespace Echo.Optimization;
 
 internal sealed class Evaluation
 {
+    private ProjectionDerivatives derivatives;
+
     public double U
     {
         get; set;
@@ -13,10 +15,12 @@ internal sealed class Evaluation
     {
         get; set;
     }
-    public double[] CameraU { get; } = new double[6];
-    public double[] CameraV { get; } = new double[6];
-    public double[] PointU { get; } = new double[3];
-    public double[] PointV { get; } = new double[3];
+
+    public Span<double> CameraU => derivatives[..6];
+    public Span<double> CameraV => derivatives[6..12];
+    public Span<double> PointU => derivatives[12..15];
+    public Span<double> PointV => derivatives[15..18];
+
     public double FocalU
     {
         get; set;
@@ -26,63 +30,43 @@ internal sealed class Evaluation
         get; set;
     }
 
-    public bool Project(Photo photo, CameraPose camera, V3 point)
+    public bool Project(in PreparedBundleCamera camera, V3 point)
     {
-        var rotation = camera.Rotation;
-        ReadOnlySpan<double> inverse = stackalloc double[9]
-        {
-            rotation[0], rotation[3], rotation[6],
-            rotation[1], rotation[4], rotation[7],
-            rotation[2], rotation[5], rotation[8]
-        };
-        var delta = point - new V3(camera.Centre);
-        var p = new V3(
-            inverse[0] * delta.X + inverse[1] * delta.Y + inverse[2] * delta.Z,
-            inverse[3] * delta.X + inverse[4] * delta.Y + inverse[5] * delta.Z,
-            inverse[6] * delta.X + inverse[7] * delta.Y + inverse[8] * delta.Z);
+        var p = camera.Transform(point);
         if (p.Z <= .001)
         {
             return false;
         }
 
-        var f = CameraGeometry.Focal(photo, camera);
-        ReadOnlySpan<double> u = stackalloc double[3] { f / p.Z, 0, -f * p.X / (p.Z * p.Z) };
-        ReadOnlySpan<double> v = stackalloc double[3] { 0, f / p.Z, -f * p.Y / (p.Z * p.Z) };
-        var pu = PointU.AsSpan();
-        var pv = PointV.AsSpan();
-        pu.Clear();
-        pv.Clear();
-        for (var i = 0; i < 3; i++)
-        {
-            for (var j = 0; j < 3; j++)
-            {
-                pu[i] += u[j] * inverse[j * 3 + i];
-                pv[i] += v[j] * inverse[j * 3 + i];
-            }
-        }
+        var f = camera.Focal;
+        var u = new V3(f / p.Z, 0, -f * p.X / (p.Z * p.Z));
+        var v = new V3(0, f / p.Z, -f * p.Y / (p.Z * p.Z));
+        Differentiate(camera, p, u, PointU, CameraU);
+        Differentiate(camera, p, v, PointV, CameraV);
 
-        ReadOnlySpan<double> skew = stackalloc double[9] { 0, -p.Z, p.Y, p.Z, 0, -p.X, -p.Y, p.X, 0 };
-        var cu = CameraU.AsSpan();
-        var cv = CameraV.AsSpan();
-        cu.Clear();
-        cv.Clear();
-        for (var i = 0; i < 3; i++)
-        {
-            cu[i] = -pu[i];
-            cv[i] = -pv[i];
-            for (var j = 0; j < 3; j++)
-            {
-                cu[i + 3] += u[j] * skew[j * 3 + i];
-                cv[i + 3] += v[j] * skew[j * 3 + i];
-            }
-        }
-
-        U = f * p.X / p.Z + photo.Width * .5;
-        V = f * p.Y / p.Z + photo.Height * .5;
         FocalU = f * p.X / p.Z;
         FocalV = f * p.Y / p.Z;
+        U = FocalU + camera.HalfWidth;
+        V = FocalV + camera.HalfHeight;
         return true;
     }
+
+    private void Differentiate(in PreparedBundleCamera camera, V3 p, V3 direction, Span<double> point, Span<double> pose)
+    {
+        point[0] = Product(direction, camera.XAxis);
+        point[1] = Product(direction, camera.YAxis);
+        point[2] = Product(direction, camera.ZAxis);
+        pose[0] = -point[0];
+        pose[1] = -point[1];
+        pose[2] = -point[2];
+        pose[3] = Product(direction, new V3(0, p.Z, -p.Y));
+        pose[4] = Product(direction, new V3(-p.Z, 0, p.X));
+        pose[5] = Product(direction, new V3(p.Y, -p.X, 0));
+    }
+
+    // Preserve the zero-initialised sum and all three products of the original Jacobian loops.
+    private double Product(V3 direction, V3 axis) =>
+        0.0 + direction.X * axis.X + direction.Y * axis.Y + direction.Z * axis.Z;
 
     public void ApplyLens(RadialLens lens, double focal, double scale, Span<double> ju, Span<double> jv)
     {
@@ -109,7 +93,7 @@ internal sealed class Evaluation
         FocalV *= factor;
     }
 
-    private void Transform(double[] u, double[] v, double xx, double xy, double yy)
+    private void Transform(Span<double> u, Span<double> v, double xx, double xy, double yy)
     {
         for (var i = 0; i < u.Length; i++)
         {

@@ -18,6 +18,17 @@ public sealed class AlignmentVerificationTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Pair verification preserves the original little-endian fingerprint across buffer boundaries", () =>
+        {
+            var pair = new ImagePair { A = "left", B = "right" };
+            for (var i = 0; i < 301; i++)
+            {
+                pair.Matches.Add(new Match { A = [i, i + 1], B = [i + 2, i + 3], Score = i * .5, GeometricInlier = true });
+            }
+
+            const string expected = "d48a361b03a5ebcd3b132c9c08d82af88ee8e545d286aa5a040984f174ee278c";
+            Check(PairVerificationFingerprint.Compute(pair, 1, "Auto:") == expected, "Batched hashing changed verification identity");
+        });
         tests.Run("Recovery reuses unchanged CPU certificates across matching and initial alignment", () =>
         {
             RecoveryCertificate(ComputeBackend.Auto, 6000, reuse: true);

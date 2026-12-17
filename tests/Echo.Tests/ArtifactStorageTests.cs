@@ -1,3 +1,5 @@
+using Echo.Pipeline.Alignment;
+using Echo.Storage.Matching;
 using Echo.Storage.Journals;
 using Echo.Infrastructure;
 using Echo.Models;
@@ -12,16 +14,82 @@ public sealed class ArtifactStorageTests
     private readonly IArtifactStorageService storage;
     private readonly IProjectStoreFactory stores;
     private readonly IFileOperations files;
+    private readonly ICheckpointStore checkpoints;
+    private readonly IMatchArtifactStore matches;
 
-    public ArtifactStorageTests(IArtifactStorageService storage, IProjectStoreFactory stores, IFileOperations files)
+    public ArtifactStorageTests(IArtifactStorageService storage, IProjectStoreFactory stores, IFileOperations files,
+        ICheckpointStore checkpoints, IMatchArtifactStore matches)
     {
         this.storage = storage;
         this.stores = stores;
         this.files = files;
+        this.checkpoints = checkpoints;
+        this.matches = matches;
     }
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Guided recovery retains only fresh pairs that fit the cache budget", () =>
+        {
+            var cache = new GuidedPairCache(3, 512);
+            var empty = new ImagePair { A = "left", B = "right" };
+            cache.Retain(0, new ImagePair { Matches = [new Match()] });
+            cache.Retain(1, empty);
+            cache.Retain(2, empty);
+            Check(cache.Take(0) == null && cache.Take(2) == null, "Pairs over budget must use the checkpoint");
+            Check(ReferenceEquals(cache.Take(1), empty) && cache.Take(1) == null, "Empty results should be consumed once");
+        });
+        tests.Run("Guided checkpoints require every durable flush and discard unfinished work", () => WithProject(store =>
+        {
+            const string stage = "alignment-guided-pair";
+            var input = new ImagePair { A = "a", B = "b", Matches = [new Match { A = [1, 2], B = [3, 4], Score = .25 }] };
+            var commits = 0;
+            string Prepare(PendingCheckpoint pending)
+            {
+                return checkpoints.Build(store, stage, "pair", _ => matches.WriteStaged(pending.Files!, input, default),
+                    default, (name, _) =>
+                    {
+                        if (name == "artifactCommitted")
+                        {
+                            commits++;
+                        }
+                    }, out _, pending: pending);
+            }
+
+            using (var interrupted = new PendingCheckpoint())
+            {
+                var target = Prepare(interrupted);
+                interrupted.Flush(0);
+                var rejected = false;
+                try
+                {
+                    interrupted.Commit();
+                }
+                catch (InvalidOperationException)
+                {
+                    rejected = true;
+                }
+
+                Check(rejected && !Directory.Exists(store.PathFor(target)), "Incomplete checkpoint published");
+            }
+
+            Check(commits == 0 && !Directory.EnumerateFileSystemEntries(store.PathFor("work")).Any(), "Abandoned files remain");
+            using var complete = new PendingCheckpoint();
+            var unit = Prepare(complete);
+            Check(complete.Files!.Count == 4, "Expected pair payload, header, processing record and manifest");
+            Parallel.For(0, complete.Files.Count, complete.Flush);
+            Check(commits == 0 && !Directory.Exists(store.PathFor(unit)), "Flush published the checkpoint early");
+            complete.Commit();
+            var path = store.PathFor(unit + "/pair.json");
+            Check(commits == 1 && files.Hash(matches.Read(path)) == files.Hash(input), "The published pair changed");
+            using var reused = new PendingCheckpoint();
+            Check(Prepare(reused) == unit && reused.Files == null, "Resume should reuse a verified checkpoint");
+            reused.Commit();
+            Check(commits == 1, "Reused checkpoint was written twice");
+            File.AppendAllText(path, "corrupt");
+            using var broken = new PendingCheckpoint();
+            ExpectFailure(() => Prepare(broken));
+        }));
         tests.Run("Artifact deletion tracks shared image units and invalidates dependent runs", () => WithProject(store =>
         {
             var unit = SaveArtifact(store, "depth-image", "one");

@@ -17,6 +17,8 @@ namespace Echo.Pipeline.Runs;
 
 public sealed class RunContext : IDisposable
 {
+    internal Echo.Geometry.GuidedSeedCache GuidedSeeds { get; } = new();
+
     private readonly ICheckpointStore checkpoints;
     private readonly IJsonCodec jsonCodec;
     private readonly IFileOperations fileOperations;
@@ -447,7 +449,7 @@ public sealed class RunContext : IDisposable
     }
 
     public string Build(string stage, object inputs, Action<string> action, Func<ProcessingMetadata>? metadata = null,
-        string? algorithmVersion = null, IReadOnlyList<object>? compatibleInputs = null, IEnumerable<string?>? sources = null)
+        string? algorithmVersion = null, IReadOnlyList<object>? compatibleInputs = null, IEnumerable<string?>? sources = null, PendingCheckpoint? pending = null)
     {
         var owner = stage switch
         {
@@ -517,7 +519,7 @@ public sealed class RunContext : IDisposable
             {
                 reused = false;
                 action(directory);
-            }, Cancellation, Report, out recorded, metadata, algorithmVersion, compatibleInputs);
+            }, Cancellation, Report, out recorded, metadata, algorithmVersion, compatibleInputs, pending);
             performance?.Complete(reused ? PerformanceStatus.Reused : PerformanceStatus.Completed);
         }
         catch (OperationCanceledException)
@@ -531,6 +533,20 @@ public sealed class RunContext : IDisposable
             throw;
         }
 
+        if (pending == null)
+        {
+            RecordArtifact(stage, artifact, reused, recorded);
+        }
+        else
+        {
+            pending.OnReport(() => RecordArtifact(stage, artifact, reused, recorded));
+        }
+
+        return artifact;
+    }
+
+    private void RecordArtifact(string stage, string artifact, bool reused, bool recorded)
+    {
         var reference = new ArtifactProcessingReference
         {
             Stage = stage,
@@ -557,7 +573,6 @@ public sealed class RunContext : IDisposable
         var finished = Stopwatch.GetTimestamp();
         Trace.Measurement("Artifact reporting lock wait", Stopwatch.GetElapsedTime(queued, admitted).TotalMilliseconds, "ms");
         Trace.Measurement("Artifact reporting lock held", Stopwatch.GetElapsedTime(admitted, finished).TotalMilliseconds, "ms");
-        return artifact;
     }
 
     public void Publish(string stage, string artifact)

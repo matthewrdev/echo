@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Echo.Models;
 using Echo.Compute;
 using Echo.Telemetry;
@@ -112,10 +113,18 @@ public sealed class BundleAdjuster : IBundleAdjuster
             throw new EchoException($"Only {tracks.Count} consistent multi-image tracks. More overlap or stronger features are needed for joint camera refinement.", 5);
         }
 
+        var offsets = new int[tracks.Count + 1];
+        for (var i = 0; i < tracks.Count; i++)
+        {
+            offsets[i + 1] = checked(offsets[i] + tracks[i].Observations.Count);
+        }
+
+        var residuals = GC.AllocateUninitializedArray<double>(offsets[^1]);
         var control = BuildControlObservations(project, scene, groundControlIds);
+        MeasureErrors(tracks, photos, cameras, lens, residuals, cancellation);
         var report = new BundleReport
         {
-            InitialMedianError = MedianError(tracks, photos, cameras)
+            InitialMedianError = Median(residuals)
         };
         scene.Bundle = report;
         var hasPreciseReference = precisePositions.Count(position => position != null) >= 3;
@@ -167,24 +176,18 @@ public sealed class BundleAdjuster : IBundleAdjuster
 
         var lambda = .001;
         var priorWeight = 1.0 / 100;
+        var limit = Echo.Resources.ResourceSizing.Workers(tracks.Count, 6, minimumItems: 2048);
+        using var lease = compute?.Resources?.Schedule("Reduce bundle columns", parameter, 0, limit, cancellation);
+        var workers = lease?.Allocation.Workers ?? pacing?.LimitWorkers(limit) ?? limit;
+        var options = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellation };
         double Cost()
         {
+            // Compute independent losses in parallel. The reduction order governs step acceptance.
+            EvaluateLosses(tracks, photos, cameras, lens, offsets, residuals, options);
             double cost = 0;
-            foreach (var track in tracks)
+            foreach (var contribution in residuals)
             {
-                foreach (var observation in track.Observations)
-                {
-                    var p = Project(photos[observation.Camera], cameras[observation.Camera], track.Point, lens);
-                    if (p == null)
-                    {
-                        cost += 100000;
-                        continue;
-                    }
-
-                    var scale = 1000.0 / photos[observation.Camera].Width;
-                    var error = Math.Sqrt(Math.Pow(p.Value.X - observation.Pixel[0], 2) + Math.Pow(p.Value.Y - observation.Pixel[1], 2)) * scale;
-                    cost += error < 3 ? error * error : 6 * error - 9;
-                }
+                cost += contribution;
             }
 
             if (scene.Origin != null && control.Count == 0)
@@ -237,7 +240,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
         Span<double> jv = stackalloc double[dimension];
         reporting.Report(new OperationProgress("Evaluate bundle cost", "Measuring initial reprojection error"));
         var cost = Cost();
-        var oldPoints = new V3[tracks.Count];
+        var oldPoints = GC.AllocateUninitializedArray<V3>(tracks.Count);
         Span<double> cameraStep = stackalloc double[6];
         Span<double> pointRightHandSide = stackalloc double[3];
         Span<double> pointStep = stackalloc double[3];
@@ -256,9 +259,6 @@ public sealed class BundleAdjuster : IBundleAdjuster
             blocks[i] = new PointBlock(tracks[i], cameraIndices, focalIndices, radialIndex, dimension, lookup);
         }
 
-        var limit = Echo.Resources.ResourceSizing.Workers(tracks.Count, 6, minimumItems: 2048);
-        using var lease = compute?.Resources?.Schedule("Reduce bundle columns", parameter, 0, limit, cancellation);
-        var workers = lease?.Allocation.Workers ?? pacing?.LimitWorkers(limit) ?? limit;
         var eliminator = new SchurEliminator(blocks, parameter, solver.UsesLowerTriangleOnly, workers, cancellation);
         var assembler = new BundleAssembler(photos, cameras, tracks, blocks, cameraIndices, focalIndices, radialIndex,
             dimension, eliminator, solver.UsesLowerTriangleOnly, workers, pacing, cancellation);
@@ -300,7 +300,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             foreach (var observation in control)
             {
                 var ci = observation.Camera;
-                if (!evaluation.Project(photos[ci], cameras[ci], observation.Position))
+                if (!evaluation.Project(new PreparedBundleCamera(photos[ci], cameras[ci]), observation.Position))
                 {
                     continue;
                 }
@@ -394,7 +394,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             {
                 var block = blocks[i];
                 var rhs = pointRightHandSide;
-                block.B.AsSpan().CopyTo(rhs);
+                block.B.CopyTo(rhs);
                 foreach (var cross in block.Cross)
                 {
                     var update = delta[cross.Key];
@@ -459,13 +459,17 @@ public sealed class BundleAdjuster : IBundleAdjuster
         }
 
         reporting.Report(new OperationProgress("Finalize bundle tracks", "Removing inconsistent observations"));
-        report.FinalUntrimmedMedianError = MedianError(tracks, photos, cameras, lens);
-        foreach (var track in tracks)
+        MeasureErrors(tracks, photos, cameras, lens, residuals, cancellation);
+        // Keep residuals in observation order for trimming and scene output.
+        var sorted = eliminator.Scratch(residuals.Length);
+        if (sorted.Length < residuals.Length)
         {
-            track.Observations = track.Observations.Where(o => Error(track.Point, o, photos, cameras, lens) < 4).ToList();
+            sorted = GC.AllocateUninitializedArray<double>(residuals.Length);
         }
 
-        tracks = tracks.Where(t => t.Observations.Count >= 3).ToList();
+        residuals.AsSpan().CopyTo(sorted);
+        report.FinalUntrimmedMedianError = Median(sorted);
+        var retained = TrimTracks(tracks, residuals);
         if (tracks.Count < 20)
         {
             throw new EchoException("Joint refinement left too few consistent tracks. Inspect matching and supply stronger overlap.", 5);
@@ -473,14 +477,15 @@ public sealed class BundleAdjuster : IBundleAdjuster
 
         report.Tracks = tracks.Count;
         report.Observations = tracks.Sum(t => t.Observations.Count);
-        report.FinalMedianError = MedianError(tracks, photos, cameras, lens);
+        residuals.AsSpan(0, retained).CopyTo(sorted);
+        report.FinalMedianError = Median(sorted[..retained]);
         report.MaximumCameraMovementMetres = cameras.Select((c, i) => (new V3(c.Centre) - new V3(initial[i].Centre)).Length).Max();
         foreach (var camera in cameras)
         {
             camera.Source += "; joint bundle adjustment";
         }
 
-        UpdateScene(scene, tracks, photos, lens);
+        UpdateScene(scene, tracks, photos, lens, residuals);
         if (checkpoint != null && (previewRequested?.Invoke() ?? true))
         {
             checkpoint(scene);
@@ -596,7 +601,8 @@ public sealed class BundleAdjuster : IBundleAdjuster
         int Add(Observation observation)
         {
             var key = new ObservationKey(observation.Camera, (long)Math.Round(observation.Pixel[0] * 10), (long)Math.Round(observation.Pixel[1] * 10));
-            if (lookup.TryGetValue(key, out var index))
+            ref var index = ref CollectionsMarshal.GetValueRefOrAddDefault(lookup, key, out var exists);
+            if (exists)
             {
                 return index;
             }
@@ -605,7 +611,6 @@ public sealed class BundleAdjuster : IBundleAdjuster
             nodes.Add(observation);
             parents.Add(index);
             sets.Add(null);
-            lookup[key] = index;
             return index;
         }
 
@@ -661,13 +666,31 @@ public sealed class BundleAdjuster : IBundleAdjuster
             sets[b] = null;
         }
 
-        var topology = new List<Observation[]>();
-        foreach (var group in Enumerable.Range(0, nodes.Count).GroupBy(Root))
+        // Assign groups on first encounter to preserve GroupBy order even when the root comes later.
+        var counts = new int[nodes.Count];
+        for (var i = 0; i < nodes.Count; i++)
         {
-            if (group.Count() >= 3)
+            counts[Root(i)]++;
+        }
+
+        var topology = new List<Observation[]>();
+        var groups = new int[nodes.Count];
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            var root = Root(i);
+            if (groups[root] == 0)
             {
-                topology.Add(group.Select(i => nodes[i]).ToArray());
+                if (counts[root] < 3)
+                {
+                    continue;
+                }
+
+                topology.Add(new Observation[counts[root]]);
+                groups[root] = topology.Count;
+                counts[root] = 0;
             }
+
+            topology[groups[root] - 1][counts[root]++] = nodes[i];
         }
 
         return topology;
@@ -675,65 +698,89 @@ public sealed class BundleAdjuster : IBundleAdjuster
 
     private List<Track> TriangulateTracks(Photo[] photos, List<CameraPose> cameras, List<Observation[]> topology, CancellationToken cancellation)
     {
-        var tracks = new List<Track>();
+        const int batch = 256;
+        var limit = Echo.Resources.ResourceSizing.Workers(topology.Count, 6, minimumItems: 2048);
+        using var lease = compute?.Resources?.Schedule("Triangulate bundle tracks", topology.Count, 0, limit, cancellation);
+        var workers = lease?.Allocation.Workers ?? pacing?.LimitWorkers(limit) ?? limit;
+        var results = new Track?[topology.Count];
+        var options = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellation };
+        Parallel.For(0, (topology.Count + batch - 1) / batch, options, partition =>
+        {
+            pacing?.Checkpoint(cancellation);
+            var end = Math.Min(topology.Count, (partition + 1) * batch);
+            for (var index = partition * batch; index < end; index++)
+            {
+                results[index] = TriangulateTrack(photos, cameras, topology[index]);
+            }
+        });
+
+        var tracks = new List<Track>(results.Length);
+        foreach (var track in results)
+        {
+            if (track != null)
+            {
+                tracks.Add(track);
+            }
+        }
+
+        return tracks;
+    }
+
+    private Track? TriangulateTrack(Photo[] photos, List<CameraPose> cameras, Observation[] observations)
+    {
         Span<double> h = stackalloc double[9];
         Span<double> rhs = stackalloc double[3];
         Span<double> inverse = stackalloc double[9];
         Span<double> position = stackalloc double[3];
         Span<double> ray = stackalloc double[3];
-        foreach (var observations in topology)
+        h.Clear();
+        rhs.Clear();
+        foreach (var o in observations)
         {
-            cancellation.ThrowIfCancellationRequested();
-            h.Clear();
-            rhs.Clear();
-            foreach (var o in observations)
+            var camera = cameras[o.Camera];
+            var direction = CameraGeometry.Rotate(camera.Rotation, CameraGeometry.Ray(photos[o.Camera], o.Pixel, camera)).Unit;
+            ray[0] = direction.X;
+            ray[1] = direction.Y;
+            ray[2] = direction.Z;
+            for (var i = 0; i < 3; i++)
             {
-                var camera = cameras[o.Camera];
-                var direction = CameraGeometry.Rotate(camera.Rotation, CameraGeometry.Ray(photos[o.Camera], o.Pixel, camera)).Unit;
-                ray[0] = direction.X;
-                ray[1] = direction.Y;
-                ray[2] = direction.Z;
-                for (var i = 0; i < 3; i++)
+                for (var j = 0; j < 3; j++)
                 {
-                    for (var j = 0; j < 3; j++)
-                    {
-                        var value = (i == j ? 1 : 0) - ray[i] * ray[j];
-                        h[i * 3 + j] += value;
-                        rhs[i] += value * camera.Centre[j];
-                    }
+                    var value = (i == j ? 1 : 0) - ray[i] * ray[j];
+                    h[i * 3 + j] += value;
+                    rhs[i] += value * camera.Centre[j];
                 }
-            }
-
-            V3 point;
-            try
-            {
-                Inverse3(h, inverse);
-                Multiply(inverse, rhs, position);
-                point = new V3(position[0], position[1], position[2]);
-            }
-            catch (EchoException)
-            {
-                continue;
-            }
-
-            var finite = double.IsFinite(point.X) && double.IsFinite(point.Y) && double.IsFinite(point.Z);
-            if (!finite)
-            {
-                continue;
-            }
-
-            var valid = observations.Where(o => Error(point, o, photos, cameras) < 30).ToList();
-            if (valid.Count >= 3)
-            {
-                tracks.Add(new Track
-                {
-                    Point = point,
-                    Observations = valid
-                });
             }
         }
 
-        return tracks;
+        V3 point;
+        try
+        {
+            Inverse3(h, inverse);
+            Multiply(inverse, rhs, position);
+            point = new V3(position[0], position[1], position[2]);
+        }
+        catch (EchoException)
+        {
+            return null;
+        }
+
+        var finite = double.IsFinite(point.X) && double.IsFinite(point.Y) && double.IsFinite(point.Z);
+        if (!finite)
+        {
+            return null;
+        }
+
+        var valid = new List<Observation>(observations.Length);
+        foreach (var observation in observations)
+        {
+            if (Error(point, observation, photos, cameras) < 30)
+            {
+                valid.Add(observation);
+            }
+        }
+
+        return valid.Count < 3 ? null : new Track { Point = point, Observations = valid };
     }
 
     private V3? Project(Photo photo, CameraPose camera, V3 point, RadialLens lens)
@@ -761,24 +808,117 @@ public sealed class BundleAdjuster : IBundleAdjuster
         return Math.Sqrt(Math.Pow(p.Value.X - observation.Pixel[0], 2) + Math.Pow(p.Value.Y - observation.Pixel[1], 2)) * 1000 / photos[observation.Camera].Width;
     }
 
-    private double MedianError(List<Track> tracks, Photo[] photos, List<CameraPose> cameras, RadialLens lens = default)
+    private void EvaluateLosses(List<Track> tracks, Photo[] photos, List<CameraPose> cameras, RadialLens lens,
+        int[] offsets, double[] losses, ParallelOptions options)
     {
-        var values = tracks.SelectMany(t => t.Observations.Select(o => Error(t.Point, o, photos, cameras, lens))).Order().ToArray();
+        const int batch = 512;
+        void EvaluateBatch(int partition)
+        {
+            options.CancellationToken.ThrowIfCancellationRequested();
+            var first = partition * batch;
+            var end = Math.Min(tracks.Count, first + batch);
+            var index = offsets[first];
+            for (var i = first; i < end; i++)
+            {
+                var track = tracks[i];
+                foreach (var observation in track.Observations)
+                {
+                    var photo = photos[observation.Camera];
+                    var p = Project(photo, cameras[observation.Camera], track.Point, lens);
+                    if (p == null)
+                    {
+                        losses[index++] = 100000;
+                        continue;
+                    }
+
+                    var scale = 1000.0 / photo.Width;
+                    var error = Math.Sqrt(Math.Pow(p.Value.X - observation.Pixel[0], 2) + Math.Pow(p.Value.Y - observation.Pixel[1], 2)) * scale;
+                    losses[index++] = error < 3 ? error * error : 6 * error - 9;
+                }
+            }
+        }
+
+        var batches = (tracks.Count + batch - 1) / batch;
+        if (options.MaxDegreeOfParallelism == 1 || batches < 4)
+        {
+            for (var i = 0; i < batches; i++)
+            {
+                EvaluateBatch(i);
+            }
+
+            return;
+        }
+
+        Parallel.For(0, batches, options, EvaluateBatch);
+    }
+
+    private void MeasureErrors(List<Track> tracks, Photo[] photos, List<CameraPose> cameras, RadialLens lens,
+        double[] errors, CancellationToken cancellation)
+    {
+        var index = 0;
+        foreach (var track in tracks)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            foreach (var observation in track.Observations)
+            {
+                errors[index++] = Error(track.Point, observation, photos, cameras, lens);
+            }
+        }
+    }
+
+    private double Median(Span<double> values)
+    {
+        values.Sort();
         return values.Length == 0 ? 0 : values[values.Length / 2];
     }
 
-    private void UpdateScene(ReconstructionScene scene, List<Track> tracks, Photo[] photos, RadialLens lens)
+    private int TrimTracks(List<Track> tracks, double[] errors)
+    {
+        var read = 0;
+        var write = 0;
+        foreach (var track in tracks)
+        {
+            var start = write;
+            var observations = track.Observations;
+            var kept = 0;
+            for (var i = 0; i < observations.Count; i++)
+            {
+                var error = errors[read++];
+                if (error < 4)
+                {
+                    observations[kept++] = observations[i];
+                    errors[write++] = error;
+                }
+            }
+
+            observations.RemoveRange(kept, observations.Count - kept);
+            if (kept < 3)
+            {
+                write = start;
+            }
+        }
+
+        tracks.RemoveAll(track => track.Observations.Count < 3);
+        return write;
+    }
+
+    private void UpdateScene(ReconstructionScene scene, List<Track> tracks, Photo[] photos, RadialLens lens, double[]? errors = null)
     {
         scene.Points.Clear();
         var visible = new List<Observation>();
+        var visibleErrors = new List<double>();
+        var offset = 0;
         foreach (var track in tracks)
         {
             visible.Clear();
+            visibleErrors.Clear();
             foreach (var observation in track.Observations)
             {
-                if (Error(track.Point, observation, photos, scene.Cameras, lens) < 4)
+                var error = errors == null ? Error(track.Point, observation, photos, scene.Cameras, lens) : errors[offset++];
+                if (error < 4)
                 {
                     visible.Add(observation);
+                    visibleErrors.Add(error);
                 }
             }
 
@@ -798,7 +938,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
                     ImageB = photos[b.Camera].Id,
                     PixelA = a.Pixel,
                     PixelB = b.Pixel,
-                    Error = Error(track.Point, b, photos, scene.Cameras, lens) * photos[b.Camera].Width / 1000
+                    Error = visibleErrors[index] * photos[b.Camera].Width / 1000
                 });
             }
         }

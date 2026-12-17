@@ -62,7 +62,7 @@ public static class ImagePairVerifier
         return Verify(leftPhoto, rightPhoto, candidates, cancellation);
     }
 
-    public static ImagePair Verify(Photo leftPhoto, Photo rightPhoto, ImagePair candidates, CancellationToken cancellation, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto)
+    public static ImagePair Verify(Photo leftPhoto, Photo rightPhoto, ImagePair candidates, CancellationToken cancellation, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto, GuidedSeedCache? seeds = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var threshold = Math.Max(leftPhoto.Width, rightPhoto.Width) / 1000.0;
@@ -110,6 +110,13 @@ public static class ImagePairVerifier
             InlierCount = inliers.Count,
             Fingerprint = PairVerificationFingerprint.Compute(candidates, threshold, implementation)
         };
+
+        var automaticOnly = automatic.Count == candidates.Matches.Count;
+        if (automaticOnly && estimate is { Inliers.Count: >= 20 })
+        {
+            seeds?.Store(candidates.Verification.Fingerprint, estimate);
+        }
+
         return verified;
     }
 }

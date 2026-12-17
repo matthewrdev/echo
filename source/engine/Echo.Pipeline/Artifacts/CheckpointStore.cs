@@ -33,9 +33,14 @@ public sealed class CheckpointStore : ICheckpointStore
         out bool recordedProcessing,
         Func<ProcessingMetadata>? processing = null,
         string? algorithmVersion = null,
-        IReadOnlyList<object>? compatibleInputs = null)
+        IReadOnlyList<object>? compatibleInputs = null, PendingCheckpoint? pending = null)
     {
         cancellation.ThrowIfCancellationRequested();
+        if (pending != null && stage != "alignment-guided-pair")
+        {
+            throw new ArgumentException("Only guided pairs support deferred publication.", nameof(pending));
+        }
+
         var version = algorithmVersion ?? stage switch
         {
             "alignment" => "echo-0.1.0-bundle7",
@@ -71,12 +76,13 @@ public sealed class CheckpointStore : ICheckpointStore
 
         var temp = store.PathFor($"work/{Guid.NewGuid():N}");
         Directory.CreateDirectory(temp);
-        progress("stageStarted", new Dictionary<string, object?>
-        {
-            ["stage"] = stage
-        });
         try
         {
+            progress("stageStarted", new Dictionary<string, object?>
+            {
+                ["stage"] = stage
+            });
+            pending?.Begin(temp);
             using var written = writes.BeginScope();
             action(temp);
             cancellation.ThrowIfCancellationRequested();
@@ -90,28 +96,44 @@ public sealed class CheckpointStore : ICheckpointStore
             metadata.Architecture = RuntimeInformation.ProcessArchitecture.ToString();
             metadata.Runtime = RuntimeInformation.FrameworkDescription;
             metadata.SoftwareVersion = softwareVersion;
-            fileOperations.AtomicJson(Path.Combine(temp, "processing.json"), metadata);
-            var files = Directory.GetFiles(temp, "*", SearchOption.AllDirectories).ToDictionary(p => Path.GetRelativePath(temp, p), p => written.TryGetChecksum(p, out var checksum) ? checksum : fileOperations.HashFile(p));
-            fileOperations.AtomicJson(Path.Combine(temp, "manifest.json"), new Artifact
+            var manifest = new Artifact { Stage = stage, AlgorithmVersion = version, Key = key };
+            if (pending?.Files is { } staged)
             {
-                Stage = stage,
-                AlgorithmVersion = version,
-                Key = key,
-                Files = files
-            });
-            Directory.CreateDirectory(Path.GetDirectoryName(final)!);
-            Directory.Move(temp, final);
+                if (staged.Count != 2)
+                {
+                    throw new InvalidDataException("Missing staged match header or payload.");
+                }
+
+                staged.Write("processing.json", stream => jsonCodec.Write(stream, metadata));
+                manifest.Files = staged.Snapshot();
+                staged.Write("manifest.json", stream => jsonCodec.Write(stream, manifest));
+                pending.OnPublish(Publish);
+            }
+            else
+            {
+                fileOperations.AtomicJson(Path.Combine(temp, "processing.json"), metadata);
+                manifest.Files = Directory.GetFiles(temp, "*", SearchOption.AllDirectories).ToDictionary(p => Path.GetRelativePath(temp, p), p => written.TryGetChecksum(p, out var checksum) ? checksum : fileOperations.HashFile(p));
+                fileOperations.AtomicJson(Path.Combine(temp, "manifest.json"), manifest);
+                Publish();
+            }
+
+            void Publish()
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(final)!);
+                Directory.Move(temp, final);
+                progress("artifactCommitted", new Dictionary<string, object?>
+                {
+                    ["stage"] = stage,
+                    ["artifact"] = relative
+                });
+            }
+
             recordedProcessing = true;
-            progress("artifactCommitted", new Dictionary<string, object?>
-            {
-                ["stage"] = stage,
-                ["artifact"] = relative
-            });
             return relative;
         }
         finally
         {
-            if (Directory.Exists(temp))
+            if (pending?.Files == null && Directory.Exists(temp))
             {
                 Directory.Delete(temp, true);
             }

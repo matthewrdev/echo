@@ -79,7 +79,30 @@ public sealed class MatchArtifactStore : IMatchArtifactStore
 
     public void Write(string path, ImagePair pair, CancellationToken cancellation = default)
     {
-        var header = new MatchArtifactHeader
+        var header = Describe(pair);
+        header.Payload = files.WritePayload(path, 2, stream =>
+        {
+            WritePoints(stream, pair, header, cancellation);
+            WriteLines(stream, pair, cancellation);
+        });
+        files.WriteHeader(path, header, MatchingStorageJsonContext.Default.MatchArtifactHeader);
+    }
+
+    public void WriteStaged(StagedArtifactFiles staged, ImagePair pair, CancellationToken cancellation)
+    {
+        var header = Describe(pair);
+        header.Payload = staged.Write("pair.bin", stream =>
+        {
+            BinaryPayloadHeader.Write(stream, 2);
+            WritePoints(stream, pair, header, cancellation);
+            WriteLines(stream, pair, cancellation);
+        }, contentAddressed: true);
+        staged.Write("pair.json", stream => JsonSerializer.Serialize(stream, header, MatchingStorageJsonContext.Default.MatchArtifactHeader));
+    }
+
+    private MatchArtifactHeader Describe(ImagePair pair)
+    {
+        return new MatchArtifactHeader
         {
             Storage = "echo-matches-v1",
             A = pair.A,
@@ -90,12 +113,6 @@ public sealed class MatchArtifactStore : IMatchArtifactStore
             LineCount = pair.LineMatches.Count,
             Kinds = pair.Matches.Select(match => match.Kind).Distinct(StringComparer.Ordinal).ToList()
         };
-        header.Payload = files.WritePayload(path, 2, stream =>
-        {
-            WritePoints(stream, pair, header, cancellation);
-            WriteLines(stream, pair, cancellation);
-        });
-        files.WriteHeader(path, header, MatchingStorageJsonContext.Default.MatchArtifactHeader);
     }
 
     private void WritePoints(Stream stream, ImagePair pair, MatchArtifactHeader header, CancellationToken cancellation)

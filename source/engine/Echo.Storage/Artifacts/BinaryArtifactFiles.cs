@@ -23,12 +23,7 @@ public sealed class BinaryArtifactFiles : IBinaryArtifactFiles
             using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.SequentialScan))
             using (var hashing = new ChecksummedWriteStream(output))
             {
-                Span<byte> header = stackalloc byte[16];
-                header.Clear();
-                BinaryPrimitives.WriteInt32LittleEndian(header, 0x31424d45);
-                BinaryPrimitives.WriteInt32LittleEndian(header[4..], 1);
-                BinaryPrimitives.WriteInt32LittleEndian(header[8..], kind);
-                hashing.Write(header);
+                BinaryPayloadHeader.Write(hashing, kind);
                 write(hashing);
                 output.Flush(true);
                 checksum = hashing.CompleteChecksum()!;

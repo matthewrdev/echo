@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Runs;
@@ -35,10 +36,19 @@ public sealed class LensRectifier : ILensRectifier
         {
             var photo = photos[scene.Cameras[index].ImageId];
             var path = Path.Combine(directory, $"rectified-{index}.jpg");
+            var start = Stopwatch.GetTimestamp();
             using var bitmap = SKBitmap.Decode(context.Store.PathFor(photo.Source)) ?? throw new EchoException("Unable to decode " + photo.Name);
+            var decoded = Stopwatch.GetTimestamp();
             using var corrected = RadialImageMapping.Remap(bitmap, calibration, context.Cancellation, mapping);
+            var remapped = Stopwatch.GetTimestamp();
             using var encoded = corrected.Encode(SKEncodedImageFormat.Jpeg, 98) ?? throw new EchoException("Unable to rectify " + photo.Name);
+            var encodedAt = Stopwatch.GetTimestamp();
             hashes[index] = files.AtomicWrite(path, encoded.SaveTo) ?? files.HashFile(path);
+            var saved = Stopwatch.GetTimestamp();
+            context.Trace.Measurement("Rectify decode", Stopwatch.GetElapsedTime(start, decoded).TotalMilliseconds, "ms");
+            context.Trace.Measurement("Rectify remap", Stopwatch.GetElapsedTime(decoded, remapped).TotalMilliseconds, "ms");
+            context.Trace.Measurement("Rectify encode", Stopwatch.GetElapsedTime(remapped, encodedAt).TotalMilliseconds, "ms");
+            context.Trace.Measurement("Rectify save", Stopwatch.GetElapsedTime(encodedAt, saved).TotalMilliseconds, "ms");
         });
 
         for (var i = 0; i < count; i++)

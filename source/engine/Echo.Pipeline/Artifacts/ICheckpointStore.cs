@@ -14,5 +14,5 @@ public interface ICheckpointStore
         out bool recordedProcessing,
         Func<ProcessingMetadata>? processing = null,
         string? algorithmVersion = null,
-        IReadOnlyList<object>? compatibleInputs = null);
+        IReadOnlyList<object>? compatibleInputs = null, PendingCheckpoint? pending = null);
 }

@@ -249,7 +249,8 @@ public sealed class MatchingStage : IPipelineStage
             }
 
             context.Trace.Operation(new OperationProgress("Verify image geometry", "Rejecting inconsistent matches"));
-            ImagePairVerifier.Verify(photos[pair.A], photos[pair.B], matches, cancellation, compute, project.Settings.ComputeBackend);
+            ImagePairVerifier.Verify(photos[pair.A], photos[pair.B], matches, cancellation, compute, project.Settings.ComputeBackend,
+                project.Settings.GuidedAlignmentPass ? context.GuidedSeeds : null);
             context.Trace.Operation(new OperationProgress("Save matched pair", "Saving verified correspondences", matches.Matches.Count, matches.Matches.Count, "matches"));
             fileOperations.AtomicJson(Path.Combine(directory, "pair.json"), matches);
         }, sources: [featureUnits[pair.A], featureUnits[pair.B]]);
