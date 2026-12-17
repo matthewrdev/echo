@@ -14,13 +14,45 @@ struct DroneImportService {
         self.grouping = grouping
     }
 
-    func suggest(_ photos: [DroneImportPhoto]) -> DroneImportSuggestions {
-        grouping.suggest(photos)
+    func suggest(_ photos: [DroneImportPhoto], intoProject: Bool) async -> DroneImportSuggestions {
+        var result = grouping.suggest(photos)
+        if intoProject, result.assignments.count < photos.count {
+            let group = DroneImportGroup(name: "Drone photos")
+            result.groups.append(group)
+            for photo in photos where result.assignments[photo.id] == nil {
+                result.assignments[photo.id] = group.id
+            }
+        }
+        return result
+    }
+
+    func addPhotos(
+        _ photos: [DroneImportPhoto], sets: [URL: String], source: DroneSource, root: String,
+        monitor: DroneImportMonitor
+    ) async throws -> Int {
+        guard reader.isConnected(source) else { throw CLIError(message: "Reconnect \(source.name) and try again.") }
+        let entries = try photos.enumerated().map { index, photo in
+            monitor.update(
+                "Checking drone photos…", detail: "\(index + 1) of \(photos.count) · \(photo.name)",
+                fraction: Double(index) / Double(photos.count))
+            try reader.validate(photo.file, on: source)
+            guard let set = sets[photo.id] else { throw CLIError(message: "Choose a group for \(photo.name).") }
+            return DroneImportEntry(path: photo.id.path, set: set)
+        }
+        let manifest = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        try JSONEncoder().encode(entries).write(to: manifest, options: .withoutOverwriting)
+        defer { try? fileManager.removeItem(at: manifest) }
+        monitor.update("Importing drone photos…", detail: "\(photos.count) photos")
+        let result = try await cli.execute(
+            ["--project", root, "images", "import", "--manifest", manifest.path]
+        ) { monitor.receive($0, stage: "Importing drone photos…") }
+        monitor.update("Refreshing project…")
+        return try JSONDecoder().decode(DroneImportResponse.self, from: result).imported.count
     }
 
     func createProject(
         group: DroneImportGroup, photos: [DroneImportPhoto], source: DroneSource, destination: URL,
-        progress: @escaping @Sendable (String) -> Void
+        monitor: DroneImportMonitor
     ) async throws -> DroneImportProject {
         let name = group.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let target = try NewProjectRequest().destination(name: name, directory: destination).deletingLastPathComponent()
@@ -44,10 +76,12 @@ struct DroneImportService {
         try JSONEncoder().encode(grouping.entries(for: photos)).write(to: manifest)
         _ = try await cli.execute(["project", "init", project.path, "--name", name], progress: { _ in })
         let result = try await cli.execute(
-            ["--project", project.path, "images", "import", "--manifest", manifest.path], progress: progress)
+            ["--project", project.path, "images", "import", "--manifest", manifest.path]
+        ) { monitor.receive($0, stage: "Creating \(name)…") }
         let imported = try JSONDecoder().decode(DroneImportResponse.self, from: result).imported
         let originals = Dictionary(uniqueKeysWithValues: imported.map { ($0.hash, $0.id) })
-        let receipts = try verify(photos, originals: originals, project: project, target: target, source: source)
+        let receipts = try verify(
+            photos, originals: originals, project: project, target: target, source: source, monitor: monitor)
         try fileManager.moveItem(at: project, to: target)
         return DroneImportProject(id: group.id, name: name, url: target, receipts: receipts)
     }
@@ -81,7 +115,8 @@ struct DroneImportService {
     }
 
     private func verify(
-        _ photos: [DroneImportPhoto], originals: [String: String], project: URL, target: URL, source: DroneSource
+        _ photos: [DroneImportPhoto], originals: [String: String], project: URL, target: URL, source: DroneSource,
+        monitor: DroneImportMonitor
     ) throws -> [DroneImportReceipt] {
         let copies = try fileManager.contentsOfDirectory(
             at: project.appendingPathComponent("sources"), includingPropertiesForKeys: nil)
@@ -92,7 +127,10 @@ struct DroneImportService {
         }
 
         var verified: Set<String> = []
-        return try photos.map { photo in
+        return try photos.enumerated().map { index, photo in
+            monitor.update(
+                "Verifying saved copies…", detail: "\(index + 1) of \(photos.count) · \(photo.name)",
+                fraction: Double(index) / Double(photos.count))
             try reader.validate(photo.file, on: source)
             let hash = try digest(photo.id)
             guard let id = originals[hash], let filename = names[id] else {

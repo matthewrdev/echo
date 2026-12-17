@@ -49,9 +49,9 @@ package struct DroneSourceReader: Sendable {
             origin: .wirelessDownload)
     }
 
-    package func scan(_ source: DroneSource) throws -> DroneImportScan {
+    package func scan(_ source: DroneSource, onPhoto: (Int) -> Void = { _ in }) throws -> DroneImportScan {
         guard isConnected(source) else { throw DroneSourceError(message: "Reconnect \(source.name) and try again.") }
-        let result = try scanFolders(source.cameraFolders.filter { isRealDirectory($0, on: source) })
+        let result = try scanFolders(source.cameraFolders.filter { isRealDirectory($0, on: source) }, onPhoto: onPhoto)
         guard isConnected(source) else {
             throw DroneSourceError(message: "\(source.name) disconnected during scanning.")
         }
@@ -72,7 +72,7 @@ package struct DroneSourceReader: Sendable {
         return result
     }
 
-    private func scanFolders(_ folders: [URL]) throws -> DroneImportScan {
+    private func scanFolders(_ folders: [URL], onPhoto: (Int) -> Void = { _ in }) throws -> DroneImportScan {
         var photos: [DroneImportPhoto] = []
         var media: [DroneMediaFile] = []
         let dateFormatter = DateFormatter()
@@ -92,6 +92,7 @@ package struct DroneSourceReader: Sendable {
                 media.append(file)
                 if photoExtensions.contains(ext) {
                     photos.append(readPhoto(file, dateFormatter: dateFormatter))
+                    onPhoto(photos.count)
                 }
             }
         }

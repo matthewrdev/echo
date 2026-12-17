@@ -12,6 +12,8 @@ final class WirelessDroneImportModel: ObservableObject {
     private let downloader: any QuickTransferDownloading
     private let downloads: WirelessDroneDownloadStore
     private let logger: any EchoLogging
+    let monitor = DroneImportMonitor()
+    @Published private(set) var downloading = false
     private var operation: Task<Void, Never>?
     private var directory: URL?
     private var downloaded: Set<UInt32> = []
@@ -77,20 +79,29 @@ final class WirelessDroneImportModel: ObservableObject {
         let chosen = photos.filter { selection.contains($0.id) }
         guard !chosen.isEmpty else { return }
         run("download", fields: ["photos": String(chosen.count)]) {
+            self.monitor.update("Preparing download…")
+            self.downloading = true
+            defer { self.downloading = false }
             if self.directory == nil { self.directory = try self.downloads.create() }
             guard let directory = self.directory else { return }
             for (index, photo) in chosen.enumerated() {
                 try Task.checkCancellation()
                 if self.downloaded.contains(photo.id) { continue }
                 try self.session.checkConnection()
-                self.status = "Downloading \(index + 1) of \(chosen.count): \(photo.name)…"
+                self.monitor.update(
+                    "Downloading from DJI…", detail: "\(index + 1) of \(chosen.count) · \(photo.name)",
+                    fraction: Double(index) / Double(chosen.count))
                 let data = try await self.downloader.original(photo)
                 try Task.checkCancellation()
-                try self.downloads.save(data, photo: photo, in: directory)
+                let downloads = self.downloads
+                try await Task.detached(priority: .userInitiated) {
+                    try downloads.save(data, photo: photo, in: directory)
+                }.value
                 self.downloaded.insert(photo.id)
                 self.logger.info(
                     "drone.mac.photo.saved", fields: ["photoId": String(photo.id), "bytes": String(data.count)])
             }
+            try Task.checkCancellation()
             try self.prepareReview()
         }
     }
@@ -121,7 +132,7 @@ final class WirelessDroneImportModel: ObservableObject {
         status = "Loading photos…"
         photos += try await session.nextPage()
         hasMore = session.hasMore
-        status = "\(photos.count) photos found. Select photos to download and group into Echo projects."
+        status = "\(photos.count) photos found. Select photos to download and review."
     }
 
     private func prepareReview() throws {

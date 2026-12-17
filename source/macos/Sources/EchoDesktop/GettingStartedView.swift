@@ -2,8 +2,7 @@ import SwiftUI
 
 struct GettingStartedView: View {
     @ObservedObject var workspace: WorkspaceViewModel
-    let showWirelessDroneImport: () -> Void
-    let droneImport: DroneImportViewModel
+    let droneImport: DroneImportEntryPoint
     @State private var renamingProject: RecentProject?
     @State private var cloningProject: RecentProject?
     @State private var search = ""
@@ -57,9 +56,7 @@ struct GettingStartedView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    DroneImportEntryPoint(model: droneImport, workspace: workspace)
-                    Button("Import from DJI over Wi-Fi…", systemImage: "wifi", action: showWirelessDroneImport)
-                        .controlSize(.large)
+                    droneImport
                     if workspace.busy {
                         ProgressView(workspace.status).controlSize(.small)
                     }

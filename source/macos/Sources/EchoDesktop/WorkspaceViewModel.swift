@@ -532,14 +532,15 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     private func pollWorkspace() async {
-        guard !root.isEmpty, !refreshing, !renamingProject else { return }
+        guard !root.isEmpty, !refreshing, !renamingProject, !importingPhotos else { return }
         let requestedRoot = root
         let requestedRun = selectedRun
         let requestedArtifact = selectedArtifactID
         let inspectedID = inspection?.run?.id
         let workingID = activeRun?.id
         let files = await client.pollFiles(root: requestedRoot, selectedRun: inspectedID, activeRun: workingID)
-        guard requestedRoot == root, requestedRun == selectedRun, requestedArtifact == selectedArtifactID, !refreshing
+        guard requestedRoot == root, requestedRun == selectedRun, requestedArtifact == selectedArtifactID, !refreshing,
+            !importingPhotos
         else { return }
 
         let previous = lastPollRoot == root && lastPollSelection == selectedRun ? lastPollFiles : nil
@@ -1003,6 +1004,31 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                 self.showsMobileReceiver = true
             }
         }
+    }
+
+    func importDronePhotos(into target: DroneImportTarget, operation: () async throws -> Int) async throws -> Int {
+        guard canEdit, root == target.root, inspection?.project.id == target.projectID else {
+            throw CLIError(message: "Reopen \(target.name) and retry when the project is available for editing.")
+        }
+        busy = true
+        importingPhotos = true
+        photoImportProgress = nil
+        status = "Importing drone photos…"
+        defer {
+            importingPhotos = false
+            busy = false
+        }
+        let result: Result<Int, Error>
+        do {
+            result = .success(try await operation())
+            selectedSet = "All sets"
+            status = "Drone import finished."
+        } catch {
+            result = .failure(error)
+            status = "Drone import stopped."
+        }
+        await reload()
+        return try result.get()
     }
 
     func importPhotos() {

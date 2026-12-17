@@ -4,6 +4,7 @@ struct ImagesToolbar: ToolbarContent {
     @ObservedObject var workspace: WorkspaceViewModel
     let canReceiveFromPhone: Bool
     let showMobileReceiver: () -> Void
+    let droneImport: DroneImportEntryPoint
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
@@ -23,12 +24,14 @@ struct ImagesToolbar: ToolbarContent {
                 Button("Import photos from folder…", systemImage: "folder") { workspace.importPhotos() }
                 Button("Receive from iPhone…", systemImage: "iphone", action: showMobileReceiver)
                     .disabled(!canReceiveFromPhone)
+                Divider()
+                droneImport
             } label: {
                 Label("Add photos", systemImage: "plus")
             }
             .menuIndicator(.hidden).accessibilityLabel("Add photos")
             .disabled(!workspace.canEdit)
-            .help("Add photos from a folder or iPhone")
+            .help("Add photos from a folder, iPhone or drone")
         }
     }
 }

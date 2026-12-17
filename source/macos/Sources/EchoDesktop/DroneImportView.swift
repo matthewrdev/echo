@@ -4,9 +4,8 @@ import SwiftUI
 struct DroneImportView: View {
     @ObservedObject var model: DroneImportViewModel
     let source: DroneSource
-    let fileDialogLocations: FileDialogLocations
-    let didCreate: (DroneImportProject) -> Void
-    let openProject: (DroneImportProject) -> Void
+    let workspace: WorkspaceViewModel
+    let target: DroneImportTarget?
     @Environment(\.dismiss) private var dismiss
     @State private var destination: URL?
     @State private var confirmsImport = false
@@ -16,33 +15,51 @@ struct DroneImportView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Label("Drone Import", systemImage: "sdcard").font(.title2.bold())
+                Label(target.map { "Import into \($0.name)" } ?? "Drone Import", systemImage: "sdcard").font(
+                    .title2.bold())
                 Spacer()
                 Text(source.name).foregroundStyle(.secondary)
             }
             .padding(16)
             Divider()
-            if model.finished {
-                results
+            if model.busy {
+                DroneImportProgressView(monitor: model.monitor)
+            } else if model.finished {
+                if let target {
+                    ContentUnavailableView(
+                        "Photos added to \(target.name)", systemImage: "checkmark.circle",
+                        description: Text("Originals remain on the drone or camera storage."))
+                } else {
+                    results
+                }
             } else if model.photos.isEmpty {
                 emptyState
             } else {
                 DroneImportEditor(model: model).disabled(model.busy)
             }
             Divider()
-            footer
+            if !model.busy { footer }
         }
         .frame(minWidth: 940, idealWidth: 1100, minHeight: 620, idealHeight: 700)
-        .task(id: source.id) { await model.scan(source) }
+        .task(id: source.id) { await model.scan(source, intoProject: target != nil) }
         .interactiveDismissDisabled(model.busy)
-        .alert("Create Echo projects?", isPresented: $confirmsImport) {
+        .alert(target == nil ? "Create Echo projects?" : "Add photos to this project?", isPresented: $confirmsImport) {
             Button("Cancel", role: .cancel) {}
-            Button("Create Projects") {
-                guard let destination else { return }
-                Task { await model.createProjects(from: source, in: destination, didCreate: didCreate) }
+            if let target {
+                Button("Add Photos") {
+                    Task { await model.addPhotos(from: source, to: target, workspace: workspace) }
+                }
+            } else {
+                Button("Create Projects") {
+                    guard let destination else { return }
+                    Task {
+                        await model.createProjects(
+                            from: source, in: destination, didCreate: workspace.recordDroneProject)
+                    }
+                }
             }
         } message: {
-            Text(importSummary)
+            if confirmsImport { Text(importSummary) }
         }
         .alert(cleanup?.title ?? "Delete Camera Files", isPresented: $confirmsCleanup, presenting: cleanup) { mode in
             Button("Cancel", role: .cancel) {}
@@ -55,15 +72,10 @@ struct DroneImportView: View {
     }
 
     private var emptyState: some View {
-        Group {
-            if model.busy {
-                ProgressView(model.progress ?? "Reading camera storage…")
-            } else {
-                ContentUnavailableView(
-                    "No photos to review", systemImage: "photo.on.rectangle",
-                    description: Text("Reconnect the source and try again."))
-            }
-        }
+        ContentUnavailableView(
+            "No photos to review", systemImage: "photo.on.rectangle",
+            description: Text("Reconnect the source and try again.")
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -80,7 +92,7 @@ struct DroneImportView: View {
                     }
                     Button("Open in Echo") {
                         dismiss()
-                        openProject(project)
+                        workspace.openDroneProject(project)
                     }
                 }
             }
@@ -111,12 +123,9 @@ struct DroneImportView: View {
                 Text(message).font(.callout).textSelection(.enabled)
             }
             HStack {
-                if let progress = model.progress, !model.photos.isEmpty {
-                    ProgressView().controlSize(.small)
-                    Text(progress).lineLimit(1)
-                } else if !model.finished {
+                if !model.finished {
                     Text(
-                        "\(model.pendingGroups.count.formatted()) projects · \(model.pendingPhotos.count.formatted()) photos · \(model.unassignedCount.formatted()) unassigned · \(model.excluded.count.formatted()) excluded"
+                        "\(model.pendingGroups.count.formatted()) \(target == nil ? "projects" : "photo sets") · \(model.pendingPhotos.count.formatted()) photos · \(model.unassignedCount.formatted()) unassigned · \(model.excluded.count.formatted()) excluded"
                     )
                     .foregroundStyle(.secondary)
                 }
@@ -124,7 +133,11 @@ struct DroneImportView: View {
                 Button(model.finished ? "Done" : "Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(model.busy)
-                if !model.finished && model.pendingGroups.isEmpty && !model.projects.isEmpty {
+                if !model.finished, target != nil {
+                    Button("Add Photos…") { confirmsImport = true }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.busy || model.pendingGroups.isEmpty)
+                } else if !model.finished && model.pendingGroups.isEmpty && !model.projects.isEmpty {
                     Button("Review Created Projects", action: model.reviewCreatedProjects)
                         .buttonStyle(.borderedProminent)
                         .disabled(model.busy)
@@ -145,7 +158,10 @@ struct DroneImportView: View {
         }
         let remaining = model.pendingGroups.count - previews.count
         let overflow = remaining > 0 ? "\nAnd \(remaining.formatted()) more projects" : ""
-        let folder = destination?.path ?? ""
+        let folder =
+            target.map {
+                "Each group becomes a photo set in \($0.name). Matching set names add to existing sets."
+            } ?? destination?.path ?? ""
         let skipped =
             "\(model.unassignedCount.formatted()) unassigned and \(model.excluded.count.formatted()) excluded photos will be skipped."
         return "\(folder)\n\n\(previews.joined(separator: "\n"))\(overflow)\n\n\(skipped)"
@@ -158,7 +174,7 @@ struct DroneImportView: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        guard let url = fileDialogLocations.choose(panel, for: .droneImportDestination) else { return }
+        guard let url = workspace.fileDialogLocations.choose(panel, for: .droneImportDestination) else { return }
         destination = url
         confirmsImport = true
     }

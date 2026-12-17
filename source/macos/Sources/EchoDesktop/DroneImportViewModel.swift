@@ -15,7 +15,7 @@ final class DroneImportViewModel: ObservableObject {
     @Published private(set) var projects: [DroneImportProject] = []
     @Published private(set) var busy = false
     @Published private(set) var finished = false
-    @Published private(set) var progress: String?
+    let monitor = DroneImportMonitor()
     @Published var selection: Set<URL> = []
     @Published var message: String?
 
@@ -44,7 +44,7 @@ final class DroneImportViewModel: ObservableObject {
         return photos.filter { assignments[$0.id].map { !completed.contains($0) } ?? true }
     }
 
-    func scan(_ source: DroneSource) async {
+    func scan(_ source: DroneSource, intoProject: Bool = false) async {
         photos = []
         groups = []
         assignments = [:]
@@ -56,14 +56,18 @@ final class DroneImportViewModel: ObservableObject {
         message = nil
         finished = false
         busy = true
-        progress = "Reading camera storage…"
+        self.monitor.update("Reading camera storage…")
         defer {
-            progress = nil
             busy = false
         }
 
         let reader = service.reader
-        let scan = Task.detached(priority: .userInitiated) { try reader.scan(source) }
+        let monitor = self.monitor
+        let scan = Task.detached(priority: .userInitiated) {
+            try reader.scan(source) { count in
+                monitor.update("Reading camera storage…", detail: "\(count) photos found")
+            }
+        }
         do {
             let result = try await withTaskCancellationHandler {
                 try await scan.value
@@ -71,7 +75,9 @@ final class DroneImportViewModel: ObservableObject {
                 scan.cancel()
             }
             guard !Task.isCancelled else { return }
-            let suggestions = service.suggest(result.photos)
+            monitor.update("Grouping photos…", detail: "\(result.photos.count) photos")
+            let suggestions = await service.suggest(result.photos, intoProject: intoProject)
+            guard !Task.isCancelled else { return }
             photos = result.photos
             media = result.media
             groups = suggestions.groups
@@ -104,7 +110,9 @@ final class DroneImportViewModel: ObservableObject {
     }
 
     func assignSelection(to group: UUID?) {
-        for id in selection { assignments[id] = group }
+        var updated = assignments
+        for id in selection { updated[id] = group }
+        assignments = updated
     }
 
     func setSelectionExcluded(_ skip: Bool) {
@@ -115,45 +123,65 @@ final class DroneImportViewModel: ObservableObject {
         }
     }
 
+    private func validateGroups() -> Bool {
+        let names = pendingGroups.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard names.allSatisfy(validName) else {
+            message = "Give each group a name without slashes, colons or a leading dot."
+            return false
+        }
+        let normalized = names.map { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) }
+        guard Set(normalized).count == names.count else {
+            message = "Use a different name for each group."
+            return false
+        }
+
+        return true
+    }
+
+    func addPhotos(from source: DroneSource, to target: DroneImportTarget, workspace: WorkspaceViewModel) async {
+        guard !busy, !finished, !pendingGroups.isEmpty, validateGroups() else { return }
+        let photos = pendingPhotos
+        let names = Dictionary(
+            uniqueKeysWithValues: pendingGroups.map {
+                ($0.id, $0.name.trimmingCharacters(in: .whitespacesAndNewlines))
+            })
+        let sets = assignments.compactMapValues { names[$0] }
+        message = nil
+        busy = true
+        monitor.update("Importing drone photos…")
+        defer {
+            busy = false
+        }
+        do {
+            let added = try await workspace.importDronePhotos(into: target) {
+                try await service.addPhotos(photos, sets: sets, source: source, root: target.root, monitor: monitor)
+            }
+            message = "\(added) imported · \(photos.count - added) already present"
+            finished = true
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
     func createProjects(
         from source: DroneSource, in folder: URL, didCreate: (DroneImportProject) -> Void
     ) async {
         guard !busy, !pendingGroups.isEmpty else { return }
-        let names = pendingGroups.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard names.allSatisfy(validName) else {
-            message = "Give each group a name without slashes, colons or a leading dot."
-            return
-        }
-        let normalized = names.map { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) }
-        guard Set(normalized).count == names.count else {
-            message = "Use a different project name for each group."
-            return
-        }
-
+        guard validateGroups() else { return }
         let candidates = pendingGroups
         let byGroup = Dictionary(grouping: pendingPhotos) { assignments[$0.id] }
         message = nil
         busy = true
         defer {
-            progress = nil
             busy = false
         }
 
         for group in candidates {
-            progress = "Creating \(group.name)…"
+            monitor.update("Creating \(group.name)…")
             do {
                 let project = try await service.createProject(
-                    group: group, photos: byGroup[group.id] ?? [], source: source, destination: folder
-                ) { [weak self] line in
-                    guard let event = try? JSONDecoder().decode(PhotoImportProgress.self, from: Data(line.utf8)),
-                        event.isImportEvent
-                    else { return }
-                    Task { @MainActor [weak self] in
-                        guard let self, self.busy, self.progress?.hasPrefix("Creating \(group.name)…") == true
-                        else { return }
-                        self.progress = "Creating \(group.name)… \(event.summary)"
-                    }
-                }
+                    group: group, photos: byGroup[group.id] ?? [], source: source, destination: folder, monitor: monitor
+                )
                 projects.append(project)
                 selection.subtract(project.receipts.map(\.file.id))
                 didCreate(project)
@@ -183,14 +211,13 @@ final class DroneImportViewModel: ObservableObject {
         let service = self.service
         message = nil
         busy = true
-        progress = "Deleting camera files…"
+        monitor.update("Deleting camera files…")
         let result = await Task.detached(priority: .userInitiated) {
             service.clean(candidates, on: source, verifying: receipts)
         }.value
         removed.formUnion(result.removed)
         let deleted = "Deleted \(result.removed.count.formatted()) of \(candidates.count.formatted()) files."
         message = ([deleted] + result.failures.prefix(5)).joined(separator: "\n")
-        progress = nil
         busy = false
     }
 

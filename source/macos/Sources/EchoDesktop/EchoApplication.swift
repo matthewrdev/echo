@@ -20,7 +20,6 @@ struct EchoApplication: App {
     @StateObject private var artifacts: ArtifactViewModel
     @StateObject private var runtimeInfo: RuntimeInfoViewModel
     @StateObject private var wirelessDroneImport: WirelessDroneImportModel
-    @State private var showsWirelessDroneImport = false
     @StateObject private var droneImport: DroneImportViewModel
     @StateObject private var mobileReceiver: MobileReceiverModel
     @StateObject private var terrainSources: TerrainSourceLibrary
@@ -114,7 +113,7 @@ struct EchoApplication: App {
         Window("Projects", id: "echo") {
             WorkspaceView(
                 workspace: workspace, artifacts: artifacts, droneImport: droneImport, terrainSources: terrainSources,
-                showWirelessDroneImport: { showsWirelessDroneImport = true },
+                wirelessDroneImport: wirelessDroneImport,
                 showRuntimeInfo: { showsRuntimeInfo = true },
                 canReceiveFromPhone: canReceiveFromPhone,
                 showMobileReceiver: { workspace.showsMobileReceiver = true }
@@ -133,9 +132,6 @@ struct EchoApplication: App {
                 }
             }
             .sheet(isPresented: $showsRuntimeInfo) { RuntimeInfoView(model: runtimeInfo) }
-            .sheet(isPresented: $showsWirelessDroneImport, onDismiss: wirelessDroneImport.reset) {
-                WirelessDroneImportView(model: wirelessDroneImport, imports: droneImport, workspace: workspace)
-            }
             .sheet(
                 isPresented: $workspace.showsMobileReceiver,
                 onDismiss: {

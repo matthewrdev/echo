@@ -5,18 +5,22 @@ struct WirelessDroneImportView: View {
     @ObservedObject var model: WirelessDroneImportModel
     @ObservedObject var imports: DroneImportViewModel
     let workspace: WorkspaceViewModel
+    let target: DroneImportTarget?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
             if let source = model.source {
                 DroneImportView(
-                    model: imports, source: source, fileDialogLocations: workspace.fileDialogLocations,
-                    didCreate: workspace.recordDroneProject, openProject: workspace.openDroneProject)
+                    model: imports, source: source, workspace: workspace, target: target)
+            } else if model.downloading {
+                DroneImportProgressView(monitor: model.monitor)
+                Button("Cancel", action: model.cancel).padding()
             } else {
                 connection
             }
         }
+        .frame(minWidth: 940, minHeight: 620)
         .interactiveDismissDisabled(model.busy || imports.busy)
     }
 
@@ -26,7 +30,7 @@ struct WirelessDroneImportView: View {
             Text("Experimental Mini 3 Pro support · JPEG photos")
                 .font(.callout).foregroundStyle(.secondary)
             Text(
-                "Your Mac will temporarily switch to the drone's Wi-Fi. Photos remain on the drone. After downloading, review and group them into Echo projects."
+                "Your Mac will temporarily switch to the drone's Wi-Fi. Photos remain on the drone. After downloading, review the photos before importing."
             )
             .fixedSize(horizontal: false, vertical: true)
             HStack {

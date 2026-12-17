@@ -5,6 +5,7 @@ struct WorkspaceToolbar: ToolbarContent {
     var showRuntimeInfo: () -> Void
     let canReceiveFromPhone: Bool
     let showMobileReceiver: () -> Void
+    let droneImport: DroneImportEntryPoint
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
@@ -22,7 +23,7 @@ struct WorkspaceToolbar: ToolbarContent {
         case .images:
             ImagesToolbar(
                 workspace: workspace, canReceiveFromPhone: canReceiveFromPhone,
-                showMobileReceiver: showMobileReceiver)
+                showMobileReceiver: showMobileReceiver, droneImport: droneImport)
         case .overview, .regionImages:
             ToolbarItem(placement: .primaryAction) {
                 Button("Processing settings", systemImage: "slider.horizontal.3") { workspace.showProcessingSettings() }
