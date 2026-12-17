@@ -143,6 +143,34 @@ public sealed class ProcessingSettingsTests
             Check(pairs.All(pair => !pair.Reasons.Contains("sequence")), "GPS alone is usable");
             Check(pairs.Any(pair => pair.OverlapScore == null && pair.Reasons.Contains("gps")), "Unknown altitude uses horizontal distance");
         });
+        tests.Run("Spatial range pruning retains all overlapping views and respects mixed altitude references", () =>
+        {
+            var priors = Enumerable.Range(0, 96).Select(index =>
+            {
+                var centre = new V3((index * 37 % 96) * 11, index % 9, index % 5);
+                var position = new GeoPosition { Altitude = 50, UncertaintyMetres = 1 + index % 4 };
+                var attitude = new Attitude();
+                var view = new CaptureFrustum(centre, CameraGeometry.AttitudeRotation(attitude),
+                    .5, .4, 30 + index % 20, position.UncertaintyMetres);
+                return new CapturePrior(position, attitude, centre, view);
+            }).ToArray();
+            var enabled = Enumerable.Repeat(true, priors.Length).ToArray();
+            var ranges = new CaptureRangeIndex(priors, enabled, true);
+            foreach (var source in priors)
+            {
+                var candidates = ranges.Candidates(source, out var pruned);
+                Check(pruned, "Separated camera clusters should use the range index");
+                for (var index = 0; index < priors.Length; index++)
+                {
+                    var overlap = FrustumOverlap.Score(source.Frustum!, priors[index].Frustum!);
+                    Check(overlap == 0 || candidates.Contains(index), "An overlapping camera was pruned");
+                }
+            }
+
+            priors[0].Position!.AltitudeDatum = "ellipsoid";
+            var mixed = new CaptureRangeIndex(priors, enabled, true);
+            Check(mixed.Candidates(priors[1], out _).Length == priors.Length, "Mixed references require unrestricted search");
+        });
         tests.Run("Spatial ranking favours useful baselines, reliable GPS and distinct camera views", () =>
         {
             var source = new CapturePrior(new GeoPosition { Altitude = 10, UncertaintyMetres = 1 }, new Attitude(), default,

@@ -61,17 +61,38 @@ public sealed class ImagePairSelector : IImagePairSelector
         if (smart)
         {
             var priors = CapturePriors(project, images);
-            var candidates = new List<CapturePairCandidate>(images.Count);
-            for (var index = 0; index < images.Count; index++)
+            var enabled = images.Select(photo => featureUnits.ContainsKey(photo.Id)).ToArray();
+            var ranges = new CaptureRangeIndex(priors, enabled, settings.FrustumPairNeighbours > 0);
+            var workers = Echo.Resources.ResourceSizing.Workers(images.Count, minimumItems: 32,
+                bytesPerWorker: 64L * images.Count, availableBytes: Echo.Resources.ResourceSizing.AvailableHostBytes() / 8);
+            var options = new ParallelOptions { MaxDegreeOfParallelism = workers };
+            var choices = new List<SpatialPairChoice>?[Math.Min(images.Count, workers * 16)];
+            for (var start = 0; start < images.Count; start += choices.Length)
             {
-                if (!featureUnits.ContainsKey(images[index].Id))
+                var count = Math.Min(choices.Length, images.Count - start);
+                Parallel.For(0, count, options, () => new List<CapturePairCandidate>(), (slot, _, candidates) =>
                 {
-                    continue;
-                }
+                    var index = start + slot;
+                    var selected = choices[slot] ??= [];
+                    selected.Clear();
+                    if (enabled[index])
+                    {
+                        fallback[index] = !CollectCandidates(index, images, priors, ranges, settings, candidates);
+                        SelectSpatial(settings, priors, candidates, (candidate, reason) =>
+                            selected.Add(new SpatialPairChoice(candidate, reason)));
+                    }
 
-                fallback[index] = !CollectCandidates(index, images, priors, featureUnits, settings, candidates);
-                SelectSpatial(settings, priors, candidates, (candidate, reason) =>
-                    AddPair(images[index].Id, candidate.ImageId, reason, candidate));
+                    return candidates;
+                }, _ => { });
+
+                // The first direction supplies the evidence and determines reason order.
+                for (var slot = 0; slot < count; slot++)
+                {
+                    foreach (var choice in choices[slot]!)
+                    {
+                        AddPair(images[start + slot].Id, choice.Candidate.ImageId, choice.Reason, choice.Candidate);
+                    }
+                }
             }
 
             if (settings.FrustumPairNeighbours > 0)
@@ -203,7 +224,7 @@ public sealed class ImagePairSelector : IImagePairSelector
     }
 
     private bool CollectCandidates(int index, IReadOnlyList<Photo> images, CapturePrior[] priors,
-        IReadOnlyDictionary<string, string> featureUnits, Settings settings, List<CapturePairCandidate> candidates)
+        CaptureRangeIndex ranges, Settings settings, List<CapturePairCandidate> candidates)
     {
         candidates.Clear();
         var source = priors[index];
@@ -212,12 +233,11 @@ public sealed class ImagePairSelector : IImagePairSelector
             return false;
         }
 
-        var hasSpatialEvidence = false;
-        for (var other = 0; other < images.Count; other++)
+        var neighbours = ranges.Candidates(source, out var hasSpatialEvidence);
+        foreach (var other in neighbours)
         {
             var target = priors[other];
-            var available = other != index && target.Position != null && featureUnits.ContainsKey(images[other].Id);
-            if (!available)
+            if (other == index)
             {
                 continue;
             }
