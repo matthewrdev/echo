@@ -5,7 +5,7 @@ import SwiftUI
 
 struct CaptureMiniMap<Handle: View>: View {
     @ObservedObject var location: CaptureLocationService
-    let photos: [URL]
+    let located: [LocatedPhoto]
     let plannedTrack: PlannedTrack?
     let terrain: CaptureTerrain?
     @EnvironmentObject private var offlineMaps: OfflineFieldMapModel
@@ -13,8 +13,6 @@ struct CaptureMiniMap<Handle: View>: View {
     let hide: () -> Void
     @ViewBuilder let handle: () -> Handle
     @AppStorage("echo.mobile.mapStyle") private var mapStyle = MobileMapStyle.terrain
-    @State private var located: [LocatedPhoto] = []
-    @State private var loaded: Set<URL> = []
     @State private var current: PhotoLocation?
     @State private var fitIdentity = UUID().uuidString
     @State private var center: CLLocationCoordinate2D?
@@ -91,17 +89,8 @@ struct CaptureMiniMap<Handle: View>: View {
         .task(id: mapSettings.token) {
             if plannedTrack != nil { offlineMaps.prepare(token: mapSettings.token) }
         }
-        .task(id: photos) {
-            let urls = photos
-            let missing = urls.filter { !loaded.contains($0) }
-            let result = await Task.detached {
-                missing.compactMap { url in PhotoLocation.read(url).map { LocatedPhoto(url: url, location: $0) } }
-            }.value
-            guard !Task.isCancelled else { return }
-            let available = Set(urls)
-            located = located.filter { available.contains($0.url) } + result
-            loaded = available
-            if center == nil, let last = located.last {
+        .onChange(of: located.last, initial: true) { _, last in
+            if center == nil, let last {
                 center = last.coordinate
                 recenter()
             }

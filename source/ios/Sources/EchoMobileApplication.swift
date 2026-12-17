@@ -81,6 +81,7 @@ struct EchoMobileApplication: App {
         _model = StateObject(
             wrappedValue: CaptureViewModel(
                 activity: activity,
+                locationIndex: PhotoLocationIndex(directory: URL.cachesDirectory) { PhotoLocation.read($0) },
                 library: library, transfer: HTTPSDesktopTransferClient(logger: logger),
                 reviews: HTTPSDesktopReviewClient(logger: logger),
                 reviewLibrary: reviewLibrary,

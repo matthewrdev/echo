@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class CaptureViewModel: ObservableObject {
     let logger: any EchoLogging
+    let locationIndex: PhotoLocationIndex
     let library: CaptureLibrary
     let pairings: any DesktopPairingStore
     let transfer: DesktopTransferClient
@@ -27,13 +28,14 @@ final class CaptureViewModel: ObservableObject {
     let activity: ForegroundActivity
 
     init(
-        activity: ForegroundActivity,
+        activity: ForegroundActivity, locationIndex: PhotoLocationIndex,
         library: CaptureLibrary, transfer: DesktopTransferClient, reviews: DesktopReviewClient,
         reviewLibrary: FileReviewLibrary, engine: NativeAlignmentEngine, location: CaptureLocationService,
         droneImport: DroneImportModel, photoSampler: any PhotoSubsetSampling, storage: CaptureStorageService,
         logger: any EchoLogging, pairings: any DesktopPairingStore
     ) {
         self.activity = activity
+        self.locationIndex = locationIndex
         self.logger = logger
         self.pairings = pairings
         self.library = library
@@ -96,6 +98,7 @@ final class CaptureViewModel: ObservableObject {
         }
         do {
             try storage.removeProject(project)
+            Task { await locationIndex.remove(project: project.id) }
             logger.info("capture.project.removed")
             engine.forgetSavedRun(project: project.id)
             reload()

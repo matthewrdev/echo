@@ -2,7 +2,7 @@ import CoreLocation
 import EchoMobile
 import Foundation
 
-struct LocatedPhoto: Identifiable {
+struct LocatedPhoto: Identifiable, Equatable, Sendable {
     let url: URL
     let location: PhotoLocation
     var id: URL { url }

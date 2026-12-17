@@ -4,7 +4,8 @@ import EchoMobile
 import SwiftUI
 
 struct CaptureMapView: View {
-    let photos: [URL]
+    let located: [LocatedPhoto]
+    let loading: Bool
     let project: CaptureProject
     let library: CaptureLibrary
     @Binding var offlineSettings: Bool
@@ -16,12 +17,10 @@ struct CaptureMapView: View {
     let onDelete: (URL) -> String?
     @State private var pendingDeletion: URL?
     @State private var deletionError: String?
-    @State private var loadedPhotos: Set<URL> = []
     @State private var showExclusions = true
     @State private var allRegions = false
     private var layers: CaptureMapLayers { CaptureMapLayers(outputs: outputs, allRegions: allRegions) }
     private var exclusions: [ExclusionLayer] { layers.exclusions }
-    @State private var located: [LocatedPhoto] = []
     @State private var selected: URL?
     @AppStorage("echo.mobile.mapStyle") private var mapStyle = MobileMapStyle.terrain
     @EnvironmentObject private var offlineMaps: OfflineFieldMapModel
@@ -34,7 +33,6 @@ struct CaptureMapView: View {
     @State private var hiddenExclusions: Set<String> = []
     @State private var showFrustums = true
     @State private var distance = 20.0
-    @State private var loading = true
     @State private var fitIdentity = UUID().uuidString
     @State private var polygon: ProcessingPolygon?
     @State private var error: String?
@@ -151,33 +149,18 @@ struct CaptureMapView: View {
             polygon = try? library.processingConfiguration(in: project).polygon
             frameLocations()
         }
-        .task(id: photos) {
+        .task(id: located) {
             do { polygon = try library.processingConfiguration(in: project).polygon } catch {
                 self.error = error.localizedDescription
             }
-            let urls = photos
-            let remaining = Set(urls)
-            if let selected, !remaining.contains(selected) { self.selected = nil }
-            if !loading, remaining.isSubset(of: loadedPhotos) {
-                located.removeAll { !remaining.contains($0.id) }
-                loadedPhotos = remaining
-                return
-            }
-            let locations = await Task.detached {
-                urls.compactMap { url in PhotoLocation.read(url).map { LocatedPhoto(url: url, location: $0) } }
-            }.value
-            guard !Task.isCancelled else { return }
-            loadedPhotos = remaining
-            located = locations
+            if let selected, !located.contains(where: { $0.id == selected }) { self.selected = nil }
             frameLocations()
-            loading = false
         }
     }
 
     private func deletePhoto(_ photo: URL) -> String? {
         if let failure = onDelete(photo) { return failure }
         if selected == photo { selected = nil }
-        located.removeAll { $0.id == photo }
         return nil
     }
 

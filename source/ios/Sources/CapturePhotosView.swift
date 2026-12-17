@@ -22,7 +22,7 @@ struct CapturePhotosView: View {
             if photos.isEmpty {
                 ContentUnavailableView(
                     "No photographs", systemImage: "photo",
-                    description: Text("Tap + to take or import photos."))
+                    description: Text("Tap the camera to take a photo or choose an import source."))
             }
             LazyVStack(spacing: 18) {
                 ForEach(sections) { section in

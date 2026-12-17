@@ -5,7 +5,8 @@ import SwiftUI
 struct CaptureCameraScreen: View {
     let logger: any EchoLogging
     let location: CaptureLocationService
-    let photos: [URL]
+    let photoCount: Int
+    let located: [LocatedPhoto]
     let plannedTrack: PlannedTrack?
     let terrain: CaptureTerrain?
     let onPhoto: @Sendable (Data) -> String?
@@ -31,7 +32,7 @@ struct CaptureCameraScreen: View {
                 let travelY = max(0, geometry.size.height - height - top - bottom)
                 if showMap {
                     CaptureMiniMap(
-                        location: location, photos: photos, plannedTrack: plannedTrack, terrain: terrain,
+                        location: location, located: located, plannedTrack: plannedTrack, terrain: terrain,
                         hide: { showMap = false }
                     ) {
                         HStack(spacing: 4) {
@@ -75,9 +76,9 @@ struct CaptureCameraScreen: View {
                     }
                     .accessibilityLabel("Done").accessibilityIdentifier("close-camera")
                     .background(.ultraThinMaterial, in: Circle())
-                    Label("\(photos.count)", systemImage: "photo.stack").font(.caption)
+                    Label("\(photoCount)", systemImage: "photo.stack").font(.caption)
                         .padding(10).background(.ultraThinMaterial, in: Capsule())
-                        .accessibilityLabel("\(photos.count) photographs captured")
+                        .accessibilityLabel("\(photoCount) photographs captured")
                     Spacer()
                     Button {
                         showGrid.toggle()

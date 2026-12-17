@@ -5,12 +5,17 @@ import SwiftUI
 struct CaptureDetailView: View {
     @ObservedObject var model: CaptureViewModel
     let project: CaptureProject
+    @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.dismiss) private var dismiss
+    @State private var showingInfo = false
     @State private var managing = false
     @State private var storage = false
     private var currentProject: CaptureProject { model.projects.first(where: { $0.id == project.id }) ?? project }
     @State private var terrain: CaptureTerrain?
     @State private var plannedTrack: PlannedTrack?
+    @State private var located: [LocatedPhoto] = []
+    @State private var locationsLoaded = false
+    @State private var locationRevision = 0
     @State private var photos: [URL] = []
     @State private var selected: [PhotosPickerItem] = []
     @State private var selectedTab = "workflow"
@@ -43,9 +48,13 @@ struct CaptureDetailView: View {
         TabView(selection: $selectedTab) {
             workflow.tabItem { Label("Workflow", systemImage: "list.number") }.tag("workflow")
             CapturePhotosView(model: model, project: project, photos: photos, selecting: $selectingPhotos)
+                .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+                    if !selectingPhotos { photoActions }
+                }
                 .tabItem { Label("Photos", systemImage: "photo.on.rectangle") }.tag("photos")
             CaptureMapView(
-                photos: photos, project: project, library: model.library, offlineSettings: $offlineSettings,
+                located: located, loading: !locationsLoaded, project: project, library: model.library,
+                offlineSettings: $offlineSettings,
                 plannedTrack: $plannedTrack, terrain: terrain, outputs: outputs,
                 onDelete: { model.removePhoto($0, from: project) }
             )
@@ -62,6 +71,7 @@ struct CaptureDetailView: View {
         }
         .onChange(of: selectedTab) { _, _ in selectingPhotos = false }
         .task(id: refreshID) { await refreshProject() }
+        .task(id: locationRevision) { await refreshLocations() }
         .navigationTitle(currentProject.name).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -71,11 +81,10 @@ struct CaptureDetailView: View {
                     } else {
                         Button("Send to Mac", systemImage: "laptopcomputer") { transfer = true }
                             .disabled(photos.isEmpty || !model.canManageProjects)
-                        Button("Add images", systemImage: "plus") { addingPhotos = true }
-                            .accessibilityIdentifier("add-images").disabled(!model.canManageProjects)
                     }
                 }
                 Menu {
+                    Button("Project info", systemImage: "info.circle") { showingInfo = true }
                     if selectedTab == "photos" && !selectingPhotos {
                         Button("Select photos", systemImage: "checkmark.circle") { selectingPhotos = true }
                             .disabled(photos.isEmpty)
@@ -91,7 +100,6 @@ struct CaptureDetailView: View {
                 } label: {
                     Label("Project actions", systemImage: "ellipsis.circle")
                 }
-                .disabled(!model.canManageProjects && selectedTab != "map")
             }
         }
         .confirmationDialog("Add images", isPresented: $addingPhotos, titleVisibility: .visible) {
@@ -117,15 +125,20 @@ struct CaptureDetailView: View {
         }
         .fullScreenCover(isPresented: $camera, onDismiss: { model.revision += 1 }) {
             CaptureCameraScreen(
-                logger: model.logger, location: model.location, photos: photos, plannedTrack: plannedTrack,
+                logger: model.logger, location: model.location, photoCount: photos.count, located: located,
+                plannedTrack: plannedTrack,
                 terrain: terrain,
-                onPhoto: model.cameraSaver(for: project) { url in
-                    if !camera {
-                        model.revision += 1
-                    } else if !photos.contains(url) {
-                        photos.append(url)
-                    }
-                })
+                onPhoto: model.cameraSaver(for: project, didSave: photoSaved))
+        }
+        .sheet(isPresented: $showingInfo) {
+            CaptureProjectInfoView(model: model, project: currentProject, locationsLoaded: locationsLoaded) {
+                available, locations in
+                photos = available
+                photoIDs = Set(available.map(SharedOutput.photoID))
+                located = locations
+                loadedPhotos = true
+                locationsLoaded = true
+            }
         }
         .sheet(isPresented: $managing) { CaptureProjectManagerView(model: model, project: currentProject) }
         .sheet(isPresented: $storage) {
@@ -191,6 +204,27 @@ struct CaptureDetailView: View {
                 reviewLibrary: model.reviewLibrary, transfer: model.transfer, pairings: model.pairings,
                 library: model.library, sampler: model.photoSampler)
         }
+    }
+
+    private var photoActions: some View {
+        let layout = heightClass == .compact ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 8))
+        return layout {
+            Button("Import from Mac", systemImage: "desktopcomputer") { macImport = true }
+            Button("Import from drone", systemImage: "antenna.radiowaves.left.and.right") { drone = true }
+                .accessibilityIdentifier("import-from-dji")
+            Button("Photo library", systemImage: "photo.on.rectangle") { libraryPicker = true }
+            Button("Camera", systemImage: "camera.fill") { camera = true }
+                .buttonStyle(.borderedProminent)
+        }
+        .labelStyle(.iconOnly)
+        .font(.title3)
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .background(.regularMaterial, in: Capsule())
+        .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+        .padding(12)
+        .disabled(!model.canManageProjects)
     }
 
     private var workflow: some View {
@@ -311,12 +345,43 @@ struct CaptureDetailView: View {
         refreshID += 1
     }
 
+    private func refreshLocations() async {
+        guard loadedPhotos else { return }
+        let snapshot = photos
+        let result = await model.locationIndex.refresh(project: project.id, photos: snapshot)
+        guard !Task.isCancelled else { return }
+
+        // A camera save can finish while the original collection is being indexed.
+        let added = Set(photos.dropFirst(snapshot.count))
+        located = result + located.filter { added.contains($0.url) }
+        locationsLoaded = true
+    }
+
+    private func photoSaved(_ url: URL) {
+        guard camera else {
+            model.revision += 1
+            return
+        }
+        guard !photos.contains(url) else { return }
+        photos.append(url)
+        Task {
+            guard let photo = await model.locationIndex.insert(project: project.id, photo: url) else { return }
+            if photos.contains(url), !located.contains(where: { $0.url == url }) {
+                located.append(photo)
+            }
+        }
+    }
+
     private func refreshProject() async {
         do {
             outputs = try model.library.outputs(in: project)
             let available = try await model.photos(project)
+            try Task.checkCancellation()
             if !camera {
+                let remaining = Set(available)
+                located.removeAll { !remaining.contains($0.url) }
                 photos = available
+                locationRevision += 1
                 loadedPhotos = true
                 photoIDs = Set(available.map(SharedOutput.photoID))
             }

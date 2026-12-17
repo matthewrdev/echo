@@ -346,8 +346,8 @@ final class CaptureFlowTests: XCTestCase {
         guard capture.exists else { throw XCTSkip("Install the full Northern Buttress capture") }
         capture.tap()
         app.tabBars.buttons["Photos"].tap()
-        XCTAssertTrue(app.buttons["add-images"].exists)
-        XCTAssertTrue(app.buttons["add-images"].exists)
+        XCTAssertTrue(app.buttons["Camera"].exists)
+        XCTAssertTrue(app.buttons["Photo library"].exists)
         app.tabBars.buttons["Workflow"].tap()
         XCTAssertFalse(app.buttons["Object preview"].exists)
         app.buttons["Process"].tap()
@@ -655,7 +655,7 @@ final class CaptureFlowTests: XCTestCase {
         app.tabBars.buttons["Photos"].tap()
         let photos = app.buttons.matching(identifier: "capture-photo-detail")
         XCTAssertEqual(photos.count, 2)
-        XCTAssertTrue(app.navigationBars.buttons["add-images"].exists)
+        XCTAssertTrue(app.buttons["Camera"].exists)
         photos.firstMatch.press(forDuration: 1)
         XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 5))
         photos.element(boundBy: 1).tap()
@@ -718,11 +718,10 @@ final class CaptureFlowTests: XCTestCase {
         app.alerts.buttons["Create"].tap()
         app.staticTexts[name].tap()
         app.tabBars.buttons["Photos"].tap()
-        app.buttons["add-images"].tap()
         app.buttons["Camera"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for label in ["Allow While Using App", "Allow", "OK"] {
-            let button = springboard.alerts.buttons[label]
+            let button = springboard.alerts.buttons[label].firstMatch
             if button.waitForExistence(timeout: 1) { button.tap() }
         }
         let guidance = app.buttons["capture-guidance-toggle"]
@@ -763,8 +762,7 @@ final class CaptureFlowTests: XCTestCase {
         app.buttons["hide-capture-mini-map"].tap()
         XCTAssertTrue(app.buttons["show-capture-mini-map"].exists)
         app.buttons["close-camera"].tap()
-        XCTAssertTrue(app.buttons["add-images"].waitForExistence(timeout: 5))
-        app.buttons["add-images"].tap()
+        XCTAssertTrue(app.buttons["Camera"].waitForExistence(timeout: 5))
         app.buttons["Camera"].tap()
         XCTAssertTrue(app.buttons["show-capture-mini-map"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["capture-guidance-toggle"].value as? String, "Guided")
@@ -772,7 +770,7 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertNotEqual(app.buttons["capture-grid-toggle"].value as? String, oldGrid)
         XCUIDevice.shared.orientation = .portrait
         app.buttons["close-camera"].tap()
-        XCTAssertTrue(app.buttons["add-images"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Camera"].waitForExistence(timeout: 5))
         app.buttons["Project actions"].tap()
         app.buttons["Rename project"].tap()
         let field = app.textFields["rename-project-field"]
@@ -791,6 +789,31 @@ final class CaptureFlowTests: XCTestCase {
         app.buttons["Delete project and all local files"].tap()
         XCTAssertTrue(app.buttons["New capture"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts[name + " renamed"].exists)
+    }
+
+    func testProjectInfoLocationActions() {
+        let app = XCUIApplication()
+        app.launch()
+        let name = "Index \(UUID().uuidString.prefix(6))"
+        app.buttons["New capture"].tap()
+        let field = app.alerts.textFields["Capture name"]
+        field.tap()
+        field.typeText(name)
+        app.alerts.buttons["Create"].tap()
+        XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 5))
+        app.staticTexts[name].tap()
+        app.buttons["Project actions"].tap()
+        app.buttons["Project info"].tap()
+        XCTAssertTrue(app.staticTexts["With GPS"].waitForExistence(timeout: 5))
+        app.buttons["Refresh index"].tap()
+        XCTAssertTrue(app.staticTexts["Index refreshed"].waitForExistence(timeout: 5))
+        app.buttons["Rebuild index"].tap()
+        let confirm = app.buttons["Rebuild now"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["Index rebuilt"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Process"].waitForExistence(timeout: 5))
     }
 
     func testCaptureCreationAndPersistence() {
@@ -813,7 +836,9 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertFalse(app.buttons["Send to Mac"].isEnabled)
         XCTAssertFalse(app.staticTexts["0 photographs"].exists)
         XCTAssertTrue(app.staticTexts["No photographs"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["add-images"].exists)
+        for action in ["Camera", "Photo library", "import-from-dji", "Import from Mac"] {
+            XCTAssertTrue(app.buttons[action].isHittable, action)
+        }
         app.tabBars.buttons["Workflow"].tap()
         XCTAssertFalse(app.buttons["Send to Mac"].exists)
         app.tabBars.buttons["Map"].tap()
