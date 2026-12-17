@@ -134,23 +134,54 @@ public sealed class ComputeTests
         });
         tests.Run("Metal point tiles preserve every partial distance and index across block boundaries", () =>
         {
+            CompareTiles(128, guided: false);
+        });
+        tests.Run("Compacting guided Metal pairs preserves every tile minimum and tie", () =>
+        {
+            CompareTiles(19, guided: true);
+            CompareTiles(64, guided: true);
+            CompareTiles(128, guided: true);
+        });
+
+        void CompareTiles(int length, bool guided)
+        {
             const int leftCount = 96;
             const int columns = 67;
             const int first = 17;
             var random = new Random(127);
-            var left = Enumerable.Range(0, leftCount * 128).Select(_ => random.NextSingle()).ToArray();
-            var right = Enumerable.Range(0, columns * 128).Select(_ => random.NextSingle()).ToArray();
-            left.AsSpan(first * 128, 128).CopyTo(left.AsSpan((first + 32) * 128));
-            left.AsSpan(first * 128, 128).CopyTo(right);
-            right.AsSpan(0, 128).CopyTo(right.AsSpan(15 * 128));
+            var left = Enumerable.Range(0, leftCount * length).Select(_ => random.NextSingle()).ToArray();
+            var right = Enumerable.Range(0, columns * length).Select(_ => random.NextSingle()).ToArray();
+            left.AsSpan(first * length, length).CopyTo(left.AsSpan((first + 32) * length));
+            left.AsSpan(first * length, length).CopyTo(right);
+            right.AsSpan(0, length).CopyTo(right.AsSpan(15 * length));
             using var session = compute.Open(ComputeBackend.Metal, default)!;
             session.Upload<float>(0, left);
             session.Upload<float>(1, right);
-            session.Upload<float>(5, [0, 0, 0, 0]);
-            session.Upload<float>(6, [0, 0]);
+            var pixels = new float[columns * 2];
+            for (var i = 0; i < columns; i++)
+            {
+                pixels[i * 2] = i;
+            }
+
+            var lines = new float[leftCount * 4];
+            for (var i = first; i < leftCount; i++)
+            {
+                lines[i * 4] = 1;
+                lines[i * 4 + 2] = -i;
+                // Cover fully populated groups, empty groups and sparse tails.
+                lines[i * 4 + 3] = ((i - first) / 16) switch
+                {
+                    0 => 100,
+                    1 => 0,
+                    _ => 1
+                };
+            }
+
+            session.Upload<float>(5, lines);
+            session.Upload<float>(6, pixels);
             foreach (var rows in new[] { 1, 15, 16, 17, 31, 32, 33, 65 })
             {
-                int[] parameters = [leftCount, columns, 128, 0, first, rows, 0];
+                int[] parameters = [leftCount, columns, length, 0, first, rows, guided ? 1 : 0];
                 var tiles = (rows + 15) / 16 * ((columns + 15) / 16);
                 var expectedLeft = new int[tiles * 64];
                 var expectedRight = new int[tiles * 32];
@@ -167,13 +198,15 @@ public sealed class ComputeTests
                 session.Upload<int>(2, actualLeft);
                 session.Upload<int>(7, actualRight);
                 var blocks = (rows + 31) / 32 * ((columns + 31) / 32);
-                session.Dispatch(ComputeKernel.PointDescriptorTiles, blocks * 256, parameters);
+                var kernel = guided ? ComputeKernel.GuidedDescriptorTiles : ComputeKernel.PointDescriptorTiles;
+                session.Dispatch(kernel, (guided ? tiles : blocks) * 256, parameters);
                 session.Read<int>(2, actualLeft);
                 session.Read<int>(7, actualRight);
-                Check(actualLeft.AsSpan().SequenceEqual(expectedLeft), $"Left minima changed for {rows} rows");
-                Check(actualRight.AsSpan().SequenceEqual(expectedRight), $"Right minima changed for {rows} rows");
+                Check(actualLeft.AsSpan().SequenceEqual(expectedLeft), $"Left minima changed for {kernel}, {length} components, {rows} rows");
+                Check(actualRight.AsSpan().SequenceEqual(expectedRight), $"Right minima changed for {kernel}, {length} components, {rows} rows");
             }
-        });
+        }
+
         tests.Run("Metal descriptor blocks preserve mutual, ratio, reversed and tied matches", () =>
         {
             var random = new Random(271);

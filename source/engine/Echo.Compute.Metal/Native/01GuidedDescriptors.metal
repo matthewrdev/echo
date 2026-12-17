@@ -13,16 +13,43 @@ kernel void guided_descriptor_tiles(device const float* left [[buffer(0)]], devi
         float4 line = lines[a];
         if (line.w < 1e-15f || abs(dot(line.xy, pixels[b]) + line.z) > line.w) { valid = false; }
     }
-    float sum = 0, correction = 0;
+    // Compact surviving pairs before the long distance loop. Each result goes
+    // back to its original lane, so the two ordered reductions are unchanged.
+    threadgroup atomic_uint active;
+    threadgroup ushort positions[256];
+    if (lane == 0) atomic_store_explicit(&active, 0u, memory_order_relaxed);
+    distances[lane] = INFINITY;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
     if (valid) {
-        for (int k = 0; k < p[2]; k++) {
-            float d = left[a * p[2] + k] - right[b * p[2] + k];
-            float value = d * d - correction, next = sum + value;
-            correction = (next - sum) - value;
-            sum = next;
-        }
+        uint slot = atomic_fetch_add_explicit(&active, 1u, memory_order_relaxed);
+        positions[slot] = ushort(lane);
     }
-    distances[lane] = valid ? sum : INFINITY;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (lane < atomic_load_explicit(&active, memory_order_relaxed)) {
+        uint target = positions[lane];
+        a = firstA + target / 16;
+        b = firstB + target % 16;
+        float sum = 0, correction = 0;
+        if (p[2] == 128) {
+            for (uint k = 0; k < 32; k++) {
+                float4 delta = ((device const float4*)left)[a * 32 + k] - ((device const float4*)right)[b * 32 + k];
+                #pragma unroll
+                for (uint j = 0; j < 4; j++) {
+                    float value = delta[j] * delta[j] - correction, next = sum + value;
+                    correction = (next - sum) - value;
+                    sum = next;
+                }
+            }
+        } else {
+            for (int k = 0; k < p[2]; k++) {
+                float d = left[a * p[2] + k] - right[b * p[2] + k];
+                float value = d * d - correction, next = sum + value;
+                correction = (next - sum) - value;
+                sum = next;
+            }
+        }
+        distances[target] = sum;
+    }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (lane < 16) {
         float4 l = float4(INFINITY, 0, INFINITY, 0);
