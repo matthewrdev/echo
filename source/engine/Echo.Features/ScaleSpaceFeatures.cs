@@ -83,7 +83,6 @@ public static class ScaleSpaceFeatures
             for (var layer = 1; layer < gaussian.Length; layer++)
             {
                 gaussian[layer] = ArrayPool<float>.Shared.Rent(length);
-                differences[layer - 1] = ArrayPool<float>.Shared.Rent(length);
             }
 
             var eligible = compute != null && length >= 16384 && 29L * length + 1024 <= compute.MemoryBudgetBytes;
@@ -97,19 +96,25 @@ public static class ScaleSpaceFeatures
                 }
             }
 
+            var planes = new ScaleDifferencePlane[5];
             for (var layer = 1; layer < gaussian.Length; layer++)
             {
-                var previous = gaussian[layer - 1].AsSpan(0, length);
-                var current = gaussian[layer].AsSpan(0, length);
-                if (mask == null)
+                if (mask != null)
                 {
-                    Blur(previous, current, width, height, GaussianCompute.LayerSigma(layer), cancellation, compute, backend);
+                    planes[layer - 1] = new ScaleDifferencePlane(gaussian[layer], gaussian[layer - 1]);
+                    continue;
                 }
 
-                Difference(current, previous, differences[layer - 1].AsSpan(0, length));
+                var previous = gaussian[layer - 1].AsSpan(0, length);
+                var current = gaussian[layer].AsSpan(0, length);
+                Blur(previous, current, width, height, GaussianCompute.LayerSigma(layer), cancellation, compute, backend);
+                var buffer = ArrayPool<float>.Shared.Rent(length);
+                differences[layer - 1] = buffer;
+                Difference(current, previous, buffer.AsSpan(0, length));
+                planes[layer - 1] = new ScaleDifferencePlane(buffer, null);
             }
 
-            var keypoints = ScaleSpaceExtrema.Find(differences, width, height, cancellation, mask);
+            var keypoints = ScaleSpaceExtrema.Find(planes, width, height, cancellation, mask);
             Span<double> angles = stackalloc double[36];
             Span<float> descriptor = stackalloc float[128];
             var order = (int)Math.Log2(octaveScale) * limit * 36;

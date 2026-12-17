@@ -6,6 +6,18 @@ public static class ScaleSpaceExtrema
     /// <seealso href="https://www.cs.ubc.ca/~lowe/papers/ijcv04.pdf">Lowe (2004), SIFT</seealso>
     public static List<ScaleKeypoint> Find(float[][] differences, int width, int height, CancellationToken cancellation, ReadOnlySpan<byte> mask = default)
     {
+        var planes = new ScaleDifferencePlane[differences.Length];
+        for (var index = 0; index < planes.Length; index++)
+        {
+            planes[index] = new ScaleDifferencePlane(differences[index], null);
+        }
+
+        return Find(planes, width, height, cancellation, mask);
+    }
+
+    internal static List<ScaleKeypoint> Find(ScaleDifferencePlane[] differences, int width, int height,
+        CancellationToken cancellation, ReadOnlySpan<byte> mask)
+    {
         var result = new List<ScaleKeypoint>();
         var locations = new HashSet<int>();
         for (var layer = 1; layer <= 3; layer++)
@@ -16,9 +28,20 @@ public static class ScaleSpaceExtrema
                 for (var x = 5; x < width - 5; x++)
                 {
                     var pixel = y * width + x;
-                    if (!mask.IsEmpty && (mask[pixel] & (1 << (layer - 1))) == 0)
+                    if (!mask.IsEmpty)
                     {
-                        continue;
+                        var skip = mask.Slice(pixel, width - 5 - x).IndexOfAnyExcept((byte)0);
+                        if (skip < 0)
+                        {
+                            break;
+                        }
+
+                        x += skip;
+                        pixel += skip;
+                        if ((mask[pixel] & (1 << (layer - 1))) == 0)
+                        {
+                            continue;
+                        }
                     }
 
                     var value = differences[layer][pixel];
@@ -64,7 +87,7 @@ public static class ScaleSpaceExtrema
         return row != 0 ? row : left.X.CompareTo(right.X);
     }
 
-    private static bool IsExtremum(float[][] differences, int width, int x, int y, int layer, float value)
+    private static bool IsExtremum(ScaleDifferencePlane[] differences, int width, int x, int y, int layer, float value)
     {
         for (var scaleOffset = -1; scaleOffset <= 1; scaleOffset++)
         {
@@ -91,7 +114,7 @@ public static class ScaleSpaceExtrema
         return true;
     }
 
-    private static ScaleKeypoint? Refine(float[][] differences, int width, int height, int x, int y, int layer)
+    private static ScaleKeypoint? Refine(ScaleDifferencePlane[] differences, int width, int height, int x, int y, int layer)
     {
         for (var iteration = 0; iteration < 5; iteration++)
         {
