@@ -3,7 +3,7 @@ import SwiftUI
 
 public struct CoverageEvidenceView: View {
     private let review: DesktopReview
-    private let modelURL: URL?
+    private let loadSurface: (@Sendable () throws -> MobileMesh)?
     private let viewport: ((SCNScene, AnyView) -> AnyView)?
     @State private var metric = CoverageMetric.density
     @State private var surface = false
@@ -14,9 +14,18 @@ public struct CoverageEvidenceView: View {
     @State private var error: String?
     @State private var loading = false
 
-    public init(review: DesktopReview, modelURL: URL? = nil, viewport: ((SCNScene, AnyView) -> AnyView)? = nil) {
+    public init(
+        review: DesktopReview, modelURL: URL? = nil, loadSurface: (@Sendable () throws -> MobileMesh)? = nil,
+        viewport: ((SCNScene, AnyView) -> AnyView)? = nil
+    ) {
         self.review = review
-        self.modelURL = modelURL
+        if let loadSurface {
+            self.loadSurface = loadSurface
+        } else if let modelURL {
+            self.loadSurface = { try MobileMeshReader().read(modelURL) }
+        } else {
+            self.loadSurface = nil
+        }
         self.viewport = viewport
     }
 
@@ -42,20 +51,26 @@ public struct CoverageEvidenceView: View {
             } else if loading {
                 ProgressView("Calculating coverage…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            if let error { Text(error).foregroundStyle(.secondary).padding() }
+            if let error {
+                Text(error).foregroundStyle(.secondary).padding()
+                if surface { Button("Return to points") { surface = false } }
+            }
             if counts.count == 4 {
-                Text(metric.rawValue).font(.caption.weight(.semibold))
-                Text(
-                    "\(renderedSurface ? "Triangles" : "Points"): unknown \(counts[0]) · Low \(counts[1]) · Medium \(counts[2]) · High \(counts[3])"
-                )
+                Text(metric.explanation).font(.caption.weight(.semibold))
+                HStack {
+                    Text(renderedSurface ? "Triangles" : "Points")
+                    legend("Unknown", .gray, counts[0])
+                    legend("Low", .red, counts[1])
+                    legend("Medium", .orange, counts[2])
+                    legend("High", .green, counts[3])
+                }
                 .font(.caption).accessibilityIdentifier("coverage-evidence-counts")
             }
             DisclosureGroup("About coverage") {
-                Text(metric.explanation).font(.caption).foregroundStyle(.secondary)
                 Text(
                     surface
-                        ? "Surface colours use nearby saved-point evidence in 3D cells. Gray means no nearby evidence, not a confirmed hole."
-                        : "Showing \(review.points.count) saved samples. Gray: unknown · red: low · orange: medium · green: high. Missing geometry cannot be scored."
+                        ? "Each triangle is coloured from a nearby sample in 3D. Gray means unknown. Missing geometry cannot be scored."
+                        : "Showing \(review.points.count) saved samples. Missing geometry cannot be scored."
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -67,11 +82,11 @@ public struct CoverageEvidenceView: View {
                 error = nil
                 let review = review
                 let metric = metric
-                let url = surface ? modelURL : nil
+                let load = surface ? loadSurface : nil
                 do {
                     let work = Task.detached(priority: .userInitiated) {
                         let evidence = try CoverageEvidence(review: review, metric: metric)
-                        let mesh = try url.map { try MobileMeshReader().read($0) }
+                        let mesh = try load?()
                         let bands = try mesh.map { try evidence.surfaceBands(mesh: $0) } ?? evidence.bands
                         return CoverageSceneData(evidence: evidence, mesh: mesh, bands: bands)
                     }
@@ -95,17 +110,37 @@ public struct CoverageEvidenceView: View {
             }
     }
 
+    private func legend(_ label: String, _ colour: Color, _ count: Int) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(colour).frame(width: 8, height: 8)
+            Text("\(label) \(count)")
+        }
+    }
+
+    private var availableMetrics: [CoverageMetric] {
+        CoverageMetric.allCases.filter { option in
+            switch option {
+            case .density: return true
+            case .confidence: return review.pointConfidence != nil
+            case .resolution:
+                return review.georeferenced && !review.frame.contains("arbitrary") && review.pointPhotos != nil
+                    && review.cameras.contains { ($0.focalPixels ?? 0) > 0 }
+            case .photoCount, .localPhotos, .viewingAngle: return review.pointPhotos != nil
+            }
+        }
+    }
+
     private var controls: some View {
         Menu {
             Picker("Coverage metric", selection: $metric) {
-                ForEach(CoverageMetric.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(availableMetrics) { Text($0.rawValue).tag($0) }
             }
-            if modelURL != nil {
+            if loadSurface != nil {
                 Toggle("On mesh", isOn: $surface).accessibilityIdentifier("coverage-surface")
             }
             Toggle("Highlight weak areas", isOn: $weakOnly)
         } label: {
-            Label("Coverage options", systemImage: "slider.horizontal.3").labelStyle(.iconOnly)
+            Label(metric.rawValue, systemImage: "slider.horizontal.3")
         }
     }
 

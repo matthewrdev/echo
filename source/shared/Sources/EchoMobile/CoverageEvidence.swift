@@ -17,12 +17,22 @@ public struct CoverageEvidence: Sendable {
             minimum = simd_min(minimum, point)
             maximum = simd_max(maximum, point)
         }
-        let cellSize = max(0.000001, (maximum - minimum).max() / 32)
+        let extent = (maximum - minimum).max()
+        let photoMetric = metric == .localPhotos || metric == .resolution || metric == .viewingAngle
+        let metricScale = review.georeferenced && !review.frame.contains("arbitrary")
+        let cellSize = photoMetric && metricScale ? min(3, max(0.000001, extent / 64)) : max(0.000001, extent / 32)
         let keys = positions.map { SIMD3<Int64>(floor(($0 - minimum) / cellSize)) }
         var density: [SIMD3<Int64>: Int] = [:]
         for key in keys { density[key, default: 0] += 1 }
         let peak = Double(density.values.max() ?? 1)
         let samples = Dictionary(uniqueKeysWithValues: PhotoSupportSample.samples(in: review).map { ($0.id, $0) })
+        var localPhotos: [SIMD3<Int64>: Set<String>] = [:]
+        if metric == .localPhotos {
+            for sample in samples.values {
+                localPhotos[keys[sample.id], default: []].formUnion(sample.photoIDs)
+            }
+        }
+        let cameras = Dictionary(uniqueKeysWithValues: review.cameras.map { ($0.id, $0) })
         let bands = positions.indices.map { index in
             switch metric {
             case .density:
@@ -34,6 +44,20 @@ public struct CoverageEvidence: Sendable {
             case .viewingAngle:
                 guard let sample = samples[index], sample.photoIDs.count >= 2 else { return 0 }
                 return sample.angleDegrees < 5 ? 1 : sample.angleDegrees < 15 ? 2 : 3
+            case .localPhotos:
+                guard let count = localPhotos[keys[index]]?.count else { return 0 }
+                return count < 3 ? 1 : count < 5 ? 2 : 3
+            case .resolution:
+                guard metricScale, let sample = samples[index] else { return 0 }
+                let detail = sample.photoIDs.compactMap { id -> Double? in
+                    guard let camera = cameras[id], let focal = camera.focalPixels, focal.isFinite, focal > 0 else {
+                        return nil
+                    }
+                    let distance = simd_distance(SIMD3<Double>(camera.centre), sample.position)
+                    return distance > 1e-8 ? focal / distance : nil
+                }.sorted(by: >)
+                guard detail.count >= 2 else { return 0 }
+                return detail[1] < 10 ? 1 : detail[1] < 25 ? 2 : 3
             case .confidence:
                 guard let value = review.pointConfidence?[index] else { return 0 }
                 return value < 0.33 ? 1 : value < 0.66 ? 2 : 3

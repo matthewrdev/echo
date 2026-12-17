@@ -45,11 +45,19 @@ enum CoverageSceneBuilder {
             node.name = "coverage-band-\(band)"
             scene.rootNode.addChildNode(node)
         }
-        let framing = ReviewFraming(
-            points: data.evidence.positions.map { [Double($0.x), Double($0.y), Double($0.z)] }, cameraCentres: [])
-        let centre = SIMD3<Float>(framing.centre.map(Float.init))
-        let extent = Float(framing.extent)
-        scene.framingRadius = framing.extent * sqrt(3) / 2
+        let centre: SIMD3<Float>
+        if data.mesh != nil {
+            // Sparse observations can extend well beyond the retained surface.
+            let bounds = scene.rootNode.boundingSphere
+            centre = SIMD3(Float(bounds.center.x), Float(bounds.center.y), Float(bounds.center.z))
+            scene.framingRadius = max(0.01, Double(bounds.radius))
+        } else {
+            let framing = ReviewFraming(
+                points: data.evidence.positions.map { [Double($0.x), Double($0.y), Double($0.z)] }, cameraCentres: [])
+            centre = SIMD3<Float>(framing.centre.map(Float.init))
+            scene.framingRadius = framing.extent * sqrt(3) / 2
+        }
+        let extent = Float(scene.framingRadius * 2)
         let target = SCNNode()
         target.name = "review-orbit-target"
         target.simdPosition = centre
@@ -61,7 +69,7 @@ enum CoverageSceneBuilder {
         camera.camera?.zNear = Double(extent) / 10000
         camera.camera?.zFar = Double(extent) * 20
         let distance = Float(
-            ReviewCameraFraming.distance(radius: framing.extent * sqrt(3) / 2, aspectRatio: 1, verticalFieldOfView: 60))
+            ReviewCameraFraming.distance(radius: scene.framingRadius, aspectRatio: 1, verticalFieldOfView: 60))
         camera.simdPosition = centre + simd_normalize(SIMD3<Float>(0.55, 0.3, 1)) * distance
         camera.look(at: SCNVector3(centre))
         scene.rootNode.addChildNode(camera)

@@ -89,7 +89,8 @@ public sealed class QualityReportCommand : ICliCommand
             {
                 ImageId = camera.ImageId,
                 Centre = camera.Centre,
-                Rotation = camera.Rotation
+                Rotation = camera.Rotation,
+                FocalPixels = double.IsFinite(camera.FocalPixels) && camera.FocalPixels > 0 ? camera.FocalPixels : null
             }).ToList(),
             Photos = run.Snapshot.Images.Where(photo => photo.Enabled && !photo.Discarded).Take(5000)
                 .Select(photo => new HandoffPhoto { Id = photo.Id, Name = photo.Name, Hash = photo.Hash, Placed = placed.Contains(photo.Id) }).ToList()
