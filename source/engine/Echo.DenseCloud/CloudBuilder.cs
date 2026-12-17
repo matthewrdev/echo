@@ -79,21 +79,29 @@ public sealed class CloudBuilder : ICloudBuilder
         using var supportWorkspace = new CloudSupportWorkspace(compute, project.Settings, views);
         var plan = executionPlanner.Plan(project.Settings, maximumWidth, maximumHeight);
         var rowScratch = plan.MaximumScratchBytes / plan.Workers;
-        using var lease = compute?.Resources?.Schedule("Dense cloud", maximumHeight, rowScratch, plan.Workers, cancellation);
-        if (lease != null)
+        var resources = compute?.Resources;
+        var colourBytes = (long)maximumWidth * maximumHeight * sizeof(uint);
+        var available = resources?.AvailableBytes ?? Echo.Resources.ResourceSizing.AvailableHostBytes();
+        var roomForColours = colourBytes <= available - plan.MaximumScratchBytes;
+        var prefetch = pacing == null && views.Length > 1 && roomForColours && plan.Workers >= 3;
+        using var lease = resources?.Schedule("Dense cloud", maximumHeight, rowScratch, plan.Workers, cancellation,
+            sharedBytes: prefetch ? colourBytes : 0);
+        var workers = lease?.Allocation.Workers ?? plan.Workers;
+        prefetch &= workers >= 3;
+        // Use one of the admitted workers for the next photograph. Only its
+        // resized colours survive decoding, alongside the current row batches.
+        plan = plan with
         {
-            plan = plan with
-            {
-                Workers = lease.Allocation.Workers
-            };
-            compute?.Resources?.Measure("Cloud batch", plan.RowsPerBatch, "rows");
-        }
+            Workers = prefetch ? workers - 1 : workers
+        };
+        resources?.Measure("Cloud batch", plan.RowsPerBatch, "rows");
 
         var batches = new CloudRowBatch[plan.Workers];
         var previewSamples = preview == null ? null : new CloudPreviewSampler();
         var status = new CloudBuildProgress(views.Length, totalRows, progress, preview,
             cloud => previewSamples?.Report(cloud) ?? Report(cloud), previewRequested);
         var options = new ParallelOptions { MaxDegreeOfParallelism = plan.Workers, CancellationToken = cancellation };
+        Task<RasterPixels>? next = null;
         try
         {
             for (var slot = 0; slot < batches.Length; slot++)
@@ -110,17 +118,18 @@ public sealed class CloudBuilder : ICloudBuilder
             {
                 cancellation.ThrowIfCancellationRequested();
                 var view = views[index];
-                using var original = SKBitmap.Decode(store.PathFor(photos[view.Map.ImageId].Source));
-                var colours = rasterImageService.ResizePixels(original, view.Map.Width);
-                if (colours.Width != view.Map.Width || colours.Height != view.Map.Height)
-                {
-                    throw new EchoException($"Depth-map dimensions do not match the source photograph: {photos[view.Map.ImageId].Name}.", 5);
-                }
-
+                var colours = next == null ? ReadColours(view) : next.GetAwaiter().GetResult();
+                next = null;
                 var support = supportWorkspace.Complete(cancellation);
                 if (index + 1 < views.Length)
                 {
-                    supportWorkspace.Begin(views[index + 1], neighbours[index + 1], cancellation);
+                    var following = views[index + 1];
+                    if (prefetch)
+                    {
+                        next = Task.Run(() => ReadColours(following), cancellation);
+                    }
+
+                    supportWorkspace.Begin(following, neighbours[index + 1], cancellation);
                 }
 
                 ProcessImage(view, neighbours[index], index, colours.Pixels, project.Settings, plan, batches, cloud, status, options, previewSamples, support);
@@ -128,6 +137,12 @@ public sealed class CloudBuilder : ICloudBuilder
         }
         finally
         {
+            if (next != null)
+            {
+                // Drain an outstanding decode without hiding the original failure.
+                ((Task)next).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing).GetAwaiter().GetResult();
+            }
+
             foreach (var batch in batches)
             {
                 batch?.Dispose();
@@ -140,6 +155,19 @@ public sealed class CloudBuilder : ICloudBuilder
         }
 
         return cloud;
+
+        RasterPixels ReadColours(DepthView view)
+        {
+            var photo = photos[view.Map.ImageId];
+            using var original = SKBitmap.Decode(store.PathFor(photo.Source));
+            var colours = rasterImageService.ResizePixels(original, view.Map.Width);
+            if (colours.Width != view.Map.Width || colours.Height != view.Map.Height)
+            {
+                throw new EchoException($"Depth-map dimensions do not match the source photograph: {photo.Name}.", 5);
+            }
+
+            return colours;
+        }
     }
 
     private DepthView[] SelectNeighbours(DepthView[] views, int imageIndex, int limit)
@@ -185,53 +213,107 @@ public sealed class CloudBuilder : ICloudBuilder
         Settings settings, CloudExecutionPlan plan, CloudRowBatch[] batches, DenseCloudData cloud,
         CloudBuildProgress status, ParallelOptions options, CloudPreviewSampler? previewSamples, int[]? support)
     {
-        var waveRows = plan.Workers * plan.RowsPerBatch;
-        for (var firstRow = 0; firstRow < view.Map.Height; firstRow += waveRows)
+        var rows = plan.RowsPerBatch;
+        var count = (view.Map.Height + rows - 1) / rows;
+        var cancellation = options.CancellationToken;
+        void Process(int index)
         {
-            options.CancellationToken.ThrowIfCancellationRequested();
-            pacing?.Checkpoint(options.CancellationToken);
-            options.MaxDegreeOfParallelism = pacing?.LimitWorkers(plan.Workers) ?? plan.Workers;
-            var activeBatches = Math.Min(plan.Workers, (view.Map.Height - firstRow + plan.RowsPerBatch - 1) / plan.RowsPerBatch);
-            Parallel.For(0, activeBatches, options, slot =>
-            {
-                var start = firstRow + slot * plan.RowsPerBatch;
-                var end = Math.Min(view.Map.Height, start + plan.RowsPerBatch);
-                ProcessRows(view, neighbours, imageIndex, colours, settings, start, end, batches[slot], options.CancellationToken, support);
-            });
-            options.CancellationToken.ThrowIfCancellationRequested();
-            var completedRows = 0;
-            for (var slot = 0; slot < activeBatches; slot++)
-            {
-                var batch = batches[slot];
-                var accepted = batch.Samples.AsSpan(0, batch.Count);
-                if (cloud.Samples is PagedList<DenseSample> paged)
-                {
-                    paged.AddRange(accepted);
-                }
-                else
-                {
-                    foreach (var sample in accepted)
-                    {
-                        cloud.Samples.Add(sample);
-                    }
-                }
-
-                if (previewSamples != null)
-                {
-                    foreach (var sample in accepted)
-                    {
-                        previewSamples.Add(sample);
-                    }
-                }
-
-                cloud.InputSamples += batch.InputSamples;
-                completedRows += batch.Rows;
-            }
-            // Only the caller merges samples and invokes callbacks. Workers never
-            // mutate the cloud, so previews observe complete, ordered batches.
-            var finished = firstRow + completedRows == view.Map.Height;
-            status.Advance(view.Map.ImageId, imageIndex, completedRows, finished, cloud);
+            var start = index * rows;
+            var end = Math.Min(view.Map.Height, start + rows);
+            ProcessRows(view, neighbours, imageIndex, colours, settings, start, end, batches[index % batches.Length], cancellation, support);
         }
+
+        // Keep the paced mobile path at explicit checkpoints. Desktop jobs refill
+        // each rented slot as soon as its previous samples have been published.
+        if (pacing != null || batches.Length == 1 || count <= batches.Length)
+        {
+            for (var start = 0; start < count; start += batches.Length)
+            {
+                pacing?.Checkpoint(cancellation);
+                options.MaxDegreeOfParallelism = pacing?.LimitWorkers(plan.Workers) ?? plan.Workers;
+                var end = Math.Min(count, start + batches.Length);
+                Parallel.For(start, end, options, Process);
+                cancellation.ThrowIfCancellationRequested();
+                var completed = 0;
+                for (var slot = 0; slot < end - start; slot++)
+                {
+                    Publish(batches[slot], cloud, previewSamples);
+                    completed += batches[slot].Rows;
+                }
+
+                status.Advance(view.Map.ImageId, imageIndex, completed, end == count, cloud);
+            }
+
+            return;
+        }
+
+        var pending = new Task[batches.Length];
+        Task Start(int index) => Task.Run(() => Process(index), cancellation);
+        try
+        {
+            for (var slot = 0; slot < pending.Length; slot++)
+            {
+                pending[slot] = Start(slot);
+            }
+
+            var completed = 0;
+            for (var index = 0; index < count; index++)
+            {
+                var slot = index % batches.Length;
+                pending[slot].GetAwaiter().GetResult();
+                cancellation.ThrowIfCancellationRequested();
+                Publish(batches[slot], cloud, previewSamples);
+                completed += batches[slot].Rows;
+                if (index + pending.Length < count)
+                {
+                    pending[slot] = Start(index + pending.Length);
+                }
+
+                if (slot == pending.Length - 1 || index + 1 == count)
+                {
+                    status.Advance(view.Map.ImageId, imageIndex, completed, index + 1 == count, cloud);
+                    completed = 0;
+                }
+            }
+        }
+        finally
+        {
+            // No worker can outlive its borrowed depth, support or sample buffer.
+            foreach (var job in pending)
+            {
+                job?.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing).GetAwaiter().GetResult();
+            }
+        }
+    }
+
+    private void Publish(CloudRowBatch batch, DenseCloudData cloud, CloudPreviewSampler? previewSamples)
+    {
+        var accepted = batch.Samples.AsSpan(0, batch.Count);
+        if (cloud.Samples is PagedList<DenseSample> paged)
+        {
+            paged.AddRange(accepted);
+        }
+        else if (cloud.Samples is List<DenseSample> resident)
+        {
+            resident.AddRange(accepted);
+        }
+        else
+        {
+            foreach (var sample in accepted)
+            {
+                cloud.Samples.Add(sample);
+            }
+        }
+
+        if (previewSamples != null)
+        {
+            foreach (var sample in accepted)
+            {
+                previewSamples.Add(sample);
+            }
+        }
+
+        cloud.InputSamples += batch.InputSamples;
     }
 
     private void ProcessRows(DepthView view, DepthView[] neighbours, int imageIndex, SKColor[] colours,
