@@ -45,8 +45,7 @@ public sealed class VisualReconstructor : IVisualReconstructor
         var attempts = 0;
         var stagnantAttempts = 0;
         var photos = WorkingProject(project).Images.ToDictionary(photo => photo.Id, StringComparer.Ordinal);
-        var candidates = pairs.Where(pair => pair.Matches.Count >= 100)
-            .OrderByDescending(pair => SeedScore(pair, priors)).Take(MaximumSeedCandidates);
+        var candidates = VisualSeedRanking.Rank(pairs, priors).Take(MaximumSeedCandidates);
         foreach (var seed in candidates)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -276,16 +275,6 @@ public sealed class VisualReconstructor : IVisualReconstructor
         }
 
         return null;
-    }
-
-    private double SeedScore(ImagePair pair, IReadOnlyDictionary<string, CameraPrior> priors)
-    {
-        var a = priors[pair.A].Position;
-        var b = priors[pair.B].Position;
-        // GPS is useful for preferring a baseline, but does not define the
-        // camera poses or discard tracks before visual registration.
-        var baseline = a == null || b == null ? 1 : Math.Min(20, CameraGeometry.ToLocal(a, b).Length);
-        return pair.Matches.Count * baseline;
     }
 
     private ProjectData WorkingProject(ProjectData project)

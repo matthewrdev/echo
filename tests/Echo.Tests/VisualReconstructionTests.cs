@@ -23,6 +23,7 @@ public sealed class VisualReconstructionTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Visual seeds favour the largest strongly connected photo group over an isolated high-score pair", SeedCoverage);
         tests.Run("Planar camera registration survives noisy observations and false matches", PlanarRegistration);
         tests.Run("Local bundle refinement corrects the seed baseline without changing scale", LocalBundleGauge);
         tests.Run("Two-view frontier landmarks register the next camera without changing published points", FrontierRegistration);
@@ -35,6 +36,19 @@ public sealed class VisualReconstructionTests
         tests.Run("Weak visual coverage stops seed recovery after repeated no-gain attempts", () => VisualInitialization(1, false));
         tests.Run("Nadir flights verify initialization against image tracks", NadirInitialization);
         tests.Run("Verified photo overlaps repair a locally consistent but misregistered camera group", OverlapRecovery);
+    }
+
+    private void SeedCoverage()
+    {
+        var priors = new[] { "a", "b", "c", "d", "e", "f" }.ToDictionary(id => id, _ => default(CameraPrior));
+        var isolated = new ImagePair { A = "a", B = "b", Matches = Enumerable.Repeat(new Match(), 3000).ToList() };
+        var bridge = new ImagePair { A = "b", B = "c", Matches = Enumerable.Repeat(new Match(), 14).ToList() };
+        var first = new ImagePair { A = "c", B = "d", Matches = Enumerable.Repeat(new Match(), 120).ToList() };
+        var best = new ImagePair { A = "d", B = "e", Matches = Enumerable.Repeat(new Match(), 200).ToList() };
+        var last = new ImagePair { A = "f", B = "e", Matches = Enumerable.Repeat(new Match(), 100).ToList() };
+        var ranked = VisualSeedRanking.Rank([isolated, bridge, first, best, last], priors);
+        Check(ranked.SequenceEqual([best, first, last, isolated]), "Rank by connected cameras, then pair quality");
+        Check(!VisualSeedRanking.Rank([bridge], priors).Any(), "A weak bridge cannot seed registration");
     }
 
     private void LocalBundleGauge()

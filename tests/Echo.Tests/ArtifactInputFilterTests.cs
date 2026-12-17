@@ -1,5 +1,6 @@
 using Echo.Geometry;
 using Echo.Models;
+using Echo.Pipeline.Alignment;
 using Echo.Pipeline.Filtering;
 using Echo.Projects;
 
@@ -17,6 +18,7 @@ public sealed class ArtifactInputFilterTests
     internal void Run(TestSuite tests)
     {
         tests.Run("Terrain footprints reject disjoint views and retain explicit or unknown links", SharedTerrain);
+        tests.Run("Sparse neighbourhoods count distinct landmarks and preserve supported observations", SparseSupport);
         tests.Run("Camera-location and frustum polygon filters distinguish looking toward an area from being inside it", GeographicModes);
         tests.Run("DEM visibility rejects a ridge but retains clear, unknown and mismatched-datum views", Visibility);
         tests.Run("Image-set filters combine, preserve disabled photos and include future members", ImageSets);
@@ -40,6 +42,28 @@ public sealed class ArtifactInputFilterTests
         Check(area.Allows(pair), "Shared terrain retained");
         area.Visible.Remove("b");
         Check(area.Allows(pair), "Unknown visibility is inconclusive");
+    }
+
+    private void SparseSupport()
+    {
+        var scene = new ReconstructionScene
+        {
+            Bundle = new BundleReport(),
+            Cameras = [new CameraPose { ImageId = "a" }, new CameraPose { ImageId = "b", Centre = [2, 0, 0] }]
+        };
+        for (var index = 0; index < 120; index++)
+        {
+            scene.Points.Add(new CloudPoint { Position = [index % 12 * .1, index / 12 * .1, 10], ImageA = "a", ImageB = "b" });
+        }
+
+        for (var index = 0; index < 12; index++)
+        {
+            scene.Points.Add(new CloudPoint { Position = [8, 0, 10], ImageA = "a", ImageB = "b" });
+        }
+
+        scene.Points.Add(new CloudPoint { Position = [.01, .01, 10], ImageA = "a", ImageB = "a" });
+        Check(SparsePointFilter.Apply(scene, default) == 13, "Isolated duplicates and coincident rays rejected");
+        Check(scene.Points.Count == 120, "Supported surface retained");
     }
 
     private void GeographicModes()

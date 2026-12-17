@@ -82,7 +82,7 @@ public sealed class AlignmentStage : IPipelineStage
         context.Trace.EndOperation();
         var initial = context.Build("alignment-initial", new Dictionary<string, object?>
         {
-            ["algorithmVersion"] = 14,
+            ["algorithmVersion"] = 15,
             ["bundleSolver"] = bundleAdjuster.SolverImplementation,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Alignment),
@@ -99,7 +99,7 @@ public sealed class AlignmentStage : IPipelineStage
             progress.Begin(AlignmentPhase.SaveInitial, "Saving initial cameras and sparse points…");
             fileOperations.AtomicData(Path.Combine(directory, "scene.json"), scene);
             WriteSparsePoints(directory, scene);
-        }, algorithmVersion: "echo-alignment-initial14-registration-qr1", sources: pairUnits);
+        }, algorithmVersion: "echo-alignment-initial15-component-seed1", sources: pairUnits);
 
         var recoveryUnits = project.Settings.GuidedAlignmentPass ? RecoverPairs(context, pairUnits, loadedPairs, LoadPair, progress) : [];
         // The next checkpoint has its own progress scope. Close the parent operation
@@ -108,7 +108,7 @@ public sealed class AlignmentStage : IPipelineStage
         var hasSurveyPoints = project.Hints.Any(hint => hint.Enabled && hint.Type is "ground-control" or "survey-check");
         var alignment = context.Build(Name, new Dictionary<string, object?>
         {
-            ["algorithmVersion"] = hasSurveyPoints ? 14 : 13,
+            ["algorithmVersion"] = hasSurveyPoints ? 16 : 15,
             ["bundleSolver"] = bundleAdjuster.SolverImplementation,
             ["computeBackend"] = project.Settings.ComputeBackend,
             ["computeImplementation"] = context.ComputeImplementation(ComputeOperation.Alignment),
@@ -206,6 +206,14 @@ public sealed class AlignmentStage : IPipelineStage
                 scene = calibrated ?? scene;
             }
 
+            var finalScene = scene ?? initialScene;
+            var removed = SparsePointFilter.Apply(finalScene, context.Cancellation);
+            if (removed > 0)
+            {
+                scene = finalScene;
+                context.ReportProgress(Name, $"Removed {removed:N0} sparse observations with poor parallax or isolated positions.");
+            }
+
             progress.Begin(AlignmentPhase.SaveAlignment, "Saving the verified alignment…");
             fileOperations.AtomicJson(Path.Combine(directory, "recovery.json"), new
             {
@@ -225,7 +233,7 @@ public sealed class AlignmentStage : IPipelineStage
             }
 
             progress.Report(new OperationProgress("Save alignment", "Cameras and sparse points saved.", 3, 3, "files"));
-        }, algorithmVersion: "echo-0.1.0-bundle9-radial1-accelerate1", sources: [initial, .. recoveryUnits]);
+        }, algorithmVersion: "echo-0.1.0-bundle9-radial1-accelerate1-sparse2", sources: [initial, .. recoveryUnits]);
         context.Publish(Name, alignment);
         context.UseRectifiedImages(alignment);
     }
