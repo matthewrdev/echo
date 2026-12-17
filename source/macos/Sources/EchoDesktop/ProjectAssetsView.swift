@@ -1,9 +1,11 @@
+import EchoMaps
 import SwiftUI
 
 struct ProjectAssetsView: View {
     @ObservedObject var workspace: WorkspaceViewModel
-    @State private var polygonsExpanded = true
-    @State private var editing = false
+    @EnvironmentObject private var maps: MapboxSettings
+    @State private var polygonsExpanded = false
+    @StateObject private var polygons = ProjectPolygonWindow()
     @State private var terrainExpanded = true
     @State private var demExpanded = true
     @State private var editingTerrain = false
@@ -37,13 +39,15 @@ struct ProjectAssetsView: View {
             DisclosureGroup(isExpanded: $polygonsExpanded) {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(workspace.projectCatalog.geoPolygons) { polygon in
-                        Button(polygon.name, systemImage: "point.3.connected.trianglepath.dotted") { editing = true }
-                            .buttonStyle(.plain)
+                        Button(polygon.name, systemImage: "point.3.connected.trianglepath.dotted") {
+                            polygons.open(workspace: workspace, maps: maps, polygonID: polygon.id)
+                        }
+                        .buttonStyle(.plain)
                     }
                     Button(
                         workspace.projectCatalog.geoPolygons.isEmpty ? "Add geographic polygon…" : "Manage polygons…"
                     ) {
-                        editing = true
+                        polygons.open(workspace: workspace, maps: maps)
                     }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                 }
@@ -100,8 +104,6 @@ struct ProjectAssetsView: View {
         .sheet(item: $editingDem) { source in
             ProjectDemSourceEditor(workspace: workspace, source: source)
         }
-        .sheet(isPresented: $editing) {
-            ProjectCatalogEditor(workspace: workspace, initialTab: "polygons")
-        }
+        .onChange(of: workspace.root) { polygons.close() }
     }
 }

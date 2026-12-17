@@ -1,3 +1,4 @@
+import EchoMaps
 import MapKit
 import SwiftUI
 import XCTest
@@ -6,6 +7,45 @@ import XCTest
 
 final class ProjectPolygonGeometryTests: XCTestCase {
     private let geometry = ProjectPolygonGeometry()
+
+    @MainActor
+    func testPolygonWindowOpensRequestedAreaAndRefocusesWithoutReplacingDraft() throws {
+        try WindowedTests.requireOptIn()
+        let application = NSApplication.shared
+        let suite = "EchoTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let maps = MapboxSettings(defaults: defaults, environment: [:])
+        let workspace = WorkspaceViewModel(
+            client: CLIProjectClient(cli: TestPipelineGroupCLIClient()), project: "/tmp/echo-polygon-test.echo",
+            logReader: RunLogReader(formatter: RunEventFormatter()), eventFormatter: RunEventFormatter(),
+            recentProjectStore: UserDefaultsRecentProjectStore(defaults: defaults), clipboard: SystemTextClipboard())
+        var project = try project()
+        let first = ProjectGeoPolygon(name: "First", vertices: boundary(latitude: -33))
+        let second = ProjectGeoPolygon(name: "Second", vertices: boundary(latitude: -34))
+        project.catalog = ProjectCatalog(geoPolygons: [first, second])
+        workspace.inspection = Inspection(
+            projectRoot: workspace.root, project: project, run: nil, reconstruction: nil, cloud: nil)
+        let editor = ProjectPolygonWindow()
+        defer { editor.close() }
+        editor.open(workspace: workspace, maps: maps, polygonID: second.id)
+        let window = try XCTUnwrap(application.windows.first { $0.delegate === editor })
+        XCTAssertTrue(window.isMovable)
+        XCTAssertTrue(window.styleMask.contains(.resizable))
+        XCTAssertEqual(editor.selectedPolygonID, second.id)
+        editor.draft.geoPolygons[1].name = "Edited"
+        editor.open(workspace: workspace, maps: maps, polygonID: first.id)
+        XCTAssertEqual(editor.selectedPolygonID, first.id)
+        XCTAssertEqual(editor.draft.geoPolygons[1].name, "Edited")
+        let request = editor.focusRequest
+        editor.open(workspace: workspace, maps: maps, polygonID: first.id)
+        XCTAssertGreaterThan(editor.focusRequest, request)
+        XCTAssertTrue(window.isVisible)
+        editor.close()
+        editor.open(workspace: workspace, maps: maps)
+        XCTAssertEqual(editor.selectedPolygonID, first.id)
+        XCTAssertEqual(editor.draft.geoPolygons[1].name, "Second")
+    }
 
     func testFocusPrefersEditedBoundaryThenSavedAreaThenLocatedPhotos() throws {
         let project = try project()

@@ -6,13 +6,13 @@ struct ProjectPolygonMapEditor: View {
     let context: ProjectPolygonMapContext
     let identity: String
     @State private var drawing = false
+    @State private var showContext = false
     @State private var satellite = true
     @State private var focusRevision = 0
     private let geometry = ProjectPolygonGeometry()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Polygon name", text: $polygon.name)
             HStack {
                 Toggle("Draw corners", isOn: $drawing).toggleStyle(.button)
                 Button("Undo corner") { _ = polygon.vertices.popLast() }.disabled(polygon.vertices.isEmpty)
@@ -21,24 +21,27 @@ struct ProjectPolygonMapEditor: View {
                     drawing = true
                 }.disabled(polygon.vertices.isEmpty)
                 Spacer()
+                Toggle("Context", isOn: $showContext).toggleStyle(.button).help("Show nearby polygons and cameras")
                 Button("Fit area") { focusRevision += 1 }
                 Toggle("Satellite", isOn: $satellite).toggleStyle(.button)
             }.controlSize(.small)
-            Text(
-                drawing
-                    ? "Click the map to add boundary corners. Drag to pan; scroll to zoom."
-                    : "Turn on Draw corners to extend the boundary, or Redraw to replace it."
-            )
-            .font(.caption).foregroundStyle(.secondary)
+            if drawing {
+                Text("Click the map to add corners. Drag to pan and scroll to zoom.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             NativePhotoMap(
-                cameras: context.cameras, identity: identity, satellite: satellite, selected: .constant(nil),
+                cameras: showContext ? context.cameras : [], identity: identity, satellite: satellite,
+                selected: .constant(nil),
                 singleSelection: { _ in }, pickLocation: drawing ? addCorner : nil,
-                gpsPolygons: context.areas.filter { $0.id != polygon.id && geometry.isValid($0.vertices) },
+                gpsPolygons: showContext
+                    ? context.areas.filter { $0.id != polygon.id && geometry.isValid($0.vertices) } : [],
                 gpsDraft: GpsPolygon(id: polygon.id, mode: .include, vertices: polygon.vertices),
                 focusVertices: geometry.focus(polygon: polygon, areas: context.areas, cameras: context.cameras),
-                focusIdentity: "\(identity):\(polygon.id):\(focusRevision)"
+                focusIdentity: "\(polygon.id):\(focusRevision)", controlBottomInset: 16
             )
-            .frame(minHeight: 220).clipShape(RoundedRectangle(cornerRadius: 8))
+            .frame(maxWidth: .infinity, minHeight: 220, maxHeight: .infinity).clipShape(
+                RoundedRectangle(cornerRadius: 8)
+            )
             .accessibilityIdentifier("project.polygonMap")
             HStack {
                 Text("\(polygon.vertices.count) corners")
@@ -50,7 +53,8 @@ struct ProjectPolygonMapEditor: View {
                 Text("No project GPS or saved area is available. Pan and zoom the map to your location.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            DisclosureGroup("Edit coordinates") {
+            DisclosureGroup("Name and coordinates") {
+                TextField("Polygon name", text: $polygon.name)
                 ScrollView {
                     ForEach(polygon.vertices.indices, id: \.self) { index in
                         HStack {

@@ -27,6 +27,7 @@ struct NativePhotoMap: View {
     var includedIDs: Set<String>?
     var showCameras = true
     var showFrustums = true
+    var controlBottomInset: Double?
 
     var body: some View {
         MapboxMap(scene: scene) { event in
@@ -84,7 +85,7 @@ struct NativePhotoMap: View {
             markers: markers, shapes: shapes,
             focus: focusVertices.map { MapCoordinate(latitude: $0.latitude, longitude: $0.longitude) },
             image: regionImage ?? imageOverlay, picking: pickLocation != nil, boxSelection: boxSelection != nil,
-            controlBottomInset: includedIDs == nil ? 180 : 16)
+            controlBottomInset: controlBottomInset ?? (includedIDs == nil ? 180 : 16))
     }
 
     private func coordinate(_ value: GeoPosition) -> MapCoordinate {
