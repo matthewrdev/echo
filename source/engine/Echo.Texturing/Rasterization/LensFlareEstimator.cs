@@ -35,9 +35,14 @@ public sealed class LensFlareEstimator : ILensFlareEstimator
                 continue;
             }
 
-            var sourceImage = images.Get(source);
-            var colour = RestorationSampling.Colour(sourceImage, source, projected!.Value);
-            var contrast = RestorationSampling.Contrast(sourceImage, source, projected.Value);
+            V3 colour;
+            double contrast;
+            using (var sourceImage = new RestorationPixels(images.Get(source), source))
+            {
+                colour = sourceImage.Colour(projected!.Value);
+                contrast = sourceImage.Contrast(projected.Value);
+            }
+
             var sourceScore = source.Score(point, normal);
             var referenceCount = LensFlareReferenceSelector.Select(photos.Values, source, point, normal, sourceScore, references, scores);
             var evidenceCount = 0;
@@ -54,9 +59,8 @@ public sealed class LensFlareEstimator : ILensFlareEstimator
                     continue;
                 }
 
-                var image = images.Get(reference);
-                var value = LensFlareEvidence.Measure(colour, RestorationSampling.Colour(image, reference, target!.Value),
-                    contrast, RestorationSampling.Contrast(image, reference, target.Value));
+                using var image = new RestorationPixels(images.Get(reference), reference);
+                var value = LensFlareEvidence.Measure(colour, image.Colour(target!.Value), contrast, image.Contrast(target.Value));
                 evidenceCount++;
                 if (value.X > 0)
                 {

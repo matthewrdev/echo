@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Echo.Resources;
 using Echo.Compute;
 using Echo.Geometry;
 using Echo.Meshing.Geometry;
@@ -49,7 +50,8 @@ public sealed class TextureRasterizer : ITextureRasterizer
         Action<OperationProgress>? progress, WorkBuffers? work, bool useCompute, IReadOnlyDictionary<string, SemanticMap>? semantics, TexturePhotographCache? photographs)
     {
         var size = texture.Size;
-        var geometry = new SurfaceGeometryReader(mesh);
+        using var snapshot = new SurfaceGeometrySnapshot(mesh, cancellation);
+        var geometry = snapshot.Reader;
         var photographedFaces = mesh.SourceImages.Count(source => !string.IsNullOrEmpty(source));
         progress?.Invoke(new OperationProgress("Texture projection", "Preparing photographic projection…", 0, photographedFaces, "triangles"));
 
@@ -73,7 +75,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
         var topology = mesh.SourceImages.Any(string.IsNullOrEmpty)
             ? SurfaceTopologyBuilder.Build(mesh, cancellation, work) : null;
         var completion = topology == null ? null : new TextureCompletionSamples(topology.WeldedVertices);
-        var projection = ProjectPhotographs(store, project, scene, mesh, geometry, texture, target, projectionCompute,
+        var projection = ProjectPhotographs(store, project, scene, mesh, geometry, texture, target, directLayout ? atlas : null, projectionCompute,
             completion, photographedFaces, cancellation, progress, semantics, photographs);
         painting?.Dispose();
         progress?.Invoke(new OperationProgress("Texture projection", "Photographic projection complete.", projection.CompletedFaces, photographedFaces, "triangles"));
@@ -101,7 +103,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
     }
 
     private TextureProjectionResult ProjectPhotographs(IProjectPaths store, ProjectData project, ReconstructionScene scene,
-        Surface mesh, SurfaceGeometryReader geometry, TextureResult texture, Span<SKColor> target, TextureProjectionCompute? projectionCompute,
+        Surface mesh, SurfaceGeometryReader geometry, TextureResult texture, Span<SKColor> target, SKBitmap? directAtlas, TextureProjectionCompute? projectionCompute,
         TextureCompletionSamples? completion, int photographedFaces, CancellationToken cancellation,
         Action<OperationProgress>? progress, IReadOnlyDictionary<string, SemanticMap>? semantics, TexturePhotographCache? photographs)
     {
@@ -115,6 +117,9 @@ public sealed class TextureRasterizer : ITextureRasterizer
         Span<V3> corrections = stackalloc V3[3];
         Span<TextureCoordinate> uv = stackalloc TextureCoordinate[3];
 
+        var workerLimit = compute?.Resources?.WorkerLimit ?? ResourceSizing.Processors();
+        var parallel = projectionCompute == null && directAtlas != null && size >= 512;
+        using var batch = parallel && workerLimit > 1 ? new TextureRowBatch(size, workerLimit, cancellation) : null;
         foreach (var group in Enumerable.Range(0, mesh.Faces.Count).GroupBy(index => mesh.SourceImages[index]))
         {
             if (string.IsNullOrEmpty(group.Key))
@@ -134,6 +139,10 @@ public sealed class TextureRasterizer : ITextureRasterizer
                 ? TextureSkyGuardBuilder.Build(pixels, source.Width, source.Height, swapRedBlue, settings.TextureSkyMarginPixels, cancellation, semantics?.GetValueOrDefault(photo.Id))
                 : null;
             projectionCompute?.Source(pixels, source.Width, source.Height, swapRedBlue);
+            // BorrowPixels can return a converted copy. Only parallelise when workers
+            // can borrow the same native pixels without duplicating the photograph.
+            var native = pixels.Overlaps(MemoryMarshal.Cast<byte, SKColor>(source.GetPixelSpan()));
+            var rows = native ? batch : null;
 
             foreach (var index in group)
             {
@@ -178,10 +187,23 @@ public sealed class TextureRasterizer : ITextureRasterizer
                 {
                     projectionCompute.Add(uv, projected, corrections);
                 }
+                else if (rows != null)
+                {
+                    rows.Add(uv, projected, corrections);
+                    if (rows.Full)
+                    {
+                        painted += rows.Flush(directAtlas!, source, swapRedBlue, skyGuard);
+                    }
+                }
                 else
                 {
-                    painted += PaintTriangle(target, size, pixels, source.Width, source.Height, uv, projected, corrections, swapRedBlue, skyGuard: skyGuard);
+                    painted += TextureTriangleRasterizer.PaintTriangle(target, size, pixels, source.Width, source.Height, uv, projected, corrections, swapRedBlue, skyGuard: skyGuard);
                 }
+            }
+
+            if (rows != null)
+            {
+                painted += rows.Flush(directAtlas!, source, swapRedBlue, skyGuard);
             }
 
             GC.KeepAlive(source);
@@ -225,7 +247,7 @@ public sealed class TextureRasterizer : ITextureRasterizer
                 fill[corner] = colours[completion.WeldedVertices[face[corner]]];
             }
 
-            painted += PaintTriangle(target, size, [], 0, 0, uv, [], [], false, fill);
+            painted += TextureTriangleRasterizer.PaintTriangle(target, size, [], 0, 0, uv, [], [], false, fill);
         }
 
         return painted;
@@ -291,99 +313,5 @@ public sealed class TextureRasterizer : ITextureRasterizer
 
         GC.KeepAlive(atlas);
         progress?.Invoke(new OperationProgress("Atlas pixels", "Atlas pixels finalised.", target.Length, target.Length, "pixels"));
-    }
-
-    private long PaintTriangle(Span<SKColor> target, int size, ReadOnlySpan<SKColor> source, int width, int height,
-        ReadOnlySpan<TextureCoordinate> uv, ReadOnlySpan<V3> projected, ReadOnlySpan<V3> corrections,
-        bool swapRedBlue, ReadOnlySpan<V3> fill = default, TextureSkyGuard? skyGuard = null)
-    {
-        var x0 = uv[0].X * size;
-        var y0 = uv[0].Y * size;
-        var x1 = uv[1].X * size;
-        var y1 = uv[1].Y * size;
-        var x2 = uv[2].X * size;
-        var y2 = uv[2].Y * size;
-        var determinant = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
-        if (Math.Abs(determinant) < 1e-10)
-        {
-            return 0;
-        }
-
-        var left = Math.Max(0, (int)Math.Floor(Math.Min(x0, Math.Min(x1, x2))));
-        var right = Math.Min(size - 1, (int)Math.Ceiling(Math.Max(x0, Math.Max(x1, x2))));
-        var top = Math.Max(0, (int)Math.Floor(Math.Min(y0, Math.Min(y1, y2))));
-        var bottom = Math.Min(size - 1, (int)Math.Ceiling(Math.Max(y0, Math.Max(y1, y2))));
-        long painted = 0;
-        for (var y = top; y <= bottom; y++)
-        {
-            for (var x = left; x <= right; x++)
-            {
-                var red = 0;
-                var green = 0;
-                var blue = 0;
-                var coverage = 0;
-                for (var sampleY = 0; sampleY < 2; sampleY++)
-                {
-                    for (var sampleX = 0; sampleX < 2; sampleX++)
-                    {
-                        var px = x + .25 + sampleX * .5;
-                        var py = y + .25 + sampleY * .5;
-                        var a = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / determinant;
-                        var b = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / determinant;
-                        var c = 1 - a - b;
-                        var outside = a < -1e-7 || b < -1e-7 || c < -1e-7;
-                        if (outside)
-                        {
-                            continue;
-                        }
-
-                        if (fill.Length == 3)
-                        {
-                            var colour = fill[0] * a + fill[1] * b + fill[2] * c;
-                            red += (int)Math.Clamp(colour.X, 0, 255);
-                            green += (int)Math.Clamp(colour.Y, 0, 255);
-                            blue += (int)Math.Clamp(colour.Z, 0, 255);
-                        }
-                        else
-                        {
-                            var depth = a * projected[0].Z + b * projected[1].Z + c * projected[2].Z;
-                            var sx = (a * projected[0].X * projected[0].Z + b * projected[1].X * projected[1].Z + c * projected[2].X * projected[2].Z) / depth;
-                            var sy = (a * projected[0].Y * projected[0].Z + b * projected[1].Y * projected[1].Z + c * projected[2].Y * projected[2].Z) / depth;
-                            if (skyGuard != null && !skyGuard.TryAdjust(ref sx, ref sy))
-                            {
-                                continue;
-                            }
-
-                            var colour = TextureSampling.Bilinear(source, width, height, sx, sy);
-                            var correction = corrections[0] * a + corrections[1] * b + corrections[2] * c;
-                            red += (int)Math.Clamp((swapRedBlue ? colour.Blue : colour.Red) + correction.X, 0, 255);
-                            green += (int)Math.Clamp(colour.Green + correction.Y, 0, 255);
-                            blue += (int)Math.Clamp((swapRedBlue ? colour.Red : colour.Blue) + correction.Z, 0, 255);
-                        }
-
-                        coverage++;
-                    }
-                }
-
-                if (coverage == 0)
-                {
-                    continue;
-                }
-
-                var index = y * size + x;
-                var previous = target[index];
-                if (previous.Alpha == 0)
-                {
-                    painted++;
-                }
-
-                var total = previous.Alpha + coverage;
-                target[index] = new SKColor((byte)((red + previous.Red * previous.Alpha) / total),
-                    (byte)((green + previous.Green * previous.Alpha) / total),
-                    (byte)((blue + previous.Blue * previous.Alpha) / total), (byte)Math.Min(255, total));
-            }
-        }
-
-        return painted;
     }
 }

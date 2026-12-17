@@ -33,6 +33,28 @@ public sealed class TextureIslandReuseTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Atlas spans match Skia for both channel orders, padded rows and transparent texels", () =>
+        {
+            foreach (var type in new[] { SKColorType.Bgra8888, SKColorType.Rgba8888 })
+            {
+                foreach (var padding in new[] { 0, 12 })
+                {
+                    var info = new SKImageInfo(29, 17, type, SKAlphaType.Premul);
+                    using var bitmap = new SKBitmap(info, info.RowBytes + padding);
+                    bitmap.Pixels = Enumerable.Range(0, info.Width * info.Height)
+                        .Select(i => new SKColor((byte)i, (byte)(i * 13), (byte)(i * 79), (byte)(i % 2 == 0 ? 255 : i % 255)))
+                        .ToArray();
+                    using var reader = new AtlasPixelReader(bitmap);
+                    for (var y = 0; y < reader.Height; y++)
+                    {
+                        for (var x = 0; x < reader.Width; x++)
+                        {
+                            Check(reader.GetPixel(x, y) == bitmap.GetPixel(x, y), "Atlas pixel differs from Skia");
+                        }
+                    }
+                }
+            }
+        });
         tests.Run("Photograph cache retains leased pixels and evicts within its byte budget", () =>
         {
             var root = Directory.CreateTempSubdirectory("echo-photo-cache-").FullName;

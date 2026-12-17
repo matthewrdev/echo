@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using SkiaSharp;
 using Echo.Texturing.Rasterization;
 using Echo.Geometry;
 using Echo.Meshing;
@@ -35,8 +37,8 @@ public sealed class ReferenceLensFlareEstimator : ILensFlareEstimator
             }
 
             var sourceImage = images.Get(source);
-            var colour = RestorationSampling.Colour(sourceImage, source, projected!.Value);
-            var contrast = RestorationSampling.Contrast(sourceImage, source, projected.Value);
+            var colour = Colour(sourceImage, source, projected!.Value);
+            var contrast = Contrast(sourceImage, source, projected.Value);
             var sourceScore = source.Score(point, normal);
             var references = photos.Values.Where(photo => photo.Photo.Id != source.Photo.Id)
                 .Where(photo => photo.Score(point, normal) >= sourceScore * .5)
@@ -52,8 +54,8 @@ public sealed class ReferenceLensFlareEstimator : ILensFlareEstimator
                 }
 
                 var image = images.Get(reference);
-                var value = LensFlareEvidence.Measure(colour, RestorationSampling.Colour(image, reference, target!.Value),
-                    contrast, RestorationSampling.Contrast(image, reference, target.Value));
+                var value = LensFlareEvidence.Measure(colour, Colour(image, reference, target!.Value),
+                    contrast, Contrast(image, reference, target.Value));
                 evidence.Add(value);
             }
 
@@ -70,5 +72,22 @@ public sealed class ReferenceLensFlareEstimator : ILensFlareEstimator
         }
 
         return fields;
+    }
+
+    private V3 Colour(SKBitmap bitmap, RestorationPhoto photo, V3 projected)
+    {
+        var pixels = MemoryMarshal.Cast<byte, SKColor>(bitmap.GetPixelSpan());
+        var colour = TextureSampling.Bilinear(pixels, bitmap.Width, bitmap.Height,
+            projected.X * bitmap.Width / photo.Photo.Width, projected.Y * bitmap.Height / photo.Photo.Height);
+        return new V3(colour.Red, colour.Green, colour.Blue);
+    }
+
+    private double Contrast(SKBitmap bitmap, RestorationPhoto photo, V3 projected)
+    {
+        var dx = 2.0 * photo.Photo.Width / bitmap.Width;
+        var dy = 2.0 * photo.Photo.Height / bitmap.Height;
+        var horizontal = Colour(bitmap, photo, projected + new V3(dx, 0, 0)) - Colour(bitmap, photo, projected - new V3(dx, 0, 0));
+        var vertical = Colour(bitmap, photo, projected + new V3(0, dy, 0)) - Colour(bitmap, photo, projected - new V3(0, dy, 0));
+        return Math.Abs(RestorationSampling.Luminance(horizontal)) + Math.Abs(RestorationSampling.Luminance(vertical));
     }
 }

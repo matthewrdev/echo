@@ -5,10 +5,11 @@ namespace Echo.Texturing.Reuse;
 
 internal static class TextureIslandClassifier
 {
-    public static TextureIslandColour? Measure(SKBitmap atlas, TexturePatch patch, double scale, int variation,
+    public static TextureIslandColour? Measure(SKBitmap bitmap, TexturePatch patch, double scale, int variation,
         CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
+        using var atlas = new AtlasPixelReader(bitmap);
         if (Math.Max(patch.Bounds.Width, patch.Bounds.Height) * scale <= 16)
         {
             return MeasureSmall(atlas, patch, scale, variation, cancellation);
@@ -52,7 +53,7 @@ internal static class TextureIslandClassifier
         return samples > 0 ? new TextureIslandColour(minimum, maximum) : null;
     }
 
-    private static TextureIslandColour? MeasureSmall(SKBitmap atlas, TexturePatch patch, double scale, int variation,
+    private static TextureIslandColour? MeasureSmall(AtlasPixelReader atlas, TexturePatch patch, double scale, int variation,
         CancellationToken cancellation)
     {
         // Tiny islands may occupy only a fraction of a texel. Compare the colours
@@ -89,7 +90,7 @@ internal static class TextureIslandClassifier
         return patch.Triangles.Count > 0 ? new TextureIslandColour(minimum, maximum) : null;
     }
 
-    private static SKColor Sample(SKBitmap atlas, double x, double y)
+    private static SKColor Sample(AtlasPixelReader atlas, double x, double y)
     {
         x = Math.Clamp(x, 0, atlas.Width - 1);
         y = Math.Clamp(y, 0, atlas.Height - 1);

@@ -16,7 +16,8 @@ internal sealed class TextureChartGeometry
         WeldedVertices = topology.WeldedVertices;
         Neighbours = topology.Neighbours;
         Points = work?.List(new Vector3RecordCodec()) ?? new List<V3>(surface.Vertices.Count);
-        var reader = new SurfaceGeometryReader(surface);
+        using var snapshot = new SurfaceGeometrySnapshot(surface, cancellation);
+        var reader = snapshot.Reader;
         for (var index = 0; index < surface.Vertices.Count; index++)
         {
             Points.Add(reader.Vertex(index));

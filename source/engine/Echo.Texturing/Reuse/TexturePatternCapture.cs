@@ -5,8 +5,9 @@ namespace Echo.Texturing.Reuse;
 
 internal static class TexturePatternCapture
 {
-    internal static TextureIslandPattern Capture(SKBitmap atlas, TexturePatch patch)
+    internal static TextureIslandPattern Capture(SKBitmap bitmap, TexturePatch patch)
     {
+        using var atlas = new AtlasPixelReader(bitmap);
         var bounds = patch.AtlasBounds;
         var left = Math.Clamp((int)Math.Floor(bounds.Left - 0.5), 0, atlas.Width - 1);
         var top = Math.Clamp((int)Math.Floor(bounds.Top - 0.5), 0, atlas.Height - 1);

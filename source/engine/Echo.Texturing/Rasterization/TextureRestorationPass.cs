@@ -62,7 +62,7 @@ internal sealed class TextureRestorationPass
                 continue;
             }
 
-            var image = images.Get(photo);
+            using var image = new RestorationPixels(images.Get(photo), photo);
             foreach (var index in group)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -71,7 +71,7 @@ internal sealed class TextureRestorationPass
         }
     }
 
-    private void CorrectTriangle(RestorationPhoto photo, SKBitmap image, RestorationTriangle triangle, Span<SKColor> pixels)
+    private void CorrectTriangle(RestorationPhoto photo, in RestorationPixels image, RestorationTriangle triangle, Span<SKColor> pixels)
     {
         for (var y = triangle.Top; y <= triangle.Bottom; y++)
         {
@@ -91,7 +91,7 @@ internal sealed class TextureRestorationPass
                     continue;
                 }
 
-                var source = RestorationSampling.Colour(image, photo, projected!.Value);
+                var source = image.Colour(projected!.Value);
                 if (Math.Max(source.X, Math.Max(source.Y, source.Z)) >= 248)
                 {
                     continue;
@@ -113,7 +113,7 @@ internal sealed class TextureRestorationPass
         cancellation.ThrowIfCancellationRequested();
         touched.SetAll(false);
         var photo = photos[stroke.SourceImageId];
-        var image = images.Get(photo);
+        using var image = new RestorationPixels(images.Get(photo), photo);
         for (var index = 0; index < mesh.Faces.Count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -127,7 +127,7 @@ internal sealed class TextureRestorationPass
         }
     }
 
-    private void PaintTriangle(TextureRestorationStroke stroke, RestorationPhoto photo, SKBitmap image,
+    private void PaintTriangle(TextureRestorationStroke stroke, RestorationPhoto photo, in RestorationPixels image,
         RestorationTriangle triangle, Span<SKColor> pixels)
     {
         for (var y = triangle.Top; y <= triangle.Bottom; y++)
@@ -155,7 +155,7 @@ internal sealed class TextureRestorationPass
                 }
 
                 touched[offset] = true;
-                var source = RestorationSampling.Colour(image, photo, projected!.Value);
+                var source = image.Colour(projected!.Value);
                 if (Math.Max(source.X, Math.Max(source.Y, source.Z)) < 248)
                 {
                     source -= FlareOffset(photo, point);

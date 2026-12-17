@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using Echo.Geometry;
 using Echo.Texturing.Rasterization;
 using Echo.Models;
 using Echo.Texturing.Charts;
@@ -14,6 +16,7 @@ public sealed class SkyGuardTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Parallel texture rows retain serial sky decisions and ordered blending", ParallelRows);
         tests.Run("Sky guard excludes blue and overcast skyline colours without recolouring the foreground", () =>
         {
             foreach (var sky in new[] { new SKColor(100, 170, 230), new SKColor(220, 225, 230) })
@@ -86,6 +89,42 @@ public sealed class SkyGuardTests
             Check(Adjusted(guard, 64, 64).X == 56.5, "The earlier safe cell wins at equal distance");
             Check(Adjusted(guard, 65, 64).X == 72.5, "The closer safe cell wins on the other side");
         });
+    }
+
+    private void ParallelRows()
+    {
+        const int size = 513;
+        using var photo = new SKBitmap(128, 128, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        using var atlas = new SKBitmap(size, size, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+        atlas.Erase(SKColors.Transparent);
+        var picture = Picture(new SKColor(100, 170, 230));
+        photo.Pixels = picture;
+        var map = new SemanticMap { Width = 128, Height = 128, Sky = Enumerable.Repeat((byte)255, picture.Length).ToArray() };
+        var guard = TextureSkyGuardBuilder.Build(picture, 128, 128, false, 4, default, map);
+        var expected = new SKColor[size * size];
+        using var batch = new TextureRowBatch(size, 4, default);
+        var random = new Random(123);
+        long painted = 0;
+        long actual = 0;
+        for (var i = 0; i < 2123; i++)
+        {
+            var x = random.NextDouble();
+            var y = random.NextDouble();
+            TextureCoordinate[] uv = [new(x, y), new(x + .04, y), new(x, y + .07)];
+            V3[] positions = [new(32, 0, 2), new(96, 62, 3), new(64, 110, 2)];
+            V3[] corrections = [new(i % 13, -3, 2), default, new(0, 4, -1)];
+            batch.Add(uv, positions, corrections);
+            painted += TextureTriangleRasterizer.PaintTriangle(expected, size, picture, 128, 128, uv, positions, corrections, false, skyGuard: guard);
+            if (batch.Full)
+            {
+                actual += batch.Flush(atlas, photo, false, guard);
+            }
+        }
+
+        actual += batch.Flush(atlas, photo, false, guard);
+        var pixels = MemoryMarshal.Cast<byte, SKColor>(atlas.GetPixelSpan());
+        Check(guard != null && painted > 0, "Sky test must exercise projection");
+        Check(actual == painted && pixels.SequenceEqual(expected), "Parallel row output changed");
     }
 
     private TextureCoordinate Adjusted(TextureSkyGuard guard, double x, double y)

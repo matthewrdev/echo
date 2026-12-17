@@ -10,11 +10,12 @@ namespace Echo.Texturing.Reuse;
 /// </summary>
 internal static class TextureVegetationSwatchPlanner
 {
-    public static List<TextureReuseGroup> Group(SKBitmap atlas, TextureLayout layout, ISet<int> excluded,
+    public static List<TextureReuseGroup> Group(SKBitmap bitmap, TextureLayout layout, ISet<int> excluded,
         CancellationToken cancellation)
     {
         const int maximumGroups = 12;
         const int minimumIslands = 2;
+        using var atlas = new AtlasPixelReader(bitmap);
         var islands = new List<TextureVegetationIsland>();
         for (var index = 0; index < layout.Patches.Count; index++)
         {
@@ -55,7 +56,7 @@ internal static class TextureVegetationSwatchPlanner
         return groups;
     }
 
-    private static TextureVegetationIsland? Measure(SKBitmap atlas, TexturePatch patch, int index, double scale,
+    private static TextureVegetationIsland? Measure(AtlasPixelReader atlas, TexturePatch patch, int index, double scale,
         CancellationToken cancellation)
     {
         var mask = TextureMaskBuilder.Build(patch, scale, 1, 0, patch.QuarterTurns, cancellation);
@@ -228,7 +229,7 @@ internal static class TextureVegetationSwatchPlanner
 
     private static double Luminance(SKColor colour) => .2126 * colour.Red + .7152 * colour.Green + .0722 * colour.Blue;
 
-    private static TextureIslandPattern Capture(SKBitmap atlas, TextureVegetationIsland source)
+    private static TextureIslandPattern Capture(AtlasPixelReader atlas, TextureVegetationIsland source)
     {
         var side = source.SquareSide;
         var pixels = new SKColor[side * side];

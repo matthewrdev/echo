@@ -192,6 +192,7 @@ public sealed class TextureBaker : ITextureBaker
     {
         string[] steps = ["Filter atlas", "Encode variant"];
         operationProgress?.Invoke(new OperationProgress("Atlas variants", "Preparing smaller atlases…") { Steps = steps, StepIndex = 0 });
+        var tables = new TextureTransferTables();
         SKBitmap? previous = null;
         try
         {
@@ -200,7 +201,7 @@ public sealed class TextureBaker : ITextureBaker
                 cancellation.ThrowIfCancellationRequested();
                 progress?.Invoke($"Filtering {size:N0} × {size:N0} atlas with shared UVs…");
                 operationProgress?.Invoke(new OperationProgress("Atlas variants", $"Filtering {size:N0} × {size:N0} atlas…") { Steps = steps, StepIndex = 0 });
-                var reduced = TextureAtlasDownsampler.Half(previous ?? atlas, cancellation);
+                var reduced = TextureAtlasDownsampler.Half(previous ?? atlas, cancellation, tables);
                 previous?.Dispose();
                 previous = reduced;
 

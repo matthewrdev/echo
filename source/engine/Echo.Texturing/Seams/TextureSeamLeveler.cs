@@ -213,8 +213,10 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
             using var lease = photographs?.Acquire(store.PathFor(photo.Source));
             var bitmap = lease?.Bitmap ?? uncached!;
             var pixels = images.BorrowPixels(bitmap, out var swap);
+            var width = bitmap.Width;
+            var height = bitmap.Height;
             var skyGuard = project.Settings.TextureSuppressSky
-                ? TextureSkyGuardBuilder.Build(pixels, bitmap.Width, bitmap.Height, swap, project.Settings.TextureSkyMarginPixels, cancellation, semantics?.GetValueOrDefault(photo.Id))
+                ? TextureSkyGuardBuilder.Build(pixels, width, height, swap, project.Settings.TextureSkyMarginPixels, cancellation, semantics?.GetValueOrDefault(photo.Id))
                 : null;
             foreach (var sample in samples[image])
             {
@@ -224,7 +226,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
                     continue;
                 }
 
-                var colour = TextureSampling.Bilinear(pixels, bitmap.Width, bitmap.Height, pixel.Value.X, pixel.Value.Y, skyGuard);
+                var colour = TextureSampling.Bilinear(pixels, width, height, pixel.Value.X, pixel.Value.Y, skyGuard);
                 if (colour.Alpha == 0)
                 {
                     continue;
