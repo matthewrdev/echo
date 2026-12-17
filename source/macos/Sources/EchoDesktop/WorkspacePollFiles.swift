@@ -31,7 +31,8 @@ struct WorkspacePollFiles: Equatable {
             let run = runsFolder.appendingPathComponent(id, isDirectory: true)
             events = WorkspaceFileStamp(file: run.appendingPathComponent("events.bin"))
             let previewFiles = [
-                "features/units.bin", "matching/pairs.bin", "matching-v4/pairs.bin", "depth/units.bin",
+                "features/units.bin", "matching/pairs.bin", "matching-v4/pairs.bin", "matching-v5/pairs.bin",
+                "matching-v6/pairs.bin", "depth/units.bin",
                 "alignment/preview.bin",
                 "cloud/cloud.bin", "fusion/preview.bin",
             ]

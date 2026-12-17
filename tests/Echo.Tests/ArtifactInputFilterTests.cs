@@ -16,6 +16,7 @@ public sealed class ArtifactInputFilterTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Terrain footprints reject disjoint views and retain explicit or unknown links", SharedTerrain);
         tests.Run("Camera-location and frustum polygon filters distinguish looking toward an area from being inside it", GeographicModes);
         tests.Run("DEM visibility rejects a ridge but retains clear, unknown and mismatched-datum views", Visibility);
         tests.Run("Image-set filters combine, preserve disabled photos and include future members", ImageSets);
@@ -23,6 +24,22 @@ public sealed class ArtifactInputFilterTests
         tests.Run("DEM sources and default artefact filters survive binary snapshots", RoundTrip);
         tests.Run("DEM raster sources drive actual artefact image selection", RasterSelection);
         tests.Run("Filter validation rejects missing sources and invalid modes", Validation);
+    }
+
+    private void SharedTerrain()
+    {
+        var area = new TerrainFootprint();
+        area.Visible.Add("a", [3, 0]);
+        area.Visible.Add("b", [4, 1]);
+        var pair = new PhotoLink { A = "a", B = "b" };
+        Check(!area.Allows(pair), "Separate parts of a polygon do not establish overlap");
+        pair.Reasons.Add("tie");
+        Check(area.Allows(pair), "An explicit tie wins");
+        pair.Reasons.Clear();
+        area.Visible["b"] = [2, 1];
+        Check(area.Allows(pair), "Shared terrain retained");
+        area.Visible.Remove("b");
+        Check(area.Allows(pair), "Unknown visibility is inconclusive");
     }
 
     private void GeographicModes()
@@ -181,6 +198,21 @@ public sealed class ArtifactInputFilterTests
             artifact.Filters.Add(new ProjectArtifactFilter { Kind = "dem", DemSourceId = "ridge", PolygonIds = ["area"] });
             filters.Apply(project, artifact, work, default);
             Check(!project.Images[0].Enabled, "A real georeferenced DEM excludes a ridge-occluded camera");
+
+            artifact.Filters = [new ProjectArtifactFilter { PolygonIds = ["area"] }];
+            project.Images = [Camera()];
+            filters.Apply(project, artifact, work, default);
+            Check(!project.Images[0].Enabled, "The sole local DEM refines a geographic filter");
+
+            var sky = Camera();
+            sky.Attitude!.Pitch = 55;
+            project.Images = [sky];
+            filters.Apply(project, artifact, work, default);
+            Check(!sky.Enabled, "A view above the terrain is excluded");
+            sky.Enabled = true;
+            sky.Gps!.AltitudeDatum = "unknown";
+            filters.Apply(project, artifact, work, default);
+            Check(sky.Enabled, "Incompatible heights do not reject a camera");
         }
         finally
         {

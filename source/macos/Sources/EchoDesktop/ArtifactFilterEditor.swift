@@ -70,6 +70,12 @@ struct ArtifactFilterEditor: View {
                             )
                             .font(.caption).foregroundStyle(.secondary)
                         }
+                        if filter.kind == "geographic", filter.polygonMode == "frustumIntersection" {
+                            Text(
+                                "With one local DEM and no separate DEM filter, Echo checks terrain visibility and shared coverage when elevations are compatible or agree near ground level."
+                            )
+                            .font(.caption).foregroundStyle(.secondary)
+                        }
                         if filter.kind == "dem" { demOptions }
                     }
                     Text("Applies when starting a new run. Saved runs and shared image assets keep their selection.")

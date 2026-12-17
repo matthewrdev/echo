@@ -94,6 +94,39 @@ public sealed class ProcessingSettingsTests
             var hinted = selector.Select(project, project.Images, units);
             Check(hinted.Single(pair => pair.A == "a" && pair.B == "b").Reasons.SequenceEqual(["overlap"]), "Explicit hint wins");
         });
+        tests.Run("Smart rejects divergent and grazing views even when GPS and sequence are close", () =>
+        {
+            var project = new ProjectData
+            {
+                Settings = new Settings { PairSearchDistance = 100 },
+                Images = [Capture("a", 0, 10), Capture("b", 0, 10)]
+            };
+            var units = project.Images.ToDictionary(photo => photo.Id, photo => photo.Id);
+            foreach (var photo in project.Images)
+            {
+                photo.FocalPixels = 400;
+            }
+
+            project.Images[1].Attitude = new Attitude { Yaw = 90 };
+            Check(selector.Select(project, project.Images, units).Count == 0, "Wide lenses cannot override divergent axes");
+            project.Images[1] = Capture("b", 176, 10);
+            Check(selector.Select(project, project.Images, units).Count == 0, "Uncertainty alone cannot establish overlap");
+            project.Hints.Add(new Hint { Type = "tie", ImageId = "a", OtherImageId = "b" });
+            Check(selector.Select(project, project.Images, units).Single().Reasons.SequenceEqual(["tie"]), "Manual tie wins");
+        });
+        tests.Run("Auto rejects far-only overlap without losing nearby or custom-range views", () =>
+        {
+            var project = new ProjectData
+            {
+                Images = [Capture("a", 0, 10), Capture("b", 5, 10), Capture("c", 10, 10),
+                    Capture("d", 15, 10), Capture("e", 550, 10)]
+            };
+            var units = project.Images.ToDictionary(photo => photo.Id, photo => photo.Id);
+            var pairs = selector.Select(project, project.Images, units);
+            Check(pairs.Count == 6 && pairs.All(pair => pair.B != "e"), "A remote station cannot inflate local overlap");
+            project.Settings.PairSearchDistance = 1500;
+            Check(selector.Select(project, project.Images, units).Any(pair => pair.B == "e"), "Explicit long range is respected");
+        });
         tests.Run("Smart falls back only for photos lacking spatial evidence", () =>
         {
             var project = new ProjectData

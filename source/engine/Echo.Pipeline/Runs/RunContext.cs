@@ -1,3 +1,4 @@
+using Echo.Pipeline.Filtering;
 using Echo.Resources;
 using System.Diagnostics;
 using Echo.Compute;
@@ -342,6 +343,8 @@ public sealed class RunContext : IDisposable
     {
         get; private set;
     }
+
+    internal IReadOnlyList<TerrainFootprint> TerrainFootprints { get; set; } = [];
 
     internal IReadOnlyDictionary<string, PhotographSharpnessMap>? DepthSharpness
     {

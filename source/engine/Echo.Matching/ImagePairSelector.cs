@@ -73,6 +73,11 @@ public sealed class ImagePairSelector : IImagePairSelector
                 SelectSpatial(settings, priors, candidates, (candidate, reason) =>
                     AddPair(images[index].Id, candidate.ImageId, reason, candidate));
             }
+
+            if (settings.FrustumPairNeighbours > 0)
+            {
+                FilterShortlist(wanted, indices, priors, settings.PairSearchDistance);
+            }
         }
 
         for (var index = 0; index < images.Count; index++)
@@ -100,6 +105,45 @@ public sealed class ImagePairSelector : IImagePairSelector
         var result = new PhotoLink[wanted.Count];
         wanted.Values.CopyTo(result, 0);
         return result;
+    }
+
+    private void FilterShortlist(Dictionary<string, PhotoLink> wanted, Dictionary<string, int> indices,
+        CapturePrior[] priors, double configuredDepth)
+    {
+        // Filter after ranking so weak views cannot refill a rejected GPS or cross-pass slot.
+        // Explicit links are added later and missing poses retain their normal fallback.
+        var baselines = wanted.Values.Where(link => link.OverlapScore.HasValue)
+            .Select(link => link.DistanceMetres!.Value).Order().ToArray();
+        if (baselines.Length == 0)
+        {
+            return;
+        }
+
+        // A median keeps distant outliers from setting the scale for the entire survey.
+        var typicalBaseline = baselines[baselines.Length / 2];
+        foreach (var entry in wanted)
+        {
+            var link = entry.Value;
+            if (!link.OverlapScore.HasValue)
+            {
+                continue;
+            }
+
+            var left = priors[indices[link.A]].Frustum!;
+            var right = priors[indices[link.B]].Frustum!;
+            // In Auto, allow the narrower view to span five typical baselines at its far plane.
+            var halfRatio = Math.Min(Math.Min(left.HalfWidthRatio, left.HalfHeightRatio),
+                Math.Min(right.HalfWidthRatio, right.HalfHeightRatio));
+            var scale = Math.Max(typicalBaseline, left.Uncertainty + right.Uncertainty);
+            var depth = configuredDepth > 0 ? configuredDepth : 2.5 * scale / halfRatio;
+            const double maximumAngleDegrees = 80;
+            const int minimumSharedSamples = 3;
+            var divergent = left.Forward.Dot(right.Forward) < Math.Cos(maximumAngleDegrees * Math.PI / 180);
+            if (divergent || FrustumOverlap.SharedSamples(left, right, depth) < minimumSharedSamples)
+            {
+                wanted.Remove(entry.Key);
+            }
+        }
     }
 
     private CapturePrior[] CapturePriors(ProjectData project, IReadOnlyList<Photo> images)

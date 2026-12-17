@@ -49,6 +49,13 @@ public sealed class MatchingStage : IPipelineStage
         var cancellation = context.Cancellation;
         var featureUnits = context.ReadArtifact<Dictionary<string, string>>("features", "units.json");
         var wanted = pairSelector.Select(project, images, featureUnits);
+        if (!project.Settings.MatchAllPairs && context.TerrainFootprints.Count > 0)
+        {
+            var candidates = wanted.Count;
+            wanted = wanted.Where(pair => context.TerrainFootprints.All(area => area.Allows(pair))).ToArray();
+            context.ReportProgress(Name, $"Excluded {candidates - wanted.Count:N0} pairs with insufficient shared terrain in the focal area.");
+        }
+
         var linking = new PhotoLinkingTrace(project.Settings, images, wanted);
         var maskVegetation = project.Settings.ExcludeVegetationFromMatching;
         if (maskVegetation)
@@ -66,7 +73,7 @@ public sealed class MatchingStage : IPipelineStage
         context.ReportProgress("matching", $"Selected {wanted.Count:N0} image pairs using {linking.Mode} linking.");
 
         var pairUnits = new List<string>();
-        var preview = $"runs/{context.Run.Id}/previews/matching-v4";
+        var preview = $"runs/{context.Run.Id}/previews/matching-v6";
         using var journal = context.Headless ? null : indexes.Open(context.Store.PathFor(preview + "/pairs.bin"));
         if (journal?.Count > wanted.Count)
         {
@@ -112,12 +119,12 @@ public sealed class MatchingStage : IPipelineStage
 
         object matchingInputs = maskVegetation ? new Dictionary<string, object?>
         {
-            ["selectionVersion"] = 4,
+            ["selectionVersion"] = 6,
             ["pairUnits"] = pairUnits,
             ["featureUnits"] = featureUnits
         } : new Dictionary<string, object?>
         {
-            ["selectionVersion"] = 4,
+            ["selectionVersion"] = 6,
             ["pairUnits"] = pairUnits
         };
         context.Publish("matching", context.Build("matching", matchingInputs, directory =>
@@ -140,12 +147,12 @@ public sealed class MatchingStage : IPipelineStage
 
             fileOperations.AtomicJson(Path.Combine(directory, "selection.json"), new
             {
-                selectionVersion = 4,
+                selectionVersion = 6,
                 project.Settings.FrustumPairNeighbours,
                 project.Settings.PairSearchDistance,
                 pairs = wanted.Select(pair => new { pair.A, pair.B }).ToArray()
             });
-        }, algorithmVersion: "echo-matching-spatial4", sources: maskVegetation ? pairUnits.Concat(featureUnits.Values) : pairUnits));
+        }, algorithmVersion: "echo-matching-spatial6", sources: maskVegetation ? pairUnits.Concat(featureUnits.Values) : pairUnits));
     }
 
     private void WriteFinalIndex(string root, string path, IReadOnlyList<string> units)

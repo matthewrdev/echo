@@ -114,13 +114,9 @@ public sealed class Processor : IProcessor
                 cancellation.Cancel();
             }
         }, null, 0, 200);
-        if (resumeId == null)
-        {
-            var artifact = ProjectArtifactSelection.Resolve(run.Snapshot, artifactId);
-            inputFilters.Apply(run.Snapshot, artifact, store.Root, cancellation.Token);
-        }
-
+        var footprints = PrepareTerrain(store, run, resumeId != null, cancellation.Token);
         using var context = contextFactory.Create(store, run, cancellation.Token, output, headless, outputMode, traceMode);
+        context.TerrainFootprints = footprints;
         context.Start();
         using var resourceMonitor = new RunResourceMonitor(context, cancellation);
         try
@@ -210,6 +206,25 @@ public sealed class Processor : IProcessor
         {
             context.SaveTrace();
         }
+    }
+
+    private List<TerrainFootprint> PrepareTerrain(IProjectStore store, RunData run, bool resume, CancellationToken cancellation)
+    {
+        // Freeze the visibility decision with the run. Resume must not depend on a changed DEM.
+        var path = store.PathFor($"runs/{run.Id}/terrain-visibility.json");
+        if (resume)
+        {
+            return File.Exists(path) ? json.Read<List<TerrainFootprint>>(path) : [];
+        }
+
+        var artifact = ProjectArtifactSelection.Resolve(run.Snapshot, run.Snapshot.Catalog.ActiveArtifactId);
+        var footprints = inputFilters.Apply(run.Snapshot, artifact, store.Root, cancellation);
+        if (footprints.Count > 0)
+        {
+            fileOperations.AtomicJson(path, footprints);
+        }
+
+        return footprints;
     }
 
     private RunData CreateRun(IProjectStore store, string target, string? artifactId)
