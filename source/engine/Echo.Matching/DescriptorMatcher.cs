@@ -45,6 +45,8 @@ public static class DescriptorMatcher
             return result;
         }
 
+        using var packed = DescriptorPacking.TryPack(rightFeatures, leftFeatures.Length);
+        Span<double> lanes = stackalloc double[Vector<float>.Count];
         var numbers = ArrayPool<double>.Shared.Rent(rightFeatures.Length + leftFeatures.Length * 2);
         var indices = ArrayPool<int>.Shared.Rent(rightFeatures.Length + leftFeatures.Length);
         try
@@ -65,11 +67,25 @@ public static class DescriptorMatcher
                 var secondBestDistance = bestDistance;
                 for (var rightIndex = 0; rightIndex < rightFeatures.Length; rightIndex++)
                 {
-                    var rightDescriptor = rightFeatures[rightIndex].DescriptorData.Span;
-                    var distance = Distance(leftDescriptor, rightDescriptor, false);
-                    if (allowReversedDescriptor)
+                    double distance;
+                    if (packed != null && packed.Contains(rightIndex, leftDescriptor.Length))
                     {
-                        distance = Math.Min(distance, Distance(leftDescriptor, rightDescriptor, true));
+                        var lane = rightIndex % lanes.Length;
+                        if (lane == 0)
+                        {
+                            packed.Distances(leftDescriptor, rightIndex, allowReversedDescriptor, lanes);
+                        }
+
+                        distance = lanes[lane];
+                    }
+                    else
+                    {
+                        var rightDescriptor = rightFeatures[rightIndex].DescriptorData.Span;
+                        distance = Distance(leftDescriptor, rightDescriptor, false);
+                        if (allowReversedDescriptor)
+                        {
+                            distance = Math.Min(distance, Distance(leftDescriptor, rightDescriptor, true));
+                        }
                     }
 
                     if (distance < rightBestDistances[rightIndex])

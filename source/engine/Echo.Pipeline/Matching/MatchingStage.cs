@@ -91,8 +91,12 @@ public sealed class MatchingStage : IPipelineStage
             plan.Workers, context.Cancellation, sharedBytes: plan.FeatureCacheBytes);
         var workers = lease?.Allocation.Workers ?? plan.Workers;
         using var cache = cacheFactory.Create(plan.FeatureCacheBytes);
-        var useDescriptorQueue = OperatingSystem.IsMacOS() && compute != null && project.Settings.ComputeBackend != ComputeBackend.Cpu;
-        using var descriptors = useDescriptorQueue && workers > 2 ? new MatchingDescriptorQueue(featureMatcher) : null;
+        // Admit a pair's point and line searches together. Competing for a
+        // device session twice per pair delays both verification and publication.
+        var canSchedule = OperatingSystem.IsMacOS() && compute != null;
+        var metal = canSchedule && project.Settings.ComputeBackend != ComputeBackend.Cpu;
+        var capacity = metal ? Math.Max(1, compute!.MatchingConcurrency) : workers;
+        using var descriptors = capacity < workers ? new SemaphoreSlim(capacity, capacity) : null;
         workExecutor.Run(wanted.Count, workers, index => BuildPair(context, wanted[index], photos, featureUnits, cache, descriptors), (index, unit) =>
         {
             var pair = wanted[index];
@@ -195,8 +199,7 @@ public sealed class MatchingStage : IPipelineStage
         return units;
     }
 
-    private string BuildPair(RunContext context, PhotoLink pair, IReadOnlyDictionary<string, Photo> photos, IReadOnlyDictionary<string, string> featureUnits, FeatureSetCache cache,
-        MatchingDescriptorQueue? descriptors)
+    private string BuildPair(RunContext context, PhotoLink pair, IReadOnlyDictionary<string, Photo> photos, IReadOnlyDictionary<string, string> featureUnits, FeatureSetCache cache, SemaphoreSlim? descriptors)
     {
         var project = context.Run.Snapshot;
         var cancellation = context.Cancellation;
@@ -217,8 +220,17 @@ public sealed class MatchingStage : IPipelineStage
             var a = cache.Read(context.Store.PathFor(featureUnits[pair.A] + "/features.json"), cancellation);
             var b = cache.Read(context.Store.PathFor(featureUnits[pair.B] + "/features.json"), cancellation);
             context.Trace.Operation(new OperationProgress("Descriptor matching", "Matching image pair"));
-            var matches = descriptors?.Match(a, b, project.Settings, cancellation)
-                ?? featureMatcher.Match(a, b, project.Settings, cancellation);
+            ImagePair matches;
+            descriptors?.Wait(cancellation);
+            try
+            {
+                matches = featureMatcher.Match(a, b, project.Settings, cancellation);
+            }
+            finally
+            {
+                descriptors?.Release();
+            }
+
             foreach (var hint in hints)
             {
                 matches.Matches.Add(new Match

@@ -98,8 +98,20 @@ internal static class AcceleratedDescriptorMatcher
                 var count = Math.Min(rows, left.Length - first);
                 parameters[4] = first;
                 parameters[5] = count;
-                var kernel = guided && !reverse ? ComputeKernel.GuidedDescriptorTiles : ComputeKernel.DescriptorTiles;
-                session.Dispatch(kernel, checked((count + 15) / 16 * rightTiles * 256), parameters);
+                var pointTiles = !guided && !reverse && length == 128;
+                if (pointTiles)
+                {
+                    // One group computes up to four adjacent 16x16 tiles. The
+                    // reduction passes consume the same ordered partial minima.
+                    session.Dispatch(ComputeKernel.PointDescriptorTiles,
+                        checked((count + 31) / 32 * ((rightTiles + 1) / 2) * 256), parameters);
+                }
+                else
+                {
+                    var kernel = guided && !reverse ? ComputeKernel.GuidedDescriptorTiles : ComputeKernel.DescriptorTiles;
+                    session.Dispatch(kernel, checked((count + 15) / 16 * rightTiles * 256), parameters);
+                }
+
                 session.Dispatch(ComputeKernel.DescriptorTileLeft, count, parameters);
                 session.Dispatch(ComputeKernel.DescriptorTileRight, right.Length, parameters);
                 // Submit before the generic safety drain. Two queued submissions retain

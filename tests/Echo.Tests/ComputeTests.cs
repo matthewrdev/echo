@@ -36,6 +36,46 @@ public sealed class ComputeTests
                 }
             }
         });
+        tests.Run("Blocked descriptor lanes retain the original sums for both orientations", () =>
+        {
+            if (!System.Numerics.Vector.IsHardwareAccelerated)
+            {
+                return;
+            }
+
+            var random = new Random(314);
+            var lanes = System.Numerics.Vector<float>.Count;
+            var actual = new double[lanes];
+            foreach (var length in new[] { 8, 31, 128, 129 })
+            {
+                var features = Enumerable.Range(0, lanes * 3 + 1).Select(_ => new Feature
+                {
+                    Descriptor = Enumerable.Range(0, length).Select(_ => random.NextSingle()).ToArray()
+                }).ToArray();
+                using var blocks = DescriptorPacking.TryPack<Feature>(features, 8)!;
+                Check(!blocks.Contains(lanes * 3, length), "Partial blocks must use the scalar path");
+                var left = features[^1].Descriptor;
+                foreach (var reverse in new[] { false, true })
+                {
+                    for (var first = 0; first < lanes * 3; first += lanes)
+                    {
+                        blocks.Distances(left, first, reverse, actual);
+                        for (var lane = 0; lane < lanes; lane++)
+                        {
+                            var right = features[first + lane].Descriptor;
+                            var expected = DescriptorMatcher.Distance(left, right, false);
+                            if (reverse)
+                            {
+                                expected = Math.Min(expected, DescriptorMatcher.Distance(left, right, true));
+                            }
+
+                            Check(expected == actual[lane], "Candidate accumulation order changed");
+                        }
+                    }
+                }
+            }
+        });
+
         using (var probe = compute.Open(requireMetal ? ComputeBackend.Metal : ComputeBackend.Auto, default))
         {
             if (probe == null)
@@ -91,6 +131,48 @@ public sealed class ComputeTests
             Check(values.SequenceEqual([1f, 2f, 3f]), "An in-flight session lost its original input");
             second.Read<float>(0, values);
             Check(values.SequenceEqual(descriptors), "The updated descriptor buffer did not contain the new bytes");
+        });
+        tests.Run("Metal point tiles preserve every partial distance and index across block boundaries", () =>
+        {
+            const int leftCount = 96;
+            const int columns = 67;
+            const int first = 17;
+            var random = new Random(127);
+            var left = Enumerable.Range(0, leftCount * 128).Select(_ => random.NextSingle()).ToArray();
+            var right = Enumerable.Range(0, columns * 128).Select(_ => random.NextSingle()).ToArray();
+            left.AsSpan(first * 128, 128).CopyTo(left.AsSpan((first + 32) * 128));
+            left.AsSpan(first * 128, 128).CopyTo(right);
+            right.AsSpan(0, 128).CopyTo(right.AsSpan(15 * 128));
+            using var session = compute.Open(ComputeBackend.Metal, default)!;
+            session.Upload<float>(0, left);
+            session.Upload<float>(1, right);
+            session.Upload<float>(5, [0, 0, 0, 0]);
+            session.Upload<float>(6, [0, 0]);
+            foreach (var rows in new[] { 1, 15, 16, 17, 31, 32, 33, 65 })
+            {
+                int[] parameters = [leftCount, columns, 128, 0, first, rows, 0];
+                var tiles = (rows + 15) / 16 * ((columns + 15) / 16);
+                var expectedLeft = new int[tiles * 64];
+                var expectedRight = new int[tiles * 32];
+                session.Allocate(2, expectedLeft.Length * sizeof(int));
+                session.Allocate(7, expectedRight.Length * sizeof(int));
+                session.Dispatch(ComputeKernel.DescriptorTiles, tiles * 256, parameters);
+                session.Read<int>(2, expectedLeft);
+                session.Read<int>(7, expectedRight);
+
+                var actualLeft = new int[expectedLeft.Length];
+                var actualRight = new int[expectedRight.Length];
+                Array.Fill(actualLeft, -1);
+                Array.Fill(actualRight, -1);
+                session.Upload<int>(2, actualLeft);
+                session.Upload<int>(7, actualRight);
+                var blocks = (rows + 31) / 32 * ((columns + 31) / 32);
+                session.Dispatch(ComputeKernel.PointDescriptorTiles, blocks * 256, parameters);
+                session.Read<int>(2, actualLeft);
+                session.Read<int>(7, actualRight);
+                Check(actualLeft.AsSpan().SequenceEqual(expectedLeft), $"Left minima changed for {rows} rows");
+                Check(actualRight.AsSpan().SequenceEqual(expectedRight), $"Right minima changed for {rows} rows");
+            }
         });
         tests.Run("Metal descriptor blocks preserve mutual, ratio, reversed and tied matches", () =>
         {

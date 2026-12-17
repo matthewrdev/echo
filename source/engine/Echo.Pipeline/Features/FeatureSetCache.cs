@@ -10,7 +10,7 @@ public sealed class FeatureSetCache : IDisposable
     private readonly object gate = new();
     private readonly Dictionary<string, LinkedListNode<CachedFeatureSet>> entries = new(StringComparer.Ordinal);
     private readonly LinkedList<CachedFeatureSet> recent = new();
-    private readonly Dictionary<string, Lazy<FeatureSet>> loading = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Lazy<CachedFeatureSet>> loading = new(StringComparer.Ordinal);
     private long retainedBytes;
 
     public FeatureSetCache(IJsonCodec json, long capacityBytes)
@@ -25,7 +25,7 @@ public sealed class FeatureSetCache : IDisposable
     // The cache belongs to one stage execution, never to a shared service instance.
     public FeatureSet Read(string path, CancellationToken cancellation)
     {
-        Lazy<FeatureSet> pending;
+        Lazy<CachedFeatureSet> pending;
         lock (gate)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -38,16 +38,20 @@ public sealed class FeatureSetCache : IDisposable
 
             if (!loading.TryGetValue(path, out pending!))
             {
-                pending = new Lazy<FeatureSet>(() => json.Read<FeatureSet>(path), LazyThreadSafetyMode.ExecutionAndPublication);
+                pending = new Lazy<CachedFeatureSet>(() =>
+                {
+                    var features = json.Read<FeatureSet>(path);
+                    return new CachedFeatureSet(path, features, EstimateBytes(features));
+                }, LazyThreadSafetyMode.ExecutionAndPublication);
                 loading.Add(path, pending);
             }
         }
 
-        FeatureSet features;
+        CachedFeatureSet entry;
         try
         {
             // Different immutable images can load concurrently; a shared image is decoded once.
-            features = pending.Value;
+            entry = pending.Value;
         }
         catch
         {
@@ -77,10 +81,10 @@ public sealed class FeatureSetCache : IDisposable
                 return existing.Value.Features;
             }
 
-            var bytes = EstimateBytes(features);
+            var bytes = entry.EstimatedBytes;
             if (bytes > capacityBytes)
             {
-                return features;
+                return entry.Features;
             }
 
             while (retainedBytes + bytes > capacityBytes && recent.First != null)
@@ -91,10 +95,9 @@ public sealed class FeatureSetCache : IDisposable
                 recent.RemoveFirst();
             }
 
-            var entry = new CachedFeatureSet(path, features, bytes);
             entries.Add(path, recent.AddLast(entry));
             retainedBytes += bytes;
-            return features;
+            return entry.Features;
         }
     }
 
