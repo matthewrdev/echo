@@ -216,7 +216,7 @@ Run(provider.GetRequiredService<StagePreviewTests>().Run, "--render");
 Run(provider.GetRequiredService<PagingTests>().Run, "--mesh", "--paging");
 Run(provider.GetRequiredService<PagingSerializationTests>().Run, "--paging");
 Run(provider.GetRequiredService<MetadataTests>().Run);
-Run(provider.GetRequiredService<HeifImportTests>().Run);
+Run(provider.GetRequiredService<HeifImportTests>().Run, "--handoff");
 Run(provider.GetRequiredService<JsonDecodingTests>().Run);
 Run(provider.GetRequiredService<TextureRunOptionsTests>().Run, "--texture");
 Run(provider.GetRequiredService<MobilePhotoSubsetTests>().Run, "--photo-trimming");

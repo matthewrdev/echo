@@ -116,53 +116,63 @@ public sealed class RasterImageService : IRasterImageService
 
         using (raw)
         {
+            // Skia bitmap properties cross the native boundary. Read them once per image.
+            var width = raw.Width;
+            var height = raw.Height;
+            var sourceStride = raw.RowBytes;
             var swapped = orientation >= 5;
-            var output = new SKBitmap(swapped ? raw.Height : raw.Width, swapped ? raw.Width : raw.Height);
-            var copyPacked = raw.ColorType == SKColorType.Bgra8888 && raw.AlphaType == SKAlphaType.Opaque
-                && output.ColorType == SKColorType.Bgra8888;
+            var output = new SKBitmap(swapped ? height : width, swapped ? width : height);
+            var destinationStride = output.RowBytes;
+            var packedSource = raw.ColorType is SKColorType.Bgra8888 or SKColorType.Rgba8888;
+            var packedOutput = output.ColorType is SKColorType.Bgra8888 or SKColorType.Rgba8888;
+            var copyPacked = packedSource && packedOutput && raw.AlphaType == SKAlphaType.Opaque;
+            var swapChannels = raw.ColorType != output.ColorType;
             var sourceBytes = raw.GetPixelSpan();
             var destinationBytes = output.GetPixelSpan();
-            for (var y = 0; y < raw.Height; y++)
+            for (var y = 0; y < height; y++)
             {
-                for (var x = 0; x < raw.Width; x++)
+                for (var x = 0; x < width; x++)
                 {
                     var dx = x;
                     var dy = y;
                     switch (orientation)
                     {
                         case 2:
-                            dx = raw.Width - 1 - x;
+                            dx = width - 1 - x;
                             break;
                         case 3:
-                            dx = raw.Width - 1 - x;
-                            dy = raw.Height - 1 - y;
+                            dx = width - 1 - x;
+                            dy = height - 1 - y;
                             break;
                         case 4:
-                            dy = raw.Height - 1 - y;
+                            dy = height - 1 - y;
                             break;
                         case 5:
                             dx = y;
                             dy = x;
                             break;
                         case 6:
-                            dx = raw.Height - 1 - y;
+                            dx = height - 1 - y;
                             dy = x;
                             break;
                         case 7:
-                            dx = raw.Height - 1 - y;
-                            dy = raw.Width - 1 - x;
+                            dx = height - 1 - y;
+                            dy = width - 1 - x;
                             break;
                         case 8:
                             dx = y;
-                            dy = raw.Width - 1 - x;
+                            dy = width - 1 - x;
                             break;
                     }
 
                     if (copyPacked)
                     {
-                        sourceBytes.Slice(y * raw.RowBytes + x * 4, 4)
-                            .CopyTo(destinationBytes.Slice(dy * output.RowBytes + dx * 4, 4));
-                        destinationBytes[dy * output.RowBytes + dx * 4 + 3] = 255;
+                        var source = sourceBytes.Slice(y * sourceStride + x * 4, 4);
+                        var destination = destinationBytes.Slice(dy * destinationStride + dx * 4, 4);
+                        destination[0] = source[swapChannels ? 2 : 0];
+                        destination[1] = source[1];
+                        destination[2] = source[swapChannels ? 0 : 2];
+                        destination[3] = 255;
                     }
                     else
                     {
