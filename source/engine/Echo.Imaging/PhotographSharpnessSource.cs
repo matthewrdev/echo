@@ -23,9 +23,10 @@ public sealed class PhotographSharpnessSource : IPhotographSharpnessSource
         var pixels = images.BorrowPixels(bitmap, out var swap);
         var stride = bitmap.Width;
         const int tile = 64;
-        var width = (bitmap.Width + tile - 1) / tile;
-        var height = (bitmap.Height + tile - 1) / tile;
-        var values = new float[width * height];
+        var rows = bitmap.Height;
+        var width = (stride + tile - 1) / tile;
+        var height = (rows + tile - 1) / tile;
+        var values = GC.AllocateUninitializedArray<float>(width * height);
         for (var row = 0; row < height; row++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -34,9 +35,11 @@ public sealed class PhotographSharpnessSource : IPhotographSharpnessSource
                 var fine = 0.0;
                 var coarse = 0.0;
                 var samples = 0;
-                for (var y = Math.Max(4, row * tile); y < Math.Min(bitmap.Height - 4, (row + 1) * tile); y += 4)
+                var endY = Math.Min(rows - 4, (row + 1) * tile);
+                var endX = Math.Min(stride - 4, (column + 1) * tile);
+                for (var y = Math.Max(4, row * tile); y < endY; y += 4)
                 {
-                    for (var x = Math.Max(4, column * tile); x < Math.Min(bitmap.Width - 4, (column + 1) * tile); x += 4)
+                    for (var x = Math.Max(4, column * tile); x < endX; x += 4)
                     {
                         var index = y * stride + x;
                         var dx = Gray(pixels[index + 1], swap) - Gray(pixels[index - 1], swap);

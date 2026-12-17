@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Echo.Resources;
 using Echo.Models;
 using Echo.Imaging;
 using Echo.Infrastructure;
@@ -230,12 +231,13 @@ public sealed class ProjectStore : IProjectStore
         try
         {
             progress?.Invoke(new PhotoImportProgress("imageImportStarted", 0, 0, entries.Count, 0));
-            for (var index = 0; index < entries.Count; index++)
+            var index = -1;
+            foreach (var prepared in PrepareImports(entries, knownPhotos, verifiedHashes))
             {
-                var entry = entries[index];
-                var path = entry.Path;
-                var set = entry.Set;
-                var hash = verifiedHashes?[path] ?? fileOperations.HashFile(path);
+                index++;
+                var path = prepared.Entry.Path;
+                var set = prepared.Entry.Set;
+                var hash = prepared.Hash;
                 if (knownPhotos.TryGetValue(hash, out var existing))
                 {
                     if (!existing.Sets.Contains(set))
@@ -252,7 +254,14 @@ public sealed class ProjectStore : IProjectStore
                     continue;
                 }
 
-                var image = ImportPhoto(path, hash, set);
+                var image = prepared.Image!;
+                foreach (var file in new[] { image.Source, image.Preview, OriginalPath(image.Id, path) })
+                {
+                    var destination = PathFor(file);
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    File.Move(Path.Combine(prepared.Directory, file), destination, overwrite: true);
+                }
+
                 Append(new ProjectImportRecord { Revision = project.Revision + 1, Photo = image });
                 project.Revision++;
                 project.Images.Add(image);
@@ -300,7 +309,73 @@ public sealed class ProjectStore : IProjectStore
         File.Delete(PathFor(ImportJournalFile));
     }
 
-    private Photo ImportPhoto(string path, string hash, string set)
+    private IEnumerable<PreparedPhotoImport> PrepareImports(IReadOnlyList<PhotoImportEntry> entries,
+        Dictionary<string, Photo> knownPhotos, IReadOnlyDictionary<string, string>? verifiedHashes)
+    {
+        // Bound decoded originals and rotation scratch. Only the caller commits
+        // files and revisions, including when a later worker fails or is cancelled.
+        var workers = ResourceSizing.Workers(entries.Count, 4, bytesPerWorker: 512L << 20,
+            availableBytes: ResourceSizing.AvailableHostBytes() / 4);
+        var staging = PathFor($"work/import-{Guid.NewGuid():N}");
+        var pending = new Queue<Task<PreparedPhotoImport>>(workers);
+        var scheduled = new HashSet<string>(knownPhotos.Keys, StringComparer.Ordinal);
+        try
+        {
+            foreach (var entry in entries)
+            {
+                if (pending.Count == workers)
+                {
+                    yield return pending.Dequeue().GetAwaiter().GetResult();
+                }
+
+                // Start in manifest order so duplicate sets always use the first
+                // photograph's metadata. Hash failures are published in order too.
+                try
+                {
+                    var hash = verifiedHashes?[entry.Path] ?? fileOperations.HashFile(entry.Path);
+                    if (scheduled.Add(hash))
+                    {
+                        var folder = Path.Combine(staging, Guid.NewGuid().ToString("N"));
+                        pending.Enqueue(Task.Run(() =>
+                        {
+                            var image = ImportPhoto(entry.Path, hash, entry.Set, folder);
+                            return new PreparedPhotoImport(entry, hash, folder, image);
+                        }));
+                    }
+                    else
+                    {
+                        pending.Enqueue(Task.FromResult(new PreparedPhotoImport(entry, hash, staging, null)));
+                    }
+                }
+                catch (Exception error)
+                {
+                    pending.Enqueue(Task.FromException<PreparedPhotoImport>(error));
+                    break;
+                }
+            }
+
+            while (pending.TryDequeue(out var job))
+            {
+                yield return job.GetAwaiter().GetResult();
+            }
+        }
+        finally
+        {
+            foreach (Task job in pending)
+            {
+                job.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing).GetAwaiter().GetResult();
+            }
+
+            if (Directory.Exists(staging))
+            {
+                Directory.Delete(staging, recursive: true);
+            }
+        }
+    }
+
+    private string OriginalPath(string id, string path) => $"sources/{id}.original{Path.GetExtension(path).ToLowerInvariant()}";
+
+    private Photo ImportPhoto(string path, string hash, string set, string folder)
     {
         var metadata = metadataReader.Read(path);
         using var bitmap = rasterImageService.Decode(path);
@@ -368,12 +443,12 @@ public sealed class ProjectStore : IProjectStore
         }
 
         image.Gps?.Validate();
-        var source = PathFor(image.Source);
+        var source = Path.Combine(folder, image.Source);
         image.SourceHash = rasterImageService.Save(bitmap, source, SKEncodedImageFormat.Jpeg) ?? fileOperations.HashFile(source);
         using var thumb = rasterImageService.Resize(bitmap, 480);
-        rasterImageService.Save(thumb, PathFor(image.Preview), SKEncodedImageFormat.Jpeg);
+        rasterImageService.Save(thumb, Path.Combine(folder, image.Preview), SKEncodedImageFormat.Jpeg);
         // Each imported photo is a complete, restartable unit. Original bytes are retained separately.
-        var original = PathFor($"sources/{image.Id}.original{Path.GetExtension(path).ToLowerInvariant()}");
+        var original = Path.Combine(folder, OriginalPath(image.Id, path));
         File.Copy(path, original, true);
         return image;
     }

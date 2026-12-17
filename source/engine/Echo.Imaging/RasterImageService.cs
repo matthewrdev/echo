@@ -76,21 +76,20 @@ public sealed class RasterImageService : IRasterImageService
         var targetWidth = size.Width;
         var targetHeight = size.Height;
         var length = checked(targetWidth * targetHeight);
-        var output = destination ?? new float[length];
+        var output = destination ?? GC.AllocateUninitializedArray<float>(length);
         if (output.Length < length)
         {
             throw new ArgumentException("Grayscale destination is smaller than the resized image.", nameof(destination));
         }
 
+        var columns = ColumnBoundaries(sourceWidth, targetWidth);
         for (var y = 0; y < targetHeight; y++)
         {
             var y0 = y * sourceHeight / targetHeight;
             var y1 = (y + 1) * sourceHeight / targetHeight;
             for (var x = 0; x < targetWidth; x++)
             {
-                var x0 = x * sourceWidth / targetWidth;
-                var x1 = (x + 1) * sourceWidth / targetWidth;
-                var colour = AveragePixel(pixels, sourceWidth, x0, x1, y0, y1, swapRedBlue);
+                var colour = AveragePixel(pixels, sourceWidth, columns[x], columns[x + 1], y0, y1, swapRedBlue);
                 output[y * targetWidth + x] = (.299f * colour.Red + .587f * colour.Green + .114f * colour.Blue) / 255;
             }
         }
@@ -261,20 +260,22 @@ public sealed class RasterImageService : IRasterImageService
 
     public RasterPixels ResizePixels(SKBitmap source, int width)
     {
-        var size = ResizeDimensions(source.Width, source.Height, width);
+        // Skia image dimensions cross the native boundary.
+        var sourceWidth = source.Width;
+        var sourceHeight = source.Height;
+        var size = ResizeDimensions(sourceWidth, sourceHeight, width);
         var targetWidth = size.Width;
         var targetHeight = size.Height;
         var input = BorrowPixels(source, out var swapRedBlue);
-        var output = new SKColor[targetWidth * targetHeight];
+        var output = GC.AllocateUninitializedArray<SKColor>(checked(targetWidth * targetHeight));
+        var columns = ColumnBoundaries(sourceWidth, targetWidth);
         for (var y = 0; y < targetHeight; y++)
         {
-            var y0 = y * source.Height / targetHeight;
-            var y1 = (y + 1) * source.Height / targetHeight;
+            var y0 = y * sourceHeight / targetHeight;
+            var y1 = (y + 1) * sourceHeight / targetHeight;
             for (var x = 0; x < targetWidth; x++)
             {
-                var x0 = x * source.Width / targetWidth;
-                var x1 = (x + 1) * source.Width / targetWidth;
-                output[y * targetWidth + x] = AveragePixel(input, source.Width, x0, x1, y0, y1, swapRedBlue);
+                output[y * targetWidth + x] = AveragePixel(input, sourceWidth, columns[x], columns[x + 1], y0, y1, swapRedBlue);
             }
         }
 
@@ -282,8 +283,40 @@ public sealed class RasterImageService : IRasterImageService
         return new RasterPixels(targetWidth, targetHeight, output);
     }
 
+    private int[] ColumnBoundaries(int sourceWidth, int targetWidth)
+    {
+        var columns = GC.AllocateUninitializedArray<int>(targetWidth + 1);
+        for (var x = 0; x <= targetWidth; x++)
+        {
+            columns[x] = x * sourceWidth / targetWidth;
+        }
+
+        return columns;
+    }
+
     private SKColor AveragePixel(ReadOnlySpan<SKColor> pixels, int sourceWidth, int x0, int x1, int y0, int y1, bool swapRedBlue)
     {
+        // Full-size images and the common half-size footprint need no division.
+        // Preserve the original channel truncation before grayscale conversion.
+        if (x1 - x0 == 2 && y1 - y0 == 2)
+        {
+            var start = y0 * sourceWidth + x0;
+            var a = pixels[start];
+            var b = pixels[start + 1];
+            var c = pixels[start + sourceWidth];
+            var d = pixels[start + sourceWidth + 1];
+            var r = (byte)((a.Red + b.Red + c.Red + d.Red) >> 2);
+            var g = (byte)((a.Green + b.Green + c.Green + d.Green) >> 2);
+            var bValue = (byte)((a.Blue + b.Blue + c.Blue + d.Blue) >> 2);
+            return swapRedBlue ? new SKColor(bValue, g, r) : new SKColor(r, g, bValue);
+        }
+
+        if (x1 - x0 == 1 && y1 - y0 == 1)
+        {
+            var pixel = pixels[y0 * sourceWidth + x0];
+            return swapRedBlue ? new SKColor(pixel.Blue, pixel.Green, pixel.Red) : new SKColor(pixel.Red, pixel.Green, pixel.Blue);
+        }
+
         long red = 0;
         long green = 0;
         long blue = 0;
