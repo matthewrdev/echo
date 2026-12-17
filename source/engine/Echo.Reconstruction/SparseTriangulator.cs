@@ -22,24 +22,75 @@ internal static class SparseTriangulator
             cameras.Add(camera.ImageId, camera);
         }
 
-        foreach (var pair in pairs)
+        var limit = compute?.Resources?.WorkerLimit ?? Echo.Resources.ResourceSizing.Processors();
+        var workers = backend == ComputeBackend.Metal ? 1 : Echo.Resources.ResourceSizing.Workers(pairs.Count, limit, minimumItems: 4);
+        var options = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellation };
+        var results = new List<CloudPoint>?[workers * 2];
+        for (var first = 0; first < pairs.Count; first += results.Length)
         {
-            cancellation.ThrowIfCancellationRequested();
-            completed++;
-            if (!cameras.TryGetValue(pair.A, out var a) || !cameras.TryGetValue(pair.B, out var b))
+            var count = Math.Min(results.Length, pairs.Count - first);
+            if (workers == 1)
             {
-                continue;
+                for (var slot = 0; slot < count; slot++)
+                {
+                    Process(slot, pairs[first + slot]);
+                }
+            }
+            else
+            {
+                Parallel.For(0, count, options, slot => Process(slot, pairs[first + slot]));
             }
 
-            var tolerance = 18.0 * images[pair.A].Width / 1000;
-            var accelerated = TriangulationCompute.TryCalculate(compute, backend, images[pair.A], images[pair.B], a, b, pair.Matches, tolerance, cancellation);
+            for (var slot = 0; slot < count; slot++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                completed++;
+                if (results[slot] is not { } points)
+                {
+                    continue;
+                }
+
+                foreach (var point in points)
+                {
+                    scene.Points.Add(point);
+                }
+
+                if (checkpoint != null && (previewRequested?.Invoke() ?? true))
+                {
+                    checkpoint(scene);
+                }
+
+                reporting.Report(new OperationProgress("Triangulation", "Constructing sparse points", completed, pairs.Count, "image pairs"));
+            }
+        }
+
+        void Process(int slot, ImagePair pair)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (!cameras.TryGetValue(pair.A, out var a) || !cameras.TryGetValue(pair.B, out var b))
+            {
+                results[slot] = null;
+                return;
+            }
+
+            var points = results[slot] ??= [];
+            points.Clear();
+            var left = images[pair.A];
+            var right = images[pair.B];
+            var tolerance = 18.0 * left.Width / 1000;
+            var accelerated = TriangulationCompute.TryCalculate(compute, backend, left, right, a, b, pair.Matches, tolerance, cancellation);
             for (var matchIndex = 0; matchIndex < pair.Matches.Count; matchIndex++)
             {
+                if ((matchIndex & 255) == 0)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                }
+
                 var match = pair.Matches[matchIndex];
-                var triangulated = accelerated == null ? CameraGeometry.Triangulate(images[pair.A], images[pair.B], a, b, match, tolerance) : accelerated[matchIndex];
+                var triangulated = accelerated == null ? CameraGeometry.Triangulate(left, right, a, b, match, tolerance) : accelerated[matchIndex];
                 if (triangulated != null)
                 {
-                    scene.Points.Add(new CloudPoint
+                    points.Add(new CloudPoint
                     {
                         Position = triangulated.Point.Array,
                         ImageA = pair.A,
@@ -50,12 +101,6 @@ internal static class SparseTriangulator
                     });
                 }
             }
-
-            if (checkpoint != null && (previewRequested?.Invoke() ?? true))
-            {
-                checkpoint(scene);
-            }
-            reporting.Report(new OperationProgress("Triangulation", "Constructing sparse points", completed, pairs.Count, "image pairs"));
         }
 
         reporting.Report(new OperationProgress("Triangulation", "Sparse points triangulated.", pairs.Count, pairs.Count, "image pairs"));

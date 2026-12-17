@@ -45,28 +45,53 @@ internal sealed class SchurEliminator
 
     public void Reduce(PointBlock[] blocks, double lambda, double[] matrix, double[] rhs)
     {
-        for (var i = 0; i < blocks.Length; i++)
+        // Blocks own disjoint inverse matrices and scratch slices. The shared
+        // right-hand side is reduced later by the owner of each matrix column.
+        const int batch = 256;
+        void PrepareBatch(int index)
         {
-            if (i % 1024 == 0)
+            options.CancellationToken.ThrowIfCancellationRequested();
+            var end = Math.Min(blocks.Length, (index + 1) * batch);
+            for (var i = index * batch; i < end; i++)
             {
-                options.CancellationToken.ThrowIfCancellationRequested();
+                Prepare(blocks[i], lambda, offsets[i]);
             }
+        }
 
-            Prepare(blocks[i], lambda, rhs, offsets[i]);
+        var batches = (blocks.Length + batch - 1) / batch;
+        if (batches < 4 || columns.Length == 2)
+        {
+            for (var index = 0; index < batches; index++)
+            {
+                PrepareBatch(index);
+            }
+        }
+        else
+        {
+            try
+            {
+                Parallel.For(0, batches, options, PrepareBatch);
+            }
+            catch (AggregateException error) when (error.InnerExceptions.All(e => e is EchoException))
+            {
+                // Several point inversions can report degenerate geometry together.
+                options.CancellationToken.ThrowIfCancellationRequested();
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error.InnerExceptions[0]);
+            }
         }
 
         // Each column has a single writer. Every entry sees the original track order.
         if (columns.Length == 2)
         {
-            Accumulate(blocks, matrix, 0, dimension);
+            Accumulate(blocks, matrix, rhs, 0, dimension);
             return;
         }
 
         Parallel.For(0, columns.Length - 1, options, worker =>
-            Accumulate(blocks, matrix, columns[worker], columns[worker + 1]));
+            Accumulate(blocks, matrix, rhs, columns[worker], columns[worker + 1]));
     }
 
-    private void Prepare(PointBlock block, double lambda, double[] rhs, int offset)
+    private void Prepare(PointBlock block, double lambda, int offset)
     {
         for (var i = 0; i < 3; i++)
         {
@@ -91,17 +116,21 @@ internal sealed class SchurEliminator
                 Y = inverse[3] * term.X + inverse[4] * term.Y + inverse[5] * term.Z,
                 Z = inverse[6] * term.X + inverse[7] * term.Y + inverse[8] * term.Z
             };
-            rhs[term.Key] -= row.X * block.B[0] + row.Y * block.B[1] + row.Z * block.B[2];
         }
     }
 
-    private void Accumulate(PointBlock[] blocks, double[] matrix, int first, int end)
+    private void Accumulate(PointBlock[] blocks, double[] matrix, double[] rhs, int first, int end)
     {
         for (var i = 0; i < blocks.Length; i++)
         {
             var block = blocks[i];
             var cross = block.Cross;
             var rows = transformed.AsSpan(offsets[i], cross.Length);
+            if (rows.IsEmpty || rows[0].Key >= end || rows[^1].Key < first)
+            {
+                continue;
+            }
+
             var index = 0;
             foreach (var slot in block.SortedSlots)
             {
@@ -123,6 +152,8 @@ internal sealed class SchurEliminator
                     continue;
                 }
 
+                ref readonly var transformedColumn = ref rows[index - 1];
+                rhs[column.Key] -= transformedColumn.X * block.B[0] + transformedColumn.Y * block.B[1] + transformedColumn.Z * block.B[2];
                 var destination = matrix.AsSpan(column.Key * dimension, dimension);
                 for (var j = start; j < rows.Length; j++)
                 {

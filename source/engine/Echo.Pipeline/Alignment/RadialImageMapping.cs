@@ -7,7 +7,7 @@ internal static class RadialImageMapping
 {
     internal static RadialSample[] Prepare(LensCalibration calibration, CancellationToken cancellation)
     {
-        var samples = new RadialSample[checked(calibration.Width * calibration.Height)];
+        var samples = GC.AllocateUninitializedArray<RadialSample>(checked(calibration.Width * calibration.Height));
         for (var row = 0; row < calibration.Height; row++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -50,6 +50,8 @@ internal static class RadialImageMapping
         var output = new SKBitmap(source.Info);
         try
         {
+            var inputStride = source.RowBytes;
+            var outputStride = output.RowBytes;
             var input = source.GetPixelSpan();
             var result = output.GetPixelSpan();
             var focal = calibration.RectifiedFocalPixels;
@@ -62,12 +64,12 @@ internal static class RadialImageMapping
                     var sample = mapping == null ? Sample(calibration, col, y) : mapping[row * width + col];
                     var dx = sample.Dx;
                     var dy = sample.Dy;
-                    var offset = sample.Top * source.RowBytes + sample.Left * 4;
-                    var target = row * output.RowBytes + col * 4;
+                    var offset = sample.Top * inputStride + sample.Left * 4;
+                    var target = row * outputStride + col * 4;
                     for (var channel = 0; channel < 4; channel++)
                     {
                         var a = offset + channel;
-                        var b = a + source.RowBytes;
+                        var b = a + inputStride;
                         var upper = input[a] + dx * (input[a + 4] - input[a]);
                         var lower = input[b] + dx * (input[b + 4] - input[b]);
                         result[target + channel] = (byte)(upper + dy * (lower - upper) + .5);
@@ -75,6 +77,7 @@ internal static class RadialImageMapping
                 }
             }
 
+            GC.KeepAlive(source);
             return output;
         }
         catch

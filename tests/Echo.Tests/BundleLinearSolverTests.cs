@@ -19,6 +19,12 @@ public sealed class BundleLinearSolverTests
     {
         tests.Run("Parallel bundle assembly preserves serial camera and point systems across batches", VerifyAssembly);
         tests.Run("Parallel Schur columns preserve full serial lower entries with missing observations", VerifySchur);
+        tests.Run("Parallel Schur preparation preserves the degenerate geometry error", () =>
+        {
+            var blocks = Enumerable.Range(0, 1024).Select(_ => new PointBlock(new Track(), [], [], 0, 7, [])).ToArray();
+            var eliminator = new SchurEliminator(blocks, 1, true, 4, default);
+            Throws<EchoException>(() => eliminator.Reduce(blocks, 0, [0], [0]));
+        });
         tests.Run("Track camera conflicts survive bit boundaries and large surveys", () =>
         {
             foreach (var cameras in new[] { 173, 512, 513, 1500 })
