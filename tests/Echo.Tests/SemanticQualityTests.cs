@@ -274,6 +274,25 @@ public sealed class SemanticQualityTests
                 Check(!SemanticProbabilities.TrySampleMaterials(map, .5, double.NaN, out _, out _), "Reject invalid projections");
             }
         });
+        tests.Run("Paired cloud projection preserves scalar coordinates and visibility for both lanes", () =>
+        {
+            var camera = new CameraPose
+            {
+                Centre = [121.1, 77.5, -13.6],
+                Rotation = [.8, .6, 0, -.6, .8, 0, 0, 0, 1]
+            };
+            var projector = new CameraProjector(new Photo { Width = 4032, Height = 2280, FocalPixels = 2261.5 }, camera);
+            var random = new Random(813);
+            V3 Sample() => new(random.NextDouble() * 204, random.NextDouble() * 300, random.NextDouble() * 40 - 20);
+            for (var i = 0; i < 1024; i++)
+            {
+                var left = Sample();
+                var right = Sample();
+                projector.ProjectPair(left, right, out var a, out var b);
+                Check(projector.Project(left) == (a.Z > 1e-8 ? a : null), "First paired projection changed");
+                Check(projector.Project(right) == (b.Z > 1e-8 ? b : null), "Second paired projection changed");
+            }
+        });
         tests.Run("Dense-cloud points carry their source pixel's label into a sparse grid", () =>
         {
             Check(CloudSemanticCellKey.TryPack(-3, 7, -1048576, out var key), "Keys address negative cells");
@@ -315,6 +334,15 @@ public sealed class SemanticQualityTests
             Check(accumulator.LabelledPoints == 12, "Points from photographs without labels are skipped");
             var grid = accumulator.Build();
             Check(grid.Keys.Length == 3 && grid.Keys.SequenceEqual(grid.Keys.Order()), "Cells are stored sorted");
+            var many = Enumerable.Repeat(samples, 11000).SelectMany(block => block).ToArray();
+            var merged = new CloudSemanticAccumulator(1, sources);
+            merged.Add(many, many.Length, default);
+            var repeated = merged.Build();
+            Check(merged.LabelledPoints == 132000 && repeated.Keys.SequenceEqual(grid.Keys), "Partitioned reduction lost keys");
+            Check(repeated.Counts.SequenceEqual(grid.Counts.Select(count => count * 11000)), "Partitioned counts changed");
+            Check(repeated.MultipleViews.SequenceEqual(grid.MultipleViews), "Partitioned view evidence changed");
+            Check(repeated.Vegetation.SequenceEqual(grid.Vegetation) && repeated.Rock.SequenceEqual(grid.Rock),
+                "Partitioned probability values changed");
             var index = new CloudSemanticIndex(grid);
             var bush = index.Evidence(new V3(.5, .5, 10.5));
             Check(bush.IsVegetation && bush.Points == 4 && bush.MultipleViews, "Two photographs agreeing on foliage label vegetation");

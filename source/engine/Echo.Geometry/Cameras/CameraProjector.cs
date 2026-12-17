@@ -1,4 +1,5 @@
 using Echo.Models;
+using System.Runtime.Intrinsics;
 
 namespace Echo.Geometry;
 
@@ -48,6 +49,20 @@ public sealed class CameraProjector
         }
 
         return true;
+    }
+
+    public void ProjectPair(V3 a, V3 b, out V3 first, out V3 second)
+    {
+        var x = Vector128.Create(a.X, b.X) - Vector128.Create(centre.X);
+        var y = Vector128.Create(a.Y, b.Y) - Vector128.Create(centre.Y);
+        var z = Vector128.Create(a.Z, b.Z) - Vector128.Create(centre.Z);
+        var horizontal = x * inverse[0] + y * inverse[1] + z * inverse[2];
+        var vertical = x * inverse[3] + y * inverse[4] + z * inverse[5];
+        var depth = x * inverse[6] + y * inverse[7] + z * inverse[8];
+        var u = horizontal * focal / depth + Vector128.Create(halfWidth);
+        var v = vertical * focal / depth + Vector128.Create(halfHeight);
+        first = new V3(u[0], v[0], depth[0]);
+        second = new V3(u[1], v[1], depth[1]);
     }
 
     public V3? Project(V3 world)
