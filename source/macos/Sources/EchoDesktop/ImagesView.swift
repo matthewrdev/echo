@@ -4,7 +4,7 @@ struct ImagesView: View {
     @ObservedObject var workspace: WorkspaceViewModel
     @State private var collapsed: Set<String> = []
     @State private var gridColumnCount = 1
-    @State private var selectedTile: PhotoTileIdentifier?
+    @State private var selection = PhotoGridSelection()
     @State private var renamingSet: PhotoGroup?
     @State private var removingSet: PhotoGroup?
     @State private var confirmingRemoval = false
@@ -21,18 +21,27 @@ struct ImagesView: View {
             } else {
                 tiles
             }
-            if let photo = workspace.selectedPhoto {
+            if selectedPhotos.count > 1 {
+                Divider()
+                bulkActions(selectedPhotos)
+            } else if let photo = workspace.selectedPhoto {
                 Divider()
                 selectionDetails(photo)
             }
         }
         .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: workspace.query) { clearGridSelection() }
+        .onChange(of: workspace.selectedSet) { clearGridSelection() }
+        .onChange(of: workspace.locationFilter) { clearGridSelection() }
+        .onChange(of: workspace.imagesViewMode) { selection = PhotoGridSelection() }
+        .onChange(of: collapsed) { clearGridSelection() }
+        .onChange(of: workspace.selectedPhotoID) {
+            if workspace.selectedPhotoID != selection.focus?.photoID { selection = PhotoGridSelection() }
+        }
         .sheet(item: $renamingSet) { group in
             RenamePhotoSetView(name: group.name, workspace: workspace) { newName in
                 if collapsed.remove(group.name) != nil { collapsed.insert(newName) }
-                if let selectedTile, selectedTile.group == group.name {
-                    self.selectedTile = PhotoTileIdentifier(group: newName, photoID: selectedTile.photoID)
-                }
+                clearGridSelection()
             }
         }
         .alert("Remove image set ‘\(removingSet?.name ?? "")’?", isPresented: $confirmingRemoval) {
@@ -44,7 +53,7 @@ struct ImagesView: View {
                     do {
                         try await workspace.removePhotoSet(group.name)
                         collapsed.remove(group.name)
-                        selectedTile = nil
+                        clearGridSelection()
                     } catch {
                         workspace.errorMessage = error.localizedDescription
                     }
@@ -97,7 +106,8 @@ struct ImagesView: View {
     }
 
     private var photoGrid: some View {
-        ScrollViewReader { proxy in
+        let batch = selectedPhotos
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     ForEach(workspace.photoGroups) { group in
@@ -115,8 +125,13 @@ struct ImagesView: View {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 14)], spacing: 14) {
                                 ForEach(group.photos) { photo in
                                     let id = PhotoTileIdentifier(group: group.name, photoID: photo.id)
-                                    PhotoTile(photo: photo, workspace: workspace) { selectTile(id) }
-                                        .id(id)
+                                    PhotoTile(
+                                        photo: photo, workspace: workspace,
+                                        selectedPhotos: selection.ids.contains(photo.id) ? batch : [],
+                                        extendSelection: { selectTile(id, extending: true) },
+                                        toggleSelection: { selectTile(id, toggling: true) }
+                                    ) { selectTile(id) }
+                                    .id(id)
                                 }
                             }
                             .background {
@@ -132,6 +147,12 @@ struct ImagesView: View {
                             Text("\(group.name) · \(group.photos.count.formatted())")
                                 .font(.subheadline.weight(.semibold))
                                 .contextMenu {
+                                    let ungrouped = group.photos.filter { $0.sets.isEmpty }
+                                    if !ungrouped.isEmpty {
+                                        Button("Delete Ungrouped Photos (\(ungrouped.count))…", role: .destructive) {
+                                            workspace.deletePhotos(ungrouped)
+                                        }.disabled(!workspace.canEdit)
+                                    }
                                     if group.photos.contains(where: { $0.sets.contains(group.name) }) {
                                         Button("Rename set…", systemImage: "pencil") { renamingSet = group }
                                             .disabled(!workspace.canEdit)
@@ -148,18 +169,18 @@ struct ImagesView: View {
             .focusable()
             .focused($gridFocused)
             .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
-                guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
+                guard press.modifiers.intersection([.command, .control, .option]).isEmpty else {
                     return .ignored
                 }
                 let rows = navigationRows
                 let current =
                     rows.joined().first {
-                        $0 == selectedTile && $0.photoID == workspace.selectedPhotoID
+                        $0 == selection.focus && $0.photoID == workspace.selectedPhotoID
                     } ?? rows.joined().first { $0.photoID == workspace.selectedPhotoID }
                 guard let next = SelectionNavigation().destination(in: rows, from: current, key: press.key) else {
                     return .ignored
                 }
-                selectTile(next)
+                selectTile(next, extending: press.modifiers.contains(.shift))
                 proxy.scrollTo(next)
                 return .handled
             }
@@ -176,10 +197,38 @@ struct ImagesView: View {
         }
     }
 
-    private func selectTile(_ id: PhotoTileIdentifier) {
+    private var selectedPhotos: [Photo] {
+        guard selection.ids.count > 1, workspace.imagesViewMode != .map else { return [] }
+        return workspace.filteredPhotos.filter { selection.ids.contains($0.id) }
+    }
+
+    private func clearGridSelection() {
+        if selection.focus != nil { workspace.selectedPhotoID = nil }
+        selection = PhotoGridSelection()
+    }
+
+    private func selectTile(_ id: PhotoTileIdentifier, extending: Bool = false, toggling: Bool = false) {
         gridFocused = true
-        selectedTile = id
-        workspace.selectedPhotoID = id.photoID
+        if extending {
+            selection.extend(to: id, in: Array(navigationRows.joined()))
+        } else if toggling {
+            selection.toggle(id, in: Array(navigationRows.joined()))
+        } else {
+            selection.select(id)
+        }
+        workspace.selectedPhotoID = selection.focus?.photoID
+    }
+
+    private func bulkActions(_ photos: [Photo]) -> some View {
+        HStack {
+            Text("\(photos.count.formatted()) photos selected").font(.caption)
+            Spacer()
+            Button("Exclude from processing") { workspace.excludePhotos(photos) }
+                .disabled(!workspace.canEdit || !photos.contains(where: \.enabled))
+            Button("Delete photos…", role: .destructive) { workspace.deletePhotos(photos) }
+                .disabled(!workspace.canEdit)
+            Button("Clear selection") { clearGridSelection() }
+        }.controlSize(.small)
     }
 
     private var filters: some View {

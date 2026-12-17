@@ -10,4 +10,9 @@ struct ProjectArtifact: Codable, Identifiable {
     var filters: [ProjectArtifactFilter]? = nil
     var settings: ProcessingSettings?
     var metadata: [String: String] = [:]
+
+    mutating func excludeImages(_ ids: Set<String>, projectIDs: [String]) {
+        imageIds = (imageIds ?? projectIDs).filter { !ids.contains($0) }
+        filterInputImageIds = nil
+    }
 }

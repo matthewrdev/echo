@@ -5,10 +5,13 @@ struct PhotoTile: View {
     @ObservedObject var workspace: WorkspaceViewModel
     var regionIncluded: Bool? = nil
     var regionMap: (() -> Void)? = nil
+    var selectedPhotos: [Photo] = []
+    var extendSelection: (() -> Void)?
+    var toggleSelection: (() -> Void)?
     let selection: () -> Void
     @State private var thumbnail: NSImage?
 
-    private var selected: Bool { workspace.selectedPhotoID == photo.id }
+    private var selected: Bool { !selectedPhotos.isEmpty || workspace.selectedPhotoID == photo.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -51,6 +54,8 @@ struct PhotoTile: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 2, perform: openPhoto)
         .onTapGesture(perform: selection)
+        .highPriorityGesture(TapGesture().modifiers(.shift).onEnded { (extendSelection ?? selection)() })
+        .highPriorityGesture(TapGesture().modifiers(.command).onEnded { (toggleSelection ?? selection)() })
         .help(photo.hoverSummary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
@@ -64,13 +69,26 @@ struct PhotoTile: View {
             Button("Show on map") {
                 if let regionMap { regionMap() } else { workspace.openMap(for: photo) }
             }.disabled(photo.gps == nil)
-            if regionIncluded == nil {
+            if regionIncluded != nil {
+                RegionExclusionButton(workspace: workspace, photos: selectedPhotos.isEmpty ? [photo] : selectedPhotos)
+            } else if selectedPhotos.count > 1 {
+                Button("Exclude \(selectedPhotos.count) photos from processing") {
+                    workspace.excludePhotos(selectedPhotos)
+                }
+                .disabled(!workspace.canEdit || !selectedPhotos.contains(where: \.enabled))
+                Button("Delete \(selectedPhotos.count) photos…", role: .destructive) {
+                    workspace.deletePhotos(selectedPhotos)
+                }
+                .disabled(!workspace.canEdit)
+            } else {
                 Button(
                     photo.isDiscarded
                         ? "Restore photo" : photo.enabled ? "Exclude from processing" : "Include in processing"
                 ) {
                     workspace.setEnabled(photo, enabled: !photo.enabled)
                 }.disabled(!workspace.canEdit)
+                Button("Delete photo…", role: .destructive) { workspace.deletePhotos([photo]) }
+                    .disabled(!workspace.canEdit)
             }
         }
         .task(id: workspace.root + photo.preview) {

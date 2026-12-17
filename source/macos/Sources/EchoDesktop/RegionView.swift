@@ -7,6 +7,7 @@ struct RegionView: View {
     @State private var offline = false
     @State private var scope = RegionPhotoScope.included
     @State private var mode = ImagesViewMode.tiles
+    @State private var selection = PhotoGridSelection()
     @State private var search = ""
     @State private var failure: String?
     @State private var retry = 0
@@ -59,12 +60,19 @@ struct RegionView: View {
             }
         }
         .task(id: workspace.regionDEM) { await loadTerrain(workspace.regionDEM) }
-        .onChange(of: overview) { _, _ in focusedPhoto = nil }
+        .onChange(of: overview) { clearSelection() }
+        .onChange(of: mode) { selection = PhotoGridSelection() }
         .onChange(of: scope) { _, _ in
-            focusedPhoto = nil
+            clearSelection()
             fit += 1
         }
-        .onChange(of: search) { _, _ in focusedPhoto = nil }
+        .onChange(of: search) { clearSelection() }
+    }
+
+    private func clearSelection() {
+        if selection.focus != nil { workspace.selectedPhotoID = nil }
+        selection = PhotoGridSelection()
+        focusedPhoto = nil
     }
 
     private var imageControls: some View {
@@ -190,17 +198,39 @@ struct RegionView: View {
         if photos.isEmpty {
             ContentUnavailableView("No matching images", systemImage: "photo.on.rectangle")
         } else {
+            let order = photos.map { PhotoTileIdentifier(group: workspace.selectedArtifactID, photoID: $0.id) }
+            let batch = photos.filter { selection.ids.contains($0.id) }
+            if !batch.isEmpty {
+                HStack {
+                    Text("\(batch.count) selected")
+                    RegionExclusionButton(workspace: workspace, photos: batch)
+                    Button("Clear selection") { clearSelection() }
+                }
+            }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 12)], spacing: 12) {
                     ForEach(photos) { photo in
+                        let tile = PhotoTileIdentifier(group: workspace.selectedArtifactID, photoID: photo.id)
                         PhotoTile(
                             photo: photo, workspace: workspace, regionIncluded: preview.included.contains(photo.id),
                             regionMap: {
                                 workspace.selectedPhotoID = photo.id
                                 focusedPhoto = photo.id
                                 mode = .map
+                            },
+                            selectedPhotos: selection.ids.contains(photo.id) ? batch : [],
+                            extendSelection: {
+                                selection.extend(to: tile, in: order)
+                                workspace.selectedPhotoID = selection.focus?.photoID
+                            },
+                            toggleSelection: {
+                                selection.toggle(tile, in: order)
+                                workspace.selectedPhotoID = selection.focus?.photoID
                             }
-                        ) { workspace.selectedPhotoID = photo.id }
+                        ) {
+                            selection.select(tile)
+                            workspace.selectedPhotoID = photo.id
+                        }
                     }
                 }
             }
