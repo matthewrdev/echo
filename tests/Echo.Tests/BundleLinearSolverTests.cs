@@ -19,6 +19,44 @@ public sealed class BundleLinearSolverTests
     {
         tests.Run("Parallel bundle assembly preserves serial camera and point systems across batches", VerifyAssembly);
         tests.Run("Parallel Schur columns preserve full serial lower entries with missing observations", VerifySchur);
+        tests.Run("Sparse parameter indices preserve long tracks, fixed poses and shared lens terms", () =>
+        {
+            foreach (var count in new[] { 2, 28, 29, 80 })
+            {
+                var cameras = Enumerable.Range(0, count).Select(i => Enumerable.Range(i * 6, 6).ToArray()).ToArray();
+                Array.Fill(cameras[0], -1);
+                var focal = Enumerable.Repeat(count * 6, count).ToArray();
+                var track = new Track();
+                for (var i = count - 1; i >= 0; i--)
+                {
+                    track.Observations.Add(new Observation(i, [0, 0]));
+                }
+
+                var block = new PointBlock(track, cameras, focal, count * 6 + 1, 9, new int[count * 6 + 3]);
+                block.Reset();
+                for (var index = 0; index < count; index++)
+                {
+                    var camera = count - index - 1;
+                    for (var column = 0; column < 9; column++)
+                    {
+                        var key = column < 6 ? cameras[camera][column] : count * 6 + column - 6;
+                        if (key >= 0)
+                        {
+                            block.GetCross(index * 9 + column, key).X++;
+                        }
+                    }
+                }
+
+                Check(block.Cross.Length == (count - 1) * 6 + 3, "Unexpected sparse column count");
+                var expected = 6;
+                foreach (var slot in block.SortedSlots)
+                {
+                    var term = block.Cross[slot];
+                    Check(term.Key == expected++, "Sorted sparse column changed");
+                    Check(term.X == (term.Key < count * 6 ? 1 : count), "Shared lens count changed");
+                }
+            }
+        });
         tests.Run("Parallel Schur preparation preserves the degenerate geometry error", () =>
         {
             var blocks = Enumerable.Range(0, 1024).Select(_ => new PointBlock(new Track(), [], [], 0, 7, [])).ToArray();

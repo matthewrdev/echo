@@ -24,10 +24,20 @@ internal sealed class PointBlock
             offset += dimension;
         }
 
-        var keys = slots.Where(key => key >= 0).Distinct().Order().ToArray();
-        for (var i = 0; i < keys.Length; i++)
+        // Preserve observation order in slots. Sort a short scratch copy to
+        // number the sparse columns once, including shared lens parameters.
+        Span<int> keys = slots.Length <= 256 ? stackalloc int[slots.Length] : new int[slots.Length];
+        slots.CopyTo(keys);
+        keys.Sort();
+        var unique = 0;
+        var previous = -1;
+        foreach (var key in keys)
         {
-            lookup[keys[i]] = i;
+            if (key >= 0 && key != previous)
+            {
+                lookup[key] = unique++;
+                previous = key;
+            }
         }
 
         for (var i = 0; i < slots.Length; i++)
@@ -38,8 +48,8 @@ internal sealed class PointBlock
             }
         }
 
-        active = new int[keys.Length];
-        terms = new BundleCrossTerm[keys.Length];
+        active = new int[unique];
+        terms = new BundleCrossTerm[unique];
     }
 
     public double[] H { get; } = new double[9];
