@@ -178,7 +178,6 @@ public sealed class EdgeCollapse : IEdgeCollapse
         updates.Start(SimplificationPhase.Quadrics, faces.Count, "triangles");
         adjacency.Initialize(faces, cancellation);
         var remaining = faces.Count;
-        Span<double> plane = stackalloc double[4];
         var planeFaces = initialVertices == null ? faces.Count : 0;
         for (var i = 0; i < planeFaces; i++)
         {
@@ -188,23 +187,13 @@ public sealed class EdgeCollapse : IEdgeCollapse
 
             var a = vertices[f[0]].Position;
             var normal = (vertices[f[1]].Position - a).Cross(vertices[f[2]].Position - a).Unit;
-            plane[0] = normal.X;
-            plane[1] = normal.Y;
-            plane[2] = normal.Z;
-            plane[3] = -(normal).Dot(a);
+            var contribution = new Quadric(normal, a, 1);
             for (var corner = 0; corner < 3; corner++)
             {
                 var v = f[corner];
                 var vertex = vertices[v];
                 vertex.PlaneCount++;
-                for (var r = 0; r < 4; r++)
-                {
-                    for (var c = r; c < 4; c++)
-                    {
-                        vertex[r * 4 + c] += plane[r] * plane[c];
-                    }
-                }
-
+                vertex.Accumulate(contribution);
                 vertices[v] = vertex;
             }
         }
@@ -367,7 +356,8 @@ public sealed class EdgeCollapse : IEdgeCollapse
         foreach (var f in faces)
         {
             cancellation.ThrowIfCancellationRequested();
-            updates.Advance(indexedFaces++);
+            var faceIndex = indexedFaces++;
+            updates.Advance(faceIndex);
             for (var i = 0; i < 3; i++)
             {
                 var a = f[i];
@@ -377,7 +367,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
                     continue;
                 }
 
-                edges.Add(a, b);
+                edges.Add(a, b, initialVertices == null ? faceIndex : -1);
             }
         }
 
@@ -386,24 +376,16 @@ public sealed class EdgeCollapse : IEdgeCollapse
         var constrainedEdges = 0;
         // Constrain open boundaries in their own perpendicular planes. On a flat
         // patch, face quadrics alone have zero cost for cutting away its corners.
-        var boundaryEdges = initialVertices == null ? edges.Edges() : Array.Empty<Edge>();
+        var boundaryEdges = initialVertices == null ? edges.Records : Array.Empty<InitialEdgeRecord>();
         foreach (var edge in boundaryEdges)
         {
             cancellation.ThrowIfCancellationRequested();
             updates.Advance(constrainedEdges++);
 
-            var sharedCount = 0;
-            var sharedFace = -1;
-            foreach (var face in adjacency.Faces(edge.A))
-            {
-                if (faces[face].Contains(edge.B))
-                {
-                    sharedCount++;
-                    sharedFace = face;
-                }
-            }
-
-            if (sharedCount != 1)
+            // For a self-edge the original incident-face test counts every
+            // face containing that vertex, even if it has no repeated corner.
+            var sharedFace = edge.SoleFace;
+            if (sharedFace < 0 || (edge.A == edge.B && adjacency.Count(edge.A) != 1))
             {
                 continue;
             }
@@ -416,22 +398,12 @@ public sealed class EdgeCollapse : IEdgeCollapse
             var origin = vertices[f[0]].Position;
             var faceNormal = (vertices[f[1]].Position - origin).Cross(vertices[f[2]].Position - origin).Unit;
             var normal = (b - a).Cross(faceNormal).Unit;
-            plane[0] = normal.X;
-            plane[1] = normal.Y;
-            plane[2] = normal.Z;
-            plane[3] = -(normal).Dot(a);
+            var contribution = new Quadric(normal, a, 100);
             for (var endpoint = 0; endpoint < 2; endpoint++)
             {
                 var vi = endpoint == 0 ? edge.A : edge.B;
                 var vertex = endpoint == 0 ? vertexA : vertexB;
-                for (var r = 0; r < 4; r++)
-                {
-                    for (var c = r; c < 4; c++)
-                    {
-                        vertex[r * 4 + c] += 100 * plane[r] * plane[c];
-                    }
-                }
-
+                vertex.Accumulate(contribution);
                 vertices[vi] = vertex;
             }
         }
@@ -706,15 +678,7 @@ public sealed class EdgeCollapse : IEdgeCollapse
             }
 
             a.Position = edge.Position;
-            a.PlaneCount += b.PlaneCount;
-            for (var row = 0; row < 4; row++)
-            {
-                for (var column = row; column < 4; column++)
-                {
-                    a[row * 4 + column] += b[row * 4 + column];
-                }
-            }
-
+            a.MergePlanes(b);
             b.Removed = true;
             vertices[edge.A] = a;
             vertices[edge.B] = b;

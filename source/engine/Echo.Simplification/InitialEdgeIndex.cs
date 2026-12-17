@@ -35,7 +35,9 @@ internal sealed class InitialEdgeIndex
 
     public int Count => records.Count;
 
-    public void Add(int from, int to)
+    public IEnumerable<InitialEdgeRecord> Records => records;
+
+    public void Add(int from, int to, int face = -1)
     {
         var a = Math.Min(from, to);
         var b = Math.Max(from, to);
@@ -50,6 +52,16 @@ internal sealed class InitialEdgeIndex
             var record = records[slot];
             if (record.A == a && record.B == b)
             {
+                // A degenerate triangle can visit the same edge twice. Only
+                // another face makes this edge ineligible for a boundary plane.
+                if (record.SoleFace >= 0 && record.SoleFace != face)
+                {
+                    records[slot] = record with
+                    {
+                        SoleFace = -1
+                    };
+                }
+
                 return;
             }
 
@@ -57,7 +69,7 @@ internal sealed class InitialEdgeIndex
         }
 
         var next = records.Count;
-        records.Add(new InitialEdgeRecord(a, b, first));
+        records.Add(new InitialEdgeRecord(a, b, first, face));
         buckets[bucket] = next;
     }
 

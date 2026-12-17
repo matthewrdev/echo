@@ -828,15 +828,22 @@ public sealed class PagingTests
             var paged = new InitialEdgeIndex(2048, work, default);
             var memory = new InitialEdgeIndex(2048, null, default);
             var expected = new HashSet<Edge>();
+            var soleFaces = new Dictionary<Edge, int>();
             var random = new Random(52);
             for (var index = 0; index < 20000; index++)
             {
                 var a = index < 4000 ? 0 : random.Next(100);
                 var b = index < 4000 ? index : random.Next(100);
-                paged.Add(a, b);
-                paged.Add(b, a);
-                memory.Add(a, b);
-                expected.Add(new Edge(Math.Min(a, b), Math.Max(a, b)));
+                paged.Add(a, b, index);
+                paged.Add(b, a, index);
+                memory.Add(a, b, index);
+                var edge = new Edge(Math.Min(a, b), Math.Max(a, b));
+                soleFaces[edge] = expected.Add(edge) ? index : -1;
+            }
+
+            foreach (var record in paged.Records.Concat(memory.Records))
+            {
+                Check(record.SoleFace == soleFaces[new Edge(record.A, record.B)], "Initial edge incidence changed");
             }
 
             Check(paged.Count == expected.Count && paged.Edges().SequenceEqual(expected), "Paged edge membership or order changed");

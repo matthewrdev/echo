@@ -12,7 +12,8 @@ internal static class CollapseWorkerPlanning
         // a reservation: resident lists still enforce the actual shared budget.
         // Include the mutable collision BVH, face order and leaf lookup.
         // Allow for four-way tree parents and the per-leaf separation masks.
-        return faces * 286L + vertices * 160L + 1048576;
+        // Include one incident face index per initial edge (~1.5 edges per face).
+        return faces * 292L + vertices * 160L + 1048576;
     }
 
     internal static long Allowance(long availableBytes) => Math.Max(0, availableBytes - availableBytes / 8);

@@ -19,6 +19,21 @@ internal struct Vertex
         readonly get => quadric[SymmetricIndex(coefficient)];
         set => quadric[SymmetricIndex(coefficient)] = value;
     }
+
+    public void Accumulate(in Quadric other)
+    {
+        for (var index = 0; index < 10; index++)
+        {
+            quadric[index] += other[index];
+        }
+    }
+
+    public void MergePlanes(in Vertex other)
+    {
+        PlaneCount += other.PlaneCount;
+        Accumulate(other.quadric);
+    }
+
     private readonly int SymmetricIndex(int coefficient)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(coefficient);
