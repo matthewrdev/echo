@@ -16,14 +16,14 @@ public sealed class HandoffImporter : IHandoffImporter
     }
 
     public async Task<HandoffReceipt> ReceiveAsync(ChannelWriter<HandoffUpload> writer, Stream content, long length, string hash,
-        string extension, string captureSet, CancellationToken cancellation)
+        string extension, string captureSet, CancellationToken cancellation, Action<int>? receivedBytes = null)
     {
         Validate(length, hash, extension, captureSet);
         var directory = Directory.CreateTempSubdirectory("echo-handoff-");
         try
         {
             var path = Path.Combine(directory.FullName, hash + "." + extension);
-            await WritePhotoAsync(path, content, length, hash, cancellation);
+            await WritePhotoAsync(path, content, length, hash, cancellation, receivedBytes);
             cancellation.ThrowIfCancellationRequested();
             var entry = new PhotoImportEntry(path, "Mobile " + captureSet);
             var upload = new HandoffUpload(new VerifiedPhotoImport(entry, hash));
@@ -98,7 +98,8 @@ public sealed class HandoffImporter : IHandoffImporter
         }
     }
 
-    private async Task WritePhotoAsync(string path, Stream content, long length, string expectedHash, CancellationToken cancellation)
+    private async Task WritePhotoAsync(string path, Stream content, long length, string expectedHash,
+        CancellationToken cancellation, Action<int>? receivedBytes)
     {
         await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -113,6 +114,7 @@ public sealed class HandoffImporter : IHandoffImporter
                 throw new EchoException("Photo exceeds its declared size.", 2);
             }
 
+            receivedBytes?.Invoke(count);
             hash.AppendData(buffer, 0, count);
             await file.WriteAsync(buffer.AsMemory(0, count), cancellation);
         }

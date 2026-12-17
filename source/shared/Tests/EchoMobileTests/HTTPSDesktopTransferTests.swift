@@ -112,6 +112,21 @@ final class HTTPSDesktopTransferTests: XCTestCase {
             let verified = try await client.project(pairing: scanned)
             XCTAssertEqual(verified.id, record.projectId)
         }
+        let alternate = DesktopPairing(
+            projectId: record.projectId, projectName: record.projectName, address: "https://[::1]:\(port)",
+            token: record.token, certificateSha256: record.certificateSha256,
+            alternateAddresses: [pairing.address])
+        let decoded = try DesktopPairing.decodeCode(alternate.encoded())
+        let verified = try await client.connect(to: decoded)
+        XCTAssertEqual(verified.address, alternate.address)
+        let stale = DesktopPairing(
+            projectId: record.projectId, projectName: record.projectName,
+            address: "https://unreachable.invalid:\(port)",
+            token: record.token, certificateSha256: record.certificateSha256,
+            alternateAddresses: [alternate.address])
+        let recovered = try await client.connect(to: stale)
+        XCTAssertEqual(recovered.address, alternate.address)
+        XCTAssertEqual(recovered.certificateSha256, record.certificateSha256)
         try await verifyMetadataSync(client, pairing: pairing)
         let image = root.appendingPathComponent("test.png")
         let bitmap = try XCTUnwrap(

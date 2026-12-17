@@ -50,7 +50,7 @@ public struct HTTPSDesktopTransferClient: DesktopTransferClient {
         let operation = EchoLogOperation("desktop.project", logger: logger)
         return try await operation.performAsync {
             let url = try pairing.validatedURL().appendingPathComponent("v1/project")
-            let session = makeSession(pairing)
+            let session = makeSession(pairing, connecting: true)
             defer { session.invalidateAndCancel() }
             var request = URLRequest(url: url)
             request.setValue("Bearer " + pairing.token, forHTTPHeaderField: "Authorization")
@@ -158,10 +158,10 @@ public struct HTTPSDesktopTransferClient: DesktopTransferClient {
         }
     }
 
-    private func makeSession(_ pairing: DesktopPairing) -> URLSession {
+    private func makeSession(_ pairing: DesktopPairing, connecting: Bool = false) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 120
-        configuration.timeoutIntervalForResource = 300
+        configuration.timeoutIntervalForRequest = connecting ? 5 : 120
+        configuration.timeoutIntervalForResource = connecting ? 6 : 300
         return URLSession(
             configuration: configuration, delegate: PinnedSessionDelegate(pairing: pairing), delegateQueue: nil)
     }

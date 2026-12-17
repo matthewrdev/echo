@@ -1,6 +1,5 @@
 import EchoMobile
 import SwiftUI
-import VisionKit
 
 struct DesktopDownloadsView: View {
     let transfer: DesktopTransferClient
@@ -8,11 +7,10 @@ struct DesktopDownloadsView: View {
     let library: FileReviewLibrary
     let pairings: any DesktopPairingStore
     @Environment(\.dismiss) private var dismiss
-    @State private var code = ""
+    @State private var pending: DesktopPairing?
     @State private var pairing: DesktopPairing?
     @State private var runs: [DesktopRun] = []
     @State private var selected: SavedDesktopReview?
-    @State private var scanning = false
     @State private var working = false
     @State private var message: String?
     @State private var operation: Task<Void, Never>?
@@ -21,7 +19,9 @@ struct DesktopDownloadsView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Open the project on your Mac and choose File → Receive from iPhone. Use the same Wi-Fi.")
+                    Text(
+                        "Open the project on your Mac and choose File → Receive from iPhone. Use the same Wi-Fi or your iPhone hotspot."
+                    )
                     if let pairing {
                         Label(pairing.projectName, systemImage: "laptopcomputer").font(.headline)
                         NavigationLink("Process on Mac") {
@@ -32,17 +32,10 @@ struct DesktopDownloadsView: View {
                             try? pairings.remove()
                             self.pairing = nil
                             runs = []
-                            code = ""
+                            pending = nil
                         }.disabled(working)
                     } else {
-                        if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
-                            Button("Scan pairing QR code", systemImage: "qrcode.viewfinder") { scanning = true }
-                                .disabled(working)
-                        }
-                        TextField("Or paste the pairing code", text: $code, axis: .vertical)
-                            .lineLimit(2...4).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .privacySensitive()
-                        Button("Connect") { connect() }.disabled(working || code.isEmpty)
+                        PairingControls(candidate: $pending, message: $message, working: working, connect: connect)
                     }
                 }
                 if pairing != nil {
@@ -63,30 +56,19 @@ struct DesktopDownloadsView: View {
                     }
                 }
                 if working {
-                    ProgressView("Downloading…")
-                    Button("Cancel download", role: .cancel) { operation?.cancel() }
+                    ProgressView(pairing == nil ? "Connecting…" : "Downloading…")
+                    Button("Cancel", role: .cancel) { operation?.cancel() }
                 }
                 if let message { Text(message) }
             }
             .navigationTitle("Get desktop results")
             .toolbar { Button("Done") { dismiss() } }
-            .sheet(isPresented: $scanning) {
-                NavigationStack {
-                    PairingScannerView {
-                        code = $0
-                        scanning = false
-                        connect()
-                    }
-                    .navigationTitle("Scan Mac pairing code")
-                    .toolbar { Button("Cancel") { scanning = false } }
-                }
-            }
             .navigationDestination(item: $selected) { item in
                 DesktopReviewDetailView(saved: item, client: client, reviewLibrary: library, pairing: pairing)
             }
             .onAppear {
-                if code.isEmpty, pairing == nil, let remembered = try? pairings.load() {
-                    code = (try? remembered.encoded()) ?? ""
+                if pending == nil, pairing == nil, let remembered = try? pairings.load() {
+                    pending = remembered
                     message =
                         "Saved connection to " + remembered.projectName
                         + ". Connect to verify it, or scan a new code if the Mac receiver restarted."
@@ -96,20 +78,20 @@ struct DesktopDownloadsView: View {
         }
     }
 
-    private func connect() {
+    private func connect(_ candidate: DesktopPairing) {
+        guard !working else { return }
         working = true
         message = nil
         operation = Task {
             defer { working = false }
             do {
-                let candidate = try JSONDecoder().decode(DesktopPairing.self, from: Data(code.utf8))
-                _ = try await transfer.project(pairing: candidate)
-                let available = try await client.runs(pairing: candidate)
+                let verified = try await transfer.connect(to: candidate)
+                let available = try await client.runs(pairing: verified)
                 try Task.checkCancellation()
-                try pairings.save(candidate)
-                pairing = candidate
+                try pairings.save(verified)
+                pairing = verified
                 runs = available
-                code = ""
+                pending = nil
             } catch { message = error.localizedDescription }
         }
     }

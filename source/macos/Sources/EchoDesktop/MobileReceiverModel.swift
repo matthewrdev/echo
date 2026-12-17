@@ -7,6 +7,7 @@ final class MobileReceiverModel: ObservableObject {
     private var process: Process?
     private var input: Pipe?
     @Published private(set) var pairing: MobileReceiverPairing?
+    @Published private(set) var progress: MobileReceiverProgress?
     @Published private(set) var error: String?
     @Published private(set) var running = false
 
@@ -16,9 +17,10 @@ final class MobileReceiverModel: ObservableObject {
         guard process == nil else { return }
         error = nil
         pairing = nil
+        progress = nil
         let child = Process()
         child.executableURL = executable
-        child.arguments = ["--project", project, "mobile", "receive", "--stdio"]
+        child.arguments = ["--project", project, "mobile", "receive", "--stdio", "--events", "ndjson"]
         let input = Pipe()
         let output = Pipe()
         let errors = Pipe()
@@ -33,9 +35,21 @@ final class MobileReceiverModel: ObservableObject {
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let messages = MobileReceiverOutputReader(handle: output.fileHandleForReading)
                 messages.read { [weak self] line in
-                    guard let record = try? JSONDecoder().decode(MobileReceiverPairing.self, from: Data(line.utf8))
-                    else { return }
-                    Task { @MainActor in self?.pairing = record }
+                    let data = Data(line.utf8)
+                    let decoder = JSONDecoder()
+                    if let update = try? decoder.decode(MobileReceiverProgress.self, from: data) {
+                        Task { @MainActor in
+                            guard let self, self.process === child, self.input != nil,
+                                update.sequence > (self.progress?.sequence ?? 0)
+                            else { return }
+                            self.progress = update
+                        }
+                    } else if let record = try? decoder.decode(MobileReceiverPairing.self, from: data) {
+                        Task { @MainActor in
+                            guard let self, self.process === child, self.input != nil else { return }
+                            self.pairing = record
+                        }
+                    }
                 }
             }
             DispatchQueue.global(qos: .utility).async { [weak self] in
@@ -47,6 +61,7 @@ final class MobileReceiverModel: ObservableObject {
                     guard let self else { return }
                     self.running = false
                     self.pairing = nil
+                    self.progress = nil
                     self.process = nil
                     self.input = nil
                     if child.terminationStatus != 0 {
@@ -61,5 +76,6 @@ final class MobileReceiverModel: ObservableObject {
         try? input?.fileHandleForWriting.close()
         input = nil
         pairing = nil
+        progress = nil
     }
 }

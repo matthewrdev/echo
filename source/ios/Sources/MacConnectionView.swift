@@ -1,6 +1,5 @@
 import EchoMobile
 import SwiftUI
-import VisionKit
 
 struct MacConnectionView<Connected: View>: View {
     let client: DesktopTransferClient
@@ -8,9 +7,8 @@ struct MacConnectionView<Connected: View>: View {
     let linkedProjectID: String?
     var syncProjectName: String? = nil
     @ViewBuilder let connected: (DesktopPairing) -> Connected
-    @State private var code = ""
+    @State private var pending: DesktopPairing?
     @State private var pairing: DesktopPairing?
-    @State private var scanning = false
     @State private var working = false
     @State private var message: String?
     @State private var operation: Task<Void, Never>?
@@ -24,7 +22,7 @@ struct MacConnectionView<Connected: View>: View {
                             try? pairings.remove()
                             self.pairing = nil
                             message = nil
-                            code = ""
+                            pending = nil
                         }
                     }
             } else {
@@ -34,16 +32,9 @@ struct MacConnectionView<Connected: View>: View {
                             Label(syncProjectName, systemImage: "iphone").font(.headline)
                         }
                         Text(
-                            "On your Mac, select Import from iPhone in New Project, or open an existing project and choose Images → + → Receive from iPhone. Keep both devices on the same Wi-Fi."
+                            "On your Mac, select Import from iPhone in New Project, or open an existing project and choose Images → + → Receive from iPhone. Join the same Wi-Fi or connect the Mac to your iPhone hotspot."
                         )
-                        if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
-                            Button("Scan pairing QR code", systemImage: "qrcode.viewfinder") { scanning = true }
-                                .disabled(working)
-                        }
-                        TextField("Or paste the pairing code", text: $code, axis: .vertical)
-                            .lineLimit(2...4).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .privacySensitive()
-                        Button("Connect") { connect() }.disabled(code.isEmpty || working)
+                        PairingControls(candidate: $pending, message: $message, working: working, connect: connect)
                     }
                     if working {
                         Section {
@@ -55,22 +46,11 @@ struct MacConnectionView<Connected: View>: View {
                 }
             }
         }
-        .sheet(isPresented: $scanning) {
-            NavigationStack {
-                PairingScannerView { value in
-                    code = value
-                    scanning = false
-                    connect()
-                }
-                .navigationTitle("Scan the code on your Mac")
-                .toolbar { Button("Cancel") { scanning = false } }
-            }
-        }
         .onAppear {
-            if code.isEmpty, pairing == nil, let linkedProjectID, let remembered = try? pairings.load(),
+            if pending == nil, pairing == nil, let linkedProjectID, let remembered = try? pairings.load(),
                 remembered.matches(linkedProjectID: linkedProjectID)
             {
-                code = (try? remembered.encoded()) ?? ""
+                pending = remembered
                 message =
                     "Saved connection to " + remembered.projectName
                     + ". Connect to verify it, or scan a new code if the Mac receiver restarted."
@@ -79,29 +59,25 @@ struct MacConnectionView<Connected: View>: View {
         .onDisappear { operation?.cancel() }
     }
 
-    private func connect() {
+    private func connect(_ candidate: DesktopPairing) {
+        guard !working else { return }
         working = true
         message = nil
         operation = Task {
             defer { working = false }
             do {
-                let candidate = try JSONDecoder().decode(DesktopPairing.self, from: Data(code.utf8))
                 _ = try candidate.validatedURL()
                 if syncProjectName != nil, let linkedProjectID, !candidate.matches(linkedProjectID: linkedProjectID) {
                     message = "This code is for \(candidate.projectName). Scan the linked Mac project’s code."
                     return
                 }
-                let remote = try await client.project(pairing: candidate)
-                guard remote.id == candidate.projectId else {
-                    message = "The Mac project changed. Scan its current QR code."
-                    return
-                }
+                let verified = try await client.connect(to: candidate)
                 try Task.checkCancellation()
-                try pairings.save(candidate)
-                pairing = candidate
-                code = ""
+                try pairings.save(verified)
+                pairing = verified
+                pending = nil
             } catch {
-                message = "Could not connect. Keep the receiver open on the same Wi-Fi. \(error.localizedDescription)"
+                message = Task.isCancelled ? "Connection cancelled." : error.localizedDescription
             }
         }
     }

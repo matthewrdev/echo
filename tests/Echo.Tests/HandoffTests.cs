@@ -162,7 +162,8 @@ public sealed class HandoffTests
             var store = stores.Open(directory.FullName);
             store.Init("Mobile destination");
             var ready = new TaskCompletionSource<HandoffPairing>(TaskCreationOptions.RunContinuationsAsynchronously);
-            hosting = server.RunAsync(directory.FullName, pairing => ready.SetResult(pairing), cancellation.Token);
+            var updates = new System.Collections.Concurrent.ConcurrentQueue<HandoffProgress>();
+            hosting = server.RunAsync(directory.FullName, pairing => ready.SetResult(pairing), cancellation.Token, updates.Enqueue);
             await Task.WhenAny(hosting, ready.Task).WaitAsync(TimeSpan.FromSeconds(20));
             if (hosting.IsCompleted)
             {
@@ -181,6 +182,7 @@ public sealed class HandoffTests
             Check(deniedStart.StatusCode == HttpStatusCode.Unauthorized, "Unpaired processing requests are rejected");
             using var deniedPhotos = await client.GetAsync("v1/photos");
             Check(deniedPhotos.StatusCode == HttpStatusCode.Unauthorized, "Unpaired photo listing is rejected");
+            Check(updates.IsEmpty, "Unpaired requests must not show sync activity");
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pairing.Token);
             var remote = await client.GetFromJsonAsync<HandoffProject>("v1/project");
             Check(remote?.Id == store.Load().Id, "Pairing identifies the selected project");
@@ -214,6 +216,10 @@ public sealed class HandoffTests
             Check(store.Load().Images[0].Sets.Contains("Mobile Field test"), "Capture grouping survives import");
             var received = await client.GetFromJsonAsync<HandoffReceived>("v1/photos/received?set=Field%20test");
             Check(received?.ProjectId == store.Load().Id && received.Hashes.SequenceEqual([hash]), "Resume confirms the uploaded photo");
+            Check(updates.Any(update => update.ActiveUploads > 0), "The receiver reports in-flight photos");
+            var lastUpload = updates.Last(update => update.Activity == "upload" && update.ActiveUploads == 0);
+            Check(lastUpload.ConfirmedPhotos == 1 && lastUpload.FailedUploads == 2, "Only unique confirmed photos count after retries");
+            Check(lastUpload.ReceivedBytes == 4L * bytes.Length, "Received bytes include failed attempts and retries");
             var otherSet = await client.GetFromJsonAsync<HandoffReceived>("v1/photos/received?set=Other");
             Check(otherSet?.Hashes.Length == 0, "A different capture still needs its set membership");
             var catalog = await client.GetFromJsonAsync<HandoffPhotoCatalog>("v1/photos");

@@ -35,8 +35,10 @@ public sealed class HandoffServer : IHandoffServer
         this.terrain = terrain;
     }
 
-    public async Task RunAsync(string project, Action<HandoffPairing> ready, CancellationToken cancellation)
+    public async Task RunAsync(string project, Action<HandoffPairing> ready, CancellationToken cancellation,
+        Action<HandoffProgress>? progress = null)
     {
+        var session = progress == null ? null : new HandoffSessionProgress(progress);
         var data = stores.Open(project).Load();
         var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         using var key = RSA.Create(2048);
@@ -72,9 +74,13 @@ public sealed class HandoffServer : IHandoffServer
             }
 
             context.Response.Headers.CacheControl = "no-store";
+            var activity = Activity(context.Request);
+            session?.Begin(activity);
+            var completed = false;
             try
             {
                 await next(context);
+                completed = context.Response.StatusCode is >= 200 and < 300;
             }
             catch (EchoException error) when (!context.Response.HasStarted)
             {
@@ -85,6 +91,10 @@ public sealed class HandoffServer : IHandoffServer
             {
                 context.Response.StatusCode = 409;
                 await context.Response.WriteAsJsonAsync("The saved result is unavailable or the project is busy. Retry when processing finishes.");
+            }
+            finally
+            {
+                session?.End(activity, !completed);
             }
         });
         app.MapGet("/v1/project", () =>
@@ -118,13 +128,15 @@ public sealed class HandoffServer : IHandoffServer
         app.MapGet("/v1/photos/received", (string set) => Results.Json(importer.Received(project, data.Id, set)));
         app.MapPost("/v1/photos", async (HttpContext context) =>
         {
-            await transferGate.WaitAsync(context.RequestAborted);
+            using var transfer = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, cancellation);
+            await transferGate.WaitAsync(transfer.Token);
             try
             {
                 var receipt = await importer.ReceiveAsync(uploads.Writer, context.Request.Body, context.Request.ContentLength ?? -1,
                     context.Request.Headers["X-Echo-Sha256"].ToString(),
                     context.Request.Headers["X-Echo-Extension"].ToString(),
-                    context.Request.Query["set"].ToString(), context.RequestAborted);
+                    context.Request.Query["set"].ToString(), transfer.Token, session == null ? null : session.Receive);
+                session?.Confirm(receipt.Sha256);
                 return Results.Json(receipt);
             }
             catch (EchoException error)
@@ -171,6 +183,26 @@ public sealed class HandoffServer : IHandoffServer
                 await importing;
             }
         }
+    }
+
+    private string Activity(HttpRequest request)
+    {
+        if (request.Path == "/v1/photos" && HttpMethods.IsPost(request.Method))
+        {
+            return "upload";
+        }
+
+        if (request.Path == "/v1/outputs")
+        {
+            return HttpMethods.IsPut(request.Method) ? "save" : "settings";
+        }
+
+        if (request.Path.Value?.EndsWith("/original", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return "download";
+        }
+
+        return request.Path.StartsWithSegments("/v1/photos") ? "catalog" : "project";
     }
 
     private string[] Addresses(int port)

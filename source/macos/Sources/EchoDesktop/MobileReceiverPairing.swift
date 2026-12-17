@@ -1,7 +1,8 @@
 import EchoMobile
 import Foundation
+import SystemConfiguration
 
-struct MobileReceiverPairing: Decodable {
+struct MobileReceiverPairing: Decodable, Equatable {
     let version: Int
     let projectId: String
     let projectName: String
@@ -10,9 +11,14 @@ struct MobileReceiverPairing: Decodable {
     let addresses: [String]
 
     func code(address: String) throws -> String {
-        try DesktopPairing(
+        var alternatives = [String]()
+        if let name = SCDynamicStoreCopyLocalHostName(nil) as String?, let port = URL(string: address)?.port {
+            alternatives.append("https://\(name).local:\(port)")
+        }
+        alternatives.append(contentsOf: addresses.filter { $0 != address }.prefix(2))
+        return try DesktopPairing(
             projectId: projectId, projectName: projectName, address: address, token: token,
-            certificateSha256: certificateSha256
+            certificateSha256: certificateSha256, alternateAddresses: alternatives
         ).encoded()
     }
 }
