@@ -52,6 +52,85 @@ public sealed class MeshingOptimizationTests
                 }
             }
         });
+        tests.Run("Indexed fusion runs retain all axes, signed zeros, column gaps and ordered repairs", () => InDirectory(directory =>
+        {
+            foreach (var axis in Enum.GetValues<VolumeRunAxis>())
+            {
+                using var data = new BulkDataSession(64L << 20, 0);
+                using var work = new WorkBuffers(data, Path.Combine(directory, axis.ToString()), preferResident: true);
+                var volume = OrderedVolume(axis);
+                var expected = VolumeGapRepair.Complete(volume, default);
+                Check(expected.Count > volume.Samples.Count, "Test volume had no interpolated gaps");
+                using var runs = VolumeRunBuilder.TryCreate(volume.Samples, default, work)
+                    ?? throw new InvalidOperationException($"Did not detect runs along {axis}");
+                var original = runs.ToDictionary();
+                var serial = VolumeGapCandidates.Find(original, default, null, maximumWorkers: 1)!;
+                var indexedGaps = VolumeGapCandidates.Find(runs, default, work, maximumWorkers: 8)!;
+                Check(serial.Keys.SequenceEqual(indexedGaps.Keys), "Run skipping changed gap candidates or their order");
+
+                var actual = VolumeGapRepair.Complete(volume, default, work, runs: runs);
+                Check(runs.GapSources(default).SequenceEqual(actual.Keys), "Appended repairs were omitted from a later search");
+                Check(actual.SequenceEqual(expected), "Indexed volume reordered or changed repairs");
+                Check(actual.Keys.SequenceEqual(expected.Keys), "Cell traversal order changed");
+                foreach (var pair in expected)
+                {
+                    var found = actual.TryGetValue(pair.Key, out var value);
+                    Check(found && BitConverter.SingleToInt32Bits(value) == BitConverter.SingleToInt32Bits(pair.Value),
+                        "A lookup lost a distance bit");
+                }
+
+                var reference = TetrahedralSurface.Extract(expected, 1, default);
+                var indexed = TetrahedralSurface.Extract(actual, 1, default);
+                Check(SimplificationGeometry.Vertices(reference).SequenceEqual(SimplificationGeometry.Vertices(indexed)),
+                    "Run indexing changed interpolated vertices");
+                Check(SimplificationGeometry.Faces(reference).SequenceEqual(SimplificationGeometry.Faces(indexed)),
+                    "Run indexing changed triangle order or winding");
+            }
+        }));
+        tests.Run("Volume run indexing respects budget, cancellation, duplicate detection and sparse bounds", () => InDirectory(directory =>
+        {
+            var volume = OrderedVolume(VolumeRunAxis.Z);
+            var samples = volume.Samples;
+            using var small = new BulkDataSession(65536, 0);
+            using var limited = new WorkBuffers(small, Path.Combine(directory, "small"));
+            Check(VolumeRunBuilder.TryCreate(samples, default, limited) == null, "Index exceeded the memory budget");
+            using var data = new BulkDataSession(64L << 20, 0);
+            using var work = new WorkBuffers(data, directory, preferResident: true);
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            var observed = false;
+            try
+            {
+                using var index = VolumeRunBuilder.TryCreate(samples, cancelled.Token, work);
+            }
+            catch (OperationCanceledException)
+            {
+                observed = true;
+            }
+
+            Check(observed, "Volume indexing missed cancellation");
+            var last = samples[^1];
+            samples[^1] = last with
+            {
+                X = int.MaxValue
+            };
+            Check(VolumeRunBuilder.TryCreate(samples, default, work) == null, "Sparse bounds created an oversized directory");
+            samples[^1] = samples[0];
+            Check(VolumeRunBuilder.TryCreate(samples, default, work) == null, "Unordered input used the ordered index");
+            samples[^1] = samples[^2];
+            Check(VolumeRunBuilder.TryCreate(samples, default, work) == null, "Two samples were assigned to one position");
+            var rejected = false;
+            try
+            {
+                VolumeGapRepair.Complete(volume, default, work);
+            }
+            catch (ArgumentException)
+            {
+                rejected = true;
+            }
+
+            Check(rejected, "The fallback accepted a duplicate key");
+        }));
         tests.Run("Sparse corner blocks handle negative coordinates, holes and eviction", () =>
         {
             var bricks = new SparseCornerBlocks(stackalloc Grid[SparseCornerBlocks.Capacity],
@@ -789,6 +868,39 @@ public sealed class MeshingOptimizationTests
 
         result.Add(remaining.ToArray());
         return result;
+    }
+
+    private FusedVolume OrderedVolume(VolumeRunAxis axis)
+    {
+        var volume = new FusedVolume { VoxelSize = 1 };
+        for (var x = -14; x <= 14; x++)
+        {
+            for (var y = -14; y <= 14; y++)
+            {
+                for (var z = -16; z <= 16; z++)
+                {
+                    // The first column is a singleton. The first two samples
+                    // alone do not identify the direction of the longer runs.
+                    var singleton = x == -14 && y == -14 && z != -16;
+                    var hole = y % 4 == 0 && z % 5 == 0;
+                    if (singleton || hole || x == -11)
+                    {
+                        continue;
+                    }
+
+                    var sample = axis switch
+                    {
+                        VolumeRunAxis.X => new VolumeSample { X = z, Y = x, Z = y },
+                        VolumeRunAxis.Y => new VolumeSample { X = x, Y = z, Z = y },
+                        _ => new VolumeSample { X = x, Y = y, Z = z }
+                    };
+                    sample.Distance = z == 0 ? -0.0f : z * .125f;
+                    volume.Samples.Add(sample);
+                }
+            }
+        }
+
+        return volume;
     }
 
     private void InDirectory(Action<string> action)

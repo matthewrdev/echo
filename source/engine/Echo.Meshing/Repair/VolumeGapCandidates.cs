@@ -33,7 +33,8 @@ internal static class VolumeGapCandidates
         var counts = new int[workers];
         var options = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = workers };
         BinaryHashIndex<Grid, int>? candidates = null;
-        using var source = samples.Keys.GetEnumerator();
+        var sources = samples is VolumeRunIndex runs ? runs.GapSources(cancellation) : samples.Keys;
+        using var source = sources.GetEnumerator();
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();

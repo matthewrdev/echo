@@ -40,7 +40,7 @@ internal static class TetrahedralSurface
         using var batches = new VolumeCellReader(samples.Keys, acceleration, backend, mask, cancellation);
         // Gather corners in parallel from the frozen field. Keep vertex creation
         // and face emission in lattice order, including the first owner of a weld.
-        var knownField = samples is BinaryHashIndex<Grid, float> or Dictionary<Grid, float>;
+        var knownField = samples is VolumeRunIndex or BinaryHashIndex<Grid, float> or Dictionary<Grid, float>;
         var gather = acceleration == null && knownField && samples.Count >= VolumeCellBatch.Capacity;
         const int capacity = VolumeCellBatch.Capacity;
         const int bytes = capacity * (8 * sizeof(float) + 1) + 256;

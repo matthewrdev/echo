@@ -26,15 +26,19 @@ public sealed class MeshBuilder : IMeshBuilder
     /// <summary>Extracts the fused volume zero crossing as a triangle surface.</summary>
     public Surface Extract(FusedVolume volume, CancellationToken cancellation, WorkBuffers? work = null, Action<string>? progress = null, Action<OperationProgress>? operationProgress = null, ComputeBackend backend = ComputeBackend.Auto)
     {
-        using var scratch = work?.CreateScope(preferResident: true);
-        var samples = VolumeGapRepair.Complete(volume, cancellation, scratch, progress);
-        var result = TetrahedralSurface.Extract(samples, volume.VoxelSize, cancellation, work, progress, operationProgress, compute, backend);
+        Surface result;
+        using (var scratch = work?.CreateScope(preferResident: true))
+        using (var runs = VolumeRunBuilder.TryCreate(volume.Samples, cancellation, scratch))
+        {
+            var samples = VolumeGapRepair.Complete(volume, cancellation, scratch, progress, runs);
+            result = TetrahedralSurface.Extract(samples, volume.VoxelSize, cancellation, work, progress, operationProgress, compute, backend);
+        }
+
         if (result.Faces.Count == 0)
         {
             throw new EchoException("No connected surface could be extracted from the fused cloud.", 5);
         }
 
-        scratch?.Dispose();
         SurfaceHoleRepair.Fill(result, volume.VoxelSize, cancellation, work: work, progress: operationProgress);
         return SurfaceFragments.RemoveSmall(result, volume.VoxelSize, cancellation, work, operationProgress);
     }

@@ -10,7 +10,36 @@ namespace Echo.Meshing.Repair;
 
 internal static class VolumeGapRepair
 {
-    public static IReadOnlyDictionary<Grid, float> Complete(FusedVolume volume, CancellationToken cancellation, WorkBuffers? work = null, Action<string>? progress = null)
+    public static IReadOnlyDictionary<Grid, float> Complete(FusedVolume volume, CancellationToken cancellation, WorkBuffers? work = null, Action<string>? progress = null, VolumeRunIndex? runs = null)
+    {
+        IReadOnlyDictionary<Grid, float> samples = runs == null ? IndexSamples(volume, cancellation, work) : runs;
+        progress?.Invoke($"Indexed {samples.Count:N0} volume samples; finding bounded gaps…");
+        using var scratch = work?.CreateScope();
+        var candidates = VolumeGapCandidates.Find(samples, cancellation, scratch);
+
+        if (candidates == null)
+        {
+            return samples;
+        }
+        // Interpolate bounded gaps bracketed on two independent axes. Read only
+        // the original field, so completion cannot recursively expand a scan.
+        // Agreement between the two interpolants rejects discontinuities while
+        // allowing a locally planar ground surface to span sparse observations.
+        IList<VolumeGapSample> repaired = scratch?.List(new VolumeGapSampleCodec()) ?? new List<VolumeGapSample>();
+        VerifyGaps(samples, candidates, volume.VoxelSize, repaired, scratch, cancellation);
+        var destination = samples as BinaryHashIndex<Grid, float>
+            ?? new BinaryHashIndex<Grid, float>(repaired.Count, new GridRecordCodec(), new FloatRecordCodec(), work, cancellation);
+        foreach (var entry in repaired)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            destination.Add(entry.Key, entry.Value);
+        }
+
+        runs?.AppendRepairs(destination);
+        return samples;
+    }
+
+    private static BinaryHashIndex<Grid, float> IndexSamples(FusedVolume volume, CancellationToken cancellation, WorkBuffers? work)
     {
         var samples = new BinaryHashIndex<Grid, float>(volume.Samples.Count, new GridRecordCodec(), new FloatRecordCodec(), work, cancellation);
         var buffer = ArrayPool<VolumeSample>.Shared.Rent(4096);
@@ -32,25 +61,6 @@ internal static class VolumeGapRepair
         finally
         {
             ArrayPool<VolumeSample>.Shared.Return(buffer);
-        }
-
-        progress?.Invoke($"Indexed {samples.Count:N0} volume samples; finding bounded gaps…");
-        using var scratch = work?.CreateScope();
-        var candidates = VolumeGapCandidates.Find(samples, cancellation, scratch);
-
-        if (candidates == null)
-        {
-            return samples;
-        }
-        // Interpolate bounded gaps bracketed on two independent axes. Read only
-        // the original field, so completion cannot recursively expand a scan.
-        // Agreement between the two interpolants rejects discontinuities while
-        // allowing a locally planar ground surface to span sparse observations.
-        IList<VolumeGapSample> repaired = scratch?.List(new VolumeGapSampleCodec()) ?? new List<VolumeGapSample>();
-        VerifyGaps(samples, candidates, volume.VoxelSize, repaired, scratch, cancellation);
-        foreach (var entry in repaired)
-        {
-            samples.Add(entry.Key, entry.Value);
         }
 
         return samples;
