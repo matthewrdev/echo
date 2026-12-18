@@ -1,29 +1,30 @@
 # Echo
 
-**Photogrammetry for outdoor spaces, built for macOS and accelerated with Metal.**
+**Echo uses photogrammetry to turn overlapping photos of outdoor spaces into detailed, georeferenced 3D models.**
 
-Echo is a photogrammetry engine, specialised in turning outdoor spaces into high fidelity, georeferenced 3D assets.
-
-It features: 
-
-* A rich command line tool that allows incremental processing of photogrammetry data.
-* A Swift-based native desktop app that lets you inspect every step—from photo matching and camera alignment to depth maps, dense clouds, meshes and the finished model.
-
-Echo is optimised specifically for Apple Silicon; Metal and Apple Accelerate are heavily used to optimise data processing.
-
-
-Recommended specs:
-
-* Minimum: M4 series chip or above with 32GB of unified RAM.
-* Recommended: at least a base level M5 chip with 64GB of RAM.
-
-Higher specs should lead to faster processing times.
+* **Automate the full pipeline with the [Echo CLI](source/engine/Echo.Cli/README.md).** Script everything from photo import to export, run individual stages, resume from checkpoints and stream progress as JSON.
+* **Process faster on [Apple silicon](#why-apple-silicon).** Echo uses Metal for parallel image processing and Accelerate for camera alignment.
+* **Check accuracy.** Use the quality report to review camera alignment, reprojection errors and checkpoint measurements.
+* **Capture on iPhone and iPad.** Run smaller reconstructions on device and transfer original photos and results to your Mac over the local network.
+* **Inspect every stage in the native Mac app.** Review photo matches and camera alignment, explore depth maps and dense clouds, then compare meshes and textured models across runs.
 
 ![Echo desktop showing a reconstructed cliff](docs/screenshots/desktop-model.jpg)
 
-[Explore an Echo model in the browser](https://matthewrdev.github.io/echo/viewer/) · [How photogrammetry works](docs/photogrammetry-workbook.html)
+[Explore an Echo model in the browser](https://matthewrdev.github.io/echo/viewer/) · [How photogrammetry works](docs/photogrammetry-workbook.html) · [Reconstruction benchmarks](benchmarks/README.md)
+
+## Why Apple silicon?
+
+Reconstructing a cliff from hundreds of photos means comparing millions of pixels, working out where each camera was and keeping large depth maps in memory.
+
+* **Metal runs image comparisons in parallel on the GPU.** To estimate depth, Echo tests how well a patch of rock lines up across neighbouring photos at different distances. The GPU can test many pixels and distances at once.
+* **[Accelerate](https://developer.apple.com/documentation/Accelerate/solving-systems-of-linear-equations-with-lapack) speeds up the maths behind camera alignment.** Echo refines camera positions and angles until matching features line up more closely. Apple’s optimised linear algebra routines solve the equations at each step in double precision.
+* **Unified memory lets the CPU and GPU share data.** Echo uses [shared Metal buffers](https://developer.apple.com/documentation/metal/mtlresourceoptions/storagemodeshared) so both processors can work with the same depth data without copying it between system RAM and separate GPU memory.
+
+Memory capacity matters too. A single 8K × 8K texture takes 256 MiB uncompressed at four bytes per pixel. Photos, depth maps, geometry and temporary buffers all draw from the same pool.
 
 ## Get started
+
+For Mac, the suggested minimum is an M4 with 32 GB of unified memory. We recommend an M5 or later with 64 GB.
 
 Install Xcode 27 or later and the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0). Echo’s build scripts use the selected Xcode when compatible, otherwise discover Xcode 27 or later in `/Applications`. Set `DEVELOPER_DIR` to choose a specific installation. Clone this repository and run:
 
