@@ -45,9 +45,10 @@ internal sealed class VertexFacesStore
                 var duplicate = repeatsFirst || repeatsSecond;
                 if (!duplicate)
                 {
-                    heads[vertex] = heads[vertex] with
+                    var head = heads[vertex];
+                    heads[vertex] = head with
                     {
-                        Count = checked(heads[vertex].Count + 1)
+                        Count = checked(head.Count + 1)
                     };
                 }
             }
@@ -89,7 +90,7 @@ internal sealed class VertexFacesStore
 
                 var head = heads[vertex];
                 var slot = head.Free;
-                slots[slot] = new AdjacencySlot(index, slot == head.Last ? -1 : slot + 1, -1, slot == head.First ? -1 : slot - 1);
+                slots[slot] = new AdjacencySlot(index, slot == head.Last ? -1 : slot + 1, slot == head.First ? -1 : slot - 1);
                 heads[vertex] = head with
                 {
                     Free = slot == head.Last ? -1 : slot + 1
@@ -120,7 +121,7 @@ internal sealed class VertexFacesStore
                 next = slots[next].Next;
             }
 
-            slots[slot] = new AdjacencySlot(face, next, -1, previous);
+            slots[slot] = new AdjacencySlot(face, next, previous);
             if (previous >= 0)
             {
                 slots[previous] = slots[previous] with
@@ -139,7 +140,7 @@ internal sealed class VertexFacesStore
 
             head = head with
             {
-                Free = old.FreeNext,
+                Free = old.Next,
                 First = previous < 0 ? slot : head.First,
                 Last = next < 0 ? slot : head.Last
             };
@@ -147,7 +148,7 @@ internal sealed class VertexFacesStore
         else
         {
             slot = slots.Count;
-            slots.Add(new AdjacencySlot(face, -1, -1, head.Last));
+            slots.Add(new AdjacencySlot(face, -1, head.Last));
             if (head.Last >= 0)
             {
                 slots[head.Last] = slots[head.Last] with
@@ -198,7 +199,7 @@ internal sealed class VertexFacesStore
         slots[slot] = removed with
         {
             Face = -1,
-            FreeNext = head.Free
+            Next = head.Free
         };
         heads[vertex] = head with
         {

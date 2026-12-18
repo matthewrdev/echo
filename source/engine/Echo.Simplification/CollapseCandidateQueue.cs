@@ -12,7 +12,7 @@ internal sealed class CollapseCandidateQueue : IDisposable
     private readonly IList<int> buckets;
     private readonly PooledBuffer<int>? bucketBuffer;
     private readonly IList<CandidateQueueLink> links;
-    private readonly IList<Candidate> values;
+    private readonly IList<CandidatePayload> values;
     private readonly IList<CandidateHeapEntry> entries;
     private readonly IRecordList<CandidateHeapEntry>? pagedEntries;
     private int free = -1;
@@ -28,7 +28,7 @@ internal sealed class CollapseCandidateQueue : IDisposable
         bucketBuffer = work == null ? new PooledBuffer<int>(capacity, -1) : null;
         buckets = work?.Filled(capacity, -1, new IntRecordCodec(), cancellation) ?? bucketBuffer!;
         links = work?.List(new CandidateQueueLinkCodec()) ?? new List<CandidateQueueLink>();
-        values = work?.List(new CandidateRecordCodec()) ?? new List<Candidate>();
+        values = work?.List(new CandidatePayloadCodec()) ?? new List<CandidatePayload>();
         entries = work?.List(new CandidateHeapEntryCodec()) ?? new List<CandidateHeapEntry>();
         pagedEntries = entries as IRecordList<CandidateHeapEntry>;
     }
@@ -63,7 +63,7 @@ internal sealed class CollapseCandidateQueue : IDisposable
         {
             cancellation.ThrowIfCancellationRequested();
             var item = entries[index];
-            var candidate = values[item.Handle];
+            var candidate = ReadCandidate(item.Handle);
             if (predicate(candidate))
             {
                 Write(retained++, item);
@@ -120,7 +120,7 @@ internal sealed class CollapseCandidateQueue : IDisposable
             var link = links[handle];
             if (link.A == candidate.A && link.B == candidate.B)
             {
-                values[handle] = candidate;
+                values[handle] = new CandidatePayload(candidate);
                 var updated = new CandidateHeapEntry(priority, handle);
                 if (entries[link.Slot].Priority.CompareTo(priority) == 0)
                 {
@@ -143,19 +143,21 @@ internal sealed class CollapseCandidateQueue : IDisposable
         {
             next = links.Count;
             links.Add(added);
-            values.Add(candidate);
+            values.Add(new CandidatePayload(candidate));
         }
         else
         {
             free = links[next].Next;
             links[next] = added;
-            values[next] = candidate;
+            values[next] = new CandidatePayload(candidate);
         }
 
         buckets[bucket] = next;
         var item = new CandidateHeapEntry(priority, next);
         entries.Add(item);
-        MoveUp(entries.Count - 1, item);
+        // The handle and heap entry already agree on the appended slot.
+        // Only rewrite them if the new item actually rises.
+        TryMoveUp(entries.Count - 1, item);
     }
 
     public bool Remove(int a, int b)
@@ -208,25 +210,29 @@ internal sealed class CollapseCandidateQueue : IDisposable
             return false;
         }
 
-        candidate = values[entries[0].Handle];
+        candidate = ReadCandidate(entries[0].Handle);
         Remove(candidate.A, candidate.B);
         return true;
     }
 
+    private Candidate ReadCandidate(int handle)
+    {
+        var link = links[handle];
+        var payload = values[handle];
+        return new Candidate(link.A, link.B, payload.RevisionA, payload.RevisionB, payload.Position, payload.Error);
+    }
+
     private void Replace(int slot, CandidateHeapEntry item)
     {
-        if (slot > 0 && item.Priority.CompareTo(entries[(slot - 1) / 4].Priority) < 0)
-        {
-            MoveUp(slot, item);
-        }
-        else
+        if (!TryMoveUp(slot, item))
         {
             MoveDown(slot, item);
         }
     }
 
-    private void MoveUp(int slot, CandidateHeapEntry item)
+    private bool TryMoveUp(int slot, CandidateHeapEntry item)
     {
+        var initial = slot;
         while (slot > 0)
         {
             var parent = (slot - 1) / 4;
@@ -240,13 +246,19 @@ internal sealed class CollapseCandidateQueue : IDisposable
             slot = parent;
         }
 
+        if (slot == initial)
+        {
+            return false;
+        }
+
         Write(slot, item);
+        return true;
     }
 
     private void MoveDown(int slot, CandidateHeapEntry item)
     {
         // Heap movement needs only a priority and stable handle. Keep the
-        // 48-byte candidate payload in its handle slot instead of copying it
+        // 40-byte candidate payload in its handle slot instead of copying it
         // through every heap level and fetching it for all four children.
         Span<CandidateHeapEntry> children = stackalloc CandidateHeapEntry[4];
         while ((long)slot * 4 + 1 < entries.Count)
