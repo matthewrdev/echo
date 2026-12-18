@@ -192,13 +192,18 @@ internal static class TetrahedralSurface
         var b = corners[second];
         var valueA = values[first];
         var valueB = values[second];
-        // Zero crossings at grid vertices must weld across all incident edges.
-        var edge = valueA == 0 ? new VolumeEdge(a, a) : valueB == 0 ? new VolumeEdge(b, b) : OrderedEdge(a, b);
-        // This extraction starts with an empty mesh and appends exactly one
-        // vertex per new edge. Claim its index with a single hash-chain walk.
-        if (!vertices.TryAdd(edge, vertices.Count, out var existing))
+        // A nonzero crossing on the body diagonal belongs only to this cell.
+        // The pattern already visits each edge once. Exact zeros must still
+        // weld at their grid vertex across every incident edge and cell.
+        var diagonal = (first == 0 && second == 6) || (first == 6 && second == 0);
+        var shared = !diagonal || valueA == 0 || valueB == 0;
+        if (shared)
         {
-            return existing;
+            var edge = valueA == 0 ? new VolumeEdge(a, 0) : valueB == 0 ? new VolumeEdge(b, 0) : EdgeBetween(a, b);
+            if (!vertices.TryAdd(edge, writer.VertexCount, out var existing))
+            {
+                return existing;
+            }
         }
 
         var fraction = (double)valueA / (valueA - valueB);
@@ -206,20 +211,13 @@ internal static class TetrahedralSurface
             (a.Y + (b.Y - a.Y) * fraction) * voxelSize, (a.Z + (b.Z - a.Z) * fraction) * voxelSize));
     }
 
-    private static VolumeEdge OrderedEdge(Grid a, Grid b)
+    // Both endpoints are corners of one cell. Each signed step is -1, 0 or 1,
+    // so three balanced ternary digits encode the entire displacement. Choosing
+    // its positive direction makes the key independent of the traversal order.
+    internal static VolumeEdge EdgeBetween(Grid a, Grid b)
     {
-        var order = a.X.CompareTo(b.X);
-        if (order == 0)
-        {
-            order = a.Y.CompareTo(b.Y);
-        }
-
-        if (order == 0)
-        {
-            order = a.Z.CompareTo(b.Z);
-        }
-
-        return order <= 0 ? new VolumeEdge(a, b) : new VolumeEdge(b, a);
+        var direction = unchecked((b.X - a.X) * 9 + (b.Y - a.Y) * 3 + (b.Z - a.Z));
+        return direction < 0 ? new VolumeEdge(b, -direction) : new VolumeEdge(a, direction);
     }
 
     private static void AddTriangle(BufferedSurfaceGeometryWriter writer, int a, int b, int c, V3 direction, double voxelSize)

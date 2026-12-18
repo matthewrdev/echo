@@ -32,6 +32,26 @@ public sealed class MeshingOptimizationTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Compact cell edges weld both orientations and keep every distinct corner pair", () =>
+        {
+            var codec = new VolumeEdgeRecordCodec();
+            Span<byte> bytes = stackalloc byte[codec.Size];
+            var origin = new Grid(int.MaxValue, int.MinValue, -1);
+            var keys = new HashSet<VolumeEdge>();
+            for (var i = 0; i < 8; i++)
+            {
+                var a = origin.Add(i & 1, (i >> 1) & 1, i >> 2);
+                for (var j = i; j < 8; j++)
+                {
+                    var b = origin.Add(j & 1, (j >> 1) & 1, j >> 2);
+                    var key = TetrahedralSurface.EdgeBetween(a, b);
+                    Check(key == TetrahedralSurface.EdgeBetween(b, a), "Reversed edge generated a different identity");
+                    Check(keys.Add(key), "Different zero crossings shared an edge identity");
+                    codec.Encode(key, bytes);
+                    Check(codec.Decode(bytes) == key, "A spilled cell edge changed identity");
+                }
+            }
+        });
         tests.Run("Sparse corner blocks handle negative coordinates, holes and eviction", () =>
         {
             var bricks = new SparseCornerBlocks(stackalloc Grid[SparseCornerBlocks.Capacity],

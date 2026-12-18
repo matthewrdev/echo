@@ -22,9 +22,11 @@ internal sealed class BufferedSurfaceGeometryWriter
         reader = new SurfaceGeometryReader(surface);
     }
 
+    public int VertexCount => committed + vertexCount;
+
     public int AddVertex(V3 point)
     {
-        var index = committed + vertexCount;
+        var index = VertexCount;
         vertices[vertexCount++] = point;
         if (vertexCount == vertices.Length)
         {
