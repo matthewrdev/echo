@@ -13,6 +13,7 @@ enum ProcessingQualityPreset: String, CaseIterable, Identifiable {
             result.depthWidth = 1024
             result.depthPlanes = 64
             result.depthRefinementSamples = 5
+            result.depthNeighbours = 3
             result.fusionDetailMultiplier = 0.25
             result.faceLimit = 200_000
             result.textureSize = 2048
@@ -24,11 +25,11 @@ enum ProcessingQualityPreset: String, CaseIterable, Identifiable {
             result.semanticMode = .full
             result.optimiseVegetation = true
             result.depthWidth = 4096
-            result.depthPlanes = 128
-            result.depthRefinementSamples = 13
+            result.depthPlanes = 160
+            result.depthRefinementSamples = 17
             result.depthNeighbours = 5
-            result.fusionDetailMultiplier = 1
-            result.faceLimit = 500_000
+            result.fusionDetailMultiplier = 1.5
+            result.faceLimit = 650_000
             result.textureSize = 8192
             result.lodTextureSize = 4096
             result.textureJointSolve = true

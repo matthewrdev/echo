@@ -123,9 +123,9 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     public int LineMinimumLength { get; set; } = 24;
     public double LineGradientThreshold { get; set; } = .015;
     public bool LineSplitRegions { get; set; } = true;
-    public int FeatureWidth { get; set; } = 2000;
+    public int FeatureWidth { get; set; } = 2560;
     public int BundleIterations { get; set; } = 50;
-    public int FeatureLimit { get; set; } = 6000;
+    public int FeatureLimit { get; set; } = 8000;
     public int PairWindow { get; set; } = 5;
     public bool MatchAllPairs
     {
@@ -152,7 +152,7 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     public double CloudDepthTolerance { get; set; } = .01;
     public double CloudReprojectionTolerancePixels { get; set; } = 1.5;
     public double CloudMinimumParallaxDegrees { get; set; } = .5;
-    public double FusionDetailMultiplier { get; set; } = .5;
+    public double FusionDetailMultiplier { get; set; } = 1;
     public int FusionMemoryBudgetMb { get; set; } = 0;
     public double FusionVoxelSize { get; set; } = 0;
     public bool FusionAllowCoarserResolution { get; set; } = false;
@@ -177,17 +177,17 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     public string DepthBackend { get; set; } = "auto";
     public int DepthWorkerThreads { get; set; } = 0;
     public int DepthMemoryBudgetMb { get; set; } = 0;
-    public int DepthWidth { get; set; } = 2048;
-    public int DepthPlanes { get; set; } = 96;
-    public int DepthRefinementSamples { get; set; } = 9;
-    public int DepthNeighbours { get; set; } = 3;
+    public int DepthWidth { get; set; } = 2560;
+    public int DepthPlanes { get; set; } = 128;
+    public int DepthRefinementSamples { get; set; } = 13;
+    public int DepthNeighbours { get; set; } = 4;
     public bool DepthRangeAutomatic { get; set; } = true;
     public double DepthNear { get; set; } = 2;
     public double DepthFar { get; set; } = 100;
     public SubjectDistanceMode SubjectDistanceMode { get; set; } = SubjectDistanceMode.Auto;
     public double SubjectDistanceLimit { get; set; } = 200;
     public int TextureSize { get; set; } = 4096;
-    public int FaceLimit { get; set; } = 400000;
+    public int FaceLimit { get; set; } = 500000;
     public bool MeshCompleteSurface { get; set; } = true;
     public bool MeshCloseInteriorHoles { get; set; } = true;
     public double MeshMaximumHoleRadius { get; set; } = 0;
@@ -199,6 +199,12 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     {
         // Missing fields in saved JSON retain their historical meanings.
         OptimiseVegetation = true;
+        FeatureWidth = 2000;
+        FeatureLimit = 6000;
+        DepthWidth = 2048;
+        DepthPlanes = 96;
+        DepthRefinementSamples = 9;
+        DepthNeighbours = 3;
         FusionDetailMultiplier = 1;
         TexturePackingDivisor = 2;
         TextureReuseIslands = true;

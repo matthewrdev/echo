@@ -116,8 +116,11 @@ public sealed class ProjectCatalogTests
             Check(!new Settings().TextureJointSolve && !defaults.TextureJointSolve, "Balanced disables joint solving");
             Check(defaults.SemanticMode == SemanticMode.Lightweight && defaults.SemanticResolutionDivisor == 2,
                 "Balanced uses half-resolution adaptive classification");
-            Check(!defaults.OptimiseVegetation && defaults.FusionDetailMultiplier == .5, "Balanced surface settings");
-            Check(defaults.FaceLimit == 400000 && defaults.TextureSize == 4096, "Balanced output budgets");
+            Check(defaults.FeatureWidth == 2560 && defaults.FeatureLimit == 8000, "Balanced feature discovery");
+            Check(defaults.DepthWidth == 2560 && defaults.DepthPlanes == 128, "Balanced depth search");
+            Check(defaults.DepthRefinementSamples == 13 && defaults.DepthNeighbours == 4, "Balanced stereo refinement");
+            Check(!defaults.OptimiseVegetation && defaults.FusionDetailMultiplier == 1, "Balanced surface settings");
+            Check(defaults.FaceLimit == 500000 && defaults.TextureSize == 4096, "Balanced output budgets");
             Check(!defaults.TextureReuseIslands && defaults.TexturePackingDivisor == 0, "Balanced texture layout");
             Check(BitConverter.ToUInt32(File.ReadAllBytes(store.ProjectFile)) == 0x44525045,
                 "New projects use the latest versioned snapshot extension");
