@@ -62,7 +62,7 @@ internal static class FusionGridBuilder
         var probe = canProbe ? FusionGridProbe.Sample(cloud, sources, settings.CloudDepthTolerance, sampleCount, cancellation) : null;
         IDisposable? expansionMemory = null;
         var canExpand = canProbe && cloud.Samples.Count >= sampleCount * 32
-            && probeBytes * 5 <= resources.MemoryBudgetBytes / 32;
+            && probeBytes * 3 <= resources.MemoryBudgetBytes / 32;
         try
         {
             for (var pass = 0; pass < 64; pass++)
@@ -90,6 +90,24 @@ internal static class FusionGridBuilder
                 var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 var exceeds = probe != null && FusionGridProbe.Exceeds(probe, voxel,
                     maximumSamples, options, cancellation, work);
+                // After a rejected spacing, a sparse probe may miss enough
+                // coverage to trigger an expensive full scan at the next one.
+                // A larger subset can only reject a proven overflow. A fitting
+                // grid still requires all rays at exactly the same spacing.
+                var retry = pass > 0 && !exceeds;
+                if (retry && canExpand)
+                {
+                    canExpand = false;
+                    var expandedBytes = FusionGridProbe.MemoryBytes(sampleCount * 2);
+                    expansionMemory = work?.TryReserveMemory(expandedBytes);
+                    if (work == null || expansionMemory != null)
+                    {
+                        probe = FusionGridProbe.Sample(cloud, sources, settings.CloudDepthTolerance, sampleCount * 2, cancellation, probe);
+                        progress?.Invoke($"Expanded the fusion coverage check to {probe.Length:N0} rays before retrying the full scan.");
+                        exceeds = FusionGridProbe.Exceeds(probe, voxel, maximumSamples, options, cancellation, work);
+                    }
+                }
+
                 var keys = exceeds ? null : FusionCandidatePlanner.Build(cloud, sources, settings.CloudDepthTolerance, voxel,
                     maximumSamples, options, cancellation, work, status);
                 var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
@@ -108,20 +126,6 @@ internal static class FusionGridBuilder
                     }
 
                     throw new EchoException($"Fusion at the requested {requested:G6} m voxel size exceeds the {resources.MemoryBudgetBytes / 1073741824.0:G4} GiB working-memory budget ({maximumSamples:N0} grid samples). Resolution was not reduced. Increase FusionMemoryBudgetMb, choose a larger FusionVoxelSize, or explicitly enable FusionAllowCoarserResolution.", 5);
-                }
-
-                // A failed full scan means the first subset was too sparse.
-                // Interleave additional rays once, retaining all original witnesses.
-                if (!exceeds && canExpand)
-                {
-                    canExpand = false;
-                    var expandedBytes = FusionGridProbe.MemoryBytes(sampleCount * 4);
-                    expansionMemory = work?.TryReserveMemory(expandedBytes);
-                    if (work == null || expansionMemory != null)
-                    {
-                        probe = FusionGridProbe.Sample(cloud, sources, settings.CloudDepthTolerance, sampleCount * 4, cancellation, probe);
-                        progress?.Invoke($"Expanded the fusion coverage check to {probe.Length:N0} rays after a full scan exceeded capacity.");
-                    }
                 }
 
                 // Count actual grid samples, including the extraction halo, instead
