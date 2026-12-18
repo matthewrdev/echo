@@ -18,6 +18,15 @@ internal static class TextureChartCutter
             return null;
         }
 
+        if (chart.Adaptive && chart.Boundary.Length == 0)
+        {
+            var separated = Open(chart, links.Values, new HashSet<TextureEdge>(), cancellation);
+            if (separated != null && separated.Boundary.Length > 0)
+            {
+                return separated;
+            }
+        }
+
         // Prefer seams along a shortest-path tree. Keeping a complementary dual
         // spanning tree opens handles without disconnecting the face domain.
         var paths = TextureChartPathFinder.Find(chart, [chart.Boundary.FirstOrDefault()], cancellation);
@@ -156,7 +165,7 @@ internal static class TextureChartCutter
             triangles.Add(triangle);
         }
 
-        var result = new TextureChartMesh(points.ToArray(), triangles, sources, chart.Area);
+        var result = new TextureChartMesh(points.ToArray(), triangles, sources, chart.Area) { Adaptive = chart.Adaptive };
         return result.BoundaryLoops.Length == 1 ? result : null;
     }
 

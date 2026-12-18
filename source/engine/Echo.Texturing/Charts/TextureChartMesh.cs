@@ -8,6 +8,7 @@ internal sealed class TextureChartMesh
 {
     public TextureChartMesh(TextureChartGeometry geometry, IReadOnlyList<int> faces)
     {
+        Adaptive = geometry.Adaptive;
         var points = new List<V3>();
         var localVertices = new Dictionary<int, int>();
         var reader = new SurfaceGeometryReader(geometry.Surface);
@@ -54,13 +55,24 @@ internal sealed class TextureChartMesh
         Boundary = BoundaryLoops.SelectMany(loop => loop).ToArray();
     }
 
-    public List<int> SourceVertices { get; } = [];
+    public bool Adaptive
+    {
+        get; init;
+    }
+
+    public List<int> SourceVertices
+    {
+        get;
+    } = [];
 
     public V3[] Points
     {
         get;
     }
-    public List<TextureChartTriangle> Triangles { get; } = [];
+    public List<TextureChartTriangle> Triangles
+    {
+        get;
+    } = [];
     public int[] Boundary
     {
         get;

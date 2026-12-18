@@ -40,6 +40,11 @@ internal sealed class TextureChartGeometry
         }
     }
 
+    public bool Adaptive
+    {
+        get; init;
+    }
+
     public Surface Surface
     {
         get;

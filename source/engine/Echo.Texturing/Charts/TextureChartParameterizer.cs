@@ -51,7 +51,14 @@ internal static class TextureChartParameterizer
             return new TextureChartParameterization(chart, conformal, true);
         }
 
-        if (harmonic)
+        var relax = chart.Adaptive && conformal != null;
+        if (relax && TextureChartRelaxation.TryRelax(chart, conformal!, cancellation, compactAtlas))
+        {
+            diagnostics?.Record(phase, prefix + "relax", TextureChartFailure.None, chart.Triangles.Count);
+            return new TextureChartParameterization(chart, conformal, true);
+        }
+
+        if (harmonic && !chart.Adaptive)
         {
             var coordinates = TextureHarmonicMap.Solve(chart, cancellation, compute, backend);
             if (TextureChartValidation.Accept(chart, coordinates, cancellation, compactAtlas, diagnostics, phase, prefix + "harmonic"))
