@@ -1,5 +1,6 @@
 using Echo.Geometry;
 using Echo.Models;
+using Echo.Storage.Pages;
 using Echo.Storage.Records;
 using Echo.Storage.Resources;
 using Echo.Storage;
@@ -16,37 +17,46 @@ internal static class FusionExclusions
             return cloud;
         }
 
-        var firstExcluded = -1;
-        for (var index = 0; index < cloud.Samples.Count; index++)
+        var samples = cloud.Samples;
+        using var buffer = new PooledBuffer<DenseSample>(Math.Min(4096, samples.Count));
+        DenseCloudData? result = null;
+        for (var start = 0; start < samples.Count;)
         {
             cancellation.ThrowIfCancellationRequested();
-            var sample = cloud.Samples[index];
-            if (crop.IsExcluded(new V3(sample.X, sample.Y, sample.Z)))
+            var block = buffer.Span[..Math.Min(buffer.Count, samples.Count - start)];
+            RecordListOperations.Read(samples, start, block);
+            var retained = 0;
+            foreach (var sample in block)
             {
-                firstExcluded = index;
-                break;
+                if (!crop.IsExcluded(new V3(sample.X, sample.Y, sample.Z)))
+                {
+                    block[retained++] = sample;
+                }
             }
-        }
-        // The pipeline's cloud is already cropped. Reuse its paged records
-        // instead of copying a potentially multi-gigabyte artifact to scratch.
-        if (firstExcluded < 0)
-        {
-            return cloud;
+
+            if (retained != block.Length && result == null)
+            {
+                result = new DenseCloudData
+                {
+                    ImageIds = cloud.ImageIds,
+                    InputSamples = cloud.InputSamples,
+                    Samples = work?.List(new DenseRecordCodec()) ?? []
+                };
+                CopyPrefix(samples, start, result.Samples, cancellation);
+            }
+
+            if (result != null)
+            {
+                Append(result.Samples, block[..retained]);
+            }
+
+            start += block.Length;
         }
 
-        var result = new DenseCloudData
+        // A fully retained cloud needs no second set of paged records.
+        if (result == null)
         {
-            ImageIds = cloud.ImageIds,
-            InputSamples = cloud.InputSamples,
-            Samples = work?.List(new DenseRecordCodec()) ?? []
-        };
-        foreach (var sample in cloud.Samples)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            if (!crop.IsExcluded(new V3(sample.X, sample.Y, sample.Z)))
-            {
-                result.Samples.Add(sample);
-            }
+            return cloud;
         }
 
         if (result.Samples.Count < 30)
@@ -55,5 +65,32 @@ internal static class FusionExclusions
         }
 
         return result;
+    }
+
+    private static void CopyPrefix(IList<DenseSample> source, int count, IList<DenseSample> destination, CancellationToken cancellation)
+    {
+        using var buffer = new PooledBuffer<DenseSample>(Math.Min(4096, count));
+        for (var start = 0; start < count;)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var block = buffer.Span[..Math.Min(buffer.Count, count - start)];
+            RecordListOperations.Read(source, start, block);
+            Append(destination, block);
+            start += block.Length;
+        }
+    }
+
+    private static void Append(IList<DenseSample> destination, ReadOnlySpan<DenseSample> samples)
+    {
+        if (destination is PagedList<DenseSample> paged)
+        {
+            paged.AddRange(samples);
+            return;
+        }
+
+        foreach (var sample in samples)
+        {
+            destination.Add(sample);
+        }
     }
 }

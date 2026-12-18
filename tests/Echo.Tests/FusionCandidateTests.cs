@@ -16,6 +16,36 @@ public sealed class FusionCandidateTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Fusion crop preserves complete blocks, partial blocks and the original cloud on a no-op", () => InDirectory(directory =>
+        {
+            using var data = new BulkDataSession(262144, 0);
+            using var work = new WorkBuffers(data, directory);
+            var cloud = new DenseCloudData
+            {
+                Samples = work.List(new DenseRecordCodec()),
+                InputSamples = 20000,
+                ImageIds = ["left", "right"]
+            };
+            for (var index = 0; index < 16391; index++)
+            {
+                cloud.Samples.Add(new DenseSample(index, 0, 0, (byte)(index % 251), 2, 3, index % 2, index * .125f));
+            }
+
+            var outside = new RegionCropFilter([new ExclusionRegion { CentreX = -100 }]);
+            var unchanged = FusionExclusions.Filter(cloud, outside, default, work);
+            Check(ReferenceEquals(cloud, unchanged), "An unnecessary crop copy was created");
+
+            var crop = new RegionCropFilter([
+                new ExclusionRegion { CentreX = 9000, Width = 8000.5 },
+                new ExclusionRegion { CentreX = 16387 }
+            ]);
+            var filtered = FusionExclusions.Filter(cloud, crop, default, work);
+            var expected = cloud.Samples.Where(sample => (sample.X is < 5000 or > 13000) && sample.X != 16387);
+            Check(filtered.Samples.SequenceEqual(expected), "Cropping lost a block or reordered retained samples");
+            Check(filtered.InputSamples == cloud.InputSamples && filtered.ImageIds.SequenceEqual(cloud.ImageIds),
+                "Cropping changed source provenance");
+            Check(cloud.Samples.Count == 16391 && cloud.Samples[5000].X == 5000, "Cropping modified the input cloud");
+        }));
         tests.Run("Fusion preflight rejects only resolutions whose exact subset exceeds capacity", () =>
         {
             var fixture = RandomCloud();
@@ -39,6 +69,9 @@ public sealed class FusionCandidateTests
             var fixture = RandomCloud();
             var sources = fixture.Views.ToArray();
             var initial = FusionGridProbe.Sample(fixture.Cloud, sources, .01, 7, default);
+            var doubled = FusionGridProbe.Sample(fixture.Cloud, sources, .01, 14, default, initial);
+            Check(doubled.SequenceEqual(FusionGridProbe.Sample(fixture.Cloud, sources, .01, 14, default)),
+                "Doubling the sample on retry moved a witness");
             var expanded = FusionGridProbe.Sample(fixture.Cloud, sources, .01, 28, default, initial);
             var direct = FusionGridProbe.Sample(fixture.Cloud, sources, .01, 28, default);
             Check(expanded.SequenceEqual(direct), "Progressive sampling moved a witness");
