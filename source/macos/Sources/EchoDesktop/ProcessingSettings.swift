@@ -65,9 +65,9 @@ struct ProcessingSettings: Codable {
     var lineMinimumLength: Int = 24
     var lineGradientThreshold: Double = 0.015
     var lineSplitRegions: Bool = true
-    var featureWidth: Int = 2560
+    var featureWidth: Int = 2000
     var bundleIterations: Int = 50
-    var featureLimit: Int = 8000
+    var featureLimit: Int = 6000
     var pairWindow: Int = 5
     var matchAllPairs: Bool = false
     var linkingMode: PhotoLinkingMode {
@@ -98,10 +98,10 @@ struct ProcessingSettings: Codable {
     var depthBackend: String = "auto"
     var depthWorkerThreads: Int = 0
     var depthMemoryBudgetMb: Int = 0
-    var depthWidth: Int = 2560
-    var depthPlanes: Int = 128
-    var depthRefinementSamples: Int = 13
-    var depthNeighbours: Int = 4
+    var depthWidth: Int = 2048
+    var depthPlanes: Int = 96
+    var depthRefinementSamples: Int = 9
+    var depthNeighbours: Int = 3
     var depthRangeAutomatic: Bool = true
     var depthNear: Double = 2
     var depthFar: Double = 100
@@ -114,7 +114,7 @@ struct ProcessingSettings: Codable {
     var cloudDepthTolerance: Double = 0.01
     var cloudReprojectionTolerancePixels: Double = 1.5
     var cloudMinimumParallaxDegrees: Double = 0.5
-    var fusionDetailMultiplier: Double = 1
+    var fusionDetailMultiplier: Double = 0.5
     var fusionMemoryBudgetMb: Int = 0
     var fusionVoxelSize: Double = 0
     var fusionAllowCoarserResolution: Bool = false
@@ -126,7 +126,7 @@ struct ProcessingSettings: Codable {
     var textureSeamBlendPixels: Int = 4
     var textureColourEnhancement: Double = 0.5
     var textureJpegQuality: Int = 92
-    var faceLimit: Int = 500_000
+    var faceLimit: Int = 400_000
     var meshCloseInteriorHoles: Bool = true
     var meshMaximumHoleRadius: Double = 0
     var meshCompleteSurface: Bool = true

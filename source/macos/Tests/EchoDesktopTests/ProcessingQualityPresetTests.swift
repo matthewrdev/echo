@@ -39,13 +39,13 @@ final class ProcessingQualityPresetTests: XCTestCase {
 
     func testPresetsIncreaseDetailWithinSupportedLimitsAndKeepFusionAutomatic() throws {
         let configurations = ProcessingQualityPreset.allCases.map(\.configuration)
-        XCTAssertEqual(configurations.map(\.faceLimit), [200_000, 500_000, 650_000])
+        XCTAssertEqual(configurations.map(\.faceLimit), [200_000, 400_000, 500_000])
         XCTAssertEqual(configurations.map(\.textureSize), [2048, 4096, 8192])
-        XCTAssertEqual(configurations.map(\.depthWidth), [1024, 2560, 4096])
-        XCTAssertEqual(configurations.map(\.depthPlanes), [64, 128, 160])
-        XCTAssertEqual(configurations.map(\.depthRefinementSamples), [5, 13, 17])
-        XCTAssertEqual(configurations.map(\.depthNeighbours), [3, 4, 5])
-        XCTAssertEqual(configurations.map(\.fusionDetailMultiplier), [0.25, 1, 1.5])
+        XCTAssertEqual(configurations.map(\.depthWidth), [1024, 2048, 4096])
+        XCTAssertEqual(configurations.map(\.depthPlanes), [64, 96, 128])
+        XCTAssertEqual(configurations.map(\.depthRefinementSamples), [5, 9, 13])
+        XCTAssertEqual(configurations.map(\.depthNeighbours), [3, 3, 5])
+        XCTAssertEqual(configurations.map(\.fusionDetailMultiplier), [0.25, 0.5, 1])
         for preset in ProcessingQualityPreset.allCases {
             let settings = preset.applying(to: ProcessingSettings())
             XCTAssertEqual(settings.fusionVoxelSize, 0)
@@ -125,7 +125,7 @@ final class ProcessingQualityPresetTests: XCTestCase {
     }
 
     func testPresetsCanBeFoundThroughSettingsSearch() {
-        for term in ["Fast", "Balanced", "Detailed", "quality presets", "200k 2k", "500k 4k", "650k 8k"] {
+        for term in ["Fast", "Balanced", "Detailed", "quality presets", "200k 2k", "400k 4k", "500k 8k"] {
             XCTAssertTrue(
                 SettingsSearchIndex().search(term).contains {
                     $0.item.targetID == "processingQualityPreset" && $0.item.section == .quality

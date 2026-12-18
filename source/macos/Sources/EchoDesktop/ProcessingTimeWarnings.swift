@@ -41,10 +41,10 @@ struct ProcessingTimeWarnings {
                 "Larger depth maps require more stereo searches and increase downstream cloud and fusion work. Doubling width roughly quadruples pixels, up to the source resolution."
         case .depthPlanes where settings.depthPlanes >= 192:
             return
-                "Tests more candidate depths per pixel during the initial search. More samples increase stereo search time."
+                "Tests more candidate depths per pixel during the initial search. 192 samples is twice the default search budget."
         case .depthRefinementSamples where settings.depthRefinementSamples >= 18:
             return
-                "Tests more candidate depths at every refinement level. More samples increase refinement time."
+                "Tests more candidate depths at every refinement level. 18 samples is twice the default refinement budget."
         case .depthNeighbours where settings.depthNeighbours >= 16:
             return
                 "Forces more stereo views than the usual adaptive limit of 12, adding photo comparisons throughout depth estimation."

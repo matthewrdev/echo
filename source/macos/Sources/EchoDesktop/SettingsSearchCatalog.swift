@@ -11,7 +11,7 @@ struct SettingsSearchCatalog {
             SettingsSearchItem(
                 actionID: "processingQualityPreset", section: .quality, title: "Processing quality",
                 concepts:
-                    "preset presets fast balanced detailed custom speed quality performance 200k 500k 650k 2k 4k 8k"),
+                    "preset presets fast balanced detailed custom speed quality performance 200k 400k 500k 2k 4k 8k"),
             SettingsSearchItem(
                 actionID: "resetProcessingDefaults", section: .general, title: "Reset to defaults",
                 concepts: "restore reset baseline default settings all stages project artefacts"),

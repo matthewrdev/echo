@@ -173,7 +173,7 @@ final class ProcessingSettingsTests: XCTestCase {
     func testLodLevelBudgetsRoundTripAndInvalidateMesh() throws {
         var original = ProcessingSettings()
         original.processingKind = .lod
-        XCTAssertEqual(original.effectiveLodTriangleBudgets, [31_250, 125_000, 500_000])
+        XCTAssertEqual(original.effectiveLodTriangleBudgets, [25_000, 100_000, 400_000])
         var changed = original
         changed.lodTriangleBudgets = [200_000, 600_000, 1_500_000]
         let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(changed))
@@ -210,8 +210,8 @@ final class ProcessingSettingsTests: XCTestCase {
 
         settings.recalculateLodTriangleBudgets()
 
-        XCTAssertEqual(settings.faceLimit, 500_000)
-        XCTAssertEqual(settings.effectiveLodTriangleBudgets, [7_812, 31_250, 125_000, 500_000])
+        XCTAssertEqual(settings.faceLimit, 400_000)
+        XCTAssertEqual(settings.effectiveLodTriangleBudgets, [6_250, 25_000, 100_000, 400_000])
         let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(settings))
         XCTAssertNil(restored.lodTriangleBudgets)
         XCTAssertEqual(restored.effectiveLodTriangleBudgets, settings.effectiveLodTriangleBudgets)
@@ -221,7 +221,7 @@ final class ProcessingSettingsTests: XCTestCase {
         var settings = ProcessingSettings()
         settings.lodTriangleBudgets = [200_000, 600_000, 1_500_000]
 
-        settings.workingMeshTriangleBudget = 500_000
+        settings.workingMeshTriangleBudget = 400_000
 
         XCTAssertEqual(settings.lodTriangleBudgets, [200_000, 600_000, 1_500_000])
     }
@@ -248,10 +248,7 @@ final class ProcessingSettingsTests: XCTestCase {
             let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
             let reviewed = try XCTUnwrap(fixture["settings"] as? [String: Any])
             for field in fields {
-                if ![
-                    "optimiseVegetation", "faceLimit", "textureSize", "featureWidth", "featureLimit",
-                    "depthPlanes", "depthRefinementSamples", "depthNeighbours",
-                ].contains(field) {
+                if !["optimiseVegetation", "faceLimit", "textureSize"].contains(field) {
                     XCTAssertEqual(defaults[field] as? NSObject, reviewed[field] as? NSObject, "\(name): \(field)")
                 }
                 XCTAssertEqual(missing[field] as? NSObject, reviewed[field] as? NSObject, "Missing \(field)")
@@ -259,14 +256,31 @@ final class ProcessingSettingsTests: XCTestCase {
         }
     }
 
-    func testDepthDefaultsPreserveHigherDetailAndSavedResolutions() throws {
-        XCTAssertEqual(ProcessingSettings().featureWidth, 2560)
-        XCTAssertEqual(ProcessingSettings().featureLimit, 8000)
-        XCTAssertEqual(ProcessingSettings().depthWidth, 2560)
+    func testBalancedDefaultsPreserveSavedResolutions() throws {
+        XCTAssertEqual(ProcessingSettings().featureWidth, 2000)
+        XCTAssertEqual(ProcessingSettings().featureLimit, 6000)
+        XCTAssertEqual(ProcessingSettings().depthWidth, 2048)
         let decoder = JSONDecoder()
         XCTAssertEqual(try decoder.decode(ProcessingSettings.self, from: Data("{}".utf8)).depthWidth, 2048)
         XCTAssertEqual(
             try decoder.decode(ProcessingSettings.self, from: Data("{\"depthWidth\":1024}".utf8)).depthWidth, 1024)
+    }
+
+    func testSavedHigherBudgetsSurviveDecoding() throws {
+        let data = Data(
+            """
+            {"featureWidth":2560,"featureLimit":8000,"depthWidth":2560,"depthPlanes":128,
+             "depthRefinementSamples":13,"depthNeighbours":4,"fusionDetailMultiplier":1,"faceLimit":500000}
+            """.utf8)
+        let saved = try JSONDecoder().decode(ProcessingSettings.self, from: data)
+        XCTAssertEqual(saved.featureWidth, 2560)
+        XCTAssertEqual(saved.featureLimit, 8000)
+        XCTAssertEqual(saved.depthWidth, 2560)
+        XCTAssertEqual(saved.depthPlanes, 128)
+        XCTAssertEqual(saved.depthRefinementSamples, 13)
+        XCTAssertEqual(saved.depthNeighbours, 4)
+        XCTAssertEqual(saved.fusionDetailMultiplier, 1)
+        XCTAssertEqual(saved.faceLimit, 500_000)
     }
 
     func testHullClosureRoundTripAndMeshOnlyImpact() throws {

@@ -56,7 +56,7 @@ public sealed class ReconstructionValidationTests
             fixture.Limits[QualityMetric.TextureCoverageFraction] = new MetricBounds(double.NaN, 1);
             Expect<InvalidDataException>(() => QualityGate.Validate(fixture.Limits));
         });
-        tests.Run("Legacy JSON retains reviewed scan settings when Balanced defaults change", () =>
+        tests.Run("Balanced keeps reviewed reconstruction settings except vegetation and output budgets", () =>
         {
             string[] fields = ["depthSuppressSky", "textureSuppressSky", "optimiseVegetation", "recoverCliffDepth",
                 "bundleIterations", "gpsPairNeighbours", "frustumPairNeighbours",
@@ -74,8 +74,7 @@ public sealed class ReconstructionValidationTests
                 {
                     var expected = reviewed.RootElement.GetProperty(field).GetRawText();
                     Check(legacy.RootElement.GetProperty(field).GetRawText() == expected, $"Legacy {field} changed");
-                    if (field is "optimiseVegetation" or "faceLimit" or "textureSize"
-                        or "featureWidth" or "featureLimit" or "depthPlanes" or "depthRefinementSamples" or "depthNeighbours")
+                    if (field is "optimiseVegetation" or "faceLimit" or "textureSize")
                     {
                         continue;
                     }
@@ -85,11 +84,23 @@ public sealed class ReconstructionValidationTests
                 }
             }
         });
-        tests.Run("Depth defaults preserve higher detail without overriding saved resolutions", () =>
+        tests.Run("Balanced depth defaults preserve saved resolutions", () =>
         {
-            Check(new Settings().DepthWidth == 2560, "New scans use 2560-pixel depth maps");
-            Check(JsonSerializer.Deserialize<Settings>("{}", json.Options)!.DepthWidth == 2048, "Missing depth width must retain the legacy resolution");
+            Check(new Settings().DepthWidth == 2048, "New scans must retain 2048-pixel depth detail");
+            Check(JsonSerializer.Deserialize<Settings>("{}", json.Options)!.DepthWidth == 2048, "Missing depth width must use the quality default");
             Check(JsonSerializer.Deserialize<Settings>("{\"depthWidth\":1024}", json.Options)!.DepthWidth == 1024, "Saved processing inputs must remain reproducible");
+        });
+        tests.Run("Saved higher processing budgets survive decoding", () =>
+        {
+            const string settings = """
+                {"featureWidth":2560,"featureLimit":8000,"depthWidth":2560,"depthPlanes":128,
+                 "depthRefinementSamples":13,"depthNeighbours":4,"fusionDetailMultiplier":1,"faceLimit":500000}
+                """;
+            var saved = JsonSerializer.Deserialize<Settings>(settings, json.Options)!;
+            Check(saved.FeatureWidth == 2560 && saved.FeatureLimit == 8000, "Saved feature discovery");
+            Check(saved.DepthWidth == 2560 && saved.DepthPlanes == 128, "Saved depth search");
+            Check(saved.DepthRefinementSamples == 13 && saved.DepthNeighbours == 4, "Saved stereo refinement");
+            Check(saved.FusionDetailMultiplier == 1 && saved.FaceLimit == 500000, "Saved surface settings");
         });
         tests.Run("Pinned reconstruction cases decode with complete limits and explicit source hashes", () =>
         {
