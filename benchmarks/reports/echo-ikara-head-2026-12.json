@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "series": "December 2026 optimisation",
+  "profile": "Historical",
+  "site": "Ikara Head",
+  "build": "432a430",
+  "photos": 284,
+  "registered": 283,
+  "seconds": 1045.43,
+  "errorPx": 0.8331,
+  "triangles": 398019,
+  "holes": 854,
+  "nonManifold": 0,
+  "bytes": 20700052,
+  "atlases": [
+    4096
+  ],
+  "usedTexels": 7648617,
+  "islands": 3650,
+  "spanMetres": [
+    555.114,
+    151.795,
+    392.298
+  ],
+  "frame": "East / up / south",
+  "datum": "WGS84",
+  "verticalDatum": "unknown",
+  "frameChecked": true,
+  "sha256": "45a26d9eb07f296a5e2d7158378561cb03a5b199c158380f08fc87a291332ccb",
+  "reference": null,
+  "product": "Echo",
+  "version": "1.0.0+4a66e944161e7c13e8a74f0b6afa07f69e259859",
+  "machine": {
+    "kind": "Native",
+    "cpu": "Apple M5 Pro",
+    "logicalCPUs": 18,
+    "ramGiB": 64,
+    "gpu": "Apple M5 Pro",
+    "os": "macOS 26.6.2",
+    "architecture": "arm64",
+    "limits": {
+      "cpuCount": null,
+      "memoryGiB": null,
+      "diskGiB": null,
+      "gpu": null
+    },
+    "note": "Local host. No VM. Host configuration reconstructed from the local machine and run records."
+  },
+  "started": "2026-12-17T11:32:48.512284+00:00",
+  "inputDigest": "121dfbd6e41395d270b82e28094fbf98ae1b36184c47babfacd905f30ca39da0",
+  "format": "GLB",
+  "triangleLimit": 400000,
+  "configuration": "Paged memory, automatic memory and disk budgets, automatic compute backend",
+  "peakGiB": null
+}

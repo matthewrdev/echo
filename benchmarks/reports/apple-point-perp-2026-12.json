@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "series": "December 2026 optimisation",
+  "profile": "Historical",
+  "site": "Point Perp",
+  "build": "RealityKit 11.3.2",
+  "photos": 155,
+  "registered": 155,
+  "seconds": 558.72,
+  "errorPx": null,
+  "triangles": 250000,
+  "holes": null,
+  "nonManifold": null,
+  "bytes": 14138325,
+  "atlases": [
+    4096
+  ],
+  "usedTexels": 11126386,
+  "islands": 222,
+  "spanMetres": [
+    5.048,
+    2.134,
+    5.268
+  ],
+  "frame": "Y up",
+  "datum": null,
+  "verticalDatum": null,
+  "frameChecked": null,
+  "sha256": "3644200dd78a255bd28c57f36d5f87e355462d5240d6a9dea6552168c127ae68",
+  "reference": null,
+  "product": "Apple Object Capture",
+  "version": "3.9.4",
+  "machine": {
+    "kind": "Native",
+    "cpu": "Apple M5 Pro",
+    "logicalCPUs": 18,
+    "ramGiB": 64,
+    "gpu": "Apple M5 Pro",
+    "os": "macOS 26.6.2",
+    "architecture": "arm64",
+    "limits": {
+      "cpuCount": null,
+      "memoryGiB": null,
+      "diskGiB": null,
+      "gpu": null
+    },
+    "note": "Local host. No VM. Host configuration reconstructed from the local machine and run records."
+  },
+  "started": "2026-12-18T08:59:33+11:00",
+  "inputDigest": "3a032f52c7225811655417ec829e1ce5fd69e2fad41c7f6df0666d96a1f58bf7",
+  "format": "USDZ",
+  "triangleLimit": 250000,
+  "configuration": "Custom detail, normal sensitivity, unordered, masking off, bounding box ignored",
+  "peakGiB": 26.96
+}

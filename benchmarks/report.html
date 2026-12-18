@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echo · Reconstruction benchmarks</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#f4f6f5; color:#162c30; font:15px/1.5 system-ui,sans-serif }
+main { max-width:1380px; margin:auto; padding:36px 4% 72px }
+header { display:flex; align-items:end; justify-content:space-between; flex-wrap:wrap; gap:16px }
+small { color:#096d60; letter-spacing:.14em; font-weight:750 }
+h1,h2,p { margin:0 }
+h1 { font-size:clamp(28px,4vw,44px); letter-spacing:-.045em }
+h2 { font-size:21px; letter-spacing:-.02em; margin:28px 0 4px }
+p { color:#495e63; max-width:100ch; font-size:14px }
+select { font:inherit; padding:8px 12px; border:1px solid #acbfb9; border-radius:7px; background:white; color:inherit }
+label { display:inline-grid; margin:0 8px 6px 0; gap:4px; font-size:13px; font-weight:600 }
+.scroll { overflow:auto; border:1px solid #d7e0de; border-radius:10px; background:white; margin:12px 0 }
+table { width:100%; border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums }
+th,td { padding:11px 14px; text-align:right; white-space:nowrap }
+th { background:#203a3e; color:white; font-size:12px }
+td { border-top:1px solid #e8edeb }
+tr:hover td { background:#edf8f4 }
+:first-child:is(th,td),td:nth-child(2),th:nth-child(2) { text-align:left }
+td:first-child { font-weight:650 }
+.bar { background:linear-gradient(to right,#cef0e4 var(--fill),#f0f4f3 var(--fill)); border-radius:4px; padding:3px 8px; min-width:105px; display:block }
+aside { border-left:4px solid #c69030; background:#fff9eb; padding:12px 16px; margin:18px 0 }
+details { margin:8px 0; background:white; border-radius:8px; padding:12px 16px; overflow-wrap:anywhere }
+summary { cursor:pointer; font-weight:600 }
+pre { white-space:pre-wrap; overflow-wrap:anywhere }
+@media print { main { padding:0 } .scroll { overflow:visible } th,td { padding:4px; font-size:10px } section { break-inside:avoid } }
+</style>
+<main>
+<header>
+<div><small>ECHO / PHOTOGRAMMETRY</small><h1>Reconstruction benchmarks</h1></div>
+<div><label>Dataset<select id="site"></select></label><label>Product<select id="product"></select></label></div>
+</header>
+<p id="status">Run python3 benchmarks/render.py --open to load the JSON reports.</p>
+<aside>Historical runs used different builds, crop settings and triangle budgets. Compare input hashes and settings before drawing conclusions about speed or quality.</aside>
+<div id="results"></div>
+</main>
+<script type="application/json" id="data">/*REPORTS*/</script>
+<script>
+const {reports, products} = JSON.parse(document.querySelector('#data').textContent)
+const results = document.querySelector('#results')
+const site = document.querySelector('#site')
+const product = document.querySelector('#product')
+const fmt = (n, digits = 0, unit = '') => n == null ? '—' : n.toLocaleString('en-US', {
+    minimumFractionDigits: digits, maximumFractionDigits: digits
+}) + unit
+const version = r => r.version.replace(/([a-f0-9]{8})[a-f0-9]{32}/g, '$1')
+const unique = values => [...new Set(values)]
+function element(parent, tag, text) {
+    const el = document.createElement(tag)
+    if (text != null) el.textContent = text
+    parent.append(el)
+    return el
+}
+function matrix(title, note, headings, rows) {
+    const section = element(results, 'section')
+    element(section, 'h2', title)
+    element(section, 'p', note)
+    const wrapper = element(section, 'div')
+    wrapper.className = 'scroll'
+    const table = element(wrapper, 'table')
+    table.setAttribute('aria-label', title)
+    const head = table.createTHead().insertRow()
+    for (const heading of headings) element(head, 'th', heading)
+    const body = table.createTBody()
+    for (const row of rows) {
+        const tr = body.insertRow()
+        for (const value of row) {
+            const cell = tr.insertCell()
+            if (value instanceof Node) cell.append(value)
+            else cell.textContent = value ?? '—'
+        }
+    }
+}
+function usage(r) {
+    if (!r.atlases?.length || r.usedTexels == null) return '—'
+    const pct = 100 * r.usedTexels / r.atlases.reduce((sum, size) => sum + size * size, 0)
+    const bar = document.createElement('span')
+    bar.className = 'bar'
+    bar.style.setProperty('--fill', pct + '%')
+    bar.textContent = fmt(pct, 1, '%')
+    return bar
+}
+function duration(seconds) {
+    if (seconds == null) return '—'
+    const s = Math.round(seconds)
+    return Math.floor(s / 60) + 'm ' + String(s % 60).padStart(2, '0') + 's'
+}
+function draw() {
+    const runs = reports.filter(r => (!site.value || site.value === r.site) &&
+        (!product.value || product.value === r.product))
+    runs.sort((a,b) => a.photos - b.photos || a.site.localeCompare(b.site) || a.started.localeCompare(b.started))
+    results.replaceChildren()
+    document.querySelector('#status').textContent =
+        [runs.length + ' runs', unique(runs.map(r => r.site)).length + ' datasets',
+         unique(runs.map(r => r.product)).length + ' products', '— indicates missing data'].join('   ·   ')
+    const identity = r => {
+        const repeated = runs.some(other => other !== r && other.site === r.site &&
+            other.product === r.product && other.version === r.version)
+        return [r.site, r.product, repeated ? version(r) + ' · ' + r.started : version(r)]
+    }
+    const table = (title, note, columns, values) => matrix(title, note,
+        ['Dataset','Product','Version', ...columns], runs.map(r => [...identity(r), ...values(r)]))
+    if (runs.length) {
+        table('Processing and alignment', 'Elapsed processing through export. Reprojection error is the median at 1,000 px image width. It measures alignment in the images.',
+            ['Input SHA‑256','Registered','Time','Peak RSS','Error'], r =>
+            [r.inputDigest.slice(0,10), r.registered == null ? '—' : fmt(r.registered) + ' / ' + fmt(r.photos),
+             duration(r.seconds),fmt(r.peakGiB,2,' GiB'),fmt(r.errorPx,3,' px')])
+        table('Machine and resource limits', 'Host specifications and guest limits are separate. Native runs have no VM allocation. Expand a run below for its software settings.',
+            ['Execution','Host CPU','CPUs','RAM','GPU','OS','Guest limits'], r => {
+                const m = r.machine, l = m.limits
+                const limits = [fmt(l.cpuCount,0,' vCPU'),fmt(l.memoryGiB,1,' GiB RAM'),
+                    fmt(l.diskGiB,1,' GiB disk'),l.gpu ?? 'GPU unknown'].join(' / ')
+                return [m.kind,[m.cpu,m.architecture].filter(Boolean).join(' · ') || null,fmt(m.logicalCPUs),fmt(m.ramGiB,0,' GiB'),m.gpu,m.os,
+                    m.kind === 'Native' ? 'No VM' : limits]
+            })
+        table('Model size and orientation', 'Axis-aligned spans follow the exported X, Y and Z axes. Cropping and rotation affect these dimensions. The frame check tests the geographic transform against the declared axes.',
+            ['X','Y','Z','Axes','Horizontal datum','Frame check'], r =>
+            [...[0,1,2].map(i => fmt(r.spanMetres?.[i],2,' m')),r.frame,r.datum,
+            r.frameChecked == null ? '—' : r.frameChecked ? 'Consistent' : 'Mismatch'])
+        table('Independent accuracy checks', 'Scale, compass heading, vertical tilt and positional error require independent measurements. These values cannot be inferred from the model bounds or GPS metadata alone.',
+            ['Reference','Scale error','Heading error','Tilt error','3D RMSE'], r =>
+            [r.reference?.source ?? 'Unverified',fmt(r.reference?.scaleErrorPercent,2,'%'),
+            fmt(r.reference?.headingErrorDegrees,2,'°'),fmt(r.reference?.tiltErrorDegrees,2,'°'),
+            fmt(r.reference?.rmseMetres,3,' m')])
+        table('Texture efficiency', 'Utilisation counts unique texel centres inside UV triangles. Padding is excluded. Islands connect across shared edges with matching positions and UVs.',
+            ['Colour maps','Used texels','Utilisation','UV islands'], r =>
+            [r.atlases?.map(n => n + '²').join(' + '),fmt(r.usedTexels),usage(r),fmt(r.islands)])
+        table('Mesh and delivery', 'Triangle budgets are ceilings. Hole counts and non-manifold edge counts come from the exporting tool when available.',
+            ['Budget','Triangles','Holes','Non-manifold edges','Format','File size'], r =>
+            [fmt(r.triangleLimit),fmt(r.triangles),fmt(r.holes),fmt(r.nonManifold),r.format,
+            fmt(r.bytes == null ? null : r.bytes / 1e6,2,' MB')])
+    }
+    const sites = unique(reports.map(r => r.site)).sort().filter(s => !site.value || s === site.value)
+    matrix('Benchmark coverage', 'Counts of tracked runs. Pending products have no measurements for that site.',
+        ['Product', ...sites], unique([...products, ...reports.map(r => r.product)])
+        .filter(p => !product.value || p === product.value)
+        .map(p => [p,...sites.map(s => runs.filter(r => r.product === p && r.site === s).length || 'Pending')]))
+    if (runs.length) element(results, 'h2', 'Run records')
+    for (const r of runs) {
+        const detail = element(results, 'details')
+        element(detail, 'summary', [r.site,r.product,version(r),r.started].join(' · '))
+        element(detail, 'pre', JSON.stringify(r,null,2))
+    }
+}
+for (const select of [site,product]) {
+    select.add(new Option('All ' + (select === site ? 'datasets' : 'products'), ''))
+    const values = reports.map(r => r[select.id])
+    if (select === product) values.push(...products)
+    for (const value of unique(values).sort()) select.add(new Option(value,value))
+    select.onchange = draw
+}
+draw()
+</script>
+</html>

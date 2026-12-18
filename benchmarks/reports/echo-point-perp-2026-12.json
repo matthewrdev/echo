@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "series": "December 2026 optimisation",
+  "profile": "Historical",
+  "site": "Point Perp",
+  "build": "9e95ee15 + local changes",
+  "photos": 155,
+  "registered": 155,
+  "seconds": 512.66,
+  "errorPx": 0.2729,
+  "triangles": 397255,
+  "holes": 612,
+  "nonManifold": 0,
+  "bytes": 19108156,
+  "atlases": [
+    4096
+  ],
+  "usedTexels": 8275816,
+  "islands": 2689,
+  "spanMetres": [
+    380.73,
+    105.825,
+    401.605
+  ],
+  "frame": "East / up / south",
+  "datum": "WGS84",
+  "verticalDatum": "unknown",
+  "frameChecked": true,
+  "sha256": "dc8e85a3ee8056c3900aef2b8afc4efb379e90c24cb0acc55b0c4d8e0d766ab5",
+  "reference": null,
+  "product": "Echo",
+  "version": "9e95ee15 + local changes",
+  "machine": {
+    "kind": "Native",
+    "cpu": "Apple M5 Pro",
+    "logicalCPUs": 18,
+    "ramGiB": 64,
+    "gpu": "Apple M5 Pro",
+    "os": "macOS 26.6.2",
+    "architecture": "arm64",
+    "limits": {
+      "cpuCount": null,
+      "memoryGiB": null,
+      "diskGiB": null,
+      "gpu": null
+    },
+    "note": "Local host. No VM. Host configuration reconstructed from the local machine and run records."
+  },
+  "started": "2026-12-17T23:22:03.337594+00:00",
+  "inputDigest": "3a032f52c7225811655417ec829e1ce5fd69e2fad41c7f6df0666d96a1f58bf7",
+  "format": "GLB",
+  "triangleLimit": 400000,
+  "configuration": "Paged memory, automatic memory and disk budgets, automatic compute backend",
+  "peakGiB": 30.95
+}

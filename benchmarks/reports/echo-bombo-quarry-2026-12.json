@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "series": "December 2026 optimisation",
+  "profile": "Historical",
+  "site": "Bombo Quarry",
+  "build": "432a430",
+  "photos": 169,
+  "registered": 169,
+  "seconds": 852.86,
+  "errorPx": 0.2984,
+  "triangles": 1480893,
+  "holes": 4513,
+  "nonManifold": 0,
+  "bytes": 76322480,
+  "atlases": [
+    8192
+  ],
+  "usedTexels": 31677189,
+  "islands": 18590,
+  "spanMetres": [
+    391.586,
+    44.405,
+    223.851
+  ],
+  "frame": "East / up / south",
+  "datum": "WGS84",
+  "verticalDatum": "unknown",
+  "frameChecked": true,
+  "sha256": "8dfa70964abaebc5366d0947735147b9c8530689340d6676766aec1f6f7a2b80",
+  "reference": null,
+  "product": "Echo",
+  "version": "1.0.0+4a66e944161e7c13e8a74f0b6afa07f69e259859",
+  "machine": {
+    "kind": "Native",
+    "cpu": "Apple M5 Pro",
+    "logicalCPUs": 18,
+    "ramGiB": 64,
+    "gpu": "Apple M5 Pro",
+    "os": "macOS 26.6.2",
+    "architecture": "arm64",
+    "limits": {
+      "cpuCount": null,
+      "memoryGiB": null,
+      "diskGiB": null,
+      "gpu": null
+    },
+    "note": "Local host. No VM. Host configuration reconstructed from the local machine and run records."
+  },
+  "started": "2026-12-17T11:50:30.726191+00:00",
+  "inputDigest": "78b81ab177947a79c5f73757434075c05f3969395429955d379833f1b3338568",
+  "format": "GLB",
+  "triangleLimit": 1500000,
+  "configuration": "Paged memory, automatic memory and disk budgets, automatic compute backend",
+  "peakGiB": null
+}
