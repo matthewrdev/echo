@@ -4,6 +4,7 @@
     <ProjectReference Include="../Echo.SceneSemantics/Echo.SceneSemantics.csproj" />
     <InternalsVisibleTo Include="Echo.Tests" />
     <InternalsVisibleTo Include="Echo.Benchmarks" />
+    <InternalsVisibleTo Include="Echo.Texturing" />
     <ProjectReference Include="../Echo.Models/Echo.Models.csproj" />
     <ProjectReference Include="../Echo.Geometry/Echo.Geometry.csproj" />
   </ItemGroup>
