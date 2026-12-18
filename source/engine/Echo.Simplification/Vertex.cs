@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using Echo.Geometry;
 
 namespace Echo.Simplification;
@@ -6,13 +8,13 @@ internal struct Vertex
 {
     private Quadric quadric;
 
-    public int Id
-    {
-        get; init;
-    }
     public V3 Position
     {
         get; set;
+    }
+    public int Id
+    {
+        get; init;
     }
     public double this[int coefficient]
     {
@@ -22,6 +24,22 @@ internal struct Vertex
 
     public void Accumulate(in Quadric other)
     {
+        // Each lane updates a different coefficient. Plane contributions
+        // still accumulate in face order with no horizontal reduction.
+        if (Vector128.IsHardwareAccelerated)
+        {
+            Span<double> destination = quadric;
+            ReadOnlySpan<double> source = other;
+            var sums = MemoryMarshal.Cast<double, Vector128<double>>(destination);
+            var terms = MemoryMarshal.Cast<double, Vector128<double>>(source);
+            for (var pair = 0; pair < sums.Length; pair++)
+            {
+                sums[pair] += terms[pair];
+            }
+
+            return;
+        }
+
         for (var index = 0; index < 10; index++)
         {
             quadric[index] += other[index];

@@ -627,6 +627,31 @@ public sealed class MeshingOptimizationTests
 
             Check(session.Statistics.WrittenBytes > 0, "Graph fixture did not exercise spilling");
         }));
+        tests.Run("Packed vertex accumulation preserves all ten scalar coefficients", () =>
+        {
+            var vertex = new Vertex();
+            var expected = new double[10];
+            var random = new Random(179);
+            for (var plane = 0; plane < 127; plane++)
+            {
+                var contribution = new Quadric();
+                for (var index = 0; index < expected.Length; index++)
+                {
+                    contribution[index] = (random.NextDouble() - .5) * Math.ScaleB(1, plane % 23);
+                    expected[index] += contribution[index];
+                }
+
+                vertex.Accumulate(contribution);
+            }
+
+            ReadOnlySpan<int> coefficients = [0, 1, 2, 3, 5, 6, 7, 10, 11, 15];
+            for (var index = 0; index < expected.Length; index++)
+            {
+                var actual = vertex[coefficients[index]];
+                Check(BitConverter.DoubleToInt64Bits(actual) == BitConverter.DoubleToInt64Bits(expected[index]),
+                    "Vertex accumulation changed the scalar sum.");
+            }
+        });
         tests.Run("Paired SIMD quadrics preserve scalar accumulation bits", () =>
         {
             var random = new Random(731);
