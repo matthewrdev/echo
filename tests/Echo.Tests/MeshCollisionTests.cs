@@ -207,10 +207,11 @@ public sealed class MeshCollisionTests
         tests.Run("Dense subtree caches preserve face identity across partitions and updates", () =>
         {
             var surface = new Surface();
-            for (var face = 0; face < 1031; face++)
+            const int faceCount = 8209;
+            for (var face = 0; face < faceCount; face++)
             {
                 var start = surface.Vertices.Count;
-                var x = face * 317 % 1031 * 3d;
+                var x = face * 317 % faceCount * 3d;
                 surface.Vertices.Add([x, 0, 0]);
                 surface.Vertices.Add([x + 1, 0, 0]);
                 surface.Vertices.Add([x, 1, 0]);

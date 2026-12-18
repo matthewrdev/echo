@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using Echo.Storage.Records;
 using Echo.Storage.Resources;
@@ -73,7 +74,11 @@ public sealed class MutableTriangleIndex : IDisposable
                 ?? centreBuffer!;
 
             var indexed = 0;
-            using var cache = new PooledBuffer<TriangleGeometry>(Math.Min(order.Count, 512));
+            const int capacity = 8192;
+            var bytes = (long)Unsafe.SizeOf<CollisionBuildTriangle>() * capacity + 128;
+            using var reservation = order.Count > 512 ? buildWork?.TryReserveMemory(bytes) : null;
+            var limit = buildWork == null || reservation != null ? capacity : 512;
+            using var cache = new PooledBuffer<CollisionBuildTriangle>(Math.Min(order.Count, limit));
             Build(0, -1, 0, order.Count, centres, cache, cancellation, progress, ref indexed);
         }
         catch
@@ -374,7 +379,7 @@ public sealed class MutableTriangleIndex : IDisposable
     }
 
     private void Build(int slot, int parent, int start, int count, IList<double>? centres,
-        PooledBuffer<TriangleGeometry>? cache, CancellationToken cancellation,
+        PooledBuffer<CollisionBuildTriangle>? cache, CancellationToken cancellation,
         Action<int>? progress, ref int indexed)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -388,7 +393,8 @@ public sealed class MutableTriangleIndex : IDisposable
             for (var index = 0; index < count; index++)
             {
                 var face = order[start + index];
-                cache![index] = source.Read(face)!.Value;
+                cancellation.ThrowIfCancellationRequested();
+                cache![index] = new CollisionBuildTriangle(source.Read(face)!.Value);
                 leaves[face] = index;
             }
         }
@@ -400,9 +406,9 @@ public sealed class MutableTriangleIndex : IDisposable
             {
                 cancellation.ThrowIfCancellationRequested();
                 var face = order[offset];
-                var triangle = cached ? cache![leaves[face]] : source.Read(face)!.Value;
-                var low = triangle.Minimum;
-                var high = triangle.Maximum;
+                var triangle = cached ? cache![leaves[face]] : new CollisionBuildTriangle(source.Read(face)!.Value);
+                var low = triangle.Low;
+                var high = triangle.High;
                 Include(low, high, ref minimum, ref maximum);
                 if (count <= LeafCapacity)
                 {
@@ -475,7 +481,7 @@ public sealed class MutableTriangleIndex : IDisposable
     }
 
     private void Partition(int start, int count, int childCount, V3 extent, IList<double> centres,
-        PooledBuffer<TriangleGeometry>? cache, CancellationToken cancellation)
+        PooledBuffer<CollisionBuildTriangle>? cache, CancellationToken cancellation)
     {
         var axis = extent.X >= extent.Y && extent.X >= extent.Z ? 0 : extent.Y >= extent.Z ? 1 : 2;
         var cached = cache != null && count <= cache.Count;
@@ -483,8 +489,17 @@ public sealed class MutableTriangleIndex : IDisposable
         {
             cancellation.ThrowIfCancellationRequested();
             var face = order[offset];
-            var triangle = cached ? cache![leaves[face]] : source.Read(face)!.Value;
-            var centre = triangle.A + triangle.B + triangle.C;
+            V3 centre;
+            if (cached)
+            {
+                centre = cache![leaves[face]].Sum;
+            }
+            else
+            {
+                var triangle = source.Read(face)!.Value;
+                centre = triangle.A + triangle.B + triangle.C;
+            }
+
             centres[offset] = axis == 0 ? centre.X : axis == 1 ? centre.Y : centre.Z;
         }
 
