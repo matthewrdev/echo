@@ -56,6 +56,14 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
             progress?.Invoke($"Reducing texture allocation for {completionCharts:N0} inferred surface charts to preserve photographic detail…");
         }
 
+        foreach (var patch in patches)
+        {
+            if (patch.DetailScale is double scale)
+            {
+                TextureCompletionBudget.Scale(patch, scale);
+            }
+        }
+
         double baseline;
         using (var packing = trace?.Begin("Pack baseline texture charts", PerformanceSpanKind.Operation, PerformanceBackend.Mixed))
         {

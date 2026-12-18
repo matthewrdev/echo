@@ -50,12 +50,14 @@ public sealed class TextureGapPacker : ITextureGapPacker
         var lower = baseline;
         // Pack the large silhouettes first, then index their real padded cavities.
         // Only complete layouts can replace the existing successful arrangement.
+        var adaptive = patches[0].DetailScale.HasValue;
+        var smallLimit = (adaptive ? 144 : 32) * gridScale;
         var cavityUpper = Math.Min(upper, baseline * 1.3);
         for (var iteration = 0; iteration < 7 && !budget.Exhausted; iteration++)
         {
             cancellation.ThrowIfCancellationRequested();
             var candidate = (lower + cavityUpper) * .5;
-            if (TryPackCavities(patches, size, gutter, candidate, budget, cancellation, progress, smallLimit: 32 * gridScale))
+            if (TryPackCavities(patches, size, gutter, candidate, budget, cancellation, progress, smallLimit))
             {
                 lower = candidate;
                 best = Capture(patches);
@@ -65,6 +67,14 @@ public sealed class TextureGapPacker : ITextureGapPacker
             {
                 cavityUpper = candidate;
             }
+        }
+
+        // The adaptive pass already searches the small islands at pixel
+        // precision. Retain its best complete placement before returning.
+        if (adaptive)
+        {
+            Restore(patches, best);
+            return lower;
         }
 
         using var session = Open(size / cellSize, backend, cancellation, progress);
@@ -98,11 +108,7 @@ public sealed class TextureGapPacker : ITextureGapPacker
         }
         finally
         {
-            for (var index = 0; index < patches.Count; index++)
-            {
-                patches[index].AtlasBounds = best[index].Bounds;
-                patches[index].QuarterTurns = best[index].QuarterTurns;
-            }
+            Restore(patches, best);
         }
 
         return lower;
@@ -345,6 +351,15 @@ public sealed class TextureGapPacker : ITextureGapPacker
 
         var available = (size / cellSize - 1 - 2 * (int)Math.Ceiling((double)gutter / cellSize)) * cellSize;
         return Math.Min(available / Math.Max(largest, 1e-12), Math.Sqrt((double)size * size / Math.Max(area, 1e-12)));
+    }
+
+    private void Restore(IReadOnlyList<TexturePatch> patches, TexturePatchPlacement[] best)
+    {
+        for (var index = 0; index < patches.Count; index++)
+        {
+            patches[index].AtlasBounds = best[index].Bounds;
+            patches[index].QuarterTurns = best[index].QuarterTurns;
+        }
     }
 
     private TexturePatchPlacement[] Capture(IReadOnlyList<TexturePatch> patches)

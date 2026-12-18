@@ -31,8 +31,10 @@ public sealed class TexturePatchPacker : ITexturePatchPacker
             return 0;
         }
 
-        var ordered = patches.OrderByDescending(p => Math.Max(p.Bounds.Width, p.Bounds.Height))
-            .ThenByDescending(p => p.Bounds.Width * p.Bounds.Height).ToArray();
+        var ordered = patches[0].DetailScale.HasValue
+            ? patches.OrderByDescending(p => p.Bounds.Width * p.Bounds.Height).ToArray()
+            : patches.OrderByDescending(p => Math.Max(p.Bounds.Width, p.Bounds.Height))
+                .ThenByDescending(p => p.Bounds.Width * p.Bounds.Height).ToArray();
         var baseline = TryPackSkyline(ordered, size, gutter, cancellation, operationProgress);
         operationProgress?.Invoke(PackingProgress(2, "Filling gaps between intact UV islands…"));
         return baseline.HasValue ? gaps.Improve(ordered, size, gutter, baseline.Value, cancellation, progress, backend) : null;

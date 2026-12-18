@@ -55,18 +55,23 @@ internal static class TextureCompletionBudget
         foreach (var patch in inferred)
         {
             cancellation.ThrowIfCancellationRequested();
-            foreach (var coordinate in patch.Coordinates.Values)
-            {
-                coordinate[0] *= scale;
-                coordinate[1] *= scale;
-            }
-
-            var bounds = patch.Bounds;
-            patch.Bounds = new SKRect((float)(bounds.Left * scale), (float)(bounds.Top * scale),
-                (float)(bounds.Right * scale), (float)(bounds.Bottom * scale));
+            Scale(patch, scale);
         }
 
         return inferred.Count;
+    }
+
+    public static void Scale(TexturePatch patch, double scale)
+    {
+        foreach (var coordinate in patch.Coordinates.Values)
+        {
+            coordinate[0] *= scale;
+            coordinate[1] *= scale;
+        }
+
+        var bounds = patch.Bounds;
+        patch.Bounds = new SKRect((float)(bounds.Left * scale), (float)(bounds.Top * scale),
+            (float)(bounds.Right * scale), (float)(bounds.Bottom * scale));
     }
 
     private static double Area(TexturePatch patch, IReadOnlyList<bool>? excludeInferred = null)
