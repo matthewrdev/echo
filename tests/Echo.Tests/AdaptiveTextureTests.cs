@@ -76,6 +76,22 @@ public sealed class AdaptiveTextureTests
             Check(groups[1056] == 0 && groups[0] == 1, "Protected photo allocation changed.");
         });
 
+        tests.Run("Adaptive components retain partition order and breadth-first face order", () =>
+        {
+            var geometry = new TextureChartGeometry(Grid(), default);
+            var surface = new ChartSurface(geometry, default);
+            var labels = Enumerable.Range(0, surface.Count).Select(face => face / 512).ToArray();
+            var groups = Enumerable.Range(0, surface.Count).Select(face => face % 64 / 10 % 2).ToArray();
+            var expected = Enumerable.Range(0, surface.Count).GroupBy(face => labels[face] * 2 + groups[face])
+                .SelectMany(group => TextureChartRegions.ConnectedParts(geometry, group.ToList(), default)).ToList();
+            var actual = AdaptiveCharts.ConnectedParts(surface, labels, groups, default);
+            Check(actual.Count == expected.Count, "Component count changed.");
+            for (var index = 0; index < expected.Count; index++)
+            {
+                Check(actual[index].SequenceEqual(expected[index]), "Component or face order changed.");
+            }
+        });
+
         tests.Run("Adaptive model packing is deterministic and covers every face once", () =>
         {
             var mesh = Grid();

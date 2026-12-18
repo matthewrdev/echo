@@ -23,7 +23,51 @@ internal static class AdaptiveCharts
         var curvature = new ChartCurvature(surface, cancellation);
         var initial = ChartVoronoi.Partition(surface, curvature, cancellation);
         var labels = new ChartBoundaryCut(surface, curvature, initial).Refine(cancellation);
-        var partitions = Enumerable.Range(0, labels.Length).GroupBy(face => labels[face] * 2 + groups[face]);
-        return partitions.SelectMany(group => TextureChartRegions.ConnectedParts(geometry, group.ToList(), cancellation)).ToList();
+        return ConnectedParts(surface, labels, groups, cancellation);
+    }
+
+    internal static List<List<int>> ConnectedParts(ChartSurface surface, int[] labels, int[] groups,
+        CancellationToken cancellation)
+    {
+        var visited = new bool[labels.Length];
+        var parts = new List<List<int>>();
+        for (var start = 0; start < labels.Length; start++)
+        {
+            if (visited[start])
+            {
+                continue;
+            }
+
+            // Use the output list as a FIFO. Mark on discovery so a face
+            // reached from two neighbours keeps its first place in the walk.
+            var part = new List<int> { start };
+            visited[start] = true;
+            for (var index = 0; index < part.Count; index++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var first = part[index] * 3;
+                for (var edge = first; edge < first + 3; edge++)
+                {
+                    var other = surface.Neighbours[edge];
+                    if (other < 0 || visited[other])
+                    {
+                        continue;
+                    }
+
+                    if (labels[other] == labels[start] && groups[other] == groups[start])
+                    {
+                        visited[other] = true;
+                        part.Add(other);
+                    }
+                }
+            }
+
+            parts.Add(part);
+        }
+
+        // Preserve first-seen partition order, grouping only the component
+        // starts instead of materialising and hashing every face again.
+        return parts.GroupBy(part => labels[part[0]] * 2 + groups[part[0]])
+            .SelectMany(partition => partition).ToList();
     }
 }

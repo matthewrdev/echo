@@ -12,9 +12,8 @@ internal sealed class ChartBoundaryCut
     private readonly int[] original;
     private readonly int[] labels;
     private readonly int[] local;
-    private readonly int[] faces;
-    private readonly bool[] changed;
-    private readonly BinaryCut cut;
+    private int[] faces = [];
+    private bool[] changed = [];
 
     public ChartBoundaryCut(ChartSurface surface, ChartCurvature curvature, int[] initial)
     {
@@ -30,13 +29,11 @@ internal sealed class ChartBoundaryCut
 
         regions = Array.ConvertAll(members, group => new ChartRegion(group, surface, curvature));
         local = new int[labels.Length];
-        faces = new int[labels.Length];
-        changed = new bool[labels.Length];
-        cut = new BinaryCut(labels.Length);
     }
 
     public int[] Refine(CancellationToken cancellation)
     {
+        BinaryCut? cut = null;
         for (var pass = 0; pass < 2; pass++)
         {
             foreach (var pair in Boundaries(cancellation))
@@ -49,10 +46,20 @@ internal sealed class ChartBoundaryCut
                     continue;
                 }
 
+                var count = first.Count + second.Count;
+                if (cut == null || count > faces.Length)
+                {
+                    // Membership can shift after each cut. Grow to fit the
+                    // active pair and reuse the workspace across both sweeps.
+                    var capacity = Math.Min(labels.Length, Math.Max(count, faces.Length * 2));
+                    faces = new int[capacity];
+                    changed = new bool[capacity];
+                    cut = new BinaryCut(capacity, arcCapacity: checked(5 * capacity));
+                }
+
                 first.CopyTo(faces);
                 second.CopyTo(faces, first.Count);
-                var count = first.Count + second.Count;
-                if (!Solve(pair, count, cancellation))
+                if (!Solve(cut, pair, count, cancellation))
                 {
                     continue;
                 }
@@ -95,7 +102,7 @@ internal sealed class ChartBoundaryCut
             .ThenBy(item => item.Key.Second).Select(item => item.Key);
     }
 
-    private bool Solve(ChartPair pair, int count, CancellationToken cancellation)
+    private bool Solve(BinaryCut cut, ChartPair pair, int count, CancellationToken cancellation)
     {
         cut.Reset(count);
         var adjacent = false;

@@ -10,7 +10,9 @@ internal static class ChartAllocation
     public static void Refine(ChartSurface surface, bool[] inferred, int[] groups,
         TextureChartDiagnostics diagnostics, CancellationToken cancellation)
     {
-        var cut = new BinaryCut(surface.Count);
+        // Two arcs per unary term and two per shared edge (at most three
+        // edge incidences per triangle). Avoid growing three large arrays.
+        var cut = new BinaryCut(surface.Count, arcCapacity: checked(5 * surface.Count));
         for (var face = 0; face < surface.Count; face++)
         {
             cancellation.ThrowIfCancellationRequested();
