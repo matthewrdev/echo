@@ -53,6 +53,13 @@ internal sealed class BinaryCut
 
     public void Pair(int first, int second, double forward, double reverse)
     {
+        // A pair with no initial capacity in either direction cannot carry
+        // flow or acquire residual capacity. Keep both arcs of every other pair.
+        if (forward == 0 && reverse == 0)
+        {
+            return;
+        }
+
         while (arcCount + 2 > destinations.Count)
         {
             destinations.Add(0);
@@ -168,11 +175,19 @@ internal sealed class BinaryCut
                 if (capacities[arc] > 1e-10 && levels[destination] < 0)
                 {
                     levels[destination] = levels[node] + 1;
+                    // FIFO order has already labelled every possible predecessor
+                    // of the sink on a shortest path. The final failed search
+                    // still exhausts the queue to recover the full source set.
+                    if (destination == sink)
+                    {
+                        return true;
+                    }
+
                     queue[count++] = destination;
                 }
             }
         }
 
-        return levels[sink] >= 0;
+        return false;
     }
 }

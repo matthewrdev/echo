@@ -533,6 +533,18 @@ public sealed class MeshingOptimizationTests
             {
             }
         });
+        tests.Run("Graph cut preserves reverse capacity, disconnected ties and the final reachable set", () =>
+        {
+            var cut = new BinaryCut(3);
+            cut.Unary(0, 1, 0);
+            cut.Unary(1, 0, 3);
+            cut.Unary(2, 0, 0);
+            cut.Pair(0, 1, 0, 2);
+            cut.Pair(1, 2, 0, 0);
+            var expansion = new bool[3];
+            cut.Solve(expansion, default);
+            Check(expansion.SequenceEqual([false, false, true]), "Unexpected minimum cut or tie resolution");
+        });
         tests.Run("Graph cut storage spills within budget without changing reused solves", () => InDirectory(directory =>
         {
             using var session = artifacts.OpenSession(65536, 0);
