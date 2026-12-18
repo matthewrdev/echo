@@ -545,6 +545,27 @@ public sealed class MeshingOptimizationTests
             cut.Solve(expansion, default);
             Check(expansion.SequenceEqual([false, false, true]), "Unexpected minimum cut or tie resolution");
         });
+        tests.Run("Batched refit matches serial geometry through the final partial batch", () => InDirectory(directory =>
+        {
+            var source = ThinSurfaceFixture.Create(91);
+            var observed = ThinSurfaceFixture.Create(91);
+            foreach (var point in observed.Vertices)
+            {
+                point[2] += .001;
+            }
+
+            using var data = new BulkDataSession(256L << 20, 0);
+            using var work = new WorkBuffers(data, directory, preferResident: true);
+            var refitter = new SurfaceDetailRefitter();
+            var serial = refitter.Refit(source, observed, .01, default);
+            var batched = refitter.Refit(source, observed, .01, default, work);
+            Check(!SimplificationGeometry.Vertices(source).SequenceEqual(SimplificationGeometry.Vertices(serial)),
+                "The fixture did not move any vertices");
+            Check(SimplificationGeometry.Vertices(serial).SequenceEqual(SimplificationGeometry.Vertices(batched)),
+                "Refit changed a vertex");
+            Check(SimplificationGeometry.Faces(serial).SequenceEqual(SimplificationGeometry.Faces(batched)),
+                "Refit changed face order or winding");
+        }));
         tests.Run("Graph cut storage spills within budget without changing reused solves", () => InDirectory(directory =>
         {
             using var session = artifacts.OpenSession(65536, 0);

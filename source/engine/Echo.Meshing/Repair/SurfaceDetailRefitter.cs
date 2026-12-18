@@ -95,12 +95,15 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
         }
 
         using var collisions = new RefitCollisionGuard(surface, welded, fitted, cancellation, scratch);
-        for (var vertex = 0; vertex < points.Count; vertex++)
+        // Search the fixed observations at the original positions in bounded
+        // batches. Face checks and collision updates depend on earlier edits.
+        ApplySteps(points.Count, Propose, Commit, scratch, cancellation);
+
+        V3? Propose(int vertex)
         {
-            cancellation.ThrowIfCancellationRequested();
             if (heads[vertex] < 0 || boundaries[vertex])
             {
-                continue;
+                return null;
             }
 
             var position = points[vertex];
@@ -108,11 +111,16 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
             var nearest = reference.Nearest(position, maximumDistance);
             if (nearest.Normal.Dot(normal) < .65)
             {
-                continue;
+                return null;
             }
 
             var offset = (nearest.Position - position).Dot(normal);
-            var step = normal * offset;
+            return normal * offset;
+        }
+
+        void Commit(int vertex, V3 step)
+        {
+            var position = points[vertex];
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 var candidate = position + step;
@@ -161,6 +169,47 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
         }
 
         return output;
+    }
+
+    private void ApplySteps(int count, Func<int, V3?> propose, Action<int, V3> commit, WorkBuffers? work, CancellationToken cancellation)
+    {
+        const int capacity = 16384;
+        var resources = work?.Resources;
+        using var reservation = count >= capacity ? work?.TryReserveMemory(32L * capacity + 256) : null;
+        using var lease = reservation == null ? null : resources?.TryAcquire(new Echo.Resources.ResourceRequest(
+            "Find observed detail", capacity, 0, MinimumItemsPerWorker: 512), cancellation);
+        var workers = lease?.Allocation.Workers ?? (resources == null ? Echo.Resources.ResourceSizing.Processors() : 1);
+        if (reservation == null || workers < 2)
+        {
+            for (var vertex = 0; vertex < count; vertex++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (propose(vertex) is { } step)
+                {
+                    commit(vertex, step);
+                }
+            }
+
+            return;
+        }
+
+        var steps = new V3?[capacity];
+        var options = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellation };
+        for (var start = 0; start < count;)
+        {
+            var length = Math.Min(capacity, count - start);
+            Parallel.For(0, length, options, offset => steps[offset] = propose(start + offset));
+            for (var offset = 0; offset < length; offset++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (steps[offset] is { } step)
+                {
+                    commit(start + offset, step);
+                }
+            }
+
+            start += length;
+        }
     }
 
     private bool PreservesFaces(SurfaceGeometryReader reader, IList<int> welded, int first, IList<int> links,

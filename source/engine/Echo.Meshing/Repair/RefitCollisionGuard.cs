@@ -10,7 +10,7 @@ internal sealed class RefitCollisionGuard : IDisposable
     private readonly RefitTriangleSource source;
     private readonly MutableTriangleIndex index;
     private readonly HashSet<int> affected = [];
-    private readonly List<TriangleGeometry> proposed = [];
+    private readonly List<PreparedTriangle> proposed = [];
 
     public RefitCollisionGuard(Surface surface, IList<int> welded, IList<V3> positions,
         CancellationToken cancellation, WorkBuffers? work)
@@ -30,8 +30,8 @@ internal sealed class RefitCollisionGuard : IDisposable
         proposed.Clear();
         foreach (var face in affected)
         {
-            var triangle = source.Replacement(face, vertex, position);
-            foreach (var other in proposed)
+            var triangle = new PreparedTriangle(source.Replacement(face, vertex, position));
+            foreach (ref readonly var other in CollectionsMarshal.AsSpan(proposed))
             {
                 if (TriangleGeometryIntersection.Intersects(triangle, other))
                 {
