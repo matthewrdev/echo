@@ -3,6 +3,7 @@ using Echo.Models;
 using Echo.Storage.Resources;
 using Echo.Storage;
 using Echo.Telemetry;
+using Echo.Texturing.Adaptive;
 using Echo.Texturing.Charts;
 
 namespace Echo.Texturing.Layout;
@@ -47,6 +48,9 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
         string[] steps = ["Chart geometry", "Partition regions", "Parameterize charts", "Merge charts", "Orient charts"];
         operationProgress?.Invoke(new OperationProgress("UV charts", "Building texture chart geometry…") { Steps = steps, StepIndex = 0 });
         var inferred = TextureCompletionBudget.Classify(mesh);
+        var automatic = boundaryPolicy == TextureChartBoundaryPolicy.Allocation && priorityBands == null && vegetationFaces == null;
+        var photographed = inferred != null && scene.Cameras.Count > 0 && mesh.Faces.Count >= 2048;
+        var adaptive = automatic && photographed && AdaptiveTexturePolicy.Enabled(project, work);
         // Chart searches repeatedly revisit topology and geometric records. Keep
         // these typed buffers resident when the shared budget permits, and release
         // them before the next layout candidate rather than at the end of baking.
@@ -54,19 +58,23 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
         TextureChartGeometry geometry;
         using (var building = trace?.Begin("Build texture chart geometry", PerformanceSpanKind.Operation))
         {
-            geometry = new TextureChartGeometry(mesh, cancellation, chartWork);
+            geometry = new TextureChartGeometry(mesh, cancellation, chartWork) { Adaptive = adaptive };
             building?.Measure(mesh.Faces.Count);
         }
 
         var groups = ClassifyChartGroups(geometry, vegetationFaces, priorityBands, inferred,
             boundaryPolicy, project.Settings.TextureSize, diagnostics, cancellation);
 
+        double[]? weights = null;
         List<List<int>> regions;
         operationProgress?.Invoke(new OperationProgress("UV charts", "Partitioning connected chart regions…") { Steps = steps, StepIndex = 1 });
         using (trace?.Begin("Partition texture chart regions", PerformanceSpanKind.Operation))
         {
-            regions = TextureChartRegions.Build(geometry, project.Settings.TextureChartFaces,
-                project.Settings.TextureChartAngle, groups, cancellation, diagnostics);
+            regions = adaptive
+                ? AdaptiveCharts.Partition(geometry, project, scene, inferred!, groups!, diagnostics, chartWork,
+                    cancellation, progress, out weights)
+                : TextureChartRegions.Build(geometry, project.Settings.TextureChartFaces,
+                    project.Settings.TextureChartAngle, groups, cancellation, diagnostics);
             diagnostics.InitialRegions = regions.Count;
         }
 
@@ -118,6 +126,11 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
 
         LabelPatches(patches, groups, inferred != null && boundaryPolicy != TextureChartBoundaryPolicy.Geometry,
             vegetationFaces != null);
+        if (weights != null)
+        {
+            ChartDetail.Assign(patches, weights, geometry.Areas);
+        }
+
         ReportChartDiagnostics(geometry, patches, inferred, groups, diagnostics, cancellation, progress, chartReport);
         return patches.OrderByDescending(patch => patch.Bounds.Height).ToArray();
     }

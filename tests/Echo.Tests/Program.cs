@@ -118,6 +118,7 @@ if (args.Contains("--lod-benchmark", StringComparer.Ordinal))
 
 string[] groupOptions =
 [
+    "--adaptive-texture",
     "--alignment-performance",
     "--alignment-verification",
     "--bundle-solver",
@@ -271,6 +272,7 @@ Run(provider.GetRequiredService<TexturePriorityTests>().Run, "--texture");
 Run(provider.GetRequiredService<TextureCompletionBudgetTests>().Run, "--texture", "--texture-charts");
 Run(provider.GetRequiredService<TextureChartDiagnosticTests>().Run, "--texture", "--texture-charts");
 Run(provider.GetRequiredService<TextureChartSeamTests>().Run, "--texture", "--texture-charts");
+Run(provider.GetRequiredService<AdaptiveTextureTests>().Run, "--texture", "--texture-charts", "--adaptive-texture");
 Run(provider.GetRequiredService<TextureIslandReuseTests>().Run, "--island-reuse", "--texture");
 Run(provider.GetRequiredService<TexturePriorityPipelineTests>().Run, "--photo-restoration", "--texture");
 Run(provider.GetRequiredService<ComputeContractTests>().Run, "--compute");

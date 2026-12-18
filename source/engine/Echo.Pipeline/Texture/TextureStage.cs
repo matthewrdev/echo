@@ -86,6 +86,12 @@ public sealed class TextureStage : IPipelineStage
             ["textureSuppressSky"] = project.Settings.TextureSuppressSky,
             ["textureSkyMarginPixels"] = project.Settings.TextureSkyMarginPixels
         };
+        var adaptive = AdaptiveTexturePolicy.Enabled(project, context.Work);
+        if (adaptive)
+        {
+            inputs["adaptiveChartVersion"] = 1;
+        }
+
         TextureJointSolveFingerprint.AddInputs(inputs, project.Settings.TextureJointSolve);
         // Preserve the existing photographic checkpoint exactly when finishing is off.
         var originalPhotographicFinish = project.Settings.TextureColourEnhancement == 0 && project.Settings.TextureSeamBlendPixels == 0;
@@ -146,6 +152,11 @@ public sealed class TextureStage : IPipelineStage
                         ["textureChartAngle"] = project.Settings.TextureChartAngle,
                         ["textureGutter"] = project.Settings.TextureGutter
                     };
+                    if (adaptive)
+                    {
+                        layoutInputs["adaptiveChartVersion"] = 1;
+                    }
+
                     TextureJointSolveFingerprint.AddInputs(layoutInputs, project.Settings.TextureJointSolve);
                     layoutArtifact = context.Build("texture-layout", layoutInputs, directory =>
                     {
@@ -160,7 +171,9 @@ public sealed class TextureStage : IPipelineStage
                         layout = layoutPlanner.Plan(project, scene, surface, cancellation,
                             message => context.ReportProgress(Name, message), vegetation, context.Work, progress.Report);
                         layouts.Write(Path.Combine(directory, "layout.bin"), layout, cancellation);
-                    }, algorithmVersion: TextureJointSolveFingerprint.LayoutVersion(project.Settings.TextureJointSolve), sources: [meshPath, alignment, semanticPath]);
+                    }, algorithmVersion: adaptive ? "echo-texture-layout-v14-adaptive"
+                        : TextureJointSolveFingerprint.LayoutVersion(project.Settings.TextureJointSolve),
+                        sources: [meshPath, alignment, semanticPath]);
                     if (layout == null)
                     {
                         progress.Report(new OperationProgress("UV charts", "Loading saved UV charts…") { Steps = [] });
@@ -186,7 +199,8 @@ public sealed class TextureStage : IPipelineStage
                     SourceArtifacts = semanticPath == null
                         ? [meshPath, alignment, layoutArtifact!]
                         : [meshPath, alignment, layoutArtifact!, semanticPath]
-                }, algorithmVersion: TextureJointSolveFingerprint.TextureVersion(project.Settings.TextureJointSolve));
+                }, algorithmVersion: adaptive ? "echo-0.1.0-charts26-adaptive"
+                    : TextureJointSolveFingerprint.TextureVersion(project.Settings.TextureJointSolve));
         context.Publish("texture", texture);
     }
 }
