@@ -45,8 +45,14 @@ internal static class FaceViewOptimizer
         IList<double> viewCosts = scratch?.Filled(maximumActive, 0d, new DoubleRecordCodec(), cancellation) ?? new double[maximumActive];
         IList<double> selectedCosts = scratch?.Filled(selected.Length, 0d, new DoubleRecordCodec(), cancellation) ?? new double[selected.Length];
         IList<bool> expansion = scratch?.Filled(maximumActive, false, new BoolRecordCodec(), cancellation) ?? new bool[maximumActive];
-        BinaryCut? cut = null;
         IList<int> activeIndex = scratch?.Filled(selected.Length, -1, new IntRecordCodec(), cancellation) ?? Enumerable.Repeat(-1, selected.Length).ToArray();
+
+        // A triangle emits at most three neighbouring pairs and one unary
+        // pair. Reserve the full bound before using contiguous graph storage.
+        var arcCapacity = 8L * maximumActive;
+        var graphBytes = GraphStorageBytes(maximumActive, arcCapacity);
+        using var reservation = arcCapacity <= Array.MaxLength ? scratch?.TryReserveMemory(graphBytes) : null;
+        BinaryCut? cut = null;
         for (var face = 0; face < selected.Length; face++)
         {
             if (selected[face] >= 0)
@@ -71,6 +77,7 @@ internal static class FaceViewOptimizer
                     var choice = available[slot];
                     if (selected[choice.Face] != view)
                     {
+                        activeIndex[choice.Face] = count;
                         active[count] = choice.Face;
                         viewCosts[count++] = candidates.Get(choice.Face, choice.Option).Cost;
                     }
@@ -81,20 +88,17 @@ internal static class FaceViewOptimizer
                     continue;
                 }
 
-                for (var index = 0; index < count; index++)
-                {
-                    activeIndex[active[index]] = index;
-                }
-
-                RecordListOperations.Fill(keep, count, 0d);
                 RecordListOperations.Fill(change, count, 0d);
-                cut ??= new BinaryCut(maximumActive, scratch, cancellation);
+                cut ??= reservation != null
+                    ? new BinaryCut(maximumActive, arcCapacity: (int)arcCapacity)
+                    : new BinaryCut(maximumActive, scratch, cancellation);
                 cut.Reset(count);
                 for (var index = 0; index < count; index++)
                 {
                     var face = active[index];
-                    keep[index] += selectedCosts[face];
-                    change[index] += viewCosts[index];
+                    // Earlier neighbours may already have contributed to change.
+                    var keepCost = selectedCosts[face];
+                    var changeCost = change[index] + viewCosts[index];
                     for (var corner = 0; corner < 3; corner++)
                     {
                         var slot = face * 3 + corner;
@@ -108,8 +112,8 @@ internal static class FaceViewOptimizer
                         var otherIndex = activeIndex[other];
                         if (otherIndex < 0)
                         {
-                            keep[index] += selected[face] == selected[other] ? 0 : penalty;
-                            change[index] += view == selected[other] ? 0 : penalty;
+                            keepCost += selected[face] == selected[other] ? 0 : penalty;
+                            changeCost += view == selected[other] ? 0 : penalty;
                         }
                         else if (index < otherIndex)
                         {
@@ -117,13 +121,16 @@ internal static class FaceViewOptimizer
                             var capacity = different ? penalty * .5 : penalty;
                             if (different)
                             {
-                                change[index] -= capacity;
+                                changeCost -= capacity;
                                 change[otherIndex] -= capacity;
                             }
 
                             cut.Pair(index, otherIndex, capacity, capacity);
                         }
                     }
+
+                    keep[index] = keepCost;
+                    change[index] = changeCost;
                 }
 
                 for (var index = 0; index < count; index++)
@@ -188,6 +195,13 @@ internal static class FaceViewOptimizer
                 break;
             }
         }
+    }
+
+    private static long GraphStorageBytes(int nodes, long arcs)
+    {
+        const int nodeBytes = 5 * sizeof(int) + sizeof(double);
+        const int arcBytes = 2 * sizeof(int) + sizeof(double);
+        return (nodes + 2L) * nodeBytes + arcs * arcBytes + 2048;
     }
 
     private static double Cost(FaceViewCandidateStore candidates, int face, int view)

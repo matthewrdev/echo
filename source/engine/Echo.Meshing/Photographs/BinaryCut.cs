@@ -1,34 +1,33 @@
 using Echo.Storage.Records;
 using Echo.Storage.Resources;
-using Echo.Storage;
 
 namespace Echo.Meshing.Photographs;
 
 internal sealed class BinaryCut
 {
-    private readonly IList<int> heads;
-    private readonly IList<int> levels;
-    private readonly IList<int> current;
-    private readonly IList<int> queue;
-    private readonly IList<int> path;
-    private readonly IList<double> bottlenecks;
-    private readonly IList<int> destinations;
-    private readonly IList<int> next;
-    private readonly IList<double> capacities;
+    private readonly CutBuffer<int> heads;
+    private readonly CutBuffer<int> levels;
+    private readonly CutBuffer<int> current;
+    private readonly CutBuffer<int> queue;
+    private readonly CutBuffer<int> path;
+    private readonly CutBuffer<double> bottlenecks;
+    private readonly CutBuffer<int> destinations;
+    private readonly CutBuffer<int> next;
+    private readonly CutBuffer<double> capacities;
     private int arcCount;
     private int nodeCount;
 
-    public BinaryCut(int nodes, WorkBuffers? work = null, CancellationToken cancellation = default)
+    public BinaryCut(int nodes, WorkBuffers? work = null, CancellationToken cancellation = default, int arcCapacity = 0)
     {
-        heads = work?.Filled(nodes + 2, -1, new IntRecordCodec(), cancellation) ?? Enumerable.Repeat(-1, nodes + 2).ToArray();
-        levels = work?.Filled(nodes + 2, 0, new IntRecordCodec(), cancellation) ?? new int[nodes + 2];
-        current = work?.Filled(nodes + 2, 0, new IntRecordCodec(), cancellation) ?? new int[nodes + 2];
-        queue = work?.Filled(nodes + 2, 0, new IntRecordCodec(), cancellation) ?? new int[nodes + 2];
-        path = work?.Filled(nodes + 2, 0, new IntRecordCodec(), cancellation) ?? new int[nodes + 2];
-        bottlenecks = work?.Filled(nodes + 2, 0d, new DoubleRecordCodec(), cancellation) ?? new double[nodes + 2];
-        destinations = work?.List(new IntRecordCodec()) ?? new List<int>();
-        next = work?.List(new IntRecordCodec()) ?? new List<int>();
-        capacities = work?.List(new DoubleRecordCodec()) ?? new List<double>();
+        heads = new CutBuffer<int>(nodes + 2, work, new IntRecordCodec(), cancellation);
+        levels = new CutBuffer<int>(nodes + 2, work, new IntRecordCodec(), cancellation);
+        current = new CutBuffer<int>(nodes + 2, work, new IntRecordCodec(), cancellation);
+        queue = new CutBuffer<int>(nodes + 2, work, new IntRecordCodec(), cancellation);
+        path = new CutBuffer<int>(nodes + 2, work, new IntRecordCodec(), cancellation);
+        bottlenecks = new CutBuffer<double>(nodes + 2, work, new DoubleRecordCodec(), cancellation);
+        destinations = new CutBuffer<int>(arcCapacity, work, new IntRecordCodec(), cancellation);
+        next = new CutBuffer<int>(arcCapacity, work, new IntRecordCodec(), cancellation);
+        capacities = new CutBuffer<double>(arcCapacity, work, new DoubleRecordCodec(), cancellation);
         Reset(nodes);
     }
 
@@ -41,7 +40,7 @@ internal sealed class BinaryCut
 
         nodeCount = nodes + 2;
         arcCount = 0;
-        RecordListOperations.Fill(heads, nodeCount, -1);
+        heads.Fill(nodeCount, -1);
     }
 
     public void Unary(int node, double keep, double change)
@@ -60,11 +59,11 @@ internal sealed class BinaryCut
             return;
         }
 
-        while (arcCount + 2 > destinations.Count)
+        if (arcCount + 2 > destinations.Count)
         {
-            destinations.Add(0);
-            next.Add(0);
-            capacities.Add(0);
+            destinations.EnsureCount(arcCount + 2);
+            next.EnsureCount(arcCount + 2);
+            capacities.EnsureCount(arcCount + 2);
         }
 
         destinations[arcCount] = second;
@@ -88,7 +87,7 @@ internal sealed class BinaryCut
 
         while (Levels(source, sink, cancellation))
         {
-            RecordListOperations.Copy(heads, current, nodeCount);
+            heads.CopyTo(current, nodeCount);
             var depth = 0;
             var node = source;
             bottlenecks[0] = double.PositiveInfinity;
@@ -161,7 +160,7 @@ internal sealed class BinaryCut
 
     private bool Levels(int source, int sink, CancellationToken cancellation)
     {
-        RecordListOperations.Fill(levels, nodeCount, -1);
+        levels.Fill(nodeCount, -1);
         levels[source] = 0;
         queue[0] = source;
         var count = 1;

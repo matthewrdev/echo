@@ -566,6 +566,33 @@ public sealed class MeshingOptimizationTests
             Check(SimplificationGeometry.Faces(serial).SequenceEqual(SimplificationGeometry.Faces(batched)),
                 "Refit changed face order or winding");
         }));
+        tests.Run("Photograph selection agrees across reserved and spilled graph storage", () => InDirectory(directory =>
+        {
+            const int count = 601;
+            var candidates = new FaceViewCandidateStore(count, null, default);
+            var neighbours = Enumerable.Repeat(-1, count * 3).ToArray();
+            var penalties = Enumerable.Repeat(.375, count * 3).ToArray();
+            var initial = new int[count];
+            for (var face = 0; face < count; face++)
+            {
+                initial[face] = face % 3;
+                candidates.Set(face, [new FaceViewCandidate(0, .25, 1),
+                    new FaceViewCandidate(1, face % 7 == 0 ? 0 : .5, 1), new FaceViewCandidate(2, .75, 1)]);
+                neighbours[face * 3] = face - 1;
+                neighbours[face * 3 + 1] = face + 1 == count ? -1 : face + 1;
+            }
+
+            foreach (var budget in new[] { 65536, 8 << 20 })
+            {
+                using var session = artifacts.OpenSession(budget, 0);
+                using var work = new WorkBuffers(session, Path.Combine(directory, budget.ToString()), preferResident: true);
+                var labels = (int[])initial.Clone();
+                FaceViewOptimizer.Optimize(candidates, labels, neighbours, penalties, 3, default, work: work);
+                Check(labels.All(view => view == 0), "Unexpected photograph assignment.");
+                Check(session.Statistics.ResidentBytes <= budget, "Photograph graph exceeded the page budget.");
+                Check((session.Statistics.WrittenBytes > 0) == (budget == 65536), "Unexpected graph storage path.");
+            }
+        }));
         tests.Run("Graph cut storage spills within budget without changing reused solves", () => InDirectory(directory =>
         {
             using var session = artifacts.OpenSession(65536, 0);
