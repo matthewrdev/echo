@@ -27,6 +27,7 @@ struct NativePhotoMap: View {
     var includedIDs: Set<String>?
     var showCameras = true
     var showFrustums = true
+    var cameraOpacity = 1.0
     var controlBottomInset: Double?
 
     var body: some View {
@@ -54,14 +55,21 @@ struct NativePhotoMap: View {
                 ?? MapColor().hex(Color(nsColor: palette.color(pitch: camera.pitchDegrees)))
             let position = coordinate(camera.position)
             if showCameras {
-                markers.append(EchoMaps.MapMarker(id: camera.id, coordinate: position, color: color, selected: active))
+                markers.append(
+                    EchoMaps.MapMarker(
+                        id: camera.id, coordinate: position, color: color, selected: active, opacity: cameraOpacity))
             }
             guard showFrustums else { continue }
             let corners = camera.displayCorners(selected: active).map(coordinate)
             if !corners.isEmpty {
-                shapes.append(MapShape(coordinates: corners, color: color, opacity: active ? 0.22 : 0.07))
+                shapes.append(
+                    MapShape(
+                        coordinates: corners, color: color, opacity: cameraOpacity * (active ? 0.22 : 0.07),
+                        lineOpacity: cameraOpacity))
                 for corner in corners {
-                    shapes.append(MapShape(coordinates: [position, corner], color: color, closed: false))
+                    shapes.append(
+                        MapShape(
+                            coordinates: [position, corner], color: color, closed: false, lineOpacity: cameraOpacity))
                 }
             }
         }

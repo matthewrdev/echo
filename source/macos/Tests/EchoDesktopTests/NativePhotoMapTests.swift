@@ -135,6 +135,26 @@ final class NativePhotoMapTests: XCTestCase {
         renderer.select(at: .zero, tolerance: 2000)
     }
 
+    @MainActor
+    func testCameraOpacityLeavesDraftAndPickingIntact() throws {
+        let cameras = try cameras()
+        let draft = GpsPolygon(mode: .include, vertices: [GpsPolygonVertex(latitude: -33, longitude: 150)])
+        var map = NativePhotoMap(
+            cameras: cameras, identity: "drawing", satellite: true, selected: .constant(nil),
+            pickLocation: { _ in }, gpsDraft: draft)
+        let initial = map.scene
+        map.cameraOpacity = 0.5
+        let faded = map.scene
+        XCTAssertTrue(faded.picking)
+        XCTAssertEqual(faded.identity, initial.identity)
+        XCTAssertEqual(faded.markers.map(\.opacity), [0.5, 0.5, 1])
+        XCTAssertGreaterThan(faded.shapes.count, 1)
+        XCTAssertTrue(faded.shapes.dropLast().allSatisfy { $0.lineOpacity == 0.5 })
+        XCTAssertEqual(faded.shapes.first?.opacity, 0.035)
+        XCTAssertNil(faded.shapes.last?.lineOpacity)
+        XCTAssertEqual(faded.shapes.last?.opacity, initial.shapes.last?.opacity)
+    }
+
     private func cameras() throws -> [EchoDesktop.MapCamera] {
         try [0, 1].map { index in
             let json = """
