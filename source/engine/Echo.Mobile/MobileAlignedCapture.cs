@@ -4,10 +4,11 @@ namespace Echo.Mobile;
 
 public sealed class MobileAlignedCapture
 {
-    public MobileAlignedCapture(ProjectData project, ReconstructionScene scene, MobilePreview preview)
+    public MobileAlignedCapture(ProjectData project, MobileAlignmentResult alignment, MobilePreview preview)
     {
         Project = project;
-        Scene = scene;
+        Scene = alignment.Scene;
+        Checkpoint = alignment.Checkpoint;
         Preview = preview;
     }
 
@@ -16,6 +17,10 @@ public sealed class MobileAlignedCapture
         get;
     }
     public ReconstructionScene Scene
+    {
+        get;
+    }
+    public MobileAlignmentCheckpoint Checkpoint
     {
         get;
     }

@@ -57,24 +57,43 @@ struct MatchInspectionView: View {
                 .font(.caption2).foregroundStyle(.secondary).padding()
             } else if let error {
                 Text(error).padding()
-                PhotoDetailView(url: preview)
             } else {
                 ProgressView()
             }
         }.navigationTitle("Photo matches").navigationBarTitleDisplayMode(.inline)
             .task {
                 do {
-                    let stem = preview.deletingPathExtension()
-                    let result = try JSONDecoder().decode(
-                        MatchInspection.self, from: Data(contentsOf: stem.appendingPathExtension("json")))
+                    let result = try JSONDecoder().decode(MatchInspection.self, from: Data(contentsOf: preview))
                     try result.validate()
-                    guard let bitmap = UIImage(contentsOfFile: stem.appendingPathExtension("base.jpg").path) else {
-                        throw MobileError("Pair images unavailable.")
-                    }
+                    guard let left = saved.review.photos.first(where: { $0.id == result.a }),
+                        let right = saved.review.photos.first(where: { $0.id == result.b })
+                    else { throw MobileError("Pair photos unavailable.") }
+                    let a = saved.photoURL(left)
+                    let b = saved.photoURL(right)
+                    image = try await Task.detached(priority: .userInitiated) {
+                        try Self.render(result, left: a, right: b)
+                    }.value
                     inspection = result
-                    image = bitmap
-                } catch { self.error = "Interactive matches require a new processing run. Showing the saved preview." }
+                } catch { self.error = error.localizedDescription }
             }
     }
+
+    nonisolated private static func render(_ pair: MatchInspection, left: URL, right: URL) throws -> UIImage {
+        guard let a = UIImage(contentsOfFile: left.path), let b = UIImage(contentsOfFile: right.path),
+            Int(a.size.width) == pair.widthA, Int(b.size.width) == pair.widthB,
+            Int(max(a.size.height, b.size.height)) == pair.height
+        else { throw MobileError("Saved photos do not match this pair.") }
+        let size = CGSize(width: pair.widthA + pair.widthB, height: pair.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = min(1, 1440 / max(size.width, size.height))
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            a.draw(at: .zero)
+            b.draw(at: CGPoint(x: a.size.width, y: 0))
+        }
+    }
+
     private func name(_ id: String) -> String { saved.review.photos.first { $0.id == id }?.name ?? id }
 }

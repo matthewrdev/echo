@@ -389,9 +389,18 @@ public sealed class MobileAlignmentTests
                 Check(result.DepthExecutions.Sum(execution => execution.AcceleratedSearches) > 0, "No stereo searches ran on the GPU.");
                 Check(result.GpuMilliseconds > 0, "No GPU command time was recorded.");
             }
-            Check(File.Exists(Path.Combine(directory, "stages", "alignment.json")), "Missing alignment stage.");
-            Check(File.Exists(Path.Combine(directory, "stages", "cloud.json")), "Missing dense cloud stage.");
-            Check(File.Exists(Path.Combine(directory, "stages", "texture.jpg")), "Missing texture stage.");
+            var stageFolder = Path.Combine(directory, "stages");
+            Check(!File.Exists(Path.Combine(stageFolder, "alignment.json")), "The review owns alignment geometry.");
+            Check(!Directory.EnumerateFiles(Path.Combine(stageFolder, "matching"), "*.jpg").Any(), "Pairs reuse the prepared photos.");
+            foreach (var stage in new[] { "cloud", "fusion" })
+            {
+                using var input = File.OpenRead(Path.Combine(stageFolder, stage + ".json"));
+                var snapshot = JsonSerializer.Deserialize(input, MobileJsonContext.Default.MobilePreview)!;
+                var expected = result.CompletedStages.Take(result.CompletedStages.IndexOf(stage) + 1);
+                Check(snapshot.CompletedStages.SequenceEqual(expected) && snapshot.Points.Count > 0, "Incorrect saved " + stage + " preview.");
+                Check(snapshot.PointPhotos == null && result.PointPhotos?.Count == result.Points.Count, "Stage provenance leaked into alignment.");
+            }
+            Check(!File.Exists(Path.Combine(stageFolder, "texture.glb")), "Full export must share the textured model.");
             using var packing = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "stages", "texture.json")));
             Check(packing.RootElement.GetProperty("chartCount").GetInt32() > 0, "Missing packed island metrics.");
             Check(packing.RootElement.GetProperty("gutterPixels").GetInt32() > 0, "Missing packing gutter.");
@@ -408,6 +417,23 @@ public sealed class MobileAlignmentTests
             request.Target = "mesh";
             var meshOnly = RunPreview(request);
             Check(meshOnly.CompletedStages.Last() == "mesh" && meshOnly.ModelBytes == 0, "Mesh target must stop before texture and export.");
+            request.Target = "texture";
+            var atlas = RunPreview(request);
+            var atlasFolder = Path.GetDirectoryName(request.OutputPath)!;
+            var exported = File.Exists(Path.Combine(atlasFolder, "model.glb"));
+            var stoppedAtTexture = atlas.CompletedStages.Last() == "texture" && atlas.ModelBytes == 0;
+            Check(stoppedAtTexture && !exported, "Atlas inspection is independent of export.");
+            using (var model = new BinaryReader(File.OpenRead(Path.Combine(atlasFolder, "stages", "texture.glb"))))
+            {
+                Check(model.ReadUInt32() == 0x46546c67, "Atlas requires a GLB.");
+                model.BaseStream.Position = 12;
+                var length = model.ReadInt32();
+                model.ReadUInt32();
+                using var document = JsonDocument.Parse(model.ReadBytes(length));
+                var primitive = document.RootElement.GetProperty("meshes")[0].GetProperty("primitives")[0];
+                Check(primitive.GetProperty("attributes").TryGetProperty("TEXCOORD_0", out _), "Missing texture coordinates.");
+                Check(document.RootElement.GetProperty("images").GetArrayLength() == 1, "Missing baked image.");
+            }
             request.Target = "model";
             request.Settings.DepthPlanes += 16;
             var changed = RunPreview(request);

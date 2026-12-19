@@ -33,7 +33,6 @@ struct MobileAtlasView: View {
                 } else if let error {
                     ContentUnavailableView(
                         "Atlas analysis unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
-                    PhotoDetailView(url: StageArtifactView.path(.texture, in: saved)).frame(height: 360)
                 } else {
                     ProgressView("Analysing texture atlas…")
                 }

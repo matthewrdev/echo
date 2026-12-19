@@ -20,9 +20,12 @@ struct StageArtifactView: View {
     static func path(_ stage: MobilePipelineStage, in run: SavedDesktopReview) -> URL {
         let name: String
         switch stage {
-        case .alignment, .cloud, .fusion: name = stage.rawValue + ".json"
+        case .alignment: return run.directory.appendingPathComponent("review.json")
+        case .cloud, .fusion: name = stage.rawValue + ".json"
         case .mesh: name = "mesh.glb"
-        case .texture: name = "texture.jpg"
+        case .texture:
+            if run.review.modelBytes > 0 { return run.modelURL }
+            name = "texture.glb"
         default: name = stage.rawValue
         }
         return run.directory.appendingPathComponent("stages").appendingPathComponent(name)
@@ -55,7 +58,15 @@ struct StageArtifactView: View {
                             }
                         } label: {
                             HStack {
-                                CaptureThumbnail(url: image).frame(width: 100, height: 72).clipped()
+                                if stage == .matching {
+                                    HStack(spacing: 2) {
+                                        ForEach(pairPhotos(image), id: \.id) { photo in
+                                            CaptureThumbnail(url: saved.photoURL(photo)).frame(width: 49, height: 72).clipped()
+                                        }
+                                    }
+                                } else {
+                                    CaptureThumbnail(url: image).frame(width: 100, height: 72).clipped()
+                                }
                                 Text(imageName(image, index: index))
                             }
                         }
@@ -94,8 +105,7 @@ struct StageArtifactView: View {
                     if [.features, .matching, .depth].contains(stage) {
                         images = try FileManager.default.contentsOfDirectory(at: path, includingPropertiesForKeys: nil)
                             .filter {
-                                ["jpg", "jpeg", "png"].contains($0.pathExtension.lowercased())
-                                    && !$0.lastPathComponent.hasSuffix(".base.jpg")
+                                $0.pathExtension.lowercased() == (stage == .matching ? "json" : stage == .depth ? "png" : "jpg")
                             }
                             .sorted { $0.lastPathComponent < $1.lastPathComponent }
                     } else if [.alignment, .cloud, .fusion, .mesh].contains(stage) {
@@ -117,16 +127,17 @@ struct StageArtifactView: View {
             }
     }
 
+    private func pairPhotos(_ url: URL) -> [DesktopPhoto] {
+        url.deletingPathExtension().lastPathComponent.split(separator: "-", maxSplits: 1).compactMap { id in
+            saved.review.photos.first { $0.id == id }
+        }
+    }
+
     private func imageName(_ url: URL, index: Int) -> String {
         let id = url.deletingPathExtension().lastPathComponent
         if stage == .matching {
-            let parts = id.split(separator: "-", maxSplits: 1).map(String.init)
-            if parts.count == 2,
-                let left = saved.review.photos.first(where: { $0.id == parts[0] }),
-                let right = saved.review.photos.first(where: { $0.id == parts[1] })
-            {
-                return left.name + " ↔ " + right.name
-            }
+            let photos = pairPhotos(url)
+            if photos.count == 2 { return photos[0].name + " ↔ " + photos[1].name }
         }
         return saved.review.photos.first { $0.id == id }?.name ?? "Image pair \(index + 1)"
     }

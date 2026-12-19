@@ -37,46 +37,29 @@ public sealed class MobileStageWriter
         }
     }
 
-    public void Matches(string directory, List<ImagePair> pairs, CancellationToken cancellation, Action<MobileJobStatus> progress)
+    public void Matches(MobileAlignmentRequest request, List<ImagePair> pairs, CancellationToken cancellation, Action<MobileJobStatus> progress)
     {
-        var path = Directory.CreateDirectory(Path.Combine(directory, "stages", "matching")).FullName;
-        using var paint = new SKPaint { Color = SKColors.Cyan.WithAlpha(170), StrokeWidth = 1, IsAntialias = true };
+        var path = Directory.CreateDirectory(Path.Combine(request.InputDirectory, "stages", "matching")).FullName;
+        var photos = request.Photos.ToDictionary(photo => photo.Id);
         for (var index = 0; index < pairs.Count; index++)
         {
             cancellation.ThrowIfCancellationRequested();
-            progress(new MobileJobStatus("running", "Saving match previews", index, pairs.Count, "alignment", "pairs"));
+            progress(new MobileJobStatus("running", "Saving matches", index, pairs.Count, "alignment", "pairs"));
             var pair = pairs[index];
-            using var a = images.Decode(Path.Combine(directory, pair.A + ".jpg"));
-            using var b = images.Decode(Path.Combine(directory, pair.B + ".jpg"));
-            using var combined = new SKBitmap(a.Width + b.Width, Math.Max(a.Height, b.Height));
-            using var canvas = new SKCanvas(combined);
-            canvas.Clear(SKColors.Black);
-            canvas.DrawBitmap(a, 0, 0);
-            canvas.DrawBitmap(b, a.Width, 0);
-            using (var baseImage = images.Resize(combined, 1440))
-            {
-                images.Save(baseImage, Path.Combine(path, pair.A + "-" + pair.B + ".base.jpg"), SKEncodedImageFormat.Jpeg);
-            }
-
+            var a = photos[pair.A];
+            var b = photos[pair.B];
             var inspection = new MobileMatchInspection
             {
                 A = pair.A,
                 B = pair.B,
                 WidthA = a.Width,
                 WidthB = b.Width,
-                Height = combined.Height,
+                Height = Math.Max(a.Height, b.Height),
                 Total = pair.Matches.Count,
                 Matches = pair.Matches.Take(2000).ToList()
             };
             File.WriteAllText(Path.Combine(path, pair.A + "-" + pair.B + ".json"),
                 JsonSerializer.Serialize(inspection, MobileJsonContext.Default.MobileMatchInspection));
-            foreach (var match in pair.Matches.Take(200))
-            {
-                canvas.DrawLine((float)match.A[0], (float)match.A[1], a.Width + (float)match.B[0], (float)match.B[1], paint);
-            }
-
-            using var reduced = images.Resize(combined, 1440);
-            images.Save(reduced, Path.Combine(path, pair.A + "-" + pair.B + ".jpg"), SKEncodedImageFormat.Jpeg);
         }
     }
 
@@ -97,33 +80,20 @@ public sealed class MobileStageWriter
 
     public void Fusion(string directory, MobilePreview preview, FusedVolume volume, CancellationToken cancellation)
     {
-        var original = preview.Points;
-        var originalPhotos = preview.PointPhotos;
-        var originalConfidence = preview.PointConfidence;
-        preview.PointConfidence = null;
-        preview.PointPhotos = null;
-        preview.Points = [];
+        var snapshot = preview.StageSnapshot("fusion");
         var count = Math.Min(20000, volume.Samples.Count);
         for (var i = 0; i < count; i++)
         {
             var sample = volume.Samples[(int)((long)i * volume.Samples.Count / count)];
-            preview.Points.Add([sample.X * volume.VoxelSize, sample.Y * volume.VoxelSize, sample.Z * volume.VoxelSize]);
+            snapshot.Points.Add([sample.X * volume.VoxelSize, sample.Y * volume.VoxelSize, sample.Z * volume.VoxelSize]);
         }
 
-        try
-        {
-            Review(directory, "fusion", preview, cancellation);
-        }
-        finally
-        {
-            preview.Points = original;
-            preview.PointPhotos = originalPhotos;
-            preview.PointConfidence = originalConfidence;
-        }
+        Review(directory, snapshot, cancellation);
     }
 
-    public void Review(string directory, string name, MobilePreview preview, CancellationToken cancellation)
+    private void Review(string directory, MobilePreview preview, CancellationToken cancellation)
     {
+        var name = preview.CompletedStages[^1];
         cancellation.ThrowIfCancellationRequested();
         var path = Directory.CreateDirectory(Path.Combine(directory, "stages")).FullName;
         using var output = File.Create(Path.Combine(path, name + ".json"));
@@ -155,20 +125,7 @@ public sealed class MobileStageWriter
 
     public void Cloud(string directory, MobilePreview alignment, DenseCloudData cloud, CancellationToken cancellation)
     {
-        var preview = new MobilePreview
-        {
-            ProjectId = alignment.ProjectId,
-            ProjectName = alignment.ProjectName,
-            RunId = alignment.RunId,
-            Frame = alignment.Frame,
-            Origin = alignment.Origin,
-            Georeferenced = alignment.Georeferenced,
-            Cameras = alignment.Cameras,
-            Photos = alignment.Photos,
-            Warnings = alignment.Warnings,
-            ProcessingSettings = alignment.ProcessingSettings,
-            CompletedStages = ["features", "matching", "alignment", "depth", "cloud"]
-        };
+        var preview = alignment.StageSnapshot("cloud");
         preview.PointConfidence = [];
         var count = Math.Min(20000, cloud.Samples.Count);
         for (var i = 0; i < count; i++)
@@ -179,6 +136,6 @@ public sealed class MobileStageWriter
                 ? point.Confidence : null);
         }
 
-        Review(directory, "cloud", preview, cancellation);
+        Review(directory, preview, cancellation);
     }
 }

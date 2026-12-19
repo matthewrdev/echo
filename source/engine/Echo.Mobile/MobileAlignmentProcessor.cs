@@ -102,7 +102,8 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
     private MobileAlignedCapture AlignCapture(MobileAlignmentRequest request, ProjectData project, List<ImagePair> pairs,
         IReadOnlyDictionary<string, string> featureKeys, MobileReuseReport reuse, Action<MobileJobStatus> progress, CancellationToken cancellation)
     {
-        var scene = alignment.Align(request, project, pairs, featureKeys, reuse, progress, cancellation);
+        var result = alignment.Align(request, project, pairs, featureKeys, reuse, progress, cancellation);
+        var scene = result.Scene;
         cancellation.ThrowIfCancellationRequested();
         if (scene.Cameras.Count < 3 || scene.Points.Count == 0)
         {
@@ -110,7 +111,7 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
         }
 
         // Write only the final inspection data, after alignment has verified correspondences.
-        stages.Matches(request.InputDirectory, pairs, cancellation, progress);
+        stages.Matches(request, pairs, cancellation, progress);
         var preview = Preview(project, scene);
         preview.Reuse = reuse;
         if (request.Settings.LocalReconstruction)
@@ -132,7 +133,7 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
         {
             throw new EchoException("The processing polygon needs a GPS-referenced reconstruction. Select at least three photos with reliable GPS or remove the polygon.", 2);
         }
-        return new MobileAlignedCapture(project, scene, preview);
+        return new MobileAlignedCapture(project, result, preview);
     }
 
     private List<FeatureSet> Extract(MobileAlignmentRequest request, IReadOnlyDictionary<string, string> keys, MobileReuseReport reuse, Action<MobileJobStatus> progress, CancellationToken cancellation)
@@ -240,15 +241,9 @@ public sealed class MobileAlignmentProcessor : IMobileProcessor
             }).ToList(),
             Warnings = ["On-device processing used reduced images and estimated camera calibration.", .. scene.Warnings]
         };
-        result.PointPhotos = [];
-        var count = Math.Min(20000, scene.Points.Count);
-        for (var index = 0; index < count; index++)
-        {
-            var point = scene.Points[(int)((long)index * scene.Points.Count / count)];
-            result.Points.Add(point.Position);
-            result.PointPhotos.Add(new[] { point.ImageA, point.ImageB }.Where(placed.Contains).Distinct().ToArray());
-        }
-
+        var points = new Echo.Projects.SparseReviewPoints(scene.Points, placed);
+        result.Points = points.Positions;
+        result.PointPhotos = points.Photos;
         return result;
     }
 }

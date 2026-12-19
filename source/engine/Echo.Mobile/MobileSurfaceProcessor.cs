@@ -59,7 +59,6 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
     public MobilePreview Process(MobileAlignmentRequest request, Action<MobileJobStatus> progress, CancellationToken cancellation)
     {
         var capture = alignment.Align(request, progress, cancellation);
-        stages.Review(request.InputDirectory, "alignment", capture.Preview, cancellation);
         using var pages = paging.Open(request.InputDirectory);
         var work = pages.Work;
         progress(new MobileJobStatus("running", "Disk-backed processing enabled · 64 MB shared page cache", Stage: "depth"));
@@ -107,7 +106,10 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
             progress(new MobileJobStatus("running", "Baking photographic texture", Stage: "texture"));
             var result = textures.Bake(paths, capture.Project, capture.Scene, mesh, texturePath, cancellation,
                 operationProgress: update => progress(new MobileJobStatus("texture", update)), writeAtlasVariants: false, work: work);
-            File.Copy(texturePath, Path.Combine(request.InputDirectory, "stages", "texture.jpg"));
+            if (request.Target == "texture")
+            {
+                WriteTexturedMesh(Path.Combine(request.InputDirectory, "stages", "texture.glb"), result, texturePath);
+            }
             stages.Texture(request.InputDirectory, result);
             cancellation.ThrowIfCancellationRequested();
             return result;
@@ -151,17 +153,20 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
         return volume;
     }
 
+    private Surface WriteTexturedMesh(string path, TextureResult texture, string texturePath)
+    {
+        var surface = texture.Surface ?? throw new EchoException("Texture baking did not produce a mesh.", 2);
+        using var image = File.OpenRead(texturePath);
+        exporter.Write(path, surface, texture.Uvs, image);
+        return surface;
+    }
+
     private MobilePreview Export(MobileAlignmentRequest request, MobileAlignedCapture capture, TextureResult texture,
         string texturePath, Action<MobileJobStatus> progress, CancellationToken cancellation)
     {
         progress(new MobileJobStatus("running", "Exporting textured model", Stage: "export"));
         var modelPath = Path.Combine(request.InputDirectory, "model.glb");
-        var texturedMesh = texture.Surface ?? throw new EchoException("Texture baking did not produce a mesh.", 2);
-        using (var image = File.OpenRead(texturePath))
-        {
-            exporter.Write(modelPath, texturedMesh, texture.Uvs, image);
-        }
-
+        var texturedMesh = WriteTexturedMesh(modelPath, texture, texturePath);
         cancellation.ThrowIfCancellationRequested();
         var preview = capture.Preview;
         preview.ModelBytes = new FileInfo(modelPath).Length;
@@ -171,7 +176,7 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
         }
 
         preview.TriangleCount = texturedMesh.Faces.Count;
-        preview.CompletedStages = ["features", "matching", "alignment", "depth", "cloud", "fusion", "mesh", "texture", "export"];
+        preview.CompletedStages.Add("export");
         return preview;
     }
 
@@ -179,8 +184,7 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
         Action<MobileJobStatus> progress, CancellationToken cancellation, MobilePagingSession pages)
     {
         var maps = new List<DepthMap>();
-        var featureKeys = request.Photos.ToDictionary(photo => photo.Id, photo => cache.FeatureKey(request, photo));
-        var depthKey = MobileCacheFingerprint.Depth(request, MobileCacheFingerprint.Scene(capture.Scene), featureKeys);
+        var depthKey = MobileCacheFingerprint.Depth(request, capture.Checkpoint);
         foreach (var camera in capture.Scene.Cameras)
         {
             cancellation.ThrowIfCancellationRequested();

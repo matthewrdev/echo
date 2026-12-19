@@ -2,8 +2,17 @@ using Echo.Models;
 
 namespace Echo.Mobile;
 
-public sealed class MobilePreview
+public sealed record MobilePreview
 {
+    public MobilePreview StageSnapshot(string stage) => this with
+    {
+        CompletedStages = [.. CompletedStages, stage],
+        Points = [],
+        PointPhotos = null,
+        PointConfidence = null,
+        Quality = null
+    };
+
     public MobileReuseReport Reuse { get; set; } = new();
     public string CreatedUtc { get; set; } = DateTime.UtcNow.ToString("O");
     public MobileProcessingSettings? ProcessingSettings

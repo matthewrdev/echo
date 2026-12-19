@@ -16,7 +16,7 @@ public sealed class MobileIncrementalAlignment
         this.visual = visual;
     }
 
-    public ReconstructionScene Align(MobileAlignmentRequest request, ProjectData project, List<ImagePair> pairs,
+    public MobileAlignmentResult Align(MobileAlignmentRequest request, ProjectData project, List<ImagePair> pairs,
         IReadOnlyDictionary<string, string> featureKeys, MobileReuseReport reuse, Action<MobileJobStatus> progress, CancellationToken cancellation)
     {
         var current = new MobileAlignmentCheckpoint
@@ -59,6 +59,7 @@ public sealed class MobileIncrementalAlignment
             }
             else if (scene != null)
             {
+                current.SceneKey = previous.SceneKey;
                 reuse.Alignment = "reused";
                 progress(new MobileJobStatus("running", $"Reused saved alignment · {scene.Cameras.Count} cameras", Stage: "alignment"));
             }
@@ -81,6 +82,6 @@ public sealed class MobileIncrementalAlignment
             current.SceneKey = MobileCacheFingerprint.Scene(scene);
             cache.SaveAlignment(request, current, scene, cancellation);
         }
-        return scene;
+        return new MobileAlignmentResult(scene, current);
     }
 }

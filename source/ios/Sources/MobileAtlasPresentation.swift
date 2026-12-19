@@ -14,7 +14,7 @@ struct MobileAtlasPresentation {
     let height: Int
 
     static func load(_ saved: SavedDesktopReview) throws -> MobileAtlasPresentation {
-        let mesh = try MobileMeshReader().read(saved.modelURL)
+        let mesh = try MobileMeshReader().read(StageArtifactView.path(.texture, in: saved))
         guard let image = UIImage(data: mesh.texture), let original = image.cgImage else {
             throw MobileError("Cannot open the model's texture atlas.")
         }

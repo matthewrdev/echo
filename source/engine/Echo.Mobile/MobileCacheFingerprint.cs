@@ -36,13 +36,13 @@ public static class MobileCacheFingerprint
         return Convert.ToHexStringLower(hash.Hash!);
     }
 
-    public static string Depth(MobileAlignmentRequest request, string sceneKey, IReadOnlyDictionary<string, string> featureKeys)
+    public static string Depth(MobileAlignmentRequest request, MobileAlignmentCheckpoint checkpoint)
     {
         var settings = request.Settings;
-        var parameters = FormattableString.Invariant($"depth-1:{sceneKey}:{settings.DepthWidth}:{settings.DepthPlanes}:{settings.DepthRefinementSamples}:{settings.DepthNeighbours}:{settings.DepthRangeAutomatic}:{settings.DepthNear:R}:{settings.DepthFar:R}");
+        var parameters = FormattableString.Invariant($"depth-1:{checkpoint.SceneKey}:{settings.DepthWidth}:{settings.DepthPlanes}:{settings.DepthRefinementSamples}:{settings.DepthNeighbours}:{settings.DepthRangeAutomatic}:{settings.DepthNear:R}:{settings.DepthFar:R}");
         // The whole scene is deliberately included: automatic ranges and neighbour
         // selection depend on the refined cameras and sparse points, not just the reference pose.
-        var inputs = string.Join("|", request.Photos.Select(photo => Photo(photo, featureKeys[photo.Id])));
+        var inputs = string.Join("|", request.Photos.Select(photo => checkpoint.Photos[photo.Id]));
         return Hash(parameters + inputs);
     }
 

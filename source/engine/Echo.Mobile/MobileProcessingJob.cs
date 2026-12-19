@@ -158,7 +158,12 @@ public sealed class MobileProcessingJob : IDisposable
 
             cancellation.Token.ThrowIfCancellationRequested();
             File.Move(temporary, request.OutputPath, overwrite: false);
-            var outputMessage = result.ModelBytes > 0 ? "Textured model saved" : "Sparse preview saved";
+            var outputMessage = result.CompletedStages[^1] switch
+            {
+                "alignment" => "Sparse preview saved",
+                "export" => "Textured model saved",
+                var stage => char.ToUpperInvariant(stage[0]) + stage[1..] + " result saved"
+            };
             var backendMessage = result.GpuOperations.Count > 0 ? $" · Metal GPU · {result.GpuMilliseconds / 1000:F2}s GPU time" : " · CPU";
             Report(new MobileJobStatus("completed", outputMessage + backendMessage));
         }
