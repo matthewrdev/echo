@@ -35,20 +35,17 @@ final class AlignmentPreviewTests: XCTestCase {
         let preview: AlignmentPreview = try ArtifactJSONReader().read(
             URL(fileURLWithPath: path).appendingPathComponent("preview.bin"))
         let elapsed = Date().timeIntervalSince(start)
+        let available = preview.scene.points.count
         XCTAssertEqual(preview.totalPoints, 1_100_001)
-        XCTAssertEqual(preview.scene.points.count, 1_100_001)
-        XCTAssertEqual(preview.scene.points.last?.position, [0, 1100, 10])
+        XCTAssertEqual(available, 1_000_000)
+        XCTAssertEqual(preview.scene.points.last?.position, [999, 1099, 10])
         XCTAssertEqual(
-            SparsePointPreview(points: preview.scene.points, options: SparseDisplayOptions()).points.count, 1_000_000)
-        XCTAssertEqual(
-            SparsePointPreview(points: preview.scene.points, options: SparseDisplayOptions(detail: .percentage(100)))
-                .points.count,
-            1_100_001)
+            SparsePointPreview(points: preview.scene.points, options: SparseDisplayOptions()).points.count, available)
         XCTAssertEqual(
             SparsePointPreview(points: preview.scene.points, options: SparseDisplayOptions(maximumReprojectionError: 1))
                 .eligibleCount,
-            550_001)
-        print("Sparse preview: \(preview.totalPoints) points decoded in \(elapsed) seconds")
+            500_000)
+        print("Sparse preview decoded \(available) of \(preview.totalPoints) points in \(elapsed) seconds")
         let root = URL(fileURLWithPath: path)
         let run = RunData(
             id: "preview-review", status: "running", target: "alignment",
@@ -61,14 +58,16 @@ final class AlignmentPreviewTests: XCTestCase {
         let presentation = try await reader.load(
             root: root, run: run, stage: .alignment, unit: nil, mode: "", slice: 0,
             sparseOptions: SparseDisplayOptions(detail: .percentage(100)))
-        XCTAssertTrue(presentation.detail.contains("displaying 1,100,001 of 1,100,001"))
-        XCTAssertTrue(presentation.detail.contains("provisional alignment"))
-        XCTAssertEqual(presentation.sparseInspection?.tracks.count, 1_100_001)
+        let count = available.formatted()
+        XCTAssertTrue(presentation.detail.contains("displaying \(count) of \(count) preview points"))
+        XCTAssertTrue(
+            presentation.detail.contains("\(preview.totalPoints.formatted()) reconstructed · provisional sample"))
+        XCTAssertEqual(presentation.sparseInspection?.tracks.count, available)
         XCTAssertEqual(
             presentation.scene?.rootNode.childNode(withName: "artifact", recursively: false)?.geometry?.sources(
                 for: .vertex
-            ).first?.vectorCount, 1_100_001)
-        print("Sparse preview: full All viewer loaded in \(Date().timeIntervalSince(loadStart)) seconds")
+            ).first?.vectorCount, available)
+        print("Sparse preview loaded in \(Date().timeIntervalSince(loadStart)) seconds")
     }
 
     private func snapshot(x: Double) throws -> Data {
