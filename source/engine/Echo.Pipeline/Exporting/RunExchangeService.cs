@@ -384,10 +384,7 @@ public sealed class RunExchangeService : IRunExchangeService
         var texturePath = Artifact(store, run, "texture", "texture.json", "Texture");
         var directory = Path.GetDirectoryName(texturePath)!;
         var texture = json.Read<TextureResult>(texturePath);
-        var mesh = texture.MeshFile == null
-            ? Artifact(store, run, "mesh", "mesh.json", "Mesh")
-            : Path.Combine(directory, texture.MeshFile);
-        var surface = session.Read<Surface>(mesh);
+        var surface = session.Read<Surface>(Path.Combine(directory, texture.MeshFile));
         var uvs = session.Read<TextureCoordinates>(Path.Combine(directory, texture.UvsFile)).Values;
         return new TexturedRunMesh(surface, uvs, Path.Combine(directory, "atlas.jpg"));
     }

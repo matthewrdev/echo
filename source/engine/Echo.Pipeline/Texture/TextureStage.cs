@@ -189,7 +189,6 @@ public sealed class TextureStage : IPipelineStage
                     progress.Report(new OperationProgress("Save texture", "Saving textured geometry…", 0, 3, "files") { Steps = [] });
                     fileOperations.AtomicData(Path.Combine(dir, "mesh.json"), result.Surface!, cancellation);
                     progress.Report(new OperationProgress("Save texture", "Saving UV coordinates…", 1, 3, "files"));
-                    result.UvsFile = "uvs.json";
                     fileOperations.AtomicData(Path.Combine(dir, result.UvsFile), new TextureCoordinates { Values = result.Uvs }, cancellation);
                     progress.Report(new OperationProgress("Save texture", "Saving texture metadata…", 2, 3, "files"));
                     fileOperations.AtomicJson(Path.Combine(dir, "texture.json"), result);

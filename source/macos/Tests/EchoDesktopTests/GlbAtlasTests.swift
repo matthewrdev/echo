@@ -10,7 +10,7 @@ final class GlbAtlasTests: XCTestCase {
             vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], faces: [[0, 1, 2], [0, 1, 2]], sourceImages: [])
         let uvs = [[0.0, 0.0], [1, 0], [0, 1]]
         let image = try image(width: 8, height: 4)
-        let artifact = TextureArtifact(uvs: uvs, size: 8, meshFile: nil, chartCount: nil, coverageFraction: nil)
+        let artifact = TextureArtifact(uvs: uvs, size: 8, chartCount: nil, coverageFraction: nil)
         let coverage = try TextureAtlasCoverageRaster.render(
             surface: surface, artifact: artifact, image: image, width: 8, height: 4, gutter: nil, metricScale: false)
         XCTAssertEqual(coverage.statistics.totalTexels, 32)
@@ -21,7 +21,7 @@ final class GlbAtlasTests: XCTestCase {
         let paths = try TextureAtlasWireframe.paths(surface: surface, uvs: uvs, width: 8, height: 4)
         XCTAssertEqual(paths.first?.boundingBoxOfPath, CGRect(x: 0, y: 0, width: 8, height: 4))
         let outside = TextureArtifact(
-            uvs: [[-2, -2], [-1, -2], [-2, -1]], size: 8, meshFile: nil, chartCount: nil, coverageFraction: nil)
+            uvs: [[-2, -2], [-1, -2], [-2, -1]], size: 8, chartCount: nil, coverageFraction: nil)
         let clipped = try TextureAtlasCoverageRaster.render(
             surface: surface, artifact: outside, image: image, width: 8, height: 4, gutter: nil, metricScale: false)
         XCTAssertEqual(clipped.statistics.coveredTexels, 0)

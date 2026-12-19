@@ -144,7 +144,7 @@ public sealed class StagePreviewArtifacts : IStagePreviewArtifacts
         var folder = StageFolder(run, "texture");
         var texture = json.Read<TextureResult>(store.PathFor(folder + "/texture.json"));
         using var session = bulk.OpenSession(64L * 1024 * 1024, 0);
-        var surface = session.Read<Surface>(TextureSurfacePath(store, run, folder, texture));
+        var surface = session.Read<Surface>(store.PathFor(folder + "/" + texture.MeshFile));
         var uvs = session.Read<TextureCoordinates>(store.PathFor(folder + "/" + texture.UvsFile));
         using var atlas = File.OpenRead(store.PathFor(folder + "/atlas.jpg"));
         glb.Write(output, surface, uvs.Values, atlas);
@@ -192,30 +192,22 @@ public sealed class StagePreviewArtifacts : IStagePreviewArtifacts
                     Cloud(store, run, includePoints: false).ImageIds);
             case "mesh":
             case "texture":
-                return new StageCameraInputs("saved face source photos", SurfaceSources(store, run, stage, folder));
+                return new StageCameraInputs("saved face source photos", SurfaceSources(store, stage, folder));
             default:
                 throw new EchoException("Unknown camera lookup stage.", 2);
         }
     }
 
-    private IReadOnlyList<string> SurfaceSources(IProjectStore store, RunData run, string stage, string folder)
+    private IReadOnlyList<string> SurfaceSources(IProjectStore store, string stage, string folder)
     {
         var path = stage == "texture"
-            ? TextureSurfacePath(store, run, folder, json.Read<TextureResult>(store.PathFor(folder + "/texture.json")))
+            ? store.PathFor(folder + "/" + json.Read<TextureResult>(store.PathFor(folder + "/texture.json")).MeshFile)
             : store.PathFor(folder + "/mesh.json");
         using var input = File.OpenRead(path);
         using var header = JsonDocument.Parse(input);
-        var root = header.RootElement;
-        var entries = root.TryGetProperty("images", out var images) ? images : root.GetProperty("sourceImages");
+        var entries = header.RootElement.GetProperty("images");
         return entries.EnumerateArray().Select(entry => entry.GetString()).OfType<string>()
             .Where(imageId => imageId.Length > 0).Distinct().ToArray();
-    }
-
-    private string TextureSurfacePath(IProjectStore store, RunData run, string folder, TextureResult texture)
-    {
-        return texture.MeshFile == null
-            ? store.PathFor(StageFolder(run, "mesh") + "/mesh.json")
-            : store.PathFor(folder + "/" + texture.MeshFile);
     }
 
     private string ImageArtifact(IProjectStore store, RunData run, string stage, string imageId, string filename)

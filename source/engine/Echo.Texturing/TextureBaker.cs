@@ -95,7 +95,6 @@ public sealed class TextureBaker : ITextureBaker
             MinimumAtlasSize = layout.MinimumAtlasSize,
             GutterPixels = layout.GutterPixels,
             Surface = surface,
-            MeshFile = "mesh.json",
             ChartCount = patches.Count,
             VegetationChartCount = vegetationCharts,
             VegetationTextureScale = vegetationCharts == 0 ? 1 : settings.VegetationTextureScale,

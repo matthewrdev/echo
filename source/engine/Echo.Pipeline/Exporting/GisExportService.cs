@@ -219,10 +219,7 @@ public sealed class GisExportService : IGisExportService
         if (run.Artifacts.TryGetValue("texture", out var texture))
         {
             var result = json.Read<TextureResult>(store.PathFor(texture + "/texture.json"));
-            if (result.MeshFile != null)
-            {
-                file = store.PathFor(texture + "/" + result.MeshFile);
-            }
+            file = store.PathFor(texture + "/" + result.MeshFile);
         }
 
         return json.Read<Surface>(file);

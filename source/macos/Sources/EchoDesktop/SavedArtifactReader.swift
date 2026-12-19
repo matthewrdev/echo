@@ -179,11 +179,8 @@ final class SavedArtifactReader: ArtifactReader {
             }
             let artifact: TextureArtifact = try read(folder.appendingPathComponent("texture.json"))
             let detail =
-                "\(artifact.size) × \(artifact.size) · \(artifact.chartCount.map { "\($0) surface patches" } ?? "legacy camera crops")"
-            guard let meshPath = run.artifacts["mesh"] else { throw CLIError(message: "Texture has no mesh artifact.") }
-            let surfaceFile =
-                artifact.meshFile.map { folder.appendingPathComponent($0) }
-                ?? root.appendingPathComponent(meshPath).appendingPathComponent("mesh.json")
+                "\(artifact.size) × \(artifact.size)" + (artifact.chartCount.map { " · \($0) surface patches" } ?? "")
+            let surfaceFile = folder.appendingPathComponent(artifact.meshFile)
             let surface: Surface = try read(surfaceFile)
             if mode == "Atlas" {
                 let coverage = try TextureAtlasCoverageRaster.render(
@@ -192,10 +189,13 @@ final class SavedArtifactReader: ArtifactReader {
                 var atlas = TextureAtlasPresentation(
                     image: image, coverage: coverage,
                     triangles: try TextureAtlasWireframe.paths(surface: surface, artifact: artifact))
+                guard let meshPath = run.artifacts["mesh"] else {
+                    throw CLIError(message: "Texture has no mesh artifact.")
+                }
                 let meshFolder = root.appendingPathComponent(meshPath)
                 let hasLabels =
                     FileManager.default.fileExists(atPath: meshFolder.appendingPathComponent("vegetation.bin").path)
-                    || (try CloudSemanticArtifactLocator().grid(run: run, root: root)) != nil
+                    || CloudSemanticArtifactLocator().grid(run: run, root: root) != nil
                 if hasLabels {
                     let width = coverage.statistics.width
                     let height = coverage.statistics.height
@@ -358,10 +358,7 @@ final class SavedArtifactReader: ArtifactReader {
                 {
                     let textureFolder = root.appendingPathComponent(texturePath)
                     let artifact: TextureArtifact = try read(textureFolder.appendingPathComponent("texture.json"))
-                    if let meshFile = artifact.meshFile {
-                        let texturedSurface: Surface = try read(textureFolder.appendingPathComponent(meshFile))
-                        surface = texturedSurface
-                    }
+                    surface = try read(textureFolder.appendingPathComponent(artifact.meshFile)) as Surface
                     uvs = artifact.uvs
                     texture = NSImage(contentsOf: textureFolder.appendingPathComponent("atlas.jpg"))
                 }
@@ -431,10 +428,7 @@ final class SavedArtifactReader: ArtifactReader {
         }
         let folder = tile.id == "root" ? directory : directory.appendingPathComponent("tiles/" + tile.id)
         let texture: TextureArtifact = try read(folder.appendingPathComponent("texture.json"))
-        guard let meshFile = texture.meshFile, URL(fileURLWithPath: meshFile).lastPathComponent == meshFile,
-            meshFile != ".", meshFile != ".."
-        else { throw CLIError(message: "Invalid textured tile mesh path: \(tile.id).") }
-        let surface: Surface = try read(folder.appendingPathComponent(meshFile))
+        let surface: Surface = try read(folder.appendingPathComponent(texture.meshFile))
         guard let image = NSImage(contentsOf: folder.appendingPathComponent("atlas.jpg")) else {
             throw CLIError(message: "Cannot open texture atlas for tile \(tile.id).")
         }

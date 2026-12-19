@@ -34,7 +34,7 @@ struct GeoreferenceArtifactReader {
             if let path = run.artifacts["texture"] {
                 let folder = root.appendingPathComponent(path)
                 let result: TextureArtifact = try json.read(folder.appendingPathComponent("texture.json"))
-                if let meshFile = result.meshFile { file = folder.appendingPathComponent(meshFile) }
+                file = folder.appendingPathComponent(result.meshFile)
                 uvs = result.uvs
                 texture = NSImage(contentsOf: folder.appendingPathComponent("atlas.jpg"))
             }

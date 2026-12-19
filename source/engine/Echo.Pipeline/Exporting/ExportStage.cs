@@ -55,8 +55,7 @@ public sealed class ExportStage : IPipelineStage
         var export = context.Build("export", inputs, dir =>
                 {
                     var tex = jsonCodec.Read<TextureResult>(store.PathFor(texture + "/texture.json"));
-                    var surface = context.ReadData<Surface>(store.PathFor(tex.MeshFile == null
-                        ? meshPath + "/mesh.json" : texture + "/" + tex.MeshFile));
+                    var surface = context.ReadData<Surface>(store.PathFor(texture + "/" + tex.MeshFile));
                     var uvs = context.ReadData<TextureCoordinates>(store.PathFor(texture + "/" + tex.UvsFile)).Values;
                     using var meshReportStream = File.OpenRead(store.PathFor(meshPath + "/mesh.report.json"));
                     using var meshReport = System.Text.Json.JsonDocument.Parse(meshReportStream);

@@ -227,15 +227,7 @@ internal sealed class ImageGeometryProjection : IImageGeometryProjection
         if (run.Artifacts.TryGetValue("texture", out var texture))
         {
             var summary = json.Read<TextureResult>(store.PathFor(texture + "/texture.json"));
-            if (summary.MeshFile is { } name)
-            {
-                if (string.IsNullOrEmpty(name) || name is "." or ".." || Path.GetFileName(name) != name)
-                {
-                    throw new EchoException("Invalid texture mesh artifact file name.", 4);
-                }
-
-                return texture + "/" + name;
-            }
+            return texture + "/" + summary.MeshFile;
         }
 
         return mesh + "/mesh.json";

@@ -6,8 +6,19 @@ using Echo.Texturing.Reuse;
 
 namespace Echo.Texturing;
 
-public sealed class TextureResult
+public sealed class TextureResult : IJsonOnDeserialized
 {
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        foreach (var name in new[] { MeshFile, UvsFile })
+        {
+            if (string.IsNullOrEmpty(name) || name is "." or ".." || Path.GetFileName(name) != name)
+            {
+                throw new EchoException("Invalid texture artifact file name.", 4);
+            }
+        }
+    }
+
     public int ReusedPatternIslandCount
     {
         get; set;
@@ -63,10 +74,8 @@ public sealed class TextureResult
     {
         get; set;
     }
-    public string? MeshFile
-    {
-        get; set;
-    }
+    [JsonRequired]
+    public string MeshFile { get; set; } = "mesh.json";
     public int ChartCount
     {
         get; set;
@@ -75,6 +84,7 @@ public sealed class TextureResult
     {
         get; set;
     }
+    [JsonRequired]
     public string UvsFile { get; set; } = "uvs.json";
     [JsonIgnore]
     public IList<double[]> Uvs { get; set; } = [];

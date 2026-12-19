@@ -178,8 +178,6 @@ public sealed class TileTextureProcessing : ITileTextureProcessing
                 context.ReportProgress("texture", $"LOD budget warning: keeping textured tile {tile.Id} with {result.Surface.Faces.Count:N0} triangles; target {budget:N0}. Output will still be saved.");
             }
 
-            result.MeshFile = "mesh.json";
-            result.UvsFile = "uvs.json";
             Report(new OperationProgress("Save texture", "Saving textured geometry…", 0, 3, "files"));
             files.AtomicData(Path.Combine(folder, result.MeshFile), result.Surface!, context.Cancellation);
             Report(new OperationProgress("Save texture", "Saving UV coordinates…", 1, 3, "files"));

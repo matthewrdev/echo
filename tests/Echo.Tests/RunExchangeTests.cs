@@ -134,7 +134,7 @@ public sealed class RunExchangeTests
         {
             tests.Run("Draco is opt-in and preserves a narrow UV triangle", () => WithRun((store, run) =>
             {
-                files.AtomicData(store.PathFor("artifacts/mesh/draco/mesh.json"), new Surface
+                files.AtomicData(store.PathFor("artifacts/texture/draco/mesh.json"), new Surface
                 {
                     Vertices = [[0, 0, 0], [2, 0, 0], [0, 2, 0], [3, 0, 0], [5, 0, 0], [3, 2, 0]],
                     Faces = [[0, 1, 2], [3, 4, 5]]
@@ -332,9 +332,9 @@ public sealed class RunExchangeTests
                 }
             }
 
-            File.Delete(store.PathFor("artifacts/mesh/exchange/mesh.json"));
+            File.Delete(store.PathFor("artifacts/texture/exchange/mesh.json"));
             File.Delete(store.PathFor("artifacts/texture/exchange/uvs.json"));
-            files.AtomicData(store.PathFor("artifacts/mesh/exchange/mesh.json"), surface);
+            files.AtomicData(store.PathFor("artifacts/texture/exchange/mesh.json"), surface);
             files.AtomicData(store.PathFor("artifacts/texture/exchange/uvs.json"), uvs);
             var output = Path.Combine(store.Root, "reduced-lods");
             Check(cli.Run(["project", store.Root, "export", "model-lods", "--triangle-budgets", "64,144,288",
@@ -396,12 +396,12 @@ public sealed class RunExchangeTests
         WithRun((store, run) =>
         {
             var source = store.PathFor(run.Artifacts["texture"]);
+            File.Delete(Path.Combine(source, "mesh.json"));
             files.AtomicData(Path.Combine(source, "mesh.json"), new Surface
             {
                 Vertices = [[0, 0, 0], [4, 0, 0], [1, 2, 3]],
                 Faces = [[0, 1, 2]]
             });
-            files.AtomicJson(Path.Combine(source, "texture.json"), new TextureResult { MeshFile = "mesh.json" });
             var child = Path.Combine(source, "tiles", "root-0");
             Directory.CreateDirectory(child);
             foreach (var file in Directory.GetFiles(source))
@@ -567,6 +567,7 @@ public sealed class RunExchangeTests
         };
         files.AtomicData(store.PathFor("artifacts/mesh/exchange/mesh.json"), surface);
         plyWriter.Write(store.PathFor("artifacts/mesh/exchange/mesh.ply"), surface.Vertices, surface.Faces);
+        files.AtomicData(store.PathFor("artifacts/texture/exchange/mesh.json"), surface);
         files.AtomicJson(store.PathFor("artifacts/texture/exchange/texture.json"), new TextureResult());
         files.AtomicData(store.PathFor("artifacts/texture/exchange/uvs.json"), new TextureCoordinates { Values = [[0, 0], [1, 0], [0, 1]] });
         using var image = new SKBitmap(4, 4);

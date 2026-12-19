@@ -58,7 +58,7 @@ public sealed class TilePackageWriter : ITilePackageWriter
 
         var folder = tile.Id == "root" ? source : Path.Combine(source, "tiles", tile.Id);
         var texture = json.Read<TextureResult>(Path.Combine(folder, "texture.json"));
-        var surface = session.Read<Surface>(Path.Combine(folder, texture.MeshFile!));
+        var surface = session.Read<Surface>(Path.Combine(folder, texture.MeshFile));
         var uvs = session.Read<TextureCoordinates>(Path.Combine(folder, texture.UvsFile));
         var assetDirectory = Path.Combine(directory, tile.Id);
         Directory.CreateDirectory(assetDirectory);
@@ -74,7 +74,7 @@ public sealed class TilePackageWriter : ITilePackageWriter
         cancellation.ThrowIfCancellationRequested();
         var folder = tile.Id == "root" ? source : Path.Combine(source, "tiles", tile.Id);
         var texture = json.Read<TextureResult>(Path.Combine(folder, "texture.json"));
-        var mesh = session.Read<Surface>(Path.Combine(folder, texture.MeshFile!));
+        var mesh = session.Read<Surface>(Path.Combine(folder, texture.MeshFile));
         var uvs = session.Read<TextureCoordinates>(Path.Combine(folder, texture.UvsFile));
         var output = Path.Combine(directory, tile.Uri);
         using (var atlas = File.OpenRead(Path.Combine(folder, "atlas.jpg")))

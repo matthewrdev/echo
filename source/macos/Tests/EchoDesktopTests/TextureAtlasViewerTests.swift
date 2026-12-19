@@ -12,7 +12,7 @@ final class TextureAtlasViewerTests: XCTestCase {
             faces: [[0, 1, 2], [3, 4, 5]], sourceImages: [])
         var artifact = TextureArtifact(
             uvs: [[0.1, 0.2], [0.4, 0.2], [0.1, 0.4], [0.6, 0.7], [0.9, 0.7], [0.6, 0.9]],
-            size: 100, meshFile: nil, chartCount: 2, coverageFraction: nil)
+            size: 100, chartCount: 2, coverageFraction: nil)
         let paths = try TextureAtlasWireframe.paths(surface: surface, artifact: artifact)
         var corners: [CGPoint] = []
         var closures = 0
@@ -46,7 +46,7 @@ final class TextureAtlasViewerTests: XCTestCase {
         let surface = Surface(vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], faces: [[0, 1, 2]], sourceImages: [])
         let artifact = TextureArtifact(
             uvs: [[0.1, 0.2], [0.9, 0.2], [0.1, 0.4]], size: 100,
-            meshFile: nil, chartCount: 1, coverageFraction: nil)
+            chartCount: 1, coverageFraction: nil)
         let data = TextureAtlasPresentation(
             image: image,
             coverage: try TextureAtlasCoverageRaster.render(

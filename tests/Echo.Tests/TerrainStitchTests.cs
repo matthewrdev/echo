@@ -136,7 +136,7 @@ public sealed class TerrainStitchTests
         const string mesh = "artifacts/mesh/example";
         const string texture = "artifacts/texture/example";
         const string alignment = "artifacts/alignment/example";
-        files.AtomicData(store.PathFor(mesh + "/mesh.json"), new Surface
+        files.AtomicData(store.PathFor(texture + "/mesh.json"), new Surface
         {
             Vertices = [[x - 15, 0, -15], [x + 15, 0, -15], [x + 15, 0, 15], [x - 15, 0, 15], [x, 12, 0], [x, 4, 0]],
             Faces = [[0, 1, 5], [1, 4, 5], [4, 0, 5], [1, 2, 4], [2, 3, 4], [3, 0, 4]]

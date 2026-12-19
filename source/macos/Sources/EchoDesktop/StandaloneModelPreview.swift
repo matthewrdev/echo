@@ -24,7 +24,7 @@ enum StandaloneModelPreview {
         let width = max(1, Int(Double(image.width) * scale))
         let height = max(1, Int(Double(image.height) * scale))
         let artifact = TextureArtifact(
-            uvs: asset.uvs, size: width, meshFile: nil, chartCount: nil, coverageFraction: nil)
+            uvs: asset.uvs, size: width, chartCount: nil, coverageFraction: nil)
         let coverage = try TextureAtlasCoverageRaster.render(
             surface: asset.surface, artifact: artifact, image: asset.image, width: width, height: height,
             gutter: nil, metricScale: false)

@@ -32,7 +32,7 @@ actor ProjectThumbnailLoader {
                 guard let relative = run.artifacts[stage], let folder = artifactFolder(root: root, relative: relative)
                 else { continue }
                 do {
-                    return try thumbnail(root: root, folder: folder, stage: stage, run: run)
+                    return try thumbnail(root: root, folder: folder, stage: stage)
                 } catch {
                     // A removed or incomplete result must not hide an earlier saved mesh.
                     continue
@@ -49,7 +49,7 @@ actor ProjectThumbnailLoader {
         return folder.path.hasPrefix(canonical.path + "/") ? folder : nil
     }
 
-    private func thumbnail(root: URL, folder: URL, stage: String, run: ProjectMeshRun) throws -> NSImage {
+    private func thumbnail(root: URL, folder: URL, stage: String) throws -> NSImage {
         var files: [URL]
         var textureArtifact: TextureArtifact?
         switch stage {
@@ -58,15 +58,10 @@ actor ProjectThumbnailLoader {
             let descriptor = folder.appendingPathComponent("texture.json")
             let artifact: TextureArtifact = try json.read(descriptor)
             textureArtifact = artifact
-            let mesh: URL?
-            if let relative = artifact.meshFile {
-                let candidate = folder.appendingPathComponent(relative).resolvingSymlinksInPath()
-                mesh = candidate.path.hasPrefix(root.resolvingSymlinksInPath().path + "/") ? candidate : nil
-            } else {
-                mesh = run.artifacts["mesh"].flatMap { artifactFolder(root: root, relative: $0) }?
-                    .appendingPathComponent("mesh.json")
+            let mesh = folder.appendingPathComponent(artifact.meshFile).resolvingSymlinksInPath()
+            guard mesh.path.hasPrefix(root.resolvingSymlinksInPath().path + "/") else {
+                throw CLIError(message: "Texture has no saved mesh.")
             }
-            guard let mesh else { throw CLIError(message: "Texture has no saved mesh.") }
             files = [mesh, descriptor, folder.appendingPathComponent("atlas.jpg")]
         default: files = [folder.appendingPathComponent("mesh.json")]
         }
