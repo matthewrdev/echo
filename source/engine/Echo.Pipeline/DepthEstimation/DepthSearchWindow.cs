@@ -35,7 +35,7 @@ internal sealed class DepthSearchWindow : IDisposable
                 using var scope = context.BeginComputeScope();
                 var executions = new List<ProcessingExecution>();
                 var depth = estimate(camera, map, executions, token);
-                context.AppendComputeExecutions("depth-image", scope, executions);
+                RunComputeReporting.Append(context.Run.Snapshot.Settings.ComputeBackend, "depth-image", scope, executions);
                 prepared.TryAdd(map.ImageId, new PreparedDepth(depth, executions));
             }
 

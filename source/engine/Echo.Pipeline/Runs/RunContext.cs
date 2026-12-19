@@ -22,31 +22,21 @@ public sealed class RunContext : IDisposable
     private readonly IJsonCodec jsonCodec;
     private readonly RunProgressJournal journal;
     private readonly object reportGate = new();
-    private readonly object resourceGate = new();
-    private readonly object traceSaveGate = new();
     private readonly OperationProgressFilter progressFilter = new();
     private readonly Stopwatch progressClock = Stopwatch.StartNew();
-    private readonly RunProcessingJournal processing;
+    private readonly RunArtifactPublisher publisher;
+    private readonly RunResourceSession resources;
     private readonly IBulkArtifactStore bulk;
     private readonly IProcessingResourcePlanner resourcePlanner;
-    private readonly ProcessingResourcePlan runResources;
-    private BulkDataSession? data;
-    private string? scratchDirectory;
     private long lastResourceReport;
     private long lastPreviewControlCheck = long.MinValue;
     private RunOutputMode projectOutputMode = RunOutputMode.Full;
     private readonly RunOutputMode? outputMode;
     private readonly PerformanceTraceMode traceMode;
-    private WorkBuffers? work;
-    private long diskReadBytes;
-    private long diskWrittenBytes;
-    private long pageEvictions;
-    private long cachePeakBytes;
     private readonly ProcessingTelemetryTracker telemetry;
     private readonly IComputeService? compute;
-    private readonly IPerformanceTraceStore traces;
-    private PerformanceTraceSession? traceSession;
-    private bool traceWriteWarning;
+    private readonly RunTraceRecorder recorder;
+
     public IPerformanceTrace Trace
     {
         get;
@@ -66,7 +56,6 @@ public sealed class RunContext : IDisposable
         this.outputMode = outputMode;
         this.traceMode = traceMode;
         Trace = trace;
-        this.traces = traces;
         Store = store;
         Run = run;
         Cancellation = cancellation;
@@ -74,8 +63,7 @@ public sealed class RunContext : IDisposable
         this.jsonCodec = jsonCodec;
         this.bulk = bulk;
         this.resourcePlanner = resourcePlanner;
-        runResources = resources;
-        Resources = resources;
+        this.resources = new RunResourceSession(store, run.Id, bulk, resourcePlanner, resources, memory, telemetry);
         Memory = memory;
         this.telemetry = telemetry;
         ProcessingProject = run.Snapshot;
@@ -90,8 +78,9 @@ public sealed class RunContext : IDisposable
         }
 
         var directory = store.PathFor($"runs/{run.Id}");
-        processing = new RunProcessingJournal(directory);
-        journal = new RunProgressJournal(directory, run, fileOperations, output, MeasureResources);
+        recorder = new RunTraceRecorder(traces, directory, Report);
+        journal = new RunProgressJournal(directory, run, fileOperations, output, this.resources.Measure);
+        publisher = new RunArtifactPublisher(store, run, journal, reportGate, trace, () => OutputMode);
     }
 
     public bool LivePreviewsEnabled => OutputMode == RunOutputMode.Full;
@@ -135,10 +124,8 @@ public sealed class RunContext : IDisposable
     {
         get;
     }
-    public ProcessingResourcePlan Resources
-    {
-        get; private set;
-    }
+
+    public ProcessingResourcePlan Resources => resources.Plan;
     public long WorkingMemoryBytes => Resources.WorkingBytes;
     public ResourceSession? Allocation => resourcePlanner.Current;
     public long ComputeBudgetBytes => Allocation?.AcceleratorBytes
@@ -148,45 +135,11 @@ public sealed class RunContext : IDisposable
     {
         return resourcePlanner.BeginStage(Resources, stage, Trace.Measurement);
     }
-    public bool Paged => Resources.Mode == ProcessingMemoryMode.Paged;
-    public BulkDataSession Data
-    {
-        get
-        {
-            lock (resourceGate)
-            {
-                return data ??= bulk.OpenSession(Resources.CacheBytes, resourcePlanner.ScratchBudget(Store.Root, Resources.DiskBytes));
-            }
-        }
-    }
 
-    public WorkBuffers? Work
-    {
-        get
-        {
-            lock (resourceGate)
-            {
-                return Paged ? work ??= new WorkBuffers(Data, ScratchDirectory, resources: Allocation) : null;
-            }
-        }
-    }
-
-    public string ScratchDirectory
-    {
-        get
-        {
-            lock (resourceGate)
-            {
-                if (scratchDirectory == null)
-                {
-                    scratchDirectory = Store.PathFor($"work/paging-{Run.Id}-{Guid.NewGuid():N}");
-                    Directory.CreateDirectory(scratchDirectory);
-                }
-
-                return scratchDirectory;
-            }
-        }
-    }
+    public bool Paged => resources.Paged;
+    public BulkDataSession Data => resources.Data;
+    public WorkBuffers? Work => resources.Work;
+    public string ScratchDirectory => resources.ScratchDirectory;
 
     internal SemanticSessionPreparation SemanticPreparation { get; } = new();
 
@@ -197,9 +150,9 @@ public sealed class RunContext : IDisposable
         {
             ReleaseStageResources();
             Memory.Dispose();
-            traceSession?.Dispose();
+            recorder.Dispose();
             journal.Dispose();
-            processing.Dispose();
+            publisher.Dispose();
         }
     }
 
@@ -207,10 +160,7 @@ public sealed class RunContext : IDisposable
     {
         lock (reportGate)
         {
-            lock (resourceGate)
-            {
-                ReleaseBuffers();
-            }
+            resources.Release();
         }
     }
 
@@ -218,32 +168,7 @@ public sealed class RunContext : IDisposable
     {
         lock (reportGate)
         {
-            lock (resourceGate)
-            {
-                ReleaseBuffers();
-                Resources = resourcePlanner.PlanStage(runResources, stage);
-            }
-        }
-    }
-
-    private void ReleaseBuffers()
-    {
-        work = null;
-        if (data != null)
-        {
-            data.Dispose();
-            var final = data.Statistics;
-            diskReadBytes += final.ReadBytes;
-            diskWrittenBytes += final.WrittenBytes;
-            pageEvictions += final.Evictions;
-            cachePeakBytes = Math.Max(cachePeakBytes, final.PeakResidentBytes);
-            data = null;
-        }
-
-        if (scratchDirectory != null)
-        {
-            Directory.Delete(scratchDirectory, true);
-            scratchDirectory = null;
+            resources.Prepare(stage);
         }
     }
 
@@ -256,31 +181,13 @@ public sealed class RunContext : IDisposable
     public IEnumerable<VolumeSample> ReadArtifactChunk(string artifact)
         => jsonCodec.Read<FusedVolume>(Store.PathFor(artifact + "/volume.json")).Samples;
 
-    public ResourceProgress MeasureResources()
-    {
-        var usage = Memory.Sample();
-        var paging = data?.Statistics;
-        return new ResourceProgress
-        {
-            Processor = telemetry.Sample(Memory.ProcessIds()),
-            WorkingSetBytes = usage.ResidentBytes,
-            PeakWorkingSetBytes = usage.PeakBytes,
-            ManagedBytes = usage.ManagedBytes,
-            MemoryBudgetBytes = Resources.MemoryBytes,
-            CacheResidentBytes = paging?.ResidentBytes ?? 0,
-            CachePeakBytes = Math.Max(cachePeakBytes, paging?.PeakResidentBytes ?? 0),
-            DiskReadBytes = diskReadBytes + (paging?.ReadBytes ?? 0),
-            DiskWrittenBytes = diskWrittenBytes + (paging?.WrittenBytes ?? 0),
-            PageEvictions = pageEvictions + (paging?.Evictions ?? 0),
-            ScratchBytes = paging?.ScratchBytes ?? 0
-        };
-    }
+
     public void ReportResources()
     {
         lock (reportGate)
         {
             journal.FlushEventHistory(force: false);
-            var usage = MeasureResources();
+            var usage = resources.Measure();
             if (usage.WorkingSetBytes > Resources.MemoryBytes)
             {
                 throw new EchoException($"Processing exceeded its {Resources.MemoryBytes / 1048576:N0} MiB RAM budget (observed {usage.WorkingSetBytes / 1048576:N0} MiB, including registered native workers). Completed checkpoints are retained. Increase ProcessingMemoryBudgetMb and resume; resolution was not changed.", 5);
@@ -292,13 +199,13 @@ public sealed class RunContext : IDisposable
                 var priority = telemetry.HighestThreadPriority;
                 if (priority.HasValue)
                 {
-                    traceSession?.RecordPriority(Run.Progress.Stage, priority.Value);
+                    recorder.Session?.RecordPriority(Run.Progress.Stage, priority.Value);
                 }
 
                 var power = telemetry.ReadPower();
                 if (power != null)
                 {
-                    traceSession?.RecordPower(Run.Progress.Stage, power);
+                    recorder.Session?.RecordPower(Run.Progress.Stage, power);
                 }
 
                 Run.Progress.Resources = usage;
@@ -398,49 +305,7 @@ public sealed class RunContext : IDisposable
         return maps;
     }
 
-    private ProcessingExecution DescribeCompute(string component, ComputeScope? scope)
-    {
-        var devices = scope?.Devices ?? [];
-        var accelerated = devices.Length > 0;
-        return new ProcessingExecution
-        {
-            Component = component,
-            RequestedBackend = Run.Snapshot.Settings.ComputeBackend.ToString().ToLowerInvariant(),
-            ActualBackend = accelerated ? "cpu+metal" : "cpu",
-            Device = accelerated ? string.Join("; ", devices) : null,
-            Implementation = accelerated ? string.Join("; ", scope!.Executions.Select(execution => execution.Implementation).Distinct(StringComparer.Ordinal)) : "Echo managed processing",
-            Precision = accelerated ? "see operation executions; stage-defined CPU" : "stage-defined"
-        };
-    }
-
     internal ComputeScope? BeginComputeScope() => compute?.BeginScope(ComputeBudgetBytes);
-
-    internal void AppendComputeExecutions(string stage, ComputeScope? scope, List<ProcessingExecution> executions)
-    {
-        if (scope?.Devices.Length > 0)
-        {
-            executions.AddRange(DescribeExecutions(stage + ".compute", scope));
-        }
-    }
-
-    private List<ProcessingExecution> DescribeExecutions(string component, ComputeScope? scope)
-    {
-        var result = new List<ProcessingExecution> { DescribeCompute(component, scope) };
-        foreach (var execution in scope?.Executions ?? [])
-        {
-            result.Add(new ProcessingExecution
-            {
-                Component = component + "." + execution.Operation.ToString().ToLowerInvariant(),
-                RequestedBackend = Run.Snapshot.Settings.ComputeBackend.ToString().ToLowerInvariant(),
-                ActualBackend = execution.Backend.ToString().ToLowerInvariant(),
-                Device = execution.Device,
-                Implementation = execution.Implementation,
-                Precision = execution.Precision == ComputePrecision.IntegerExact ? "integer-exact" : "float32"
-            });
-        }
-
-        return result;
-    }
 
     public string Build(string stage, object inputs, Action<string> action, Func<ProcessingMetadata>? metadata = null,
         string? algorithmVersion = null, IReadOnlyList<object>? compatibleInputs = null, IEnumerable<string?>? sources = null, PendingCheckpoint? pending = null)
@@ -468,7 +333,7 @@ public sealed class RunContext : IDisposable
             metadata = () => new ProcessingMetadata
             {
                 SourceArtifacts = sources?.OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList() ?? [],
-                Executions = DescribeExecutions(stage, computeScope)
+                Executions = RunComputeReporting.Describe(Run.Snapshot.Settings.ComputeBackend, stage, computeScope)
             };
         }
         else
@@ -477,7 +342,7 @@ public sealed class RunContext : IDisposable
             metadata = () =>
             {
                 var result = sourceMetadata();
-                AppendComputeExecutions(stage, computeScope, result.Executions);
+                RunComputeReporting.Append(Run.Snapshot.Settings.ComputeBackend, stage, computeScope, result.Executions);
 
                 return result;
             };
@@ -506,85 +371,19 @@ public sealed class RunContext : IDisposable
 
         if (pending == null)
         {
-            RecordArtifact(stage, artifact, reused);
+            publisher.Record(stage, artifact, reused);
         }
         else
         {
-            pending.OnReport(() => RecordArtifact(stage, artifact, reused));
+            pending.OnReport(() => publisher.Record(stage, artifact, reused));
         }
 
         return artifact;
     }
 
-    private void RecordArtifact(string stage, string artifact, bool reused)
-    {
-        var reference = new ArtifactProcessingReference
-        {
-            Stage = stage,
-            Reused = reused,
-            MetadataPath = artifact + "/processing.json",
-            ProvenanceStatus = "recorded"
-        };
-        var payload = new Dictionary<string, object?>
-        {
-            ["stage"] = stage,
-            ["artifact"] = artifact,
-            ["processing"] = RunEventValues.Processing(reference)
-        };
+    public void Publish(string stage, string artifact) => publisher.Publish(stage, artifact);
 
-        var queued = Stopwatch.GetTimestamp();
-        long admitted;
-        lock (reportGate)
-        {
-            admitted = Stopwatch.GetTimestamp();
-            processing.Append(artifact, reference);
-            Report("artifactProcessing", payload);
-        }
-
-        var finished = Stopwatch.GetTimestamp();
-        Trace.Measurement("Artifact reporting lock wait", Stopwatch.GetElapsedTime(queued, admitted).TotalMilliseconds, "ms");
-        Trace.Measurement("Artifact reporting lock held", Stopwatch.GetElapsedTime(admitted, finished).TotalMilliseconds, "ms");
-    }
-
-    public void Publish(string stage, string artifact)
-    {
-        lock (reportGate)
-        {
-            Run.Artifacts[stage] = artifact;
-            if (OutputMode == RunOutputMode.Final && Run.Status == "running")
-            {
-                // Keep dependencies available to subsequent stages. Complete,
-                // Cancel and Fail persist them together; checkpoint data is
-                // durable independently, including after an interrupted process.
-                return;
-            }
-
-            SaveRun();
-            Report("checkpoint", new Dictionary<string, object?>
-            {
-                ["stage"] = stage,
-                ["artifact"] = artifact
-            });
-        }
-    }
-
-    public void PublishPreview(string stage, string artifact)
-    {
-        lock (reportGate)
-        {
-            if (Run.Artifacts.GetValueOrDefault(stage) != artifact)
-            {
-                Publish(stage, artifact);
-                return;
-            }
-
-            Report("checkpoint", new Dictionary<string, object?>
-            {
-                ["stage"] = stage,
-                ["artifact"] = artifact
-            });
-        }
-    }
+    public void PublishPreview(string stage, string artifact) => publisher.Publish(stage, artifact, preview: true);
 
     public void ReportOperation(string stage, OperationProgress progress)
     {
@@ -645,11 +444,10 @@ public sealed class RunContext : IDisposable
 
     public void Start()
     {
-        traceSession = Trace.BeginRun(Run.Id, Run.Target, traceMode);
-        SaveTrace();
+        recorder.Start(Trace.BeginRun(Run.Id, Run.Target, traceMode));
         Run.Status = "running";
         Run.Error = null;
-        SaveRun();
+        publisher.SaveRun();
         Report("runStarted", new Dictionary<string, object?>
         {
             ["target"] = Run.Target,
@@ -661,10 +459,9 @@ public sealed class RunContext : IDisposable
 
     public void Complete()
     {
-        traceSession?.Finish(PerformanceStatus.Completed);
-        SaveTrace();
+        recorder.Finish(PerformanceStatus.Completed);
         Run.Status = "completed";
-        SaveRun();
+        publisher.SaveRun();
         Report("runCompleted", new Dictionary<string, object?>
         {
             ["stage"] = Run.Target,
@@ -674,10 +471,9 @@ public sealed class RunContext : IDisposable
 
     public void Cancel()
     {
-        traceSession?.Finish(PerformanceStatus.Cancelled);
-        SaveTrace();
+        recorder.Finish(PerformanceStatus.Cancelled);
         Run.Status = "cancelled";
-        SaveRun();
+        publisher.SaveRun();
         Report("runCancelled", new Dictionary<string, object?>
         {
         });
@@ -685,11 +481,10 @@ public sealed class RunContext : IDisposable
 
     public void Fail(Exception error)
     {
-        traceSession?.Finish(PerformanceStatus.Failed);
-        SaveTrace();
+        recorder.Finish(PerformanceStatus.Failed);
         Run.Status = error is EchoException { ExitCode: 5 } ? "needs-input" : "failed";
         Run.Error = error.Message;
-        SaveRun();
+        publisher.SaveRun();
         Report("runFailed", new Dictionary<string, object?>
         {
             ["error"] = error.Message,
@@ -705,40 +500,5 @@ public sealed class RunContext : IDisposable
         }
     }
 
-    public void SaveTrace()
-    {
-        if (traceSession == null)
-        {
-            return;
-        }
-
-        try
-        {
-            lock (traceSaveGate)
-            {
-                var checkpoint = traceSession.CaptureCheckpoint();
-                traces.Save(Store.PathFor($"runs/{Run.Id}"), checkpoint.Document);
-                traceSession.Acknowledge(checkpoint);
-            }
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            if (!traceWriteWarning)
-            {
-                traceWriteWarning = true;
-                Report("warning", new Dictionary<string, object?>
-                {
-                    ["message"] = "Performance trace could not be saved: " + error.Message
-                });
-            }
-        }
-    }
-
-    private void SaveRun()
-    {
-        processing.Flush();
-        Run.ProcessingMetadataFile = processing.Exists ? RunProcessingJournal.FileName : null;
-        Store.SaveRun(Run);
-        journal.ClearProgress();
-    }
+    public void SaveTrace() => recorder.Save();
 }
