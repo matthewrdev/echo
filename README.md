@@ -16,6 +16,7 @@
 
 Apple silicon combines high-performance CPU cores and a parallel GPU on a single chip. Echo uses the CPU for precision work like refining camera positions and the GPU for the millions of independent comparisons involved in matching photos and estimating depth.
 
+* **Metal on macOS and iOS** lets Echo share GPU code across Mac, iPhone and iPad. The [mobile build](scripts/build-mobile-metal.sh) uses the same Swift bridge and Metal kernels as the Mac for feature matching and depth estimation.
 * **Metal compute kernels** run the same calculation across many inputs in parallel. For [depth estimation](source/engine/Echo.Depth.Metal/Native/StereoCost.metal), the GPU compares image patches across neighbouring photos for many pixels and candidate depths at once.
 * **Threadgroup memory** lets GPU threads share frequently used values locally, reducing repeated reads from main memory. Echo’s [point matcher](source/engine/Echo.Compute.Metal/Native/01PointDescriptors.metal) compares 32 features from each photo in a tile. That gives 1,024 comparisons, with each feature’s data reused across 32 matches.
 * **[Accelerate](https://developer.apple.com/documentation/Accelerate/solving-systems-of-linear-equations-with-lapack)** provides CPU routines optimised for double-precision linear algebra. During [camera alignment](source/engine/Echo.Optimization.Accelerate/AccelerateBundleLinearSolver.cs), Echo uses a Cholesky factorisation to solve for camera adjustments in place, avoiding a second copy of the matrix.
@@ -26,8 +27,9 @@ Apple silicon combines high-performance CPU cores and a parallel GPU on a single
 
 C# lets us use the same language for the CLI and the numerical code at the heart of reconstruction. We get a straightforward build and control over memory layout, SIMD instructions, CPU parallelism and when to hand work to Metal.
 
-### Build and deployment
+### Portability and deployment
 
+* **Shared .NET libraries** let the macOS CLI and the [iOS engine](source/engine/Echo.Mobile/Echo.Mobile.csproj) use the same C# implementations of feature matching, depth estimation and meshing. A fix or optimisation in one of those libraries benefits both platforms.
 * **The .NET SDK** restores dependencies and builds the CLI and engine together. With [Xcode and the SDK](#get-started) installed, one command builds the C# solution end to end — `dotnet build Echo.slnx -c Release`.
 * **Native AOT** compiles C# ahead of time into native machine code. Echo ships its [mobile engine](source/engine/Echo.Mobile.Native/Echo.Mobile.Native.csproj) as a native library that Swift can call on iPhone and iPad.
 
