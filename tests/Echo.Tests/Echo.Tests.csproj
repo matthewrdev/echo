@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
+    <Using Include="Echo.Tests.TestAssertions" Static="True" />
     <ProjectReference Include="../../source/engine/Echo.Mobile/Echo.Mobile.csproj" />
     <ProjectReference Include="../../source/tools/Echo.Validation/Echo.Validation.csproj" />
     <ProjectReference Include="../../source/tools/Echo.Migrate/Echo.Migrate.csproj" />

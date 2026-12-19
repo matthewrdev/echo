@@ -1,5 +1,3 @@
-global using static Echo.Tests.TestAssertions;
-
 namespace Echo.Tests;
 
 internal static class TestAssertions
