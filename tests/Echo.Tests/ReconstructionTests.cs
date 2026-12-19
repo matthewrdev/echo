@@ -1100,14 +1100,6 @@ public sealed class ReconstructionTests
         return tests.Finish();
     }
 
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
-
     private void Near(double actual, double expected, double tolerance) => Check(Math.Abs(actual - expected) < tolerance, $"Expected {expected} ± {tolerance}, got {actual}");
     private void Throws(Action action, int code)
     {

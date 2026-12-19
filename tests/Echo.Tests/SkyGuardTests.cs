@@ -137,26 +137,4 @@ public sealed class SkyGuardTests
     {
         return Enumerable.Range(0, 128 * 128).Select(index => index / 128 < 64 ? sky : new SKColor(80, 110, 60)).ToArray();
     }
-
-    private void Expect<T>(Action action) where T : Exception
-    {
-        try
-        {
-            action();
-        }
-        catch (T)
-        {
-            return;
-        }
-
-        throw new InvalidOperationException("Expected " + typeof(T).Name);
-    }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

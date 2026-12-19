@@ -545,12 +545,4 @@ public sealed class VisualReconstructionTests
         Check(errors.Max() < 1, $"Every overlap should fit within one pixel, found {errors.Max():F2}");
         Check(drifted[6].Rotation.SequenceEqual(rotation), "Proposing camera poses must preserve the input scene");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

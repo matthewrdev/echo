@@ -506,12 +506,4 @@ public sealed class PhotographSelectionTests
         Height = size,
         Depth = Enumerable.Repeat(depth, size * size).ToArray()
     };
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

@@ -352,12 +352,4 @@ public sealed class ProcessingSettingsTests
         feature.Descriptor[dimension] = 1;
         return feature;
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

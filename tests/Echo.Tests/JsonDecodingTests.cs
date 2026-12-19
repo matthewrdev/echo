@@ -218,12 +218,4 @@ public sealed class JsonDecodingTests
             File.Delete(path);
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

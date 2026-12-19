@@ -144,12 +144,4 @@ public sealed class SceneStorageTests
             Directory.Delete(directory, true);
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

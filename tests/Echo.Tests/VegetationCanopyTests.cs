@@ -341,12 +341,4 @@ public sealed class VegetationCanopyTests
             }
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new Exception(message);
-        }
-    }
 }

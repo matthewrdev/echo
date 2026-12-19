@@ -249,26 +249,4 @@ public sealed class CloudOverlapTests
             Directory.Delete(root, true);
         }
     }
-
-    private void Expect<T>(Action action) where T : Exception
-    {
-        try
-        {
-            action();
-        }
-        catch (T)
-        {
-            return;
-        }
-
-        throw new InvalidOperationException($"Expected {typeof(T).Name}");
-    }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

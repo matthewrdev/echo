@@ -252,12 +252,4 @@ public sealed class GeographicFormatTests
 
         throw new InvalidOperationException("Expected invalid geographic export to be rejected.");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

@@ -162,12 +162,4 @@ public sealed class ResourcePlannerTests
             Check(stage.AcceleratorBytes <= plan.WorkingBytes, "Mobile budget exceeded");
         });
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

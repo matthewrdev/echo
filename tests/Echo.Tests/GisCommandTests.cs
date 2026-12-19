@@ -61,12 +61,4 @@ public sealed class GisCommandTests
             Check(hint.Position?.AltitudeDatum == "WGS84 ellipsoid" && hint.Position.Altitude == 87.202, "Explicit reference and height preserved");
         });
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

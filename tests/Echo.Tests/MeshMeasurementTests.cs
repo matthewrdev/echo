@@ -211,12 +211,4 @@ public sealed class MeshMeasurementTests
     };
 
     private void Close(double actual, double expected) => Check(Math.Abs(actual - expected) < 1e-9, $"Expected {expected}, got {actual}");
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

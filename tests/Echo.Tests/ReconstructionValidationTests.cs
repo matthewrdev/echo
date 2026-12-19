@@ -293,26 +293,4 @@ public sealed class ReconstructionValidationTests
         Vertices = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]],
         Faces = [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]]
     };
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
-
-    private void Expect<T>(Action action) where T : Exception
-    {
-        try
-        {
-            action();
-        }
-        catch (T)
-        {
-            return;
-        }
-
-        throw new InvalidOperationException("Expected " + typeof(T).Name);
-    }
 }

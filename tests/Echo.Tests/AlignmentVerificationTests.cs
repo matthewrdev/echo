@@ -215,12 +215,4 @@ public sealed class AlignmentVerificationTests
 
         Check(cancelled && ReferenceEquals(certificate, pair.Verification), "Cancellation is honored before reusing or replacing a certificate");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

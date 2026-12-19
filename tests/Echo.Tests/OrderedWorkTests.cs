@@ -178,12 +178,4 @@ public sealed class OrderedWorkTests
             Check(active == 0 && published == 0, "Cancellation must join all workers before returning");
         });
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

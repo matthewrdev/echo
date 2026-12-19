@@ -262,12 +262,4 @@ public sealed class ProcessingEfficiencyTests
         result.Pixels = output;
         return result;
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

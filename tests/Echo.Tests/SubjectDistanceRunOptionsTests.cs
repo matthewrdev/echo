@@ -128,12 +128,4 @@ public sealed class SubjectDistanceRunOptionsTests
 
         throw new InvalidOperationException("Expected a rejected setting or argument");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

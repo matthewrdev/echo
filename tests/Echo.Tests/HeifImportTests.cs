@@ -105,12 +105,4 @@ public sealed class HeifImportTests
         Check(store.Import(input, "second", int.MaxValue).Count == 0, "Deduplicate by original bytes across both extensions");
         Check(store.Load().Images.Single().Sets.SequenceEqual(new[] { "first", "second" }), "Track the reused HEIF in both sets");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

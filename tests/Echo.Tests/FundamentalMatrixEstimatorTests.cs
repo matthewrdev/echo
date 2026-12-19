@@ -148,12 +148,4 @@ public sealed class FundamentalMatrixEstimatorTests
                 $"Fundamental matrix entry {index} changed from {expected[index]:R} to {actual[index]:R}");
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

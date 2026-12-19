@@ -152,12 +152,4 @@ public sealed class AdaptiveTextureTests
 
         return mesh;
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

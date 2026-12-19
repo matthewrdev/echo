@@ -131,26 +131,4 @@ public sealed class TexturePriorityTests
         var c = patch.Coordinates[triangle[2]];
         return Math.Abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
     });
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new Exception(message);
-        }
-    }
-
-    private void Expect<T>(Action action) where T : Exception
-    {
-        try
-        {
-            action();
-        }
-        catch (T)
-        {
-            return;
-        }
-
-        throw new Exception($"Expected {typeof(T).Name}.");
-    }
 }

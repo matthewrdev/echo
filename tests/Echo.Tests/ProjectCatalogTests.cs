@@ -476,12 +476,4 @@ public sealed class ProjectCatalogTests
             directory.Delete(recursive: true);
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

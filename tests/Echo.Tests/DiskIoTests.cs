@@ -333,12 +333,4 @@ public sealed class DiskIoTests
             Directory.Delete(directory, true);
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

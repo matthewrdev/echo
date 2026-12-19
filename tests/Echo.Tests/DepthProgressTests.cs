@@ -81,12 +81,4 @@ public sealed class DepthProgressTests
             }
         });
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

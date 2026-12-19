@@ -516,12 +516,4 @@ public sealed class ComputePassTests
         Check(TexturePaddingCompute.TryExtend(compute, ComputeBackend.Metal, gpu, size, 8, default), "Padding was skipped");
         Check(cpu.SequenceEqual(gpu), "Padding differs including equidistant source ties");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

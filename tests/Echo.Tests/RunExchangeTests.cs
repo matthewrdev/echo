@@ -684,12 +684,4 @@ public sealed class RunExchangeTests
         writer.Write(Enumerable.Repeat((byte)32, padding).ToArray());
         writer.Write(bytes.AsSpan(20 + jsonLength));
     }
-
-    private void Check(bool success, string message)
-    {
-        if (!success)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

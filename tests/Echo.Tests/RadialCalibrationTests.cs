@@ -117,12 +117,4 @@ public sealed class RadialCalibrationTests
         project.Images[0].FocalPixels = 3100;
         Check(!RadialCalibrationPolicy.CanFit(project, scene), "Mixed lenses shared a calibration");
     }
-
-    private void Check(bool valid, string message)
-    {
-        if (!valid)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

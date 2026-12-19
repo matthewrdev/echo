@@ -153,26 +153,4 @@ public sealed class TextureRunOptionsTests
             Directory.Delete(directory, true);
         }
     }
-
-    private void Expect<TException>(Action action) where TException : Exception
-    {
-        try
-        {
-            action();
-        }
-        catch (TException)
-        {
-            return;
-        }
-
-        throw new InvalidOperationException("Expected " + typeof(TException).Name);
-    }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

@@ -200,12 +200,4 @@ public sealed class GuidedMatchingTests
 
         return result;
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

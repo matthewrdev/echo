@@ -252,12 +252,4 @@ public sealed class DepthNeighbourTests
             return inside;
         });
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

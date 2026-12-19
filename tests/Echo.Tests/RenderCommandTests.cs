@@ -165,12 +165,4 @@ public sealed class RenderCommandTests
             Directory.Delete(root, recursive: true);
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

@@ -144,12 +144,4 @@ public sealed class ProjectInspectionTests
 
         throw new InvalidOperationException("Full artifact inspection must retain its validation errors.");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

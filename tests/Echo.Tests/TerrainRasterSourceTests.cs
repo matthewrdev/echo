@@ -68,12 +68,4 @@ public sealed class TerrainRasterSourceTests
             folder.Delete(recursive: true);
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

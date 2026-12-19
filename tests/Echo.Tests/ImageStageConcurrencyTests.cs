@@ -324,12 +324,4 @@ public sealed class ImageStageConcurrencyTests
 
         throw new InvalidOperationException("Expected cancellation");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

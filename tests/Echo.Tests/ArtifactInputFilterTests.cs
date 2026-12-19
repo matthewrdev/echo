@@ -307,12 +307,4 @@ public sealed class ArtifactInputFilterTests
 
         throw new InvalidOperationException("Expected invalid filter rejection");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

@@ -333,12 +333,4 @@ public sealed class ExclusionRegionTests
 
         throw new InvalidOperationException("Invalid exclusion settings were accepted");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

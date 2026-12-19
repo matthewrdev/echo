@@ -320,12 +320,4 @@ public sealed class SemanticArtifactReuseTests
         context.Complete();
         return run;
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

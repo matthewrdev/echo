@@ -60,12 +60,4 @@ public sealed class ResetCommandTests
             Directory.Delete(root, true);
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

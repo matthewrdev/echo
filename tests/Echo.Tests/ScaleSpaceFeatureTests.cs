@@ -116,12 +116,4 @@ public sealed class ScaleSpaceFeatureTests
         return (float)((pixels[offset] * (1 - dx) + pixels[offset + 1] * dx) * (1 - dy)
             + (pixels[offset + width] * (1 - dx) + pixels[offset + width + 1] * dx) * dy);
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

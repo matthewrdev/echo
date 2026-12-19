@@ -238,12 +238,4 @@ public sealed class TextureParameterizationTests
             Check(TextureChartValidation.Accept(chart, coordinates, default), "Chart has finite, non-overlapping, bounded-stretch UVs");
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new Exception(message);
-        }
-    }
 }

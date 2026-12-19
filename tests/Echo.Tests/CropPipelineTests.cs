@@ -380,12 +380,4 @@ public sealed class CropPipelineTests
         context.Complete();
         return artifact;
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

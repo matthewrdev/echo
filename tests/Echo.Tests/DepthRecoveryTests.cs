@@ -177,12 +177,4 @@ public sealed class DepthRecoveryTests
     {
         bitmap.SetPixel(x, y, new SKColor((byte)value, (byte)value, (byte)value));
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

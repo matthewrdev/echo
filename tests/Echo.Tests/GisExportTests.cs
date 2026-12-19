@@ -177,12 +177,4 @@ public sealed class GisExportTests
     {
         Check(Math.Abs(actual - expected) < tolerance, $"Expected {expected:R}, got {actual:R}");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

@@ -99,12 +99,4 @@ public sealed class DepthSkyFilterTests
             }
         });
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

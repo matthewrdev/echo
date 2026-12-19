@@ -296,26 +296,4 @@ public sealed class TextureRestorationTests
             Samples = [new TextureBrushSample { Radius = 1, Depth = .25 }]
         }]
     };
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new Exception(message);
-        }
-    }
-
-    private void Expect<T>(Action action) where T : Exception
-    {
-        try
-        {
-            action();
-        }
-        catch (T)
-        {
-            return;
-        }
-
-        throw new Exception($"Expected {typeof(T).Name}.");
-    }
 }

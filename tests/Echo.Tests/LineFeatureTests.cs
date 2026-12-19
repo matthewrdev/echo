@@ -122,12 +122,4 @@ public sealed class LineFeatureTests
             Check(result.Matches.Count == 3 && result.Matches.All(match => match.Kind == "junction"), "Junction matches preserved");
         });
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

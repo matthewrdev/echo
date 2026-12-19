@@ -163,12 +163,4 @@ public sealed class StereoCostBatchTests
     {
         Check(BitConverter.DoubleToInt64Bits(actual) == BitConverter.DoubleToInt64Bits(expected), $"Stereo cost changed: {expected:R} to {actual:R}");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

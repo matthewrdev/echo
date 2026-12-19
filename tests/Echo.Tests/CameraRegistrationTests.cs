@@ -136,12 +136,4 @@ public sealed class CameraRegistrationTests
             Check(Math.Abs(expected.Rotation[index] - actual.Rotation[index]) < tolerance, "Camera rotation differs from the reference");
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

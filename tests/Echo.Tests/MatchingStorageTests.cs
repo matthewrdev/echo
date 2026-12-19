@@ -138,14 +138,6 @@ public sealed class MatchingStorageTests
         }
     }
 
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
-
     private void Throws(Action action)
     {
         try

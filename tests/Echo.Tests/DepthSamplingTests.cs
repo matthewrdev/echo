@@ -140,12 +140,4 @@ public sealed class DepthSamplingTests
         Check(boundarySamples > 12000, "Keep the small footprint near a real depth discontinuity");
         Check(boundaryErrors < boundarySamples / 40, "Do not smooth the ten- and twelve-metre surfaces together");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

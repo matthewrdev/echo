@@ -207,12 +207,4 @@ public sealed class FusionSettingsTests
 
         throw new InvalidOperationException("Invalid fusion settings were accepted");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

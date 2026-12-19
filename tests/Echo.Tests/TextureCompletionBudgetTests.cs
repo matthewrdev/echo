@@ -126,12 +126,4 @@ public sealed class TextureCompletionBudgetTests
         var c = patch.Coordinates[triangle[2]];
         return Math.Abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
     });
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new Exception(message);
-        }
-    }
 }

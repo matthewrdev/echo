@@ -760,12 +760,4 @@ public sealed class LodProcessingTests
         context.Complete();
         return run;
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

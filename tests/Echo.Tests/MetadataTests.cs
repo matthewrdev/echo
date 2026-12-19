@@ -147,12 +147,4 @@ public sealed class MetadataTests
             File.Delete(path);
         }
     }
-
-    private void Check(bool value, string message)
-    {
-        if (!value)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

@@ -168,12 +168,4 @@ public sealed class ColourGradingPipelineTests
         Check(saved.GetProperty("operation").GetString() == "Save texture" && saved.GetProperty("completed").GetInt32() == 3,
             "Texture progress must finish after every artifact is saved.");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new Exception(message);
-        }
-    }
 }

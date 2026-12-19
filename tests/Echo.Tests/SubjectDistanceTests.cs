@@ -197,12 +197,4 @@ public sealed class SubjectDistanceTests
             Images = scene.Cameras.Select(camera => new Photo { Id = camera.ImageId, Width = 800, Height = 600, FocalPixels = 600 }).ToList()
         };
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

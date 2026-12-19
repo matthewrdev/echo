@@ -132,12 +132,4 @@ public sealed class ImageProjectionTests
         var position = root.GetProperty("features")[0].GetProperty("samples")[0].GetProperty("position");
         Check(Math.Abs(position[2].GetDouble() - 4) < 1e-6, "The marked pixel should reach the controlled surface.");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

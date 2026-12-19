@@ -120,12 +120,4 @@ public sealed class MatchingMigrationTests
             Files = new Dictionary<string, string> { [name] = files.HashFile(path) }
         });
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

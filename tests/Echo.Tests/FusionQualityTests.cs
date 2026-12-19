@@ -316,12 +316,4 @@ public sealed class FusionQualityTests
         fixture.Scene.Cameras.Add(new CameraPose { ImageId = id, Centre = [offset, 0, 0] });
         fixture.Maps.Add(new DepthMap { ImageId = id, Width = 64, Height = 64, Depth = Enumerable.Repeat(depth, 64 * 64).ToArray() });
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

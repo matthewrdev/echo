@@ -344,12 +344,4 @@ public sealed class TextureChartDiagnosticTests
 
         return mesh;
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

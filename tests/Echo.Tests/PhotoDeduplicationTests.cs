@@ -303,12 +303,4 @@ public sealed class PhotoDeduplicationTests
         {
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

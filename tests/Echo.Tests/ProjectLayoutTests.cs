@@ -146,12 +146,4 @@ public sealed class ProjectLayoutTests
 
         throw new InvalidOperationException(message);
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

@@ -717,26 +717,4 @@ public sealed class SemanticQualityTests
         patch.Coordinates.Add(1, [10, 10]);
         return patch;
     }
-
-    private void Expect<T>(Action action) where T : Exception
-    {
-        try
-        {
-            action();
-        }
-        catch (T)
-        {
-            return;
-        }
-
-        throw new InvalidOperationException($"Expected {typeof(T).Name}");
-    }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

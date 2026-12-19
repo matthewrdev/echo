@@ -402,12 +402,4 @@ public sealed class HandoffTests
         request.Content = new ByteArrayContent(bytes);
         return await client.SendAsync(request);
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

@@ -664,12 +664,4 @@ public sealed class MeshCollisionTests
 
         return surface;
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

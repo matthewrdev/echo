@@ -396,12 +396,4 @@ public sealed class BundleLinearSolverTests
 
         throw new InvalidOperationException($"Expected {typeof(T).Name}");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

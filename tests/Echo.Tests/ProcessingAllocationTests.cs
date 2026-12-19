@@ -368,12 +368,4 @@ public sealed class ProcessingAllocationTests
 
         throw new InvalidOperationException("Cancellation was ignored");
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

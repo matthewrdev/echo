@@ -248,12 +248,4 @@ public sealed class ProcessingMetadataTests
             Directory.Delete(store.Root, true);
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

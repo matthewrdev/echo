@@ -134,12 +134,4 @@ public sealed class PerformanceTraceExportTests
             Check(error.ExitCode == 2, "Usage exit code");
         }
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

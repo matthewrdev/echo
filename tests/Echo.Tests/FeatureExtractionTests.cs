@@ -103,12 +103,4 @@ public sealed class FeatureExtractionTests
         bitmap.Pixels = pixels;
         return bitmap;
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

@@ -260,12 +260,4 @@ public sealed class CloudProcessingTests
 
         return maps;
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

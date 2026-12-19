@@ -235,12 +235,4 @@ public sealed class TerrainStitchTests
         using var image = bitmap.Encode(SKEncodedImageFormat.Jpeg, 85);
         File.WriteAllBytes(path, image.ToArray());
     }
-
-    private void Check(bool value, string message)
-    {
-        if (!value)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

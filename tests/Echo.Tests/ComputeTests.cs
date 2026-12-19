@@ -365,12 +365,4 @@ public sealed class ComputeTests
             Check(reopened != null, "Session lease was not released");
         });
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

@@ -150,12 +150,4 @@ public sealed class ProjectCloneTests
 
         return application.Run(arguments.ToArray());
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

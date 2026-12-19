@@ -142,12 +142,4 @@ public sealed class StagePreviewTests
         return cli.Run(["project", root, "preview", "fusion", "--run", runId,
             "--slice", slice, "--width", "100", "--height", "80", "--output", output]);
     }
-
-    private void Check(bool condition, string description)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(description);
-        }
-    }
 }

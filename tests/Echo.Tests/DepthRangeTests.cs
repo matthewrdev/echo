@@ -307,12 +307,4 @@ public sealed class DepthRangeTests
     {
         return new CloudPoint { ImageA = imageId, ImageB = otherImageId ?? (imageId == "other" ? "reference" : "other"), Position = [x, y, z], Error = .5 };
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

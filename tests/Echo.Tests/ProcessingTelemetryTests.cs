@@ -73,12 +73,4 @@ public sealed class ProcessingTelemetryTests
             Check(memory.ProcessIds().SequenceEqual([Environment.ProcessId]), "Default sampling must contain only the processor");
         });
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }

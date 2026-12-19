@@ -215,12 +215,4 @@ public sealed class ProjectManagementTests
         File.WriteAllText(store.PathFor($"sources/{id}.original.heic"), id);
         return photo;
     }
-
-    private void Check(bool condition, string message)
-    {
-        if (!condition)
-        {
-            throw new InvalidOperationException(message);
-        }
-    }
 }
