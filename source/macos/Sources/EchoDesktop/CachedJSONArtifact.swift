@@ -1,11 +1,11 @@
 import Foundation
 
 final class CachedJSONArtifact {
-    let version: ArtifactFileVersion
+    let files: [ArtifactFileVersion]
     let value: Any
 
-    init(version: ArtifactFileVersion, value: Any) {
-        self.version = version
+    init(files: [ArtifactFileVersion], value: Any) {
+        self.files = files
         self.value = value
     }
 }

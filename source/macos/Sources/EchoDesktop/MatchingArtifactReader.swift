@@ -1,13 +1,16 @@
 import Foundation
 
 struct MatchingArtifactReader {
+    let dependencies: ArtifactDependencies
+
     func pair(_ file: URL, metadata: Data) throws -> ImagePair {
         let header = try JSONDecoder().decode(MatchArtifactHeader.self, from: metadata)
         guard header.storage == "echo-matches-v1", header.pointCount >= 0, header.lineCount >= 0 else {
             throw CLIError(message: "Unsupported matching artifact. Rebuild the matching checkpoints.")
         }
         let bytes = try length(header.pointCount, 48, header.lineCount, 80)
-        let buffer = try MatchingBinaryBuffer(header: file, payload: header.payload, kind: 2, bytes: bytes)
+        let buffer = try MatchingBinaryBuffer(
+            dependencies: dependencies, header: file, payload: header.payload, kind: 2, bytes: bytes)
         var matches: [ImageMatch] = []
         var lines: [LineMatch] = []
         matches.reserveCapacity(header.pointCount)
@@ -44,7 +47,8 @@ struct MatchingArtifactReader {
         }
         let tableBytes = try length(header.pointCount, 32, header.lineCount, 48)
         let bytes = try length(tableBytes, 1, header.descriptorCount, 4)
-        let buffer = try MatchingBinaryBuffer(header: file, payload: header.payload, kind: 1, bytes: bytes)
+        let buffer = try MatchingBinaryBuffer(
+            dependencies: dependencies, header: file, payload: header.payload, kind: 1, bytes: bytes)
         func descriptor(_ row: Int) throws -> FeatureDescriptorSlice {
             let offset = buffer.integer(row)
             let count = buffer.integer(row + 4)

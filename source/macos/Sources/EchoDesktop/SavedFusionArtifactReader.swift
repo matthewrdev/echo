@@ -36,12 +36,12 @@ actor SavedFusionArtifactReader {
                 scene: scene, sceneIdentity: sceneIdentity ?? folder.path, metricScale: metricScale)
         }
         let file = folder.appendingPathComponent("volume.json")
-        let version = ArtifactFileVersion(file: file)
-        if cached?.version != version {
+        if cached?.files.first?.file != file || cached?.files.allSatisfy(\.isCurrent) != true {
             cached = nil
-            let volume: FusedVolume = try json.read(file)
+            let dependencies = ArtifactDependencies()
+            let volume: FusedVolume = try json.read(file, dependencies: dependencies)
             cached = CachedFusionArtifact(
-                version: version, volume: volume, bounds: try FusionVolumeBounds(volume: volume))
+                files: dependencies.files, volume: volume, bounds: try FusionVolumeBounds(volume: volume))
         }
         guard var artifact = cached else { throw CLIError(message: "Could not open the fusion volume.") }
         let selection = FusionViewMode(selection: mode)

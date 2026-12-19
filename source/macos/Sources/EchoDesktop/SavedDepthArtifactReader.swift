@@ -29,9 +29,9 @@ actor SavedDepthArtifactReader {
             root.appendingPathComponent($0).appendingPathComponent("semantics.json")
         }
         let files = ([unit.file, photograph] + [alignment, semanticIndex, skyFile].compactMap { $0 })
-            .map { ArtifactFileVersion(file: $0) }
+
         let artifact: CachedDepthArtifact
-        if let index = cache.firstIndex(where: { $0.files == files }) {
+        if let index = cache.firstIndex(where: { $0.inputs == files && $0.files.allSatisfy(\.isCurrent) }) {
             artifact = cache.remove(at: index)
         } else {
             artifact = try read(
@@ -65,14 +65,16 @@ actor SavedDepthArtifactReader {
             depthImage: depth)
     }
 
-    private func read(file: URL, photograph: URL, alignment: URL?, skyFile: URL?, files: [ArtifactFileVersion]) throws
+    private func read(file: URL, photograph: URL, alignment: URL?, skyFile: URL?, files: [URL]) throws
         -> CachedDepthArtifact
     {
-        let map = try maps.read(file)
+        let dependencies = ArtifactDependencies()
+        dependencies.record(photograph)
+        let map = try maps.read(file, dependencies: dependencies)
         let image = NSImage(contentsOf: photograph)
-        let metadata: ReconstructionMetadata? = try readOptional(alignment)
-        let sky: SkyProbabilityMap? = try readOptional(skyFile)
-        let labels: SemanticProbabilityMap? = try readOptional(skyFile)
+        let metadata: ReconstructionMetadata? = try readOptional(alignment, dependencies: dependencies)
+        let sky: SkyProbabilityMap? = try readOptional(skyFile, dependencies: dependencies)
+        let labels: SemanticProbabilityMap? = try readOptional(skyFile, dependencies: dependencies)
         let quality = DepthQualitySummary(map: map, sky: sky)
         let depth = try DepthImagePresentation(
             identity: file.path, overlay: images.depth(map, confidence: false), photograph: image,
@@ -85,13 +87,14 @@ actor SavedDepthArtifactReader {
                 identity: file.path + "#semantics", overlay: images.semantics($0, width: map.width, height: map.height),
                 photograph: image, map: map, isMetric: depth.isMetric, quality: depth.quality, semantics: $0)
         }
-        return CachedDepthArtifact(files: files, depth: depth, confidence: confidence, semantics: semantics)
+        return CachedDepthArtifact(
+            inputs: files, files: dependencies.files, depth: depth, confidence: confidence, semantics: semantics)
     }
 
-    private func readOptional<T: Decodable>(_ file: URL?) throws -> T? {
+    private func readOptional<T: Decodable>(_ file: URL?, dependencies: ArtifactDependencies? = nil) throws -> T? {
         guard let file else { return nil }
         do {
-            let value: T = try json.read(file)
+            let value: T = try json.read(file, dependencies: dependencies)
             return value
         } catch is CancellationError {
             throw CancellationError()

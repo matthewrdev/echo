@@ -50,13 +50,14 @@ actor ProjectThumbnailLoader {
     }
 
     private func thumbnail(root: URL, folder: URL, stage: String) throws -> NSImage {
+        let dependencies = ArtifactDependencies()
         var files: [URL]
         var textureArtifact: TextureArtifact?
         switch stage {
         case "export": files = [folder.appendingPathComponent("cliff.glb")]
         case "texture":
             let descriptor = folder.appendingPathComponent("texture.json")
-            let artifact: TextureArtifact = try json.read(descriptor)
+            let artifact: TextureArtifact = try json.read(descriptor, dependencies: dependencies)
             textureArtifact = artifact
             let mesh = folder.appendingPathComponent(artifact.meshFile).resolvingSymlinksInPath()
             guard mesh.path.hasPrefix(root.resolvingSymlinksInPath().path + "/") else {
@@ -65,20 +66,23 @@ actor ProjectThumbnailLoader {
             files = [mesh, descriptor, folder.appendingPathComponent("atlas.jpg")]
         default: files = [folder.appendingPathComponent("mesh.json")]
         }
-        let versions = files.map { ArtifactFileVersion(file: $0) }
-        if let entry = cache[root.path], entry.versions == versions { return entry.image }
+        if let entry = cache[root.path], entry.inputs == files && entry.versions.allSatisfy(\.isCurrent) {
+            return entry.image
+        }
         let surface: Surface
         var uvs: [[Double]] = []
         var texture: NSImage?
         if stage == "export" {
+            dependencies.record(files[0])
             let asset = try glb.read(files[0])
             surface = asset.surface
             uvs = asset.uvs
             texture = asset.image
         } else {
-            surface = try json.read(files[0])
+            surface = try json.read(files[0], dependencies: dependencies)
             if let textureArtifact {
                 uvs = textureArtifact.uvs
+                dependencies.record(files[2])
                 guard let image = NSImage(contentsOf: files[2]) else {
                     throw CLIError(message: "Cannot open saved texture.")
                 }
@@ -92,7 +96,7 @@ actor ProjectThumbnailLoader {
         try Task.checkCancellation()
         let image = try render(root: root, surface: surface, uvs: uvs, texture: texture)
         if cache.count >= 12 { cache.removeAll() }
-        cache[root.path] = ProjectThumbnailCacheEntry(versions: versions, image: image)
+        cache[root.path] = ProjectThumbnailCacheEntry(inputs: files, versions: dependencies.files, image: image)
         return image
     }
 

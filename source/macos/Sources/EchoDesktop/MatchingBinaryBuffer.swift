@@ -3,12 +3,13 @@ import Foundation
 struct MatchingBinaryBuffer {
     let data: Data
 
-    init(header: URL, payload: String, kind: Int, bytes: Int) throws {
+    init(dependencies: ArtifactDependencies, header: URL, payload: String, kind: Int, bytes: Int) throws {
         guard !payload.isEmpty, URL(fileURLWithPath: payload).lastPathComponent == payload,
             payload != ".", payload != "..", bytes >= 0, bytes <= Int.max - 16
         else { throw CLIError(message: "Invalid matching payload path or size") }
-        data = try Data(
-            contentsOf: header.deletingLastPathComponent().appendingPathComponent(payload), options: .mappedIfSafe)
+        let file = header.deletingLastPathComponent().appendingPathComponent(payload)
+        dependencies.record(file)
+        data = try Data(contentsOf: file, options: .mappedIfSafe)
         guard data.count == bytes + 16, integer(0) == 0x3142_4d45,
             integer(4) == 1, integer(8) == kind
         else { throw CLIError(message: "Invalid matching binary header or length") }

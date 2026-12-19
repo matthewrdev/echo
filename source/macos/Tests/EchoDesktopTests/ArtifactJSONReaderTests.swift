@@ -19,6 +19,26 @@ final class ArtifactJSONReaderTests: XCTestCase {
         XCTAssertThrowsError(try reader.read(file) as TextureArtifact)
     }
 
+    func testTextureCacheTracksBothCoordinateHeaderAndBuffer() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("texture.json")
+        let reader = ArtifactJSONReader()
+        try BinaryArtifactFixture.write(file, value: ["meshFile": "mesh.json", "size": 8, "uvs": [[0, 1]]])
+        let texture: TextureArtifact = try reader.read(file)
+        XCTAssertEqual(texture.uvs, [[0, 1]])
+        let coordinates = root.appendingPathComponent(texture.uvsFile)
+        let header = try JSONDecoder().decode(BulkArtifactHeader.self, from: Data(contentsOf: coordinates))
+        let buffer = root.appendingPathComponent(try XCTUnwrap(header.buffers["uvs"]))
+        let original = try Data(contentsOf: buffer)
+        try FileManager.default.removeItem(at: buffer)
+        XCTAssertThrowsError(try reader.read(file) as TextureArtifact)
+        try original.write(to: buffer)
+        XCTAssertEqual((try reader.read(file) as TextureArtifact).uvs, [[0, 1]])
+        try FileManager.default.removeItem(at: coordinates)
+        XCTAssertThrowsError(try reader.read(file) as TextureArtifact)
+    }
+
     func testPairCacheInvalidatesReplacedAndRemovedCheckpoints() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -31,8 +51,16 @@ final class ArtifactJSONReaderTests: XCTestCase {
         XCTAssertEqual(first.matches.first?.geometricInlier, true)
         try fixture.writePair(root: root, artifact: "test", a: "replacement", b: "q")
         XCTAssertEqual(try reader.pair(file).a, "replacement")
-        try FileManager.default.removeItem(at: root.appendingPathComponent("test/pair.bin"))
-        XCTAssertThrowsError(try ArtifactJSONReader().pair(file))
+        let payload = root.appendingPathComponent("test/pair.bin")
+        let original = try Data(contentsOf: payload)
+        let date = try XCTUnwrap(payload.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+        try Data(repeating: 0, count: original.count).write(to: payload, options: .atomic)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: payload.path)
+        XCTAssertThrowsError(try reader.pair(file))
+        try original.write(to: payload, options: .atomic)
+        XCTAssertEqual(try reader.pair(file).matches.count, 1)
+        try FileManager.default.removeItem(at: payload)
+        XCTAssertThrowsError(try reader.pair(file))
         try FileManager.default.removeItem(at: file)
         XCTAssertThrowsError(try reader.pair(file))
     }

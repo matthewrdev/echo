@@ -24,7 +24,7 @@ struct ArtifactViewer: View {
             let file = URL(fileURLWithPath: workspace.root).appendingPathComponent(path).appendingPathComponent(
                 workspace.selectedStage == .matching ? "pairs.bin" : "units.bin")
             let version = ArtifactFileVersion(file: file)
-            previewVersion = "\(version.modified?.timeIntervalSince1970 ?? 0)/\(version.size ?? 0)/\(run.status)"
+            previewVersion = "\(version)/\(run.status)"
         }
         if workspace.livePreviewsEnabled, [.alignment, .cloud, .fusion].contains(workspace.selectedStage),
             let run = workspace.displayedRun,
@@ -33,7 +33,7 @@ struct ArtifactViewer: View {
             let folder = URL(fileURLWithPath: workspace.root).appendingPathComponent(path)
             let file = folder.appendingPathComponent(workspace.selectedStage == .cloud ? "cloud.bin" : "preview.bin")
             let version = ArtifactFileVersion(file: file)
-            previewVersion = "\(version.modified?.timeIntervalSince1970 ?? 0)/\(version.size ?? 0)/\(run.status)"
+            previewVersion = "\(version)/\(run.status)"
         }
         return matching + workspace.root + (workspace.displayedRun?.id ?? "") + stage
             + (workspace.displayedRun?.artifacts[stage]

@@ -34,21 +34,21 @@ actor DepthStageQualityReader {
             try Task.checkCancellation()
             let file = request.root.appendingPathComponent(path).appendingPathComponent("depth.json")
             used.insert(file)
-            let version = ArtifactFileVersion(file: file)
-            if let cached = cache[file], cached.files.first == version {
+            if let cached = cache[file], cached.files.allSatisfy(\.isCurrent) {
                 let sky = skyFile(imageID: cached.imageID, root: request.root, units: skyUnits)
-                if cached.files == [version] + (sky.map { [ArtifactFileVersion(file: $0)] } ?? []) {
+                if cached.skyFile == sky {
                     summaries.append(cached.summary)
                     continue
                 }
             }
             // Keep only the small summaries. Full sample arrays are released after each map.
-            let map = try maps.read(file)
+            let dependencies = ArtifactDependencies()
+            let map = try maps.read(file, dependencies: dependencies)
             let sky = skyFile(imageID: map.imageId, root: request.root, units: skyUnits)
-            let mask: SkyProbabilityMap? = optional(sky)
+            let mask: SkyProbabilityMap? = optional(sky, dependencies: dependencies)
             let summary = DepthQualitySummary(map: map, sky: mask)
-            let files = [version] + (sky.map { [ArtifactFileVersion(file: $0)] } ?? [])
-            cache[file] = CachedDepthQuality(imageID: map.imageId, files: files, summary: summary)
+            cache[file] = CachedDepthQuality(
+                imageID: map.imageId, skyFile: sky, files: dependencies.files, summary: summary)
             summaries.append(summary)
         }
         cache = cache.filter { used.contains($0.key) }
@@ -60,10 +60,10 @@ actor DepthStageQualityReader {
         units[imageID].map { root.appendingPathComponent($0).appendingPathComponent("semantics.json") }
     }
 
-    private func optional<T: Decodable>(_ file: URL?) -> T? {
+    private func optional<T: Decodable>(_ file: URL?, dependencies: ArtifactDependencies? = nil) -> T? {
         guard let file else { return nil }
         do {
-            let value: T = try json.read(file)
+            let value: T = try json.read(file, dependencies: dependencies)
             return value
         } catch {
             return nil

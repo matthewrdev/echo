@@ -10,15 +10,15 @@ final class ArtifactJSONReader {
     }
 
     func features(_ file: URL) throws -> FeatureSet {
-        try cached(file) { try MatchingArtifactReader().features(file, metadata: $0) }
+        try cached(file) { try MatchingArtifactReader(dependencies: $1).features(file, metadata: $0) }
     }
 
     func pair(_ file: URL) throws -> ImagePair {
-        try cached(file) { try MatchingArtifactReader().pair(file, metadata: $0) }
+        try cached(file) { try MatchingArtifactReader(dependencies: $1).pair(file, metadata: $0) }
     }
 
-    func read<T: Decodable>(_ file: URL) throws -> T {
-        try cached(file) { data in
+    func read<T: Decodable>(_ file: URL, dependencies: ArtifactDependencies? = nil) throws -> T {
+        try cached(file, parent: dependencies) { data, inputs in
             var value: T
             if T.self == AlignmentPreview.self {
                 guard let preview = try AlignmentPreviewReader().read(data) as? T else {
@@ -39,7 +39,7 @@ final class ArtifactJSONReader {
                 || T.self == SkyProbabilityMap.self || T.self == SemanticProbabilityMap.self
                 || T.self == ReconstructionScene.self || T.self == ReconstructionMetadata.self
             {
-                value = try BulkArtifactReader().read(file, metadata: data)
+                value = try BulkArtifactReader(dependencies: inputs).read(file, metadata: data)
             } else {
                 value = try JSONDecoder().decode(T.self, from: data)
             }
@@ -51,7 +51,8 @@ final class ArtifactJSONReader {
                     }
                 }
                 let coordinates = file.deletingLastPathComponent().appendingPathComponent(texture.uvsFile)
-                let uvs: [[Double]] = try BulkArtifactReader().read(
+                inputs.record(coordinates)
+                let uvs: [[Double]] = try BulkArtifactReader(dependencies: inputs).read(
                     coordinates, metadata: Data(contentsOf: coordinates))
                 var populated = texture
                 populated.uvs = uvs
@@ -65,15 +66,21 @@ final class ArtifactJSONReader {
         }
     }
 
-    private func cached<T>(_ file: URL, decode: (Data) throws -> T) throws -> T {
+    private func cached<T>(
+        _ file: URL, parent: ArtifactDependencies? = nil, decode: (Data, ArtifactDependencies) throws -> T
+    ) throws -> T {
         try Task.checkCancellation()
-        let version = ArtifactFileVersion(file: file)
         let key = "\(T.self):\(file.path)" as NSString
-        if let cached = cache.object(forKey: key), cached.version == version, let value = cached.value as? T {
+        if let cached = cache.object(forKey: key), cached.files.allSatisfy(\.isCurrent), let value = cached.value as? T
+        {
+            parent?.include(cached.files)
             return value
         }
+        let inputs = ArtifactDependencies()
+        defer { parent?.include(inputs.files) }
+        inputs.record(file)
         let data = try Data(contentsOf: file, options: .mappedIfSafe)
-        let value = try decode(data)
+        let value = try decode(data, inputs)
         // Summaries retain no sample arrays. Reserve more than the input size for decoded nested arrays.
         let cost: Int
         switch value {
@@ -99,7 +106,7 @@ final class ArtifactJSONReader {
         default:
             cost = T.self == ReconstructionMetadata.self ? 4096 : data.count * 2
         }
-        cache.setObject(CachedJSONArtifact(version: version, value: value), forKey: key, cost: cost)
+        cache.setObject(CachedJSONArtifact(files: inputs.files, value: value), forKey: key, cost: cost)
         return value
     }
 }

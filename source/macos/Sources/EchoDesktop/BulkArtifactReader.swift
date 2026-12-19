@@ -2,6 +2,8 @@ import EchoRendering
 import Foundation
 
 struct BulkArtifactReader {
+    var dependencies: ArtifactDependencies?
+
     func read<T>(_ file: URL, metadata: Data) throws -> T {
         let header = try JSONDecoder().decode(BulkArtifactHeader.self, from: metadata)
         guard header.storage == "echo-binary-v1" else { throw CLIError(message: "Unsupported binary artifact version") }
@@ -9,8 +11,9 @@ struct BulkArtifactReader {
             guard let path = header.buffers[name], !path.isEmpty,
                 URL(fileURLWithPath: path).lastPathComponent == path, path != ".", path != ".."
             else { throw CLIError(message: "Invalid binary artifact buffer path") }
-            return try BinaryRecordBuffer(
-                file: file.deletingLastPathComponent().appendingPathComponent(path), size: size)
+            let payload = file.deletingLastPathComponent().appendingPathComponent(path)
+            dependencies?.record(payload)
+            return try BinaryRecordBuffer(file: payload, size: size)
         }
         let result: Any
         switch header.kind {
