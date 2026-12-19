@@ -2,16 +2,13 @@ import EchoMobile
 import XCTest
 
 final class ProcessingExecutionTests: XCTestCase {
-    func testSavingReviewRetainsActualGPUExecutionAndReadsLegacyResults() throws {
+    func testSavingReviewRetainsActualGPUExecution() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         var payload: [String: Any] = [
             "version": 1, "projectId": "mobile-test", "projectName": "GPU validation", "runId": "run",
             "frame": "local", "georeferenced": false, "cameras": [], "photos": [], "points": [], "modelBytes": 0,
         ]
-        let legacy = try JSONDecoder().decode(
-            DesktopReview.self, from: JSONSerialization.data(withJSONObject: payload))
-        XCTAssertNil(legacy.gpuOperations)
         payload["algorithmVersion"] = 7
         payload["reuse"] = ["featurePhotos": 14, "matchedPairs": 90, "depthMaps": 14, "alignment": "reused"]
         payload["cameras"] = [

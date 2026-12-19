@@ -11,7 +11,6 @@ struct ReviewInformationView: View {
     let startRecording: () -> Void
     @Environment(\.dismiss) private var dismiss
 
-    // Earlier phone builds wrote this note even after a successful GPS fit.
     var body: some View {
         NavigationStack {
             List {

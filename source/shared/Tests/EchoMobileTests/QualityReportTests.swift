@@ -4,12 +4,12 @@ import PDFKit
 import XCTest
 
 final class QualityReportTests: XCTestCase {
-    func testLegacyReportNeverInventsPrecisionAndExportsSearchablePDF() throws {
+    func testPreviewWithoutQualityExportsSearchablePDFWithUnavailableMeasurements() throws {
         let review = try JSONDecoder().decode(
             DesktopReview.self,
             from: Data(
                 """
-                {"version":1,"projectId":"p","projectName":"Old field capture","runId":"legacy-run","frame":"local","georeferenced":false,"cameras":[],"points":[],"photos":[],"modelBytes":0}
+                {"version":1,"projectId":"p","projectName":"Field preview","runId":"preview-run","frame":"local","georeferenced":false,"cameras":[],"points":[],"photos":[],"modelBytes":0}
                 """.utf8))
         let sections = QualityReportContent.sections(review)
         XCTAssertTrue(
@@ -19,7 +19,7 @@ final class QualityReportTests: XCTestCase {
         let pdf = try XCTUnwrap(PDFDocument(data: QualityReportPDF().render(review)))
         XCTAssertGreaterThanOrEqual(pdf.pageCount, 5)
         let text = (0..<pdf.pageCount).compactMap { pdf.page(at: $0)?.string }.joined(separator: "\n")
-        XCTAssertTrue(text.contains("legacy-run"))
+        XCTAssertTrue(text.contains("preview-run"))
         XCTAssertTrue(text.contains("Reconstruction Details"))
         XCTAssertTrue(text.contains("Not available"))
     }

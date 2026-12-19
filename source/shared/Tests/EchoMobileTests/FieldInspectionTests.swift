@@ -4,7 +4,7 @@ import ImageIO
 import XCTest
 
 final class FieldInspectionTests: XCTestCase {
-    func testRecordedSupportAngleAndLegacyAbsence() throws {
+    func testRecordedSupportAngleRequiresKnownSourcePhotos() throws {
         let json = """
             {"version":1,"projectId":"p","projectName":"P","runId":"r","frame":"local","georeferenced":false,
             "cameras":[{"imageId":"a","centre":[0,0,10],"rotation":[1,0,0,0,1,0,0,0,1]},

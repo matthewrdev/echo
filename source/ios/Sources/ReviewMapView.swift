@@ -96,7 +96,7 @@ struct ReviewMapView: View {
                 ContentUnavailableView(
                     "Geographic placement unavailable", systemImage: "map",
                     description: Text(
-                        "This result has local coordinates or predates saved geographic origins. Reprocess or download a newer desktop review."
+                        "This result uses local coordinates. A geographic origin is required to place it on the map."
                     ))
             }
         }

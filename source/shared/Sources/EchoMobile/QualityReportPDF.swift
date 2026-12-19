@@ -112,7 +112,7 @@ public struct QualityReportPDF {
             }
         } else {
             canvas.note(
-                "Detailed statistics were not retained in this older result. Reprocess or generate a fresh desktop report."
+                "Detailed statistics are unavailable for this result."
             )
         }
         canvas.finish()
