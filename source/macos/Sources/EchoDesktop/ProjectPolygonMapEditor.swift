@@ -5,8 +5,9 @@ struct ProjectPolygonMapEditor: View {
     @Binding var polygon: ProjectGeoPolygon
     let context: ProjectPolygonMapContext
     let identity: String
+    @Binding var cameraOpacity: Double
     @State private var drawing = false
-    @State private var showContext = false
+    @State private var showOtherPolygons = false
     @State private var satellite = true
     @State private var focusRevision = 0
     private let geometry = ProjectPolygonGeometry()
@@ -21,7 +22,7 @@ struct ProjectPolygonMapEditor: View {
                     drawing = true
                 }.disabled(polygon.vertices.isEmpty)
                 Spacer()
-                Toggle("Context", isOn: $showContext).toggleStyle(.button).help("Show nearby polygons and cameras")
+                Toggle("Other polygons", isOn: $showOtherPolygons).toggleStyle(.button).help("Show nearby polygons")
                 Button("Fit area") { focusRevision += 1 }
                 Toggle("Satellite", isOn: $satellite).toggleStyle(.button)
             }.controlSize(.small)
@@ -30,14 +31,14 @@ struct ProjectPolygonMapEditor: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             NativePhotoMap(
-                cameras: showContext ? context.cameras : [], identity: identity, satellite: satellite,
+                cameras: context.cameras, identity: identity, satellite: satellite,
                 selected: .constant(nil),
                 singleSelection: { _ in }, pickLocation: drawing ? addCorner : nil,
-                gpsPolygons: showContext
+                gpsPolygons: showOtherPolygons
                     ? context.areas.filter { $0.id != polygon.id && geometry.isValid($0.vertices) } : [],
                 gpsDraft: GpsPolygon(id: polygon.id, mode: .include, vertices: polygon.vertices),
                 focusVertices: geometry.focus(polygon: polygon, areas: context.areas, cameras: context.cameras),
-                focusIdentity: "\(polygon.id):\(focusRevision)", controlBottomInset: 16
+                focusIdentity: "\(polygon.id):\(focusRevision)", cameraOpacity: cameraOpacity, controlBottomInset: 16
             )
             .frame(maxWidth: .infinity, minHeight: 220, maxHeight: .infinity).clipShape(
                 RoundedRectangle(cornerRadius: 8)
@@ -47,6 +48,10 @@ struct ProjectPolygonMapEditor: View {
                 Text("\(polygon.vertices.count) corners")
                 if !geometry.isValid(polygon.vertices) {
                     Text("Draw at least three corners enclosing an area before saving.")
+                }
+                if !context.cameras.isEmpty {
+                    Spacer()
+                    CameraOpacitySlider(opacity: $cameraOpacity)
                 }
             }.font(.caption).foregroundStyle(.secondary)
             if context.cameras.isEmpty && geometry.focus(polygon: polygon, areas: context.areas, cameras: []).isEmpty {

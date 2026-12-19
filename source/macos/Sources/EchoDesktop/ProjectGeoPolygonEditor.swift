@@ -5,6 +5,7 @@ struct ProjectGeoPolygonEditor: View {
     let completion: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var polygon = ProjectGeoPolygon()
+    @State private var cameraOpacity = 1.0
 
     private var context: ProjectPolygonMapContext {
         ProjectPolygonMapContext(
@@ -15,7 +16,8 @@ struct ProjectGeoPolygonEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("New geographic polygon").font(.title2.bold())
-            ProjectPolygonMapEditor(polygon: $polygon, context: context, identity: workspace.root)
+            ProjectPolygonMapEditor(
+                polygon: $polygon, context: context, identity: workspace.root, cameraOpacity: $cameraOpacity)
             Text("The polygon is saved to shared project assets and included in this artefact.")
                 .font(.caption).foregroundStyle(.secondary)
             if let error = workspace.errorMessage { Text(error).foregroundStyle(.red).font(.callout) }

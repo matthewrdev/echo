@@ -5,13 +5,12 @@ struct ProjectPolygonEditor: View {
     @Binding var draft: ProjectCatalog
     @Binding var selectedPolygonID: String?
     var focusRequest = 0
-
-    private var polygonContext: ProjectPolygonMapContext {
-        ProjectPolygonMapContext(
-            project: workspace.inspection?.project, catalog: draft, artifactID: workspace.selectedArtifactID)
-    }
+    @State private var cameraOpacity = 1.0
 
     var body: some View {
+        let polygonContext = ProjectPolygonMapContext(
+            project: workspace.inspection?.project, catalog: draft, artifactID: workspace.selectedArtifactID)
+
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 if !draft.geoPolygons.isEmpty {
@@ -43,16 +42,22 @@ struct ProjectPolygonEditor: View {
             if let index = draft.geoPolygons.firstIndex(where: { $0.id == selectedPolygonID }) {
                 ProjectPolygonMapEditor(
                     polygon: $draft.geoPolygons[index], context: polygonContext,
-                    identity: "\(workspace.root):\(focusRequest)")
+                    identity: "\(workspace.root):\(focusRequest)", cameraOpacity: $cameraOpacity)
             } else {
-                Text("Add a polygon, then click the map to draw its boundary.")
-                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Text("Add a polygon, then click the map to draw its boundary.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    if !polygonContext.cameras.isEmpty {
+                        Spacer()
+                        CameraOpacitySlider(opacity: $cameraOpacity)
+                    }
+                }
                 NativePhotoMap(
                     cameras: polygonContext.cameras, identity: workspace.root, satellite: true,
                     selected: .constant(nil), singleSelection: { _ in }, gpsPolygons: polygonContext.areas,
                     focusVertices: ProjectPolygonGeometry().focus(
                         polygon: nil, areas: polygonContext.areas, cameras: polygonContext.cameras),
-                    focusIdentity: workspace.root + ":polygon-overview")
+                    focusIdentity: workspace.root + ":polygon-overview", cameraOpacity: cameraOpacity)
             }
         }
     }
