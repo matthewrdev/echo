@@ -1,12 +1,22 @@
 import SceneKit
 
 final class GroundGridVisibility: NSObject, SCNSceneRendererDelegate {
+    private let lock = NSLock()
+    private weak var boundGrid: SCNNode?
+
+    // Only the scene owner may walk the root while editing tools replace overlays.
+    func bind(to scene: SCNScene?, visible: Bool) {
+        let grid = scene?.rootNode.childNode(withName: "ground-grid", recursively: false)
+        grid?.isHidden = !visible
+        lock.withLock { boundGrid = grid }
+    }
+
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
         SCNTransaction.lock()
         defer { SCNTransaction.unlock() }
-        guard let grid = renderer.scene?.rootNode.childNode(withName: "ground-grid", recursively: false),
-            !grid.isHidden
-        else { return }
+        guard let grid = lock.withLock({ boundGrid }), !grid.isHidden, grid.parent === renderer.scene?.rootNode else {
+            return
+        }
         let centre = grid.worldPosition
         let projected = renderer.projectPoint(centre)
         let across = renderer.projectPoint(SCNVector3(centre.x + 1, centre.y, centre.z))

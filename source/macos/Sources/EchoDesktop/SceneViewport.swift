@@ -91,7 +91,7 @@ struct SceneViewport: NSViewRepresentable {
             view.needsInitialFit = !preserveCamera
             view.needsLayout = true
         }
-        view.scene?.rootNode.childNode(withName: "ground-grid", recursively: false)?.isHidden = !showGround
+        view.renderObserver.gridVisibility.bind(to: view.scene, visible: showGround)
         view.artifactTitle = presentation.title
         view.artifactDetail = presentation.detail
         view.showBackFaces = showBackFaces

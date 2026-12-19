@@ -148,9 +148,9 @@ final class SceneInspectionTests: XCTestCase {
                 bounds.centre.x, bounds.centre.y + bounds.span * 0.6,
                 bounds.centre.z + bounds.span * 1.2)
             camera.look(at: bounds.centre)
-            scene.rootNode.childNode(withName: "ground-grid", recursively: false)?.isHidden = false
             let renderer = SCNRenderer(device: device, options: nil)
             let gridVisibility = GroundGridVisibility()
+            gridVisibility.bind(to: scene, visible: true)
             renderer.delegate = gridVisibility
             renderer.autoenablesDefaultLighting = false
             renderer.scene = scene

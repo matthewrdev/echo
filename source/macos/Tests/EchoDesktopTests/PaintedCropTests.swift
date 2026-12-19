@@ -96,7 +96,8 @@ final class PaintedCropTests: XCTestCase {
         let view = makeView()
         let scene = try XCTUnwrap(view.scene)
         let camera = try XCTUnwrap(view.pointOfView)
-        scene.rootNode.childNode(withName: "ground-grid", recursively: false)?.isHidden = false
+        let delegate = GroundGridVisibility()
+        delegate.bind(to: scene, visible: true)
         let region = ExclusionRegion()
         var edited = region
         view.cropHandles.update(in: view, regions: [region], selectedID: region.id, changed: { edited = $0 })
@@ -107,8 +108,8 @@ final class PaintedCropTests: XCTestCase {
             let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice())
             renderer.scene = scene
             renderer.pointOfView = camera
-            let delegate = GroundGridVisibility()
             renderer.delegate = delegate
+            defer { withExtendedLifetime(delegate) {} }
             for index in 0..<20 {
                 _ = renderer.snapshot(
                     atTime: Double(index) / 60, with: CGSize(width: 200, height: 150), antialiasingMode: .none)
