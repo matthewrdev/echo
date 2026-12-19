@@ -183,30 +183,12 @@ final class CaptureFlowTests: XCTestCase {
     }
 
     func testBlueLakeLowReconstructionWhenCaptureInstalled() throws {
-        let app = XCUIApplication()
-        app.launch()
-        let capture = findRow(app, named: "Blue Lake · Northern Buttress · 141 photos")
-        guard capture.exists else { throw XCTSkip("Install the Blue Lake capture") }
-        capture.tap()
-        app.buttons["Process"].tap()
-        toggle("Quality", in: app)
-        app.buttons["processing-preset-low"].tap()
-        assertQuality("Low", in: app)
-        XCTAssertTrue(app.buttons["Select photos (40 of 141)"].waitForExistence(timeout: 10))
-        app.buttons["Reconstruct model"].tap()
-        let result = app.staticTexts["model-summary"]
-        let finished = NSPredicate { _, _ in
-            app.buttons["Run information"].exists || app.staticTexts["processing-state"].value as? String == "stopped"
+        try reconstructBlueLake(photos: 141, timeout: 360, name: "Blue Lake Low") { app in
+            self.toggle("Quality", in: app)
+            app.buttons["processing-preset-low"].tap()
+            self.assertQuality("Low", in: app)
+            XCTAssertTrue(app.buttons["Select photos (40 of 141)"].waitForExistence(timeout: 10))
         }
-        expectation(for: finished, evaluatedWith: app)
-        waitForExpectations(timeout: 360)
-        if app.buttons["Run information"].exists { app.buttons["Run information"].tap() }
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Blue Lake Low processing result"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
-        XCTAssertTrue(result.exists, app.debugDescription)
-        if result.exists { XCTAssertTrue(result.label.contains("9 completed stages"), result.label) }
     }
 
     func testProcessingPresetsPersistAcrossNavigationAndRelaunch() {
@@ -387,77 +369,52 @@ final class CaptureFlowTests: XCTestCase {
     }
 
     func testBlueLake141FullReconstructionWhenInstalled() throws {
-        let app = XCUIApplication()
-        app.launch()
-        let capture = findRow(app, named: "Blue Lake · Northern Buttress · 141 photos")
-        guard capture.exists else { throw XCTSkip("Install the full Northern Buttress capture") }
-        capture.tap()
-        app.buttons["Process"].tap()
-        XCTAssertTrue(app.buttons["Select photos (141 of 141)"].exists)
-        let started = Date()
-        app.buttons["Reconstruct model"].tap()
-        let result = app.staticTexts["model-summary"]
-        let finished = NSPredicate { _, _ in
-            app.buttons["Run information"].exists
-                || (app.staticTexts["processing-state"].exists
-                    && app.staticTexts["processing-state"].value as? String == "stopped")
+        try reconstructBlueLake(photos: 141, timeout: 940, name: "141-photo Blue Lake") { app in
+            XCTAssertTrue(app.buttons["Select photos (141 of 141)"].exists)
         }
-        expectation(for: finished, evaluatedWith: app)
-        waitForExpectations(timeout: 940)
-        if app.buttons["Run information"].exists { app.buttons["Run information"].tap() }
-        XCTAssertTrue(result.exists, app.staticTexts["engine-status"].label)
-        guard result.exists else { return }
-        let elapsed = Date().timeIntervalSince(started)
-        let summary = app.staticTexts["model-summary"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 30))
-        XCTAssertTrue(summary.label.contains("9 completed stages"))
-        let report = XCTAttachment(
-            string:
-                "141 original photographs, balanced quality with 150-photo limit. \(summary.label). Elapsed \(elapsed) seconds."
-        )
-        report.name = "Full 141-photo phone processing result"
-        report.lifetime = .keepAlways
-        add(report)
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "141-photo Blue Lake textured model"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
     }
 
     func testBlueLakeFullReconstructionWhenCaptureInstalled() throws {
+        try reconstructBlueLake(photos: 30, timeout: 330, name: "30-photo Blue Lake", verifySharing: true)
+    }
+
+    private func reconstructBlueLake(
+        photos: Int, timeout: TimeInterval, name: String, verifySharing: Bool = false,
+        configure: (XCUIApplication) -> Void = { _ in }
+    ) throws {
         let app = XCUIApplication()
         app.launch()
-        let capture = findRow(app, named: "Blue Lake · Northern Buttress · 30 photos")
-        guard capture.exists else { throw XCTSkip("Install the Blue Lake photo selection on the target device.") }
+        let capture = findRow(app, named: "Blue Lake · Northern Buttress · \(photos) photos")
+        guard capture.exists else { throw XCTSkip("Install the \(photos)-photo Blue Lake capture") }
         capture.tap()
         app.buttons["Process"].tap()
+        configure(app)
         let started = Date()
         app.buttons["Reconstruct model"].tap()
-        let result = app.staticTexts["model-summary"]
         let finished = NSPredicate { _, _ in
             app.buttons["Run information"].exists
                 || (app.staticTexts["processing-state"].exists
                     && app.staticTexts["processing-state"].value as? String == "stopped")
         }
         expectation(for: finished, evaluatedWith: app)
-        waitForExpectations(timeout: 330)
+        waitForExpectations(timeout: timeout)
         if app.buttons["Run information"].exists { app.buttons["Run information"].tap() }
-        XCTAssertTrue(result.exists, app.staticTexts["engine-status"].label)
-        guard result.exists else { return }
-        let elapsed = Date().timeIntervalSince(started)
         let summary = app.staticTexts["model-summary"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 15))
+        guard summary.waitForExistence(timeout: 30) else {
+            XCTFail(app.staticTexts["engine-status"].label)
+            return
+        }
         XCTAssertTrue(summary.label.contains("9 completed stages"), summary.label)
-        XCTAssertTrue(app.buttons["Share GLB model"].exists)
-        let report = XCTAttachment(
-            string: "Blue Lake full Echo reconstruction: \(summary.label). Elapsed \(elapsed) seconds.")
-        report.name = "Full on-phone reconstruction result"
+        if verifySharing { XCTAssertTrue(app.buttons["Share GLB model"].exists) }
+        let elapsed = Date().timeIntervalSince(started)
+        let report = XCTAttachment(string: "\(name). \(summary.label). Elapsed \(elapsed) seconds.")
+        report.name = "\(name) processing result"
         report.lifetime = .keepAlways
         add(report)
-        let rendered = XCTAttachment(screenshot: app.screenshot())
-        rendered.name = "Blue Lake textured model reconstructed on phone"
-        rendered.lifetime = .keepAlways
-        add(rendered)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "\(name) textured model"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
     }
 
     func testSavedBlueLakeReviewWhenInstalled() throws {
@@ -496,14 +453,14 @@ final class CaptureFlowTests: XCTestCase {
         toggle("Output", in: app)
         app.buttons["Sparse preview (Alignment)"].tap()
         app.buttons["Process through Alignment"].tap()
-        let result = app.staticTexts["review-summary"]
         XCTAssertTrue(app.buttons["Run information"].waitForExistence(timeout: 330))
         if app.buttons["Run information"].exists { app.buttons["Run information"].tap() }
-        XCTAssertTrue(result.waitForExistence(timeout: 5), app.staticTexts["engine-status"].label)
-        guard result.exists else { return }
-        let elapsed = Date().timeIntervalSince(started)
         let summary = app.staticTexts["review-summary"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        guard summary.waitForExistence(timeout: 10) else {
+            XCTFail(app.staticTexts["engine-status"].label)
+            return
+        }
+        let elapsed = Date().timeIntervalSince(started)
         XCTAssertFalse(summary.label.hasPrefix("0 cameras"))
         let report = XCTAttachment(
             string: "Northern Buttress, 30 original photographs. \(summary.label). Wall time: \(elapsed) seconds.")
