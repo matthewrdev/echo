@@ -1,6 +1,8 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Echo.Depth;
 
-internal sealed class DepthCache<TKey, TValue> : IDisposable where TKey : notnull
+internal sealed class DepthCache<TKey, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue> : IDisposable where TKey : notnull
 {
     private readonly object gate = new();
     private readonly long idleBudget;

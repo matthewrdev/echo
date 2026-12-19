@@ -1,6 +1,8 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Echo.Depth;
 
-internal sealed class DepthCacheEntry<TKey, TValue>
+internal sealed class DepthCacheEntry<TKey, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TValue>
 {
     public DepthCacheEntry(TKey key, Func<TValue> prepare)
     {
