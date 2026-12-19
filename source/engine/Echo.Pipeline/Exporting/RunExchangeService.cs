@@ -15,7 +15,7 @@ public sealed class RunExchangeService : IRunExchangeService
 {
     private readonly IJsonCodec json;
     private readonly IBulkArtifactStore bulk;
-    private readonly ICloudBuilder clouds;
+    private readonly ICloudStore clouds;
     private readonly IGlbWriter glb;
     private readonly IGlbMetadataWriter metadataWriter;
     private readonly IGlbCompressor glbCompressor;
@@ -29,7 +29,7 @@ public sealed class RunExchangeService : IRunExchangeService
     private readonly ITilePackageWriter tilePackages;
     private readonly IModelLodExporter modelLods;
 
-    public RunExchangeService(IJsonCodec json, IBulkArtifactStore bulk, ICloudBuilder clouds, IGlbWriter glb, IGlbCompressor glbCompressor, IGlbMetadataWriter metadataWriter,
+    public RunExchangeService(IJsonCodec json, IBulkArtifactStore bulk, ICloudStore clouds, IGlbWriter glb, IGlbCompressor glbCompressor, IGlbMetadataWriter metadataWriter,
         IMeshExchangeWriter mesh, IFileOperations files, IPointCloudExchangeWriter cloud, ILasWriter las,
         ISurveyCloudWriter survey, IPrintMeshWriter print, ITileExporter tiles, ITilePackageWriter tilePackages, IModelLodExporter modelLods)
     {

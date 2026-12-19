@@ -5,7 +5,6 @@ using Echo.Geometry;
 using Echo.Imaging;
 using Echo.Models;
 using Echo.Projects;
-using Echo.Storage.Artifacts;
 using SkiaSharp;
 
 namespace Echo.Tests;
@@ -16,16 +15,16 @@ public sealed class CloudOverlapTests
     private readonly IProjectStoreFactory stores;
     private readonly IRasterImageService images;
     private readonly ICloudExecutionPlanner planner;
-    private readonly IArtifactWriteObserver writes;
+    private readonly ICloudStore clouds;
 
     public CloudOverlapTests(IComputeService compute, IProjectStoreFactory stores, IRasterImageService images,
-        ICloudExecutionPlanner planner, IArtifactWriteObserver writes)
+        ICloudExecutionPlanner planner, ICloudStore clouds)
     {
         this.compute = compute;
         this.stores = stores;
         this.images = images;
         this.planner = planner;
-        this.writes = writes;
+        this.clouds = clouds;
     }
 
     internal void Run(TestSuite tests)
@@ -40,7 +39,7 @@ public sealed class CloudOverlapTests
             }
         }
 
-        tests.Run("Overlapped cloud processing preserves serialized bytes and caller progress", () => Equivalence(ComputeBackend.Metal));
+        tests.Run("Overlapped cloud processing preserves saved records and caller progress", () => Equivalence(ComputeBackend.Metal));
         tests.Run("Cloud prefetch preserves current support until consumption and bounds in-flight work", Ownership);
         tests.Run("Cloud prefetch drains cancellation and reports failures at the correct image", Failures);
     }
@@ -55,8 +54,8 @@ public sealed class CloudOverlapTests
                 project.Settings.CloudNeighbours = neighbourCount;
                 project.Settings.CloudWorkerThreads = 4;
                 project.Settings.CloudBatchRows = 32;
-                var serial = new ReferenceCloudBuilder(images, planner, writes, compute);
-                var overlapped = new CloudBuilder(images, planner, writes, compute);
+                var serial = new ReferenceCloudBuilder(images, planner, compute);
+                var overlapped = new CloudBuilder(images, planner, compute);
                 var expected = serial.Build(store, project, scene, maps, default);
                 Check(expected.Samples.SequenceEqual(overlapped.Build(store, project, scene, maps, default).Samples), "Warmup outputs differ");
                 var serialTimes = new List<double>();
@@ -94,16 +93,14 @@ public sealed class CloudOverlapTests
         WithFixture((store, project, scene, maps) =>
         {
             project.Settings.ComputeBackend = backend;
-            var serial = new ReferenceCloudBuilder(images, planner, writes, compute);
+            var serial = new ReferenceCloudBuilder(images, planner, compute);
             var expectedProgress = new List<int>();
             var expected = serial.Build(store, project, scene, maps, default,
                 update => expectedProgress.Add(update.CompletedRows));
-            var expectedPath = store.PathFor("serial.cloud");
-            serial.Write(expectedPath, expected);
             foreach (var streaming in new[] { true, false })
             {
                 var recording = new RecordingCloudComputeService(compute) { DisableStreaming = !streaming };
-                var builder = new CloudBuilder(images, planner, writes, recording);
+                var builder = new CloudBuilder(images, planner, recording);
                 var progress = new List<int>();
                 var thread = Environment.CurrentManagedThreadId;
                 var overlapObserved = false;
@@ -123,8 +120,9 @@ public sealed class CloudOverlapTests
                 Check(expectedProgress.SequenceEqual(progress), "Progress row ordering changed");
                 Check(finalPreview?.RetainedSamples == actual.Samples.Count, "Final preview lost cloud points");
                 var actualPath = store.PathFor("overlapped.cloud");
-                builder.Write(actualPath, actual);
-                Check(File.ReadAllBytes(expectedPath).SequenceEqual(File.ReadAllBytes(actualPath)), "Serialized cloud bytes changed");
+                clouds.Write(actualPath, actual);
+                var saved = clouds.Read(actualPath, CloudReportBuilder.Create(expected));
+                Check(expected.Samples.SequenceEqual(saved.Samples), "Saved point records or ordering changed");
                 if (backend == ComputeBackend.Metal && streaming)
                 {
                     Check(overlapObserved, "GPU support did not overlap CPU cloud processing");
@@ -169,14 +167,14 @@ public sealed class CloudOverlapTests
         {
             project.Settings.ComputeBackend = ComputeBackend.Metal;
             var recording = new RecordingCloudComputeService(compute) { FailOnSubmission = 2 };
-            var builder = new CloudBuilder(images, planner, writes, recording);
+            var builder = new CloudBuilder(images, planner, recording);
             var lastRows = 0;
             Expect<ComputeException>(() => builder.Build(store, project, scene, maps, default, update => lastRows = update.CompletedRows));
             Check(lastRows == maps[0].Height, "A future image failure interrupted the current CPU image");
             Check(recording.Opens == recording.Disposals, "Submission failure leaked a session");
 
             recording = new RecordingCloudComputeService(compute);
-            builder = new CloudBuilder(images, planner, writes, recording);
+            builder = new CloudBuilder(images, planner, recording);
             using var cancellation = new CancellationTokenSource();
             var callbacks = 0;
             Expect<OperationCanceledException>(() => builder.Build(store, project, scene, maps, cancellation.Token, _ =>
@@ -189,10 +187,10 @@ public sealed class CloudOverlapTests
 
             project.Settings.ComputeBackend = ComputeBackend.Auto;
             var serialFailure = new RecordingCloudComputeService(compute) { FailOnSubmission = 2 };
-            var expectedFallback = new ReferenceCloudBuilder(images, planner, writes, serialFailure)
+            var expectedFallback = new ReferenceCloudBuilder(images, planner, serialFailure)
                 .Build(store, project, scene, maps, default);
             var overlapFailure = new RecordingCloudComputeService(compute) { FailOnSubmission = 2 };
-            var actualFallback = new CloudBuilder(images, planner, writes, overlapFailure)
+            var actualFallback = new CloudBuilder(images, planner, overlapFailure)
                 .Build(store, project, scene, maps, default);
             Check(expectedFallback.Samples.SequenceEqual(actualFallback.Samples), "Prefetched automatic fallback changed the cloud");
             Check(overlapFailure.Opens == overlapFailure.Disposals, "Automatic fallback leaked its session");

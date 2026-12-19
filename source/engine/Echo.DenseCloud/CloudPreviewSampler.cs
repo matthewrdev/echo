@@ -48,25 +48,5 @@ public sealed class CloudPreviewSampler
         }
     }
 
-    public DenseCloudReport Report(DenseCloudData cloud)
-    {
-        var report = new DenseCloudReport
-        {
-            InputSamples = cloud.InputSamples,
-            RetainedSamples = cloud.Samples.Count,
-            ImageIds = cloud.ImageIds
-        };
-        foreach (var point in samples)
-        {
-            report.Preview.Add(new CloudPoint
-            {
-                Position = [point.X, point.Y, point.Z],
-                ImageA = cloud.ImageIds[point.View],
-                Error = 1 - point.Confidence,
-                Colour = [point.Red, point.Green, point.Blue]
-            });
-        }
-
-        return report;
-    }
+    public DenseCloudReport Report(DenseCloudData cloud) => CloudReportBuilder.Create(cloud, samples);
 }

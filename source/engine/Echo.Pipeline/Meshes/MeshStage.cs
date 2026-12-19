@@ -32,7 +32,7 @@ public sealed class MeshStage : IPipelineStage
     private readonly ITileMeshProcessing tiles;
     private readonly ICheckpointPayloadCopier payloads;
     private readonly IMeshPhotographRefiner photographs;
-    private readonly ICloudBuilder clouds;
+    private readonly ICloudStore clouds;
     private readonly ICloudSemanticGridStore cloudSemantics;
 
     public MeshStage(IFileOperations fileOperations,
@@ -44,7 +44,7 @@ public sealed class MeshStage : IPipelineStage
         ITileMeshProcessing tiles,
         ICheckpointPayloadCopier payloads,
         IMeshPhotographRefiner photographs,
-        ICloudBuilder clouds,
+        ICloudStore clouds,
         ICloudSemanticGridStore cloudSemantics,
         IComputeService? compute = null)
     {

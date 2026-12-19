@@ -20,13 +20,13 @@ public sealed class GisExportService : IGisExportService
     private readonly IRedpointGeoreferenceWriter redpoint;
     private readonly ITilesetWriter tilesets;
     private readonly ILasWriter las;
-    private readonly ICloudBuilder clouds;
+    private readonly ICloudStore clouds;
     private readonly IBulkArtifactStore bulk;
     private readonly IFileOperations files;
 
     public GisExportService(IJsonCodec json, IGisWriter writer, IGeoPackageWriter packages,
         IRedpointGeoreferenceWriter redpoint, ITilesetWriter tilesets, ILasWriter las,
-        ICloudBuilder clouds, IBulkArtifactStore bulk, IFileOperations files)
+        ICloudStore clouds, IBulkArtifactStore bulk, IFileOperations files)
     {
         this.json = json;
         this.writer = writer;

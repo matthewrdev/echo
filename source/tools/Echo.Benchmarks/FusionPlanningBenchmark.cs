@@ -20,9 +20,9 @@ public sealed class FusionPlanningBenchmark
 {
     private readonly IProjectStoreFactory stores;
     private readonly IJsonCodec json;
-    private readonly ICloudBuilder clouds;
+    private readonly ICloudStore clouds;
 
-    public FusionPlanningBenchmark(IProjectStoreFactory stores, IJsonCodec json, ICloudBuilder clouds)
+    public FusionPlanningBenchmark(IProjectStoreFactory stores, IJsonCodec json, ICloudStore clouds)
     {
         this.stores = stores;
         this.json = json;

@@ -9,13 +9,15 @@ namespace Echo.Benchmarks;
 public sealed class CloudBenchmark
 {
     private readonly ICloudBuilder builder;
+    private readonly ICloudStore clouds;
     private readonly IProjectStoreFactory stores;
     private readonly IJsonCodec json;
     private readonly IFileOperations files;
 
-    public CloudBenchmark(ICloudBuilder builder, IProjectStoreFactory stores, IJsonCodec json, IFileOperations files)
+    public CloudBenchmark(ICloudBuilder builder, ICloudStore clouds, IProjectStoreFactory stores, IJsonCodec json, IFileOperations files)
     {
         this.builder = builder;
+        this.clouds = clouds;
         this.stores = stores;
         this.json = json;
         this.files = files;
@@ -66,7 +68,7 @@ public sealed class CloudBenchmark
             var cloud = builder.Build(store, run.Snapshot, scene, maps, default);
             watch.Stop();
             allocated = GC.GetTotalAllocatedBytes(true) - allocated;
-            builder.Write(Path.GetFullPath(args[3]), cloud);
+            clouds.Write(Path.GetFullPath(args[3]), cloud);
             Console.WriteLine(json.Encode(new
             {
                 iteration,

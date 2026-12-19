@@ -17,12 +17,12 @@ namespace Echo.Tests;
 public sealed class DiskIoTests
 {
     private readonly IBulkArtifactStore artifacts;
-    private readonly ICloudBuilder clouds;
+    private readonly ICloudStore clouds;
     private readonly IPlyWriter plyWriter;
     private readonly IArtifactWriteObserver writes;
     private readonly IFileOperations files;
 
-    public DiskIoTests(IBulkArtifactStore artifacts, ICloudBuilder clouds, IPlyWriter plyWriter, IArtifactWriteObserver writes, IFileOperations files)
+    public DiskIoTests(IBulkArtifactStore artifacts, ICloudStore clouds, IPlyWriter plyWriter, IArtifactWriteObserver writes, IFileOperations files)
     {
         this.artifacts = artifacts;
         this.clouds = clouds;

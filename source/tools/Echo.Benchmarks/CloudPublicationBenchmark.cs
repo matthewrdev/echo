@@ -12,14 +12,14 @@ namespace Echo.Benchmarks;
 
 public sealed class CloudPublicationBenchmark
 {
-    private readonly ICloudBuilder clouds;
+    private readonly ICloudStore clouds;
     private readonly IBulkArtifactStore bulk;
     private readonly IArtifactWriteObserver writes;
     private readonly IFileOperations files;
     private readonly IJsonCodec json;
     private readonly IProjectStoreFactory stores;
 
-    public CloudPublicationBenchmark(ICloudBuilder clouds, IBulkArtifactStore bulk, IArtifactWriteObserver writes,
+    public CloudPublicationBenchmark(ICloudStore clouds, IBulkArtifactStore bulk, IArtifactWriteObserver writes,
         IFileOperations files, IJsonCodec json, IProjectStoreFactory stores)
     {
         this.clouds = clouds;

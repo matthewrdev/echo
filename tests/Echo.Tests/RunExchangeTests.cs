@@ -17,12 +17,12 @@ namespace Echo.Tests;
 public sealed class RunExchangeTests
 {
     private readonly ICommandApplication cli;
-    private readonly ICloudBuilder clouds;
+    private readonly ICloudStore clouds;
     private readonly IFileOperations files;
     private readonly IProjectStoreFactory stores;
     private readonly IPlyWriter plyWriter;
 
-    public RunExchangeTests(ICommandApplication cli, ICloudBuilder clouds, IFileOperations files, IProjectStoreFactory stores, IPlyWriter plyWriter)
+    public RunExchangeTests(ICommandApplication cli, ICloudStore clouds, IFileOperations files, IProjectStoreFactory stores, IPlyWriter plyWriter)
     {
         this.cli = cli;
         this.clouds = clouds;
@@ -246,7 +246,7 @@ public sealed class RunExchangeTests
                     ImageIds = ["photo"]
                 };
                 clouds.Write(store.PathFor("artifacts/cloud/exchange/cloud.ply"), samples);
-                PackedTestFiles.WriteCloud(store.PathFor("artifacts/cloud/exchange/cloud.bin"), clouds.Report(samples));
+                PackedTestFiles.WriteCloud(store.PathFor("artifacts/cloud/exchange/cloud.bin"), CloudReportBuilder.Create(samples));
 
                 foreach (var format in new[] { "las", "laz", "copc", "e57" })
                 {
@@ -578,7 +578,7 @@ public sealed class RunExchangeTests
         var cloud = new DenseCloudData { Samples = [new DenseSample(1, 2, 3, 4, 5, 6, 0, 1)], ImageIds = ["photo"] };
         Directory.CreateDirectory(store.PathFor("artifacts/cloud/exchange"));
         clouds.Write(store.PathFor("artifacts/cloud/exchange/cloud.ply"), cloud);
-        PackedTestFiles.WriteCloud(store.PathFor("artifacts/cloud/exchange/cloud.bin"), clouds.Report(cloud));
+        PackedTestFiles.WriteCloud(store.PathFor("artifacts/cloud/exchange/cloud.bin"), CloudReportBuilder.Create(cloud));
 
         files.AtomicData(store.PathFor("artifacts/alignment/exchange/scene.json"), new ReconstructionScene
         {

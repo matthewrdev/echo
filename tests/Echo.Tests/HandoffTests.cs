@@ -19,10 +19,10 @@ public sealed class HandoffTests
     private readonly MobileReviewFixture fixture;
     private readonly IHandoffReviews reviews;
     private readonly IPlyWriter ply;
-    private readonly ICloudBuilder clouds;
+    private readonly ICloudStore clouds;
 
     public HandoffTests(IProjectStoreFactory stores, IHandoffServer server, MobileReviewFixture fixture, IHandoffReviews reviews,
-        IPlyWriter ply, ICloudBuilder clouds, Echo.Host.IHostClient host)
+        IPlyWriter ply, ICloudStore clouds, Echo.Host.IHostClient host)
     {
         this.host = host;
         this.ply = ply;

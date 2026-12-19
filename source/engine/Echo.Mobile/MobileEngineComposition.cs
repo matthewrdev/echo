@@ -70,7 +70,7 @@ public sealed class MobileEngineComposition
         if (request.Target != "alignment")
         {
             var depth = new DepthEstimator(images, [depthAcceleration], compute, trace, pacing);
-            var clouds = new CloudBuilder(images, new CloudExecutionPlanner(planner), writes, compute, pacing);
+            var clouds = new CloudBuilder(images, new CloudExecutionPlanner(planner), compute, pacing);
             var profiles = new TextureProfilePacker(new TextureProfileBuilder());
             var packer = new TexturePatchPacker(profiles, new TextureGapPacker([], profiles, compute, trace));
             var layout = new TextureLayoutPlanner(new TexturePatchBuilder(new TextureChartOrienter()), packer);

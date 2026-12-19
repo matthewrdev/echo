@@ -21,10 +21,10 @@ public sealed class GeographicFormatTests
     private readonly IProjectStoreFactory stores;
     private readonly IFileOperations files;
     private readonly ILasWriter las;
-    private readonly ICloudBuilder clouds;
+    private readonly ICloudStore clouds;
     private readonly IGeoPackageWriter packages;
 
-    public GeographicFormatTests(IGisExportService exporter, IGlbWriter models, IProjectStoreFactory stores, IFileOperations files, ILasWriter las, ICloudBuilder clouds, IGeoPackageWriter packages)
+    public GeographicFormatTests(IGisExportService exporter, IGlbWriter models, IProjectStoreFactory stores, IFileOperations files, ILasWriter las, ICloudStore clouds, IGeoPackageWriter packages)
     {
         this.exporter = exporter;
         this.models = models;
@@ -96,7 +96,7 @@ public sealed class GeographicFormatTests
                 };
                 Directory.CreateDirectory(store.PathFor("artifacts/cloud/test"));
                 clouds.Write(store.PathFor("artifacts/cloud/test/cloud.ply"), cloud);
-                PackedTestFiles.WriteCloud(store.PathFor("artifacts/cloud/test/cloud.bin"), clouds.Report(cloud));
+                PackedTestFiles.WriteCloud(store.PathFor("artifacts/cloud/test/cloud.bin"), CloudReportBuilder.Create(cloud));
                 run.Artifacts["cloud"] = "artifacts/cloud/test";
                 store.SaveRun(run);
                 var denseOutput = Path.Combine(root, "dense-geographic");

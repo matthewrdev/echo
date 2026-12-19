@@ -46,7 +46,7 @@ public sealed class CloudProcessingTests
                         project.Settings.ExclusionRegions = [region];
                         var cloud = builder.Build(store, project, scene, maps, default);
                         Check(cloud.Samples.SequenceEqual(original.Samples), "Cropping must not change cloud samples or validation support");
-                        Check(builder.Report(cloud).RetainedSamples == original.Samples.Count,
+                        Check(CloudReportBuilder.Create(cloud).RetainedSamples == original.Samples.Count,
                             "Cloud previews must describe the complete reusable cloud");
                     }
                 }

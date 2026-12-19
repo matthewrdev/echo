@@ -19,10 +19,10 @@ public sealed class FusionResumeBenchmark
 {
     private readonly IProjectStoreFactory stores;
     private readonly IJsonCodec json;
-    private readonly ICloudBuilder clouds;
+    private readonly ICloudStore clouds;
     private readonly ProfileComputeService compute;
 
-    public FusionResumeBenchmark(IProjectStoreFactory stores, IJsonCodec json, ICloudBuilder clouds, IComputeService compute)
+    public FusionResumeBenchmark(IProjectStoreFactory stores, IJsonCodec json, ICloudStore clouds, IComputeService compute)
     {
         this.stores = stores;
         this.json = json;

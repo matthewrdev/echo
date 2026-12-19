@@ -13,16 +13,16 @@ public sealed class FusionStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;
     private readonly IJsonCodec jsonCodec;
-    private readonly ICloudBuilder cloudBuilder;
+    private readonly ICloudStore cloudStore;
     private readonly IDepthFusion depthFusion;
     private readonly IFusionResourcePlanner resourcePlanner;
 
-    public FusionStage(IFileOperations fileOperations, IJsonCodec jsonCodec, ICloudBuilder cloudBuilder,
+    public FusionStage(IFileOperations fileOperations, IJsonCodec jsonCodec, ICloudStore cloudStore,
         IDepthFusion depthFusion, IFusionResourcePlanner resourcePlanner)
     {
         this.fileOperations = fileOperations;
         this.jsonCodec = jsonCodec;
-        this.cloudBuilder = cloudBuilder;
+        this.cloudStore = cloudStore;
         this.depthFusion = depthFusion;
         this.resourcePlanner = resourcePlanner;
     }
@@ -91,7 +91,7 @@ public sealed class FusionStage : IPipelineStage
                 {
                     var previews = context.Headless ? null : new RunPreviewPublisher(context, fileOperations, RunPreviewStage.Fusion);
                     var maps = context.DepthMaps(depthUnits);
-                    var cloud = cloudBuilder.Read(store.PathFor(cloudPath + "/cloud.ply"), new DenseCloudReportCodec().Read(store.PathFor(cloudPath + "/cloud.bin"), includePreview: false), context.Paged ? context.Data : null);
+                    var cloud = cloudStore.Read(store.PathFor(cloudPath + "/cloud.ply"), new DenseCloudReportCodec().Read(store.PathFor(cloudPath + "/cloud.bin"), includePreview: false), context.Paged ? context.Data : null);
                     context.ReportProgress(Name, $"Processing RAM budget: {context.Resources.MemoryBytes / 1073741824.0:G4} GiB; shared page cache {context.Resources.CacheBytes / 1048576:N0} MiB. Storage mode: {context.Resources.Mode}.");
                     var volume = depthFusion.Fuse(project, scene, maps, cloud, resources, cancellation,
                         message => context.ReportProgress(Name, message), context.Work,

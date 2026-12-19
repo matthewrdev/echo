@@ -15,11 +15,13 @@ public sealed class DenseCloudStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;
     private readonly ICloudBuilder cloudBuilder;
+    private readonly ICloudStore cloudStore;
 
-    public DenseCloudStage(IFileOperations fileOperations, ICloudBuilder cloudBuilder)
+    public DenseCloudStage(IFileOperations fileOperations, ICloudBuilder cloudBuilder, ICloudStore cloudStore)
     {
         this.fileOperations = fileOperations;
         this.cloudBuilder = cloudBuilder;
+        this.cloudStore = cloudStore;
     }
 
     public string Name => "cloud";
@@ -47,11 +49,11 @@ public sealed class DenseCloudStage : IPipelineStage
                 previews == null ? null : previews.PublishCloud, context.Work?.List(new DenseRecordCodec()), () => previews?.IsDue == true);
 
             context.ReportProgress(Name, $"Saving {cloud.Samples.Count:N0} coloured points to the complete point cloud…");
-            cloudBuilder.Write(Path.Combine(directory, "cloud.ply"), cloud);
+            cloudStore.Write(Path.Combine(directory, "cloud.ply"), cloud);
             fileOperations.AtomicWrite(Path.Combine(directory, "cloud.bin"), stream =>
             {
                 using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
-                new DenseCloudReportCodec().Write(writer, cloudBuilder.Report(cloud));
+                new DenseCloudReportCodec().Write(writer, CloudReportBuilder.Create(cloud));
             });
             context.ReportProgress(Name, $"Saved {cloud.Samples.Count:N0} points from {maps.Count:N0} images.", maps.Count, maps.Count);
         }, sources: [alignment, .. depthUnits]);
