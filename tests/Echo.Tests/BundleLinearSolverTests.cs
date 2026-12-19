@@ -17,6 +17,28 @@ public sealed class BundleLinearSolverTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Rejected bundle steps restore camera parameters and points to the last accepted state", () =>
+        {
+            var camera = new CameraPose { Centre = [1, 2, 3], Rotation = [1, 0, 0, 0, 1, 0, 0, 0, 1], FocalPixels = 500 };
+            var scene = new ReconstructionScene { Cameras = [camera] };
+            Photo[] photos = [new Photo { FocalPixels = 500 }];
+            var layout = new BundleParameterLayout(scene, photos, hasPreciseReference: false, controlCount: 1, calibrate: false);
+            var track = new Track { Point = new V3(1, 2, 5) };
+            var block = new PointBlock(track, layout.CameraIndices, layout.FocalIndices, layout.RadialIndex, layout.Dimension, new int[layout.Count]);
+            block.Inverse[0] = 1;
+            block.B[0] = 0.5;
+            var step = new BundleStep(scene.Cameras, [track]);
+            double[] delta = [1, 0, 0, 0, 0.01, 0, 0.02];
+            step.Apply(layout, photos, [block], delta);
+            var accepted = new CameraState(camera);
+            var point = track.Point;
+            step.Apply(layout, photos, [block], delta);
+            Check(camera.Centre[0] != accepted.Centre[0] && camera.Rotation[0] != accepted.Rotation[0], "Expected a pose change");
+            Check(camera.FocalPixels != accepted.FocalPixels && track.Point.X != point.X, "Expected focal and point changes");
+            step.Restore();
+            Check(new CameraState(camera) == accepted, "Rejected camera state was retained");
+            Check(track.Point.Equals(point), "Rejected point state was retained");
+        });
         tests.Run("Prepared cameras preserve rotated projection derivatives and focal fallback", () =>
         {
             var photo = new Photo { Width = 1000, Height = 800, FocalPixels = 8 };

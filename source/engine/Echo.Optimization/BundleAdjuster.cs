@@ -1,7 +1,6 @@
 using Echo.Models;
 using Echo.Compute;
 using Echo.Telemetry;
-using Echo.Geometry;
 
 namespace Echo.Optimization;
 
@@ -11,12 +10,14 @@ public sealed class BundleAdjuster : IBundleAdjuster
     private readonly IBundleLinearSolver solver;
     private readonly IComputeService? compute;
     private readonly IWorkPacing? pacing;
+    private readonly BundleTrackTriangulator triangulator;
 
     public BundleAdjuster(IBundleLinearSolver solver, IPerformanceTrace? trace = null, IWorkPacing? pacing = null, IComputeService? compute = null)
     {
         this.compute = compute;
         this.pacing = pacing;
         this.solver = solver;
+        triangulator = new BundleTrackTriangulator(compute, pacing);
         this.trace = trace;
     }
 
@@ -54,59 +55,11 @@ public sealed class BundleAdjuster : IBundleAdjuster
         var lens = default(RadialLens);
         var reporting = new BundleProgress(progress, trace, project.Settings.BundleIterations);
         var cameras = scene.Cameras;
-        var imageLookup = new Dictionary<string, Photo>(project.Images.Count, StringComparer.Ordinal);
-        foreach (var photo in project.Images)
-        {
-            imageLookup.Add(photo.Id, photo);
-        }
-
-        var photos = new Photo[cameras.Count];
-        var initial = new CameraState[cameras.Count];
-        var oldCameras = new CameraState[cameras.Count];
-        var precisePositions = new BundlePositionAccuracy?[cameras.Count];
-        for (var i = 0; i < cameras.Count; i++)
-        {
-            photos[i] = imageLookup[cameras[i].ImageId];
-            initial[i] = new CameraState(cameras[i]);
-            var position = photos[i].Gps;
-            double? verticalUncertainty = null;
-            foreach (var hint in project.Hints)
-            {
-                var applies = hint.Enabled && hint.Type == "camera" && hint.ImageId == photos[i].Id;
-                if (applies && hint.Position != null)
-                {
-                    position = hint.Position;
-                    verticalUncertainty = hint.VerticalUncertaintyMetres;
-                }
-            }
-
-            if (scene.Origin != null && position != null)
-            {
-                initial[i] = initial[i] with
-                {
-                    Centre = CameraGeometry.ToLocal(position, scene.Origin).Array
-                };
-                var ellipsoidalFrame = GeographicCoordinates.HasEllipsoidalHeight(scene.Origin)
-                    && GeographicCoordinates.HasEllipsoidalHeight(position);
-                if (ellipsoidalFrame && verticalUncertainty is > 0)
-                {
-                    precisePositions[i] = new BundlePositionAccuracy(
-                        1 / CameraGeometry.Square(Math.Max(.01, position.UncertaintyMetres)),
-                        1 / CameraGeometry.Square(Math.Max(.01, verticalUncertainty.Value)));
-                }
-            }
-        }
-
-        for (var i = 0; i < cameras.Count; i++)
-        {
-            if (cameras[i].FocalPixels <= 0)
-            {
-                cameras[i].FocalPixels = photos[i].FocalPixels;
-            }
-        }
+        var constraints = new BundleCameraConstraints(project, scene, groundControlIds);
+        var photos = constraints.Photos;
 
         reporting.Report(new OperationProgress("Build bundle tracks", "Linking multi-view observations"));
-        var tracks = BuildTracks(photos, cameras, pairs, cancellation, cache);
+        var tracks = triangulator.Build(photos, cameras, pairs, cancellation, cache);
         if (tracks.Count < 20)
         {
             throw new EchoException($"Only {tracks.Count} consistent multi-image tracks. More overlap or stronger features are needed for joint camera refinement.", 5);
@@ -119,130 +72,23 @@ public sealed class BundleAdjuster : IBundleAdjuster
         }
 
         var residuals = GC.AllocateUninitializedArray<double>(offsets[^1]);
-        var control = BuildControlObservations(project, scene, groundControlIds);
         BundleResiduals.MeasureErrors(tracks, photos, cameras, lens, residuals, cancellation);
         var report = new BundleReport
         {
             InitialMedianError = BundleResiduals.Median(residuals)
         };
         scene.Bundle = report;
-        var hasPreciseReference = precisePositions.Count(position => position != null) >= 3;
-        // A local reconstruction has seven gauge freedoms: the first pose and
-        // one scale coordinate. Fixing the whole second centre also freezes
-        // its baseline direction, preventing correction of a noisy seed pose.
-        var scaleAxis = cameras.Count > 1
-            ? Enumerable.Range(0, 3).MaxBy(axis => Math.Abs(cameras[1].Centre[axis] - cameras[0].Centre[axis]))
-            : 0;
-        var parameter = 0;
-        var cameraIndices = new int[cameras.Count][];
-        for (var i = 0; i < cameras.Count; i++)
-        {
-            cameraIndices[i] = new int[6];
-            for (var j = 0; j < 6; j++)
-            {
-                var anchorsFirstPose = i == 0 && (!hasPreciseReference || j >= 3);
-                var anchorsLocalScale = scene.Origin == null && i == 1 && j == scaleAxis;
-                var fixedGauge = control.Count == 0 && (anchorsFirstPose || anchorsLocalScale);
-                cameraIndices[i][j] = fixedGauge ? -1 : parameter++;
-            }
-        }
-
-        var groups = new Dictionary<string, int>();
-        var focalIndices = new int[cameras.Count];
-        for (var i = 0; i < cameras.Count; i++)
-        {
-            var key = $"{photos[i].Camera}:{photos[i].Width}:{photos[i].Height}:{photos[i].FocalPixels:G8}";
-            if (!groups.TryGetValue(key, out var index))
-            {
-                index = parameter++;
-                groups[key] = index;
-            }
-
-            focalIndices[i] = index;
-        }
-
-        var radialIndex = parameter;
-        var dimension = calibrate ? 9 : 7;
-        if (calibrate)
-        {
-            if (groups.Count != 1 || control.Count != 0)
-            {
-                throw new EchoException("Radial calibration requires one camera group without survey constraints.", 5);
-            }
-
-            parameter += 2;
-        }
-
+        var layout = constraints.Layout(scene, calibrate);
+        var parameter = layout.Count;
         var lambda = .001;
-        var priorWeight = 1.0 / 100;
         var limit = Echo.Resources.ResourceSizing.Workers(tracks.Count, 6, minimumItems: 2048);
         using var lease = compute?.Resources?.Schedule("Reduce bundle columns", parameter, 0, limit, cancellation);
         var workers = lease?.Allocation.Workers ?? pacing?.LimitWorkers(limit) ?? limit;
         var options = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellation };
-        double Cost()
-        {
-            // Compute independent losses in parallel. The reduction order governs step acceptance.
-            BundleResiduals.EvaluateLosses(tracks, photos, cameras, lens, offsets, residuals, options);
-            double cost = 0;
-            foreach (var contribution in residuals)
-            {
-                cost += contribution;
-            }
-
-            if (scene.Origin != null && control.Count == 0)
-            {
-                for (var i = hasPreciseReference ? 0 : 1; i < cameras.Count; i++)
-                {
-                    if (precisePositions[i] is { } accuracy)
-                    {
-                        var delta = new V3(cameras[i].Centre) - new V3(initial[i].Centre);
-                        cost += accuracy.HorizontalWeight * (delta.X * delta.X + delta.Z * delta.Z)
-                            + accuracy.VerticalWeight * delta.Y * delta.Y;
-                    }
-                    else if (photos[i].Gps != null && i > 0)
-                    {
-                        cost += (new V3(cameras[i].Centre) - new V3(initial[i].Centre)).Length * (new V3(cameras[i].Centre) - new V3(initial[i].Centre)).Length * priorWeight;
-                    }
-                }
-            }
-
-            foreach (var observation in control)
-            {
-                var ci = observation.Camera;
-                var projected = CameraGeometry.ProjectPoint(photos[ci], cameras[ci], observation.Position);
-                if (projected == null)
-                {
-                    cost += 100000;
-                    continue;
-                }
-
-                var scale = 1000.0 / photos[ci].Width;
-                var dx = (observation.Pixel[0] - projected.Value.X) * scale;
-                var dy = (observation.Pixel[1] - projected.Value.Y) * scale;
-                var error = Math.Sqrt(dx * dx + dy * dy);
-                cost += 4 * (error < 3 ? error * error : 6 * error - 9);
-            }
-
-            foreach (var group in groups.Values)
-            {
-                var i = Array.IndexOf(focalIndices, group);
-                var log = Math.Log(cameras[i].FocalPixels / photos[i].FocalPixels);
-                cost += log * log * 100;
-            }
-
-            return cost;
-        }
-
-        var evaluation = new Evaluation();
-        Span<int> indices = stackalloc int[dimension];
-        Span<double> ju = stackalloc double[dimension];
-        Span<double> jv = stackalloc double[dimension];
+        var objective = new BundleCostEvaluator(tracks, cameras, constraints, layout, options, offsets, residuals);
+        var update = new BundleStep(cameras, tracks);
         reporting.Report(new OperationProgress("Evaluate bundle cost", "Measuring initial reprojection error"));
-        var cost = Cost();
-        var oldPoints = GC.AllocateUninitializedArray<V3>(tracks.Count);
-        Span<double> cameraStep = stackalloc double[6];
-        Span<double> pointRightHandSide = stackalloc double[3];
-        Span<double> pointStep = stackalloc double[3];
+        var cost = objective.Evaluate(lens);
         var h = new double[checked(parameter * parameter)];
         var b = new double[parameter];
         var delta = new double[parameter];
@@ -255,12 +101,12 @@ public sealed class BundleAdjuster : IBundleAdjuster
         var lookup = new int[parameter];
         for (var i = 0; i < blocks.Length; i++)
         {
-            blocks[i] = new PointBlock(tracks[i], cameraIndices, focalIndices, radialIndex, dimension, lookup);
+            blocks[i] = new PointBlock(tracks[i], layout.CameraIndices, layout.FocalIndices, layout.RadialIndex, layout.Dimension, lookup);
         }
 
         var eliminator = new SchurEliminator(blocks, parameter, solver.UsesLowerTriangleOnly, workers, cancellation);
-        var assembler = new BundleAssembler(photos, cameras, tracks, blocks, cameraIndices, focalIndices, radialIndex,
-            dimension, eliminator, solver.UsesLowerTriangleOnly, workers, pacing, cancellation);
+        var assembler = new BundleAssembler(photos, cameras, tracks, blocks, layout.CameraIndices, layout.FocalIndices, layout.RadialIndex,
+            layout.Dimension, eliminator, solver.UsesLowerTriangleOnly, workers, pacing, cancellation);
         trace?.Measurement("Bundle assembly workers", workers, "workers");
         for (var iteration = 0; iteration < project.Settings.BundleIterations; iteration++)
         {
@@ -270,71 +116,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             h.AsSpan().Clear();
             b.AsSpan().Clear();
             assembler.Assemble(lens, h, b);
-
-            if (scene.Origin != null && control.Count == 0)
-            {
-                for (var i = hasPreciseReference ? 0 : 1; i < cameras.Count; i++)
-                {
-                    var accuracy = precisePositions[i];
-                    if (accuracy == null && (photos[i].Gps == null || i == 0))
-                    {
-                        continue;
-                    }
-
-                    for (var axis = 0; axis < 3; axis++)
-                    {
-                        var index = cameraIndices[i][axis];
-                        if (index < 0)
-                        {
-                            continue;
-                        }
-
-                        var weight = (axis == 1 ? accuracy?.VerticalWeight : accuracy?.HorizontalWeight) ?? priorWeight;
-                        h[index * parameter + index] += weight;
-                        b[index] += (initial[i].Centre[axis] - cameras[i].Centre[axis]) * weight;
-                    }
-                }
-            }
-
-            foreach (var observation in control)
-            {
-                var ci = observation.Camera;
-                if (!evaluation.Project(new PreparedBundleCamera(photos[ci], cameras[ci]), observation.Position))
-                {
-                    continue;
-                }
-
-                var scale = 1000.0 / photos[ci].Width;
-                var ru = (observation.Pixel[0] - evaluation.U) * scale;
-                var rv = (observation.Pixel[1] - evaluation.V) * scale;
-                var weight = 4 * Math.Min(1, 3 / Math.Max(Math.Sqrt(ru * ru + rv * rv), 1e-9));
-                cameraIndices[ci].AsSpan().CopyTo(indices);
-                indices[6] = focalIndices[ci];
-                for (var j = 0; j < 6; j++)
-                {
-                    ju[j] = evaluation.CameraU[j] * scale;
-                    jv[j] = evaluation.CameraV[j] * scale;
-                }
-
-                ju[6] = evaluation.FocalU * scale;
-                jv[6] = evaluation.FocalV * scale;
-                for (var row = 0; row < indices.Length; row++)
-                {
-                    var index = indices[row];
-                    b[index] += weight * (ju[row] * ru + jv[row] * rv);
-                    for (var column = 0; column < indices.Length; column++)
-                    {
-                        h[indices[column] * parameter + index] += weight * (ju[row] * ju[column] + jv[row] * jv[column]);
-                    }
-                }
-            }
-
-            foreach (var group in groups.Values)
-            {
-                var ci = Array.IndexOf(focalIndices, group);
-                h[group * parameter + group] += 100;
-                b[group] -= Math.Log(cameras[ci].FocalPixels / photos[ci].FocalPixels) * 100;
-            }
+            constraints.Accumulate(layout, h, b);
 
             for (var i = 0; i < parameter; i++)
             {
@@ -353,73 +135,16 @@ public sealed class BundleAdjuster : IBundleAdjuster
                 continue;
             }
 
-            for (var i = 0; i < cameras.Count; i++)
-            {
-                oldCameras[i] = new CameraState(cameras[i]);
-            }
-
-            for (var i = 0; i < tracks.Count; i++)
-            {
-                oldPoints[i] = tracks[i].Point;
-            }
-
-            for (var i = 0; i < cameras.Count; i++)
-            {
-                var step = cameraStep;
-                for (var axis = 0; axis < 6; axis++)
-                {
-                    var index = cameraIndices[i][axis];
-                    step[axis] = index < 0 ? 0 : delta[index];
-                }
-
-                var translation = new V3(step[0], step[1], step[2]);
-                if (translation.Length > 3)
-                {
-                    translation = translation.Unit * 3;
-                }
-
-                cameras[i].Centre = (new V3(cameras[i].Centre) + translation).Array;
-                var rotation = new V3(step[3], step[4], step[5]);
-                if (rotation.Length > .07)
-                {
-                    rotation = rotation.Unit * .07;
-                }
-
-                cameras[i].Rotation = CameraGeometry.Multiply(cameras[i].Rotation, Exponential(rotation));
-                cameras[i].FocalPixels = Math.Clamp(cameras[i].FocalPixels * Math.Exp(Math.Clamp(delta[focalIndices[i]], -.025, .025)), photos[i].FocalPixels * .65, photos[i].FocalPixels * 1.5);
-            }
-
-            for (var i = 0; i < tracks.Count; i++)
-            {
-                var block = blocks[i];
-                var rhs = pointRightHandSide;
-                block.B.CopyTo(rhs);
-                foreach (var cross in block.Cross)
-                {
-                    var update = delta[cross.Key];
-                    rhs[0] -= cross.X * update;
-                    rhs[1] -= cross.Y * update;
-                    rhs[2] -= cross.Z * update;
-                }
-
-                Multiply(block.Inverse, rhs, pointStep);
-                var step = new V3(pointStep[0], pointStep[1], pointStep[2]);
-                if (step.Length > 5)
-                {
-                    step = step.Unit * 5;
-                }
-
-                tracks[i].Point += step;
-            }
+            update.Apply(layout, photos, blocks, delta);
 
             reporting.Report(new OperationProgress("Evaluate bundle update", "Checking reprojection improvement"), iteration);
             var previousLens = lens;
             if (calibrate)
             {
-                lens = new RadialLens(lens.K1 + delta[radialIndex], lens.K2 + delta[radialIndex + 1]);
+                lens = new RadialLens(lens.K1 + delta[layout.RadialIndex], lens.K2 + delta[layout.RadialIndex + 1]);
             }
 
-            var nextCost = Cost();
+            var nextCost = objective.Evaluate(lens);
             if (double.IsFinite(nextCost) && nextCost < cost)
             {
                 var improvement = cost - nextCost;
@@ -430,7 +155,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
                 var previewDue = iteration % 5 == 4 && checkpoint != null;
                 if (previewDue && (previewRequested?.Invoke() ?? true))
                 {
-                    UpdateScene(scene, tracks, photos, lens);
+                    BundleSceneWriter.Update(scene, tracks, photos, lens);
                     checkpoint!(scene);
                 }
 
@@ -443,271 +168,19 @@ public sealed class BundleAdjuster : IBundleAdjuster
             {
                 lens = previousLens;
                 trace?.Measurement("Bundle rejected updates", 1, "iterations");
-                for (var i = 0; i < cameras.Count; i++)
-                {
-                    oldCameras[i].Restore(cameras[i]);
-                }
-
-                for (var i = 0; i < tracks.Count; i++)
-                {
-                    tracks[i].Point = oldPoints[i];
-                }
+                update.Restore();
 
                 lambda *= 10;
             }
         }
 
         reporting.Report(new OperationProgress("Finalize bundle tracks", "Removing inconsistent observations"));
-        BundleResiduals.MeasureErrors(tracks, photos, cameras, lens, residuals, cancellation);
-        // Keep residuals in observation order for trimming and scene output.
-        var sorted = eliminator.Scratch(residuals.Length);
-        if (sorted.Length < residuals.Length)
-        {
-            sorted = GC.AllocateUninitializedArray<double>(residuals.Length);
-        }
-
-        residuals.AsSpan().CopyTo(sorted);
-        report.FinalUntrimmedMedianError = BundleResiduals.Median(sorted);
-        var retained = BundleResiduals.TrimTracks(tracks, residuals);
-        if (tracks.Count < 20)
-        {
-            throw new EchoException("Joint refinement left too few consistent tracks. Inspect matching and supply stronger overlap.", 5);
-        }
-
-        report.Tracks = tracks.Count;
-        report.Observations = tracks.Sum(t => t.Observations.Count);
-        residuals.AsSpan(0, retained).CopyTo(sorted);
-        report.FinalMedianError = BundleResiduals.Median(sorted[..retained]);
-        report.MaximumCameraMovementMetres = cameras.Select((c, i) => (new V3(c.Centre) - new V3(initial[i].Centre)).Length).Max();
-        foreach (var camera in cameras)
-        {
-            camera.Source += "; joint bundle adjustment";
-        }
-
-        UpdateScene(scene, tracks, photos, lens, residuals);
+        BundleSceneWriter.Finish(scene, tracks, photos, lens, residuals, eliminator, constraints.Initial, report, cancellation);
         if (checkpoint != null && (previewRequested?.Invoke() ?? true))
         {
             checkpoint(scene);
         }
 
         return lens;
-    }
-
-    private List<BundleControlObservation> BuildControlObservations(ProjectData project, ReconstructionScene scene,
-        IReadOnlySet<string>? groundControlIds)
-    {
-        if (groundControlIds is not { Count: > 0 } || scene.Origin == null)
-        {
-            return [];
-        }
-
-        var indices = new Dictionary<string, int>(scene.Cameras.Count, StringComparer.Ordinal);
-        for (var index = 0; index < scene.Cameras.Count; index++)
-        {
-            indices.Add(scene.Cameras[index].ImageId, index);
-        }
-
-        var result = new List<BundleControlObservation>();
-        foreach (var hint in project.Hints)
-        {
-            var selected = hint.Enabled && hint.Type == "ground-control" && groundControlIds.Contains(hint.Id);
-            if (!selected)
-            {
-                continue;
-            }
-
-            var position = CameraGeometry.ToLocal(hint.Position!, scene.Origin);
-            result.Add(new BundleControlObservation(indices[hint.ImageId], position, hint.Pixel!));
-            result.Add(new BundleControlObservation(indices[hint.OtherImageId!], position, hint.OtherPixel!));
-        }
-
-        return result;
-    }
-
-    private List<Track> BuildTracks(Photo[] photos, List<CameraPose> cameras, IReadOnlyList<ImagePair> pairs, CancellationToken cancellation, BundleTrackCache? cache)
-    {
-        var cameraLookup = cameras.Select((c, i) => new
-        {
-            c.ImageId,
-            Index = i
-        }).ToDictionary(c => c.ImageId, c => c.Index);
-        var verified = new List<Match>?[pairs.Count];
-        var limit = Echo.Resources.ResourceSizing.Workers(pairs.Count, 6);
-        using (var lease = compute?.Resources?.Schedule("Verify bundle pairs", pairs.Count, 0, limit, cancellation))
-        {
-            var workers = lease?.Allocation.Workers ?? pacing?.LimitWorkers(limit) ?? limit;
-            var options = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellation };
-            Parallel.For(0, pairs.Count, options, index =>
-            {
-                pacing?.Checkpoint(cancellation);
-                var pair = pairs[index];
-                if (cameraLookup.TryGetValue(pair.A, out var a) && cameraLookup.TryGetValue(pair.B, out var b))
-                {
-                    var threshold = Math.Max(photos[a].Width, photos[b].Width) / 1000.0;
-                    verified[index] = PairGeometryVerificationCache.Inliers(pair, threshold, cancellation);
-                }
-            });
-        }
-
-        var topology = cache?.Find(photos, verified);
-        if (topology == null)
-        {
-            topology = BundleTrackTopology.Connect(pairs, cameraLookup, verified, cancellation);
-            cache?.Store(photos, verified, topology);
-        }
-
-        return TriangulateTracks(photos, cameras, topology, cancellation);
-    }
-
-    private List<Track> TriangulateTracks(Photo[] photos, List<CameraPose> cameras, List<Observation[]> topology, CancellationToken cancellation)
-    {
-        const int batch = 256;
-        var limit = Echo.Resources.ResourceSizing.Workers(topology.Count, 6, minimumItems: 2048);
-        using var lease = compute?.Resources?.Schedule("Triangulate bundle tracks", topology.Count, 0, limit, cancellation);
-        var workers = lease?.Allocation.Workers ?? pacing?.LimitWorkers(limit) ?? limit;
-        var results = new Track?[topology.Count];
-        var options = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = cancellation };
-        Parallel.For(0, (topology.Count + batch - 1) / batch, options, partition =>
-        {
-            pacing?.Checkpoint(cancellation);
-            var end = Math.Min(topology.Count, (partition + 1) * batch);
-            for (var index = partition * batch; index < end; index++)
-            {
-                results[index] = TriangulateTrack(photos, cameras, topology[index]);
-            }
-        });
-
-        var tracks = new List<Track>(results.Length);
-        foreach (var track in results)
-        {
-            if (track != null)
-            {
-                tracks.Add(track);
-            }
-        }
-
-        return tracks;
-    }
-
-    private Track? TriangulateTrack(Photo[] photos, List<CameraPose> cameras, Observation[] observations)
-    {
-        Span<double> h = stackalloc double[9];
-        Span<double> rhs = stackalloc double[3];
-        Span<double> inverse = stackalloc double[9];
-        Span<double> position = stackalloc double[3];
-        Span<double> ray = stackalloc double[3];
-        h.Clear();
-        rhs.Clear();
-        foreach (var o in observations)
-        {
-            var camera = cameras[o.Camera];
-            var direction = CameraGeometry.Rotate(camera.Rotation, CameraGeometry.Ray(photos[o.Camera], o.Pixel, camera)).Unit;
-            ray[0] = direction.X;
-            ray[1] = direction.Y;
-            ray[2] = direction.Z;
-            for (var i = 0; i < 3; i++)
-            {
-                for (var j = 0; j < 3; j++)
-                {
-                    var value = (i == j ? 1 : 0) - ray[i] * ray[j];
-                    h[i * 3 + j] += value;
-                    rhs[i] += value * camera.Centre[j];
-                }
-            }
-        }
-
-        V3 point;
-        try
-        {
-            Matrix3Inverter.Invert(h, inverse);
-            Multiply(inverse, rhs, position);
-            point = new V3(position[0], position[1], position[2]);
-        }
-        catch (EchoException)
-        {
-            return null;
-        }
-
-        var finite = double.IsFinite(point.X) && double.IsFinite(point.Y) && double.IsFinite(point.Z);
-        if (!finite)
-        {
-            return null;
-        }
-
-        var valid = new List<Observation>(observations.Length);
-        foreach (var observation in observations)
-        {
-            if (BundleResiduals.Error(point, observation, photos, cameras) < 30)
-            {
-                valid.Add(observation);
-            }
-        }
-
-        return valid.Count < 3 ? null : new Track { Point = point, Observations = valid };
-    }
-
-    private void UpdateScene(ReconstructionScene scene, List<Track> tracks, Photo[] photos, RadialLens lens, double[]? errors = null)
-    {
-        scene.Points.Clear();
-        var visible = new List<Observation>();
-        var visibleErrors = new List<double>();
-        var offset = 0;
-        foreach (var track in tracks)
-        {
-            visible.Clear();
-            visibleErrors.Clear();
-            foreach (var observation in track.Observations)
-            {
-                var error = errors == null ? BundleResiduals.Error(track.Point, observation, photos, scene.Cameras, lens) : errors[offset++];
-                if (error < 4)
-                {
-                    visible.Add(observation);
-                    visibleErrors.Add(error);
-                }
-            }
-
-            if (visible.Count < 3)
-            {
-                continue;
-            }
-
-            var a = visible[0];
-            for (var index = 1; index < visible.Count; index++)
-            {
-                var b = visible[index];
-                scene.Points.Add(new CloudPoint
-                {
-                    Position = track.Point.Array,
-                    ImageA = photos[a.Camera].Id,
-                    ImageB = photos[b.Camera].Id,
-                    PixelA = a.Pixel,
-                    PixelB = b.Pixel,
-                    Error = visibleErrors[index] * photos[b.Camera].Width / 1000
-                });
-            }
-        }
-    }
-
-    private void Multiply(ReadOnlySpan<double> matrix, ReadOnlySpan<double> vector, Span<double> result)
-    {
-        for (var row = 0; row < 3; row++)
-        {
-            result[row] = matrix[row * 3] * vector[0] + matrix[row * 3 + 1] * vector[1] + matrix[row * 3 + 2] * vector[2];
-        }
-    }
-
-    private double[] Exponential(V3 rotationVector)
-    {
-        var angle = rotationVector.Length;
-        if (angle < 1e-12)
-        {
-            return [1, 0, 0, 0, 1, 0, 0, 0, 1];
-        }
-
-        var n = rotationVector / angle;
-        var c = Math.Cos(angle);
-        var s = Math.Sin(angle);
-        var t = 1 - c;
-        return [c + n.X * n.X * t, n.X * n.Y * t - n.Z * s, n.X * n.Z * t + n.Y * s, n.Y * n.X * t + n.Z * s, c + n.Y * n.Y * t, n.Y * n.Z * t - n.X * s, n.Z * n.X * t - n.Y * s, n.Z * n.Y * t + n.X * s, c + n.Z * n.Z * t];
     }
 }
