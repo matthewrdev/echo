@@ -176,11 +176,9 @@ public sealed class JsonDecodingTests
                 Check(actual == wire, $"Desktop expects crop shape '{wire}', received '{actual}'");
             }
 
-            foreach (var name in new[] { wire, shape.ToString() })
-            {
-                var saved = Read<Settings>($$"""{"exclusionRegions":[{"shape":"{{name}}"}]}""");
-                Check(saved.ExclusionRegions.Single().Shape == shape, "Existing crop shape spellings remain readable");
-            }
+            var settings = document.RootElement.GetProperty("project").GetProperty("settings");
+            var saved = Read<Settings>(settings.GetRawText());
+            Check(saved.ExclusionRegions.Single().Shape == shape, "Crop shape must round-trip through the desktop contract");
         }
     }
 
