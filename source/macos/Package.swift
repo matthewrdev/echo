@@ -21,6 +21,7 @@ let package = Package(
         .target(
             name: "EchoRendering",
             dependencies: [
+                .product(name: "EchoGeometry", package: "shared"),
                 .product(name: "EchoDensity", package: "shared"), .product(name: "EchoDracoCodec", package: "Native"),
             ],
             exclude: ["README.md"]),

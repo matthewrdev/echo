@@ -1,6 +1,7 @@
+import EchoGeometry
 import Foundation
 
-public struct MobileGeographicOrigin: Codable, Sendable {
+public struct MobileGeographicOrigin: GeographicCoordinate, Codable, Sendable {
     public let latitude: Double
     public let longitude: Double
     public let altitude: Double?
@@ -15,5 +16,11 @@ public struct MobileGeographicOrigin: Codable, Sendable {
         self.altitude = altitude
         self.altitudeDatum = altitudeDatum
         self.uncertaintyMetres = uncertaintyMetres
+    }
+
+    public func moved(latitude: Double, longitude: Double, altitude: Double?) -> Self {
+        Self(
+            latitude: latitude, longitude: longitude, altitude: altitude,
+            altitudeDatum: altitudeDatum, uncertaintyMetres: uncertaintyMetres)
     }
 }

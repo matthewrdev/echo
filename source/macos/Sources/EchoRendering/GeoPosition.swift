@@ -1,6 +1,7 @@
+import EchoGeometry
 import Foundation
 
-package struct GeoPosition: Codable {
+package struct GeoPosition: GeographicCoordinate, Codable {
     package init(
         latitude: Double, longitude: Double, altitude: Double? = nil, altitudeDatum: String? = nil,
         uncertaintyMetres: Double? = nil
@@ -17,4 +18,10 @@ package struct GeoPosition: Codable {
     package var altitude: Double?
     package var altitudeDatum: String?
     package var uncertaintyMetres: Double?
+
+    package func moved(latitude: Double, longitude: Double, altitude: Double?) -> Self {
+        Self(
+            latitude: latitude, longitude: longitude, altitude: altitude,
+            altitudeDatum: altitudeDatum, uncertaintyMetres: uncertaintyMetres)
+    }
 }
