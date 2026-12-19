@@ -1,30 +1,23 @@
 using Echo.Cli.Commands.Processing;
 using Echo.Cli;
-using Echo.Imaging;
-using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Projects;
 using Echo.Texturing.Layout;
-using SkiaSharp;
 
 namespace Echo.Tests;
 
 public sealed class TextureRunOptionsTests
 {
-    private readonly ICommandApplication application;
+    private readonly RunOptionsFixture fixture;
     private readonly IArgumentParser parser;
     private readonly IProjectStoreFactory stores;
-    private readonly IRasterImageService images;
-    private readonly IFileOperations files;
 
-    public TextureRunOptionsTests(ICommandApplication application, IArgumentParser parser,
-        IProjectStoreFactory stores, IRasterImageService images, IFileOperations files)
+    public TextureRunOptionsTests(RunOptionsFixture fixture, IArgumentParser parser,
+        IProjectStoreFactory stores)
     {
-        this.application = application;
+        this.fixture = fixture;
         this.parser = parser;
         this.stores = stores;
-        this.images = images;
-        this.files = files;
     }
 
     internal void Run(TestSuite tests)
@@ -94,63 +87,18 @@ public sealed class TextureRunOptionsTests
 
     private void RunSnapshot()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "echo-texture-options-" + Guid.NewGuid().ToString("N"));
-        var store = stores.Open(directory);
-        store.Init("Texture run options");
-        try
+        fixture.Verify(["--colour-tuning", "off", "--edge-softening", "off"], ["--colour-tuning", "on"], (disabled, enabled) =>
         {
-            var photos = new List<Photo>();
-            for (var index = 0; index < 2; index++)
-            {
-                using var bitmap = new SKBitmap(64, 64);
-                bitmap.Erase(new SKColor((byte)(60 + index * 20), 100, 120));
-                var path = $"source-{index}.png";
-                images.Save(bitmap, store.PathFor(path), SKEncodedImageFormat.Png);
-                photos.Add(new Photo
-                {
-                    Id = index.ToString(),
-                    Name = path,
-                    Source = path,
-                    SourceHash = files.HashFile(store.PathFor(path)),
-                    Width = 64,
-                    Height = 64,
-                    FocalPixels = 64
-                });
-            }
-
-            store.Edit(project =>
-            {
-                project.Images = photos;
-                project.Settings.FeatureWidth = 64;
-                project.Settings.FeatureLimit = 32;
-                project.Settings.DetectLines = false;
-                project.Settings.ComputeBackend = ComputeBackend.Cpu;
-                project.Settings.FusionIslandMode = IslandTrimMode.Off;
-                project.Settings.MeshIslandMode = IslandTrimMode.Small;
-            });
-            var before = File.ReadAllBytes(store.ProjectFile);
-            Check(application.Run(["--project", directory, "run", "start", "--target", "features", "--colour-tuning", "off", "--edge-softening", "off"]) == 0,
-                "CLI starts a run with both operations disabled");
-            var disabled = store.GetRun();
-            Check(disabled.Snapshot.Settings.FusionIslandMode == IslandTrimMode.Off
-                && disabled.Snapshot.Settings.MeshIslandMode == IslandTrimMode.Small,
+            Check(disabled.FusionIslandMode == IslandTrimMode.Off && disabled.MeshIslandMode == IslandTrimMode.Small,
                 "New runs preserve the project cleanup choices");
-            Check(disabled.Snapshot.Settings.TextureColourEnhancement == 0 && disabled.Snapshot.Settings.TextureSeamBlendPixels == 0,
+            Check(disabled.TextureColourEnhancement == 0 && disabled.TextureSeamBlendPixels == 0,
                 "The saved run records both overrides");
-            Check(before.SequenceEqual(File.ReadAllBytes(store.ProjectFile)), "Per-run options do not edit the project");
-            var saved = File.ReadAllBytes(store.PathFor($"runs/{disabled.Id}/run.json"));
-            Check(application.Run(["--project", directory, "run", "resume", disabled.Id, "--colour-tuning", "on"]) == 2,
-                "Resume refuses to change frozen inputs");
-            Check(saved.SequenceEqual(File.ReadAllBytes(store.PathFor($"runs/{disabled.Id}/run.json"))), "Rejected resume leaves its saved run unchanged");
-            Check(application.Run(["--project", directory, "run", "start", "--target", "features"]) == 0, "The next run uses configured defaults");
-            var enabled = store.GetRun();
-            Check(enabled.Snapshot.Settings.TextureColourEnhancement == .5 && enabled.Snapshot.Settings.TextureSeamBlendPixels == 4,
+            Check(enabled.TextureColourEnhancement == .5 && enabled.TextureSeamBlendPixels == 4,
                 "Finishing defaults stay enabled after an off override");
-            Check(enabled.Artifacts["features"] == disabled.Artifacts["features"], "Finishing controls preserve upstream checkpoints");
-        }
-        finally
+        }, settings =>
         {
-            Directory.Delete(directory, true);
-        }
+            settings.FusionIslandMode = IslandTrimMode.Off;
+            settings.MeshIslandMode = IslandTrimMode.Small;
+        });
     }
 }

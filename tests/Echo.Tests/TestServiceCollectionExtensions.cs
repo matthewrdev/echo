@@ -116,6 +116,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<StagePreviewTests>();
         services.AddSingleton<StereoCostBatchTests>();
         services.AddSingleton<StereoImageFilterTests>();
+        services.AddSingleton<RunOptionsFixture>();
         services.AddSingleton<SubjectDistanceRunOptionsTests>();
         services.AddSingleton<SubjectDistanceTests>();
         services.AddSingleton<SurfaceCompletionTests>();
