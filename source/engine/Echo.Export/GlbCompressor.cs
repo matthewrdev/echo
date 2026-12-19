@@ -18,8 +18,26 @@ public sealed class GlbCompressor : IGlbCompressor
         this.files = files;
     }
 
-    public unsafe int Compress(string source, string destination, int? jpegQuality = null)
+    public int Compress(string source, string destination, int? jpegQuality = null, bool preservePositions = false)
     {
+        return CompressCore(source, destination, jpegQuality, preservePositions ? 0 : 14, 0, out _);
+    }
+
+    public int CompressRemesh(string source, string destination, int positionBits, bool exactPositions = false)
+    {
+        if (positionBits is < 0 or > 24)
+        {
+            throw new EchoException("Unsupported remesh position precision.", 2);
+        }
+
+        CompressCore(source, destination, null, 0, positionBits, out var appliedBits, exactPositions);
+        return appliedBits;
+    }
+
+    private unsafe int CompressCore(string source, string destination, int? jpegQuality, int baselineBits,
+        int requestedBits, out int appliedBits, bool exactPositions = false)
+    {
+        appliedBits = baselineBits;
         if (jpegQuality is < 1 or > 100)
         {
             throw new EchoException("JPEG quality must be between 1 and 100.", 2);
@@ -33,7 +51,7 @@ public sealed class GlbCompressor : IGlbCompressor
         {
             foreach (var precision in precisions)
             {
-                var info = Encode(positions, normals, uvs, indices, asset.Positions.Length / 3, triangles, precision);
+                var info = Encode(positions, normals, uvs, indices, asset.Positions.Length / 3, triangles, precision, baselineBits);
                 try
                 {
                     if (info.triangles != triangles || info.degenerateUvs != asset.DegenerateUvs)
@@ -41,10 +59,26 @@ public sealed class GlbCompressor : IGlbCompressor
                         continue;
                     }
 
-                    var geometry = new byte[info.length];
-                    Marshal.Copy(info.data, geometry, 0, info.length);
                     var image = EncodeImage(asset, jpegQuality);
-                    Write(destination, asset, info, geometry, image);
+                    if (requestedBits > 0 && DracoNative.Encode(positions, normals, uvs, indices,
+                        asset.Positions.Length / 3, triangles, precision, requestedBits, out var candidate) == 0)
+                    {
+                        try
+                        {
+                            if (DracoPositionCheck.Accept(info, candidate, requestedBits, exactPositions))
+                            {
+                                Write(destination, asset, candidate, image);
+                                appliedBits = requestedBits;
+                                return precision;
+                            }
+                        }
+                        finally
+                        {
+                            DracoNative.Free(candidate.data);
+                        }
+                    }
+
+                    Write(destination, asset, info, image);
                     return precision;
                 }
                 finally
@@ -87,11 +121,11 @@ public sealed class GlbCompressor : IGlbCompressor
         return reader.ReadBytes(size);
     }
 
-    private unsafe DracoMeshInfo Encode(float* positions, float* normals, float* uvs, uint* indices, int vertices, int triangles, int precision)
+    private unsafe DracoMeshInfo Encode(float* positions, float* normals, float* uvs, uint* indices, int vertices, int triangles, int precision, int positionBits)
     {
         try
         {
-            if (DracoNative.Encode(positions, normals, uvs, indices, vertices, triangles, precision, out var info) != 0)
+            if (DracoNative.Encode(positions, normals, uvs, indices, vertices, triangles, precision, positionBits, out var info) != 0)
             {
                 throw new EchoException("Echo could not encode and verify the Draco mesh.", 5);
             }
@@ -118,8 +152,10 @@ public sealed class GlbCompressor : IGlbCompressor
         return encoded.ToArray();
     }
 
-    private void Write(string destination, DracoGlbSource asset, DracoMeshInfo info, byte[] geometry, byte[] image)
+    private void Write(string destination, DracoGlbSource asset, DracoMeshInfo info, byte[] image)
     {
+        var geometry = new byte[info.length];
+        Marshal.Copy(info.data, geometry, 0, info.length);
         var imageOffset = Align(geometry.Length);
         var binaryLength = Align(checked(imageOffset + image.Length));
         var root = asset.Root;

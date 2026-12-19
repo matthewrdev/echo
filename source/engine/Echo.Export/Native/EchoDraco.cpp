@@ -121,8 +121,8 @@ bool Measure(const draco::EncoderBuffer &encoded, EchoDracoMeshInfo &result)
 }
 }
 
-extern "C" __attribute__((visibility("default"))) int echo_draco_encode(const float *positions, const float *normals,
-    const float *uvs, const uint32_t *indices, int32_t vertices, int32_t triangles, int32_t uvBits,
+extern "C" __attribute__((visibility("default"))) int echo_draco_encode_v2(const float *positions, const float *normals,
+    const float *uvs, const uint32_t *indices, int32_t vertices, int32_t triangles, int32_t uvBits, int32_t positionBits,
     EchoDracoMeshInfo *result)
 {
     *result = {};
@@ -151,7 +151,11 @@ extern "C" __attribute__((visibility("default"))) int echo_draco_encode(const fl
         draco::ExpertEncoder encoder(mesh);
         encoder.SetEncodingMethod(draco::MESH_EDGEBREAKER_ENCODING);
         encoder.SetSpeedOptions(5, 5);
-        encoder.SetAttributeQuantization(position, 14);
+        if (positionBits > 0)
+        {
+            encoder.SetAttributeQuantization(position, positionBits);
+        }
+
         encoder.SetAttributeQuantization(normal, 10);
         if (uvBits > 0)
         {
@@ -185,4 +189,59 @@ extern "C" __attribute__((visibility("default"))) int echo_draco_encode(const fl
 extern "C" __attribute__((visibility("default"))) void echo_draco_free(void *data)
 {
     std::free(data);
+}
+
+extern "C" __attribute__((visibility("default"))) int echo_draco_surface(
+    const char *bytes, int length, int positionId, int uvId, int vertices, int faces,
+    float *positions, float *uvs, uint32_t *indices)
+{
+    try
+    {
+        draco::DecoderBuffer input;
+        input.Init(bytes, length);
+        draco::Decoder decoder;
+        const auto result = decoder.DecodeMeshFromBuffer(&input);
+        if (!result.ok())
+        {
+            return 1;
+        }
+
+        const auto &mesh = *result.value();
+        if (mesh.num_points() != unsigned(vertices) || mesh.num_faces() != unsigned(faces))
+        {
+            return 1;
+        }
+
+        const auto *position = mesh.GetAttributeByUniqueId(positionId);
+        const auto *uv = mesh.GetAttributeByUniqueId(uvId);
+        if (!position || position->num_components() != 3 || (uvs && (!uv || uv->num_components() != 2)))
+        {
+            return 1;
+        }
+
+        for (int i = 0; i < vertices; ++i)
+        {
+            const draco::PointIndex point(i);
+            if (!position->ConvertValue<float, 3>(position->mapped_index(point), positions + i * 3) ||
+                (uvs && !uv->ConvertValue<float, 2>(uv->mapped_index(point), uvs + i * 2)))
+            {
+                return 1;
+            }
+        }
+
+        for (int i = 0; i < faces; ++i)
+        {
+            const auto &face = mesh.face(draco::FaceIndex(i));
+            for (int k = 0; k < 3; ++k)
+            {
+                indices[3 * i + k] = face[k].value();
+            }
+        }
+
+        return 0;
+    }
+    catch (...)
+    {
+        return 1;
+    }
 }

@@ -1,12 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <DracoLibrary Condition="$([MSBuild]::IsOSPlatform('OSX'))">libecho-draco.dylib</DracoLibrary>
+    <DracoLibrary Condition="$([MSBuild]::IsOSPlatform('Linux'))">libecho-draco.so</DracoLibrary>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <DracoSource Include="Native/**/*.h;Native/**/*.cc;Native/EchoDraco.cpp;Native/Draco/sources.txt" />
-    <Content Include="obj/$(Configuration)/native/libecho-draco.dylib" Link="libecho-draco.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
+    <Content Include="obj/$(Configuration)/native/$(DracoLibrary)" Link="$(DracoLibrary)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(DracoLibrary)' != ''" />
   </ItemGroup>
-  <Target Name="BuildDraco" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::IsOSPlatform('OSX'))" Inputs="@(DracoSource);../../../scripts/build-draco.sh;../../../scripts/xcode-environment.sh" Outputs="obj/$(Configuration)/native/libecho-draco.dylib">
+  <Target Name="BuildDraco" BeforeTargets="PrepareForBuild" Condition="'$(DracoLibrary)' != ''" Inputs="@(DracoSource);../../../scripts/build-draco.sh;../../../scripts/xcode-environment.sh" Outputs="obj/$(Configuration)/native/$(DracoLibrary)">
     <Exec Command="bash ../../../scripts/build-draco.sh &quot;obj/$(Configuration)/native&quot;" />
   </Target>
   <ItemGroup>
