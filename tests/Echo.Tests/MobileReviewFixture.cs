@@ -19,6 +19,22 @@ public sealed class MobileReviewFixture
         this.glb = glb;
     }
 
+    internal void SaveConnectedAlignment(string root, RunData run)
+    {
+        var cameras = run.Snapshot.Images.Select(image => new CameraPose { ImageId = image.Id, FocalPixels = 640 }).ToList();
+        var filler = new CloudPoint { Position = [0, 0, 10] };
+        var link = new CloudPoint { Position = [0, 0, 10], ImageA = cameras[0].ImageId, ImageB = cameras[1].ImageId };
+        var scene = new ReconstructionScene
+        {
+            Cameras = cameras,
+            Points = Enumerable.Repeat(filler, 1_000_000).Append(link).ToList()
+        };
+        var store = stores.Open(root);
+        run.Artifacts["alignment"] = "artifacts/alignment/connected";
+        files.AtomicData(store.PathFor(run.Artifacts["alignment"] + "/scene.json"), scene);
+        store.SaveRun(run);
+    }
+
     public RunData Create(string root)
     {
         var store = stores.Open(root);

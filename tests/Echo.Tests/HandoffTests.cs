@@ -358,7 +358,6 @@ public sealed class HandoffTests
             var projectId = run.Snapshot.Id;
             var review = reviews.Review(directory.FullName, projectId, run.Id);
             Check(review.PointPhotos?.Count == review.Points.Count, "Photo provenance stays aligned with sampled points");
-            Check(review.Quality?.SparsePoints == 25000, "Quality includes the entire alignment before display sampling");
             Check(review.Points.Count == 20000, "Sparse previews have a bounded point count");
             Check(review.Cameras.Count == 1 && review.Photos.Count == 2, "Camera poses and snapshot photographs survive");
             Check(review.Cameras.Single().FocalPixels == 640, "Mobile reviews retain the desktop camera focal length");
@@ -367,6 +366,13 @@ public sealed class HandoffTests
             var model = reviews.Model(directory.FullName, projectId, run.Id);
             Check(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(model))) == review.ModelSha256, "Checksum identifies the returned model");
             Check(reviews.Thumbnail(directory.FullName, projectId, run.Id, review.Photos[0].Id).Length > 0, "Source preview can be returned");
+            fixture.SaveConnectedAlignment(directory.FullName, run);
+            var connected = reviews.Review(directory.FullName, projectId, run.Id);
+            Check(connected.Quality is { SparsePoints: 1_000_001, ConnectedComponents: 1, ConnectionCount: 1 },
+                "A camera link beyond the display sample still connects the full reconstruction");
+            Check(connected.Points.Count == 20000 && connected.PointPhotos!.All(ids => ids.Length == 0),
+                "Only displayed points and their support are sampled");
+
             Reject(() => reviews.Review(directory.FullName, projectId, "../escape"));
             Reject(() => reviews.Thumbnail(directory.FullName, projectId, run.Id, "missing"));
             Reject(() => reviews.Runs(directory.FullName, "different-project"));
