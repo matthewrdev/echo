@@ -18,9 +18,9 @@ final class PhotoSubsetTests: XCTestCase {
         XCTAssertEqual(PhotoSubsetSelector.retainMinimum([], from: Array(photos.prefix(2))), Array(photos.prefix(2)))
     }
 
-    func testLegacyConfigurationAndSamplingRoundTrip() throws {
+    func testSamplingRoundTrip() throws {
         let decoder = JSONDecoder()
-        var config = try decoder.decode(CaptureProcessingConfiguration.self, from: Data("{\"settings\":{}}".utf8))
+        var config = CaptureProcessingConfiguration()
         XCTAssertEqual(config.subset.method, .coverage)
         config.subset.method = .likeness
         config.subset.targetCount = 25

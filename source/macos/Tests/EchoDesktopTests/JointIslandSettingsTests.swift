@@ -3,13 +3,8 @@ import XCTest
 @testable import EchoDesktop
 
 final class JointIslandSettingsTests: XCTestCase {
-    func testBalancedAndLegacySettingsDisableJointSolving() throws {
+    func testJointSolvingDefaultsToOff() {
         XCTAssertFalse(ProcessingSettings().textureJointSolve)
-        let legacy = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
-        XCTAssertFalse(legacy.textureJointSolve)
-        let encoded = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
-        XCTAssertEqual(encoded["textureJointSolve"] as? Bool, false)
     }
 
     func testExplicitValuesRoundTripAndInvalidateOnlyTexture() throws {

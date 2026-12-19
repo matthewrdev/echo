@@ -28,14 +28,7 @@ public sealed class JsonDecodingTests
                 "Measurement hulls are opt-in for new projects and omitted settings");
             Check(json.Clone(Read<Settings>("""{"meshCloseHull":true}""")).MeshCloseHull,
                 "Explicit measurement hull settings survive loading and cloning");
-            Check(settings.VegetationTextureScale == 1 && settings.OptimiseVegetation,
-                "Legacy settings preserve their original vegetation texture scale");
-            Check(new Settings().VegetationTextureScale == .25,
-                "New projects reserve more texture space for cliffs");
-            Check(settings.TexturePackingDivisor == 2 && settings.TextureChartFaces == 512,
-                "Legacy packing is 1:2 with bounded chart sizes");
-            Check(settings.SemanticMode == SemanticMode.Lightweight && settings.FusionDetailMultiplier == 1,
-                "Legacy projects use adaptive classification and retain original fusion detail");
+            Check(json.Encode(settings) == json.Encode(new Settings()), "Partial configuration uses new project defaults");
             foreach (var mode in Enum.GetValues<SemanticMode>())
             {
                 Check(json.Clone(new Settings { SemanticMode = mode }).SemanticMode == mode,
@@ -104,11 +97,11 @@ public sealed class JsonDecodingTests
         {
             var settings = Read<Settings>("{}");
             Check(settings.TextureColourEnhancement == .5 && settings.TextureSeamBlendPixels == 4, "Colour tuning and seam softening default on");
-            Check(settings.MeshCompleteSurface, "Older projects retain surface completion until explicitly disabled");
+            Check(settings.MeshCompleteSurface, "Surface completion defaults on");
             Check(settings.MeshIslandMode == IslandTrimMode.Main && settings.MeshIslandMinimumAreaPercent == .1, "Missing mesh island settings keep the main surface");
             Check(new Settings().MeshIslandMode == IslandTrimMode.Main, "New projects keep the main surface by default");
             Check(settings.FusionIslandMode == IslandTrimMode.Main && settings.FusionIslandMinimumSizePercent == .1, "Validated main-surface trimming is the default");
-            Check(settings.OptimiseVegetation && !settings.RecoverCliffDepth, "Vegetation handling is enabled; experimental cliff recovery stays disabled");
+            Check(!settings.OptimiseVegetation && !settings.RecoverCliffDepth, "Vegetation and cliff recovery are opt-in");
             Check(settings.DepthSuppressSky, "Missing depth sky setting uses the validated default");
             Check(!Read<Settings>("{\"depthSuppressSky\":false}").DepthSuppressSky, "Preserve explicit opt-out in existing projects");
             Check(settings.TextureSuppressSky && settings.TextureSkyMarginPixels == 8, "Texture sky suppression defaults on");
@@ -119,15 +112,15 @@ public sealed class JsonDecodingTests
                 RoundTrip(settings);
             }
         });
-        tests.Run("Typed island modes preserve legacy JSON and checkpoint inputs while rejecting unknown values", () =>
+        tests.Run("Typed island modes preserve JSON and checkpoint inputs while rejecting unknown values", () =>
         {
             foreach (var mode in Enum.GetValues<IslandTrimMode>())
             {
                 var wire = mode.ToString().ToLowerInvariant();
-                var legacy = Read<Settings>($$"""{"fusionIslandMode":"{{wire}}","meshIslandMode":"{{wire}}"}""");
-                Check(legacy.FusionIslandMode == mode && legacy.MeshIslandMode == mode, "Existing string settings decode as typed modes");
-                Check(json.Clone(legacy).FusionIslandMode == mode, "Run snapshots preserve typed modes");
-                using var document = JsonDocument.Parse(json.Encode(legacy));
+                var decoded = Read<Settings>($$"""{"fusionIslandMode":"{{wire}}","meshIslandMode":"{{wire}}"}""");
+                Check(decoded.FusionIslandMode == mode && decoded.MeshIslandMode == mode, "Existing string settings decode as typed modes");
+                Check(json.Clone(decoded).FusionIslandMode == mode, "Run snapshots preserve typed modes");
+                using var document = JsonDocument.Parse(json.Encode(decoded));
                 Check(document.RootElement.GetProperty("fusionIslandMode").GetString() == wire
                     && document.RootElement.GetProperty("meshIslandMode").GetString() == wire, "Saved mode names remain unchanged");
                 Check(json.Encode(new

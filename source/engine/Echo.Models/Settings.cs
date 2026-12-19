@@ -1,6 +1,6 @@
 namespace Echo.Models;
 
-public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializing
+public sealed class Settings
 {
     public const double MinimumFusionVoxelSize = .025;
 
@@ -151,20 +151,6 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
     public bool MeshCloseHull { get; set; } = false;
     public IslandTrimMode MeshIslandMode { get; set; } = IslandTrimMode.Main;
     public double MeshIslandMinimumAreaPercent { get; set; } = .1;
-
-    void System.Text.Json.Serialization.IJsonOnDeserializing.OnDeserializing()
-    {
-        // Missing fields in saved JSON retain their historical meanings.
-        OptimiseVegetation = true;
-        FusionDetailMultiplier = 1;
-        TexturePackingDivisor = 2;
-        TextureReuseIslands = true;
-        TextureSize = 8192;
-        FaceLimit = 2000000;
-        TextureJointSolve = false;
-        VegetationTextureScale = 1;
-        SemanticResolutionDivisor = 0;
-    }
 
     public void Validate()
     {

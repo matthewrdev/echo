@@ -3,7 +3,7 @@ import XCTest
 
 final class ProcessingWorkflowTests: XCTestCase {
     func testPhotoLinkingModes() throws {
-        var settings = try JSONDecoder().decode(PhoneProcessingSettings.self, from: Data("{}".utf8))
+        var settings = PhoneProcessingSettings()
         XCTAssertEqual(settings.linkingMode, .smart)
         settings.linkingMode = .sequential
         let encoded = try JSONEncoder().encode(settings)
@@ -14,18 +14,18 @@ final class ProcessingWorkflowTests: XCTestCase {
         XCTAssertEqual(settings.linkingMode, .smart)
     }
 
-    func testMobileTextureCapPreservesHistoricalRunSettings() throws {
-        let historical = try JSONDecoder().decode(
-            PhoneProcessingSettings.self, from: Data(#"{"textureSize":4096}"#.utf8))
-        XCTAssertEqual(historical.textureSize, 4096)
-        XCTAssertEqual(historical.boundedForMobileRun().textureSize, 2048)
+    func testMobileTextureCapLeavesRequestedSizeUnchanged() throws {
+        var settings = PhoneProcessingSettings()
+        settings.textureSize = 4096
+        XCTAssertEqual(settings.boundedForMobileRun().textureSize, 2048)
+        XCTAssertEqual(settings.textureSize, 4096)
         for name in ["Low", "Medium", "High", "Ultra", "Detailed"] {
             XCTAssertLessThanOrEqual(PhoneProcessingSettings.preset(name).textureSize, 2048)
         }
     }
 
     func testSurfaceCompletionDefaultsOnAndCanBeDisabledForObservedOnlyRuns() throws {
-        var settings = try JSONDecoder().decode(PhoneProcessingSettings.self, from: Data("{}".utf8))
+        var settings = PhoneProcessingSettings()
         XCTAssertTrue(settings.meshCompleteSurface)
         settings.meshCompleteSurface = false
         let restored = try JSONDecoder().decode(PhoneProcessingSettings.self, from: JSONEncoder().encode(settings))
@@ -48,8 +48,6 @@ final class ProcessingWorkflowTests: XCTestCase {
         XCTAssertEqual(settings.textureSize, 1024)
         let restored = try JSONDecoder().decode(PhoneProcessingSettings.self, from: JSONEncoder().encode(settings))
         XCTAssertEqual(restored, settings)
-        let legacy = try JSONDecoder().decode(PhoneProcessingSettings.self, from: Data("{}".utf8))
-        XCTAssertFalse(legacy.localReconstruction)
     }
 
     func testPresetPhotoBudgetsAndNestedSelection() {
@@ -78,7 +76,7 @@ final class ProcessingWorkflowTests: XCTestCase {
         XCTAssertEqual(PhotoBudgetSelector.select([URL](), budget: 50), [])
     }
 
-    func testStageQualityDoesNotChangeOtherStagesAndLegacySettingsDecode() throws {
+    func testStageQualityDoesNotChangeOtherStages() throws {
         var settings = PhoneProcessingSettings()
         settings.photoLimit = 150
         settings.applyPreset("Ultra", stage: "depth")
@@ -93,11 +91,6 @@ final class ProcessingWorkflowTests: XCTestCase {
         XCTAssertEqual(settings.qualityName(), "High")
         settings.bundleIterations = 31
         XCTAssertEqual(settings.qualityName(stage: "alignment"), "Custom")
-        let legacy = try JSONDecoder().decode(
-            PhoneProcessingSettings.self, from: Data(#"{"photoLimit":150,"depthWidth":480}"#.utf8))
-        XCTAssertEqual(legacy.photoLimit, 150)
-        XCTAssertEqual(legacy.depthWidth, 480)
-        XCTAssertEqual(legacy.textureJpegQuality, 92)
         XCTAssertEqual(
             try JSONDecoder().decode(PhoneProcessingSettings.self, from: JSONEncoder().encode(settings)), settings)
     }

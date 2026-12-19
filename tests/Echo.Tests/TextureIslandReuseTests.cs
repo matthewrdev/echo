@@ -116,9 +116,9 @@ public sealed class TextureIslandReuseTests
                 project.Settings.SemanticResolutionDivisor = 0;
                 project.Settings.TextureReuseIslands = true;
             });
-            var legacy = store.Load();
-            Check(legacy.Settings.TextureReuseIslands && legacy.Settings.TextureReuseColourTolerance == 3
-                && legacy.Settings.TextureReuseVariationTolerance == 6, "Old snapshots adopt conservative enabled defaults");
+            var enabled = store.Load();
+            Check(enabled.Settings.TextureReuseIslands && enabled.Settings.TextureReuseColourTolerance == 3
+                && enabled.Settings.TextureReuseVariationTolerance == 6, "Enabling island reuse preserves the tolerances");
             store.Edit(project =>
             {
                 project.Settings.TextureReuseIslands = false;
@@ -133,7 +133,6 @@ public sealed class TextureIslandReuseTests
             Check(saved.TextureCorrectLensFlare && saved.LodTriangleBudgets!.SequenceEqual([100, 400, 1600]), "Other versioned settings survive");
             var json = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(saved))!;
             Check(!json.TextureReuseIslands && json.TextureReuseColourTolerance == 8, "JSON retains opt-out and tolerance");
-            Check(JsonSerializer.Deserialize<Settings>("{}")!.TextureReuseIslands, "Older JSON defaults on");
             var options = TextureRunOptionParser.Parse(parser.Parse(["run", "start", "--reuse-islands", "on",
                 "--reuse-colour-tolerance", "2", "--reuse-variation-tolerance", "5"]))!;
             options.Apply(saved);

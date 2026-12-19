@@ -140,12 +140,6 @@ public sealed class ProjectCatalogTests
 
     private void JointSolveJson()
     {
-        Check(!JsonSerializer.Deserialize("{}", CoreJsonReadContext.Default.Settings)!.TextureJointSolve,
-            "Missing JSON fields mean the old solver, not the new-project default");
-        var legacy = JsonSerializer.Deserialize(
-            "{\"artifacts\":[{\"id\":\"default\",\"name\":\"Default\",\"settings\":{}}]}",
-            CoreJsonReadContext.Default.ProjectCatalog)!;
-        Check(!legacy.Artifacts[0].Settings!.TextureJointSolve, "Nested legacy artefact settings remain disabled");
         foreach (var enabled in new[] { false, true })
         {
             var settings = new Settings { TextureJointSolve = enabled };
@@ -164,9 +158,9 @@ public sealed class ProjectCatalogTests
     private void JointSolveFingerprints()
     {
         var inputs = new Dictionary<string, object?> { ["meshPath"] = "mesh", ["textureVersion"] = 26 };
-        var legacy = files.Hash(inputs);
+        var baseline = files.Hash(inputs);
         TextureJointSolveFingerprint.AddInputs(inputs, false);
-        Check(files.Hash(inputs) == legacy, "Off does not add fields or alter existing fingerprint inputs");
+        Check(files.Hash(inputs) == baseline, "Off does not add fields or alter existing fingerprint inputs");
         Check(TextureJointSolveFingerprint.TextureVersion(false) == "echo-0.1.0-charts24-seam-stitching",
             "Off keeps the previous texture algorithm identifier");
         Check(TextureJointSolveFingerprint.LayoutVersion(false) == "echo-texture-layout-v12-seam-stitching",
@@ -174,7 +168,7 @@ public sealed class ProjectCatalogTests
         Check(TextureJointSolveFingerprint.TileVersion(false) == "echo-tile-texture16-seam-stitching",
             "Off keeps the previous tile algorithm identifier");
         TextureJointSolveFingerprint.AddInputs(inputs, true);
-        Check(files.Hash(inputs) != legacy && inputs["textureJointSolve"] is true,
+        Check(files.Hash(inputs) != baseline && inputs["textureJointSolve"] is true,
             "On contributes a distinct setting and algorithm version to every texture cache layer");
     }
 

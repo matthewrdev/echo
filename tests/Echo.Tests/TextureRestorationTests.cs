@@ -52,7 +52,6 @@ public sealed class TextureRestorationTests
             store.Init("Restoration");
             var original = store.Load();
             Check(!original.Settings.TextureCorrectLensFlare && original.Settings.TextureRestoration == null, "Off by default");
-            var legacy = File.ReadAllBytes(store.ProjectFile);
             store.Edit(project =>
             {
                 project.Settings.TextureRestoration = Painting();
@@ -65,9 +64,6 @@ public sealed class TextureRestorationTests
             var json = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(saved.Settings))!;
             Check(json.TextureRestoration!.Strokes[0].Strength == .5, "JSON contract round trips");
             Check(original.Settings.TextureRestoration == null, "Previous snapshot is untouched");
-            var oldPath = Path.Combine(folder, "legacy.bin");
-            File.WriteAllBytes(oldPath, legacy);
-            Check(!new ProjectSnapshotCodec().Read(oldPath).Settings.TextureCorrectLensFlare, "Legacy snapshots remain readable");
             Expect<EchoException>(() => json.TextureRestoration.ValidateAlignment("another-alignment"));
             json.TextureRestoration.Strokes[0].Strength = double.NaN;
             Expect<EchoException>(json.Validate);
