@@ -28,6 +28,7 @@ public static class PipelineServiceCollectionExtensions
         services.AddSingleton<IDemGridReader, DemGridReader>();
         services.AddSingleton<IAlignmentPreviewReader, AlignmentPreviewReader>();
         services.AddSingleton<IAlignmentPreviewWriter, AlignmentPreviewWriter>();
+        services.AddSingleton<IGuidedPairRecovery, GuidedPairRecovery>();
         services.AddSingleton<IArtifactStorageService, ArtifactStorageService>();
         services.AddSingleton<ICheckpointStore, CheckpointStore>();
         services.AddSingleton<ICheckpointPayloadCopier, CheckpointPayloadCopier>();
