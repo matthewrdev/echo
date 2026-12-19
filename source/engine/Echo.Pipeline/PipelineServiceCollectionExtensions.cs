@@ -41,6 +41,10 @@ public static class PipelineServiceCollectionExtensions
         services.AddSingleton<ITileBoundaryDetector, TileBoundaryDetector>();
         services.AddSingleton<ITileMeshProcessing, TileMeshProcessing>();
         services.AddSingleton<IMeshPhotographRefiner, MeshPhotographRefiner>();
+        services.AddSingleton<MeshVegetationProcessing>();
+        services.AddSingleton<MeshSurfaceCompletion>();
+        services.AddSingleton<MeshArtifactWriter>();
+        services.AddSingleton<IMeshSurfacePreparation, MeshSurfacePreparation>();
         services.AddSingleton<ITileTextureProcessing, TileTextureProcessing>();
         services.AddSingleton<ITilePackageWriter, TilePackageWriter>();
         services.AddSingleton<IImagePairSelector, ImagePairSelector>();
