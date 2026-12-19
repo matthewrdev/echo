@@ -521,7 +521,7 @@ public sealed class PagingTests
             using var session = artifacts.OpenSession(65536, 0);
             using var work = new WorkBuffers(session, directory);
             using var queue = new CollapseCandidateQueue(16, work, default);
-            var expected = new Dictionary<Edge, IndexedCandidate>();
+            var expected = new Dictionary<Edge, ExpectedCandidate>();
             var random = new Random(7641);
             var peak = 0;
             for (var step = 0; step < 20000; step++)
@@ -544,7 +544,7 @@ public sealed class PagingTests
                     var candidate = new Candidate(a, b, step, step, new V3(a, b, step), step);
                     var priority = random.NextDouble() * 10000 + step * 1e-9;
                     queue.Offer(candidate, priority);
-                    expected[key] = new IndexedCandidate(candidate, priority, 0);
+                    expected[key] = new ExpectedCandidate(candidate, priority);
                     peak = Math.Max(peak, expected.Count);
                 }
 
