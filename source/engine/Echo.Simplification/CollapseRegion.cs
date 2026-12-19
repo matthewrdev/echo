@@ -123,7 +123,7 @@ internal sealed class CollapseRegion
         }
 
         Reduced = simplifier.ReduceCore(Surface, Faces.Count, cancellation, work: Work,
-            outputVertices: OutputVertices, outputStates: OutputStates, captureOnly: true);
+            output: new CollapseOutput { Vertices = OutputVertices, States = OutputStates }, captureOnly: true);
     }
 
     private void ResetOutput()

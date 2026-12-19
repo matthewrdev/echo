@@ -458,9 +458,8 @@ internal static class ParallelMeshCollapse
 
             progress?.Invoke(new OperationProgress("Finish mesh regions",
                 $"Applying the global detail and face limits to {joined.Surface.Faces.Count:N0} joined triangles (target {target:N0})."));
-            IList<int> outputVertices = scratch?.List(new IntRecordCodec()) ?? new List<int>();
             return simplifier.ReduceCore(joined.Surface, target, cancellation, detailTolerance, joined.Tolerances,
-                work, progress, lockedVertices: joined.Locked, outputVertices: outputVertices,
+                work, progress, lockedVertices: joined.Locked,
                 initialVertices: joined.States, validation: validation);
         }
 
@@ -489,8 +488,13 @@ internal static class ParallelMeshCollapse
                 new RecordListView<int, Vertex>(region.OriginalVertices, original => inherited.States[original]);
             region.Reduced = simplifier.ReduceCore(region.Surface, faceTarget, cancellation, detailTolerance,
                 (IReadOnlyList<double>?)region.Tolerances, region.Work, report,
-                (IReadOnlyList<bool>)region.Locked, region.OutputVertices, region.OutputTolerances, outputStates: region.OutputStates,
-                regionConstraint: constraint, outputUnchangedFaces: region.UnchangedFaces,
+                (IReadOnlyList<bool>)region.Locked, new CollapseOutput
+                {
+                    Vertices = region.OutputVertices,
+                    Tolerances = region.OutputTolerances,
+                    States = region.OutputStates,
+                    UnchangedFaces = region.UnchangedFaces
+                }, regionConstraint: constraint,
                 initialVertices: initial, inputUnchangedFaces: (IReadOnlyList<bool>?)region.InputUnchanged);
         }
     }

@@ -479,7 +479,7 @@ public sealed class MeshCollisionTests
             var locked = Enumerable.Range(0, source.Vertices.Count).Select(index => index >= offset).ToArray();
             var unchanged = new List<bool>();
             var result = new EdgeCollapse().ReduceCore(source, 128, default, lockedVertices: locked,
-                outputUnchangedFaces: unchanged);
+                output: new CollapseOutput { UnchangedFaces = unchanged });
             Check(unchanged.Count == result.Faces.Count, "Preservation flags must follow the compacted faces");
             Check(unchanged.Any(value => value) && unchanged.Any(value => !value),
                 "This fixture must exercise both preserved and edited faces");
