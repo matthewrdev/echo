@@ -72,7 +72,11 @@ public sealed class BulkDataSession : IDisposable
 
         string Buffer(string name)
         {
-            var file = header.Buffers[name];
+            if (!header.Buffers.TryGetValue(name, out var file))
+            {
+                throw new InvalidDataException($"Missing {name} buffer.");
+            }
+
             if (string.IsNullOrWhiteSpace(file) || Path.GetFileName(file) != file)
             {
                 throw new InvalidDataException("Invalid binary buffer path.");
@@ -126,13 +130,8 @@ public sealed class BulkDataSession : IDisposable
         {
             var vegetation = Open(Buffer("vegetation"), new ByteRecordCodec());
             var rock = Open(Buffer("rock"), new ByteRecordCodec());
-            IReadOnlyList<byte> sky = header.Buffers.ContainsKey("sky") ? Open(Buffer("sky"), new ByteRecordCodec()) : Array.Empty<byte>();
-            var valid = header.Width > 0 && header.Height > 0 && (long)header.Width * header.Height == vegetation.Count;
-            var inconsistentCounts = rock.Count != vegetation.Count || sky.Count != 0 && sky.Count != vegetation.Count;
-            if (!valid || inconsistentCounts)
-            {
-                throw new InvalidDataException("Invalid semantic map dimensions.");
-            }
+            var sky = Open(Buffer("sky"), new ByteRecordCodec());
+            SemanticMapDimensions.Validate(header.Width, header.Height, vegetation.Count, rock.Count, sky.Count);
 
             result = new SemanticMap { ImageId = header.ImageId, Width = header.Width, Height = header.Height, VegetationSamples = vegetation, RockSamples = rock, SkySamples = sky };
         }

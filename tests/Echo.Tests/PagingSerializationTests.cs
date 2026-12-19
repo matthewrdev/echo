@@ -41,14 +41,18 @@ public sealed class PagingSerializationTests
             }
 
             var semanticPath = Path.Combine(directory, "semantics.json");
-            artifacts.Write(semanticPath, new SemanticMap { Width = 3, Height = 1, Vegetation = [0, 128, 255], Rock = [255, 1, 0] });
+            var map = new SemanticMap { Width = 3, Height = 1, Vegetation = [0, 128, 255], Rock = [255, 1, 0] };
+            Reject(() => artifacts.Write(semanticPath, map));
+            map.Sky = [0, 90, 255];
+            artifacts.Write(semanticPath, map);
             var semantics = session.Read<SemanticMap>(semanticPath);
             Check(semantics.VegetationSamples.SequenceEqual(new byte[] { 0, 128, 255 }) && semantics.RockSamples.SequenceEqual(new byte[] { 255, 1, 0 }), "Semantic probabilities changed");
-            Check(semantics.SkySamples.Count == 0, "Legacy semantic artifacts without sky remain readable");
-            var skyPath = Path.Combine(directory, "sky-semantics.json");
-            artifacts.Write(skyPath, new SemanticMap { Width = 3, Height = 1, Vegetation = [0, 128, 255], Rock = [255, 1, 0], Sky = [0, 90, 255] });
-            Check(session.Read<SemanticMap>(skyPath).SkySamples.SequenceEqual(new byte[] { 0, 90, 255 }), "Paged sky probabilities survive serialization");
-            Check(artifacts.Read<SemanticMap>(skyPath).Sky.SequenceEqual(new byte[] { 0, 90, 255 }), "Materialized sky probabilities survive serialization");
+            Check(semantics.SkySamples.SequenceEqual(map.Sky), "Paged sky probabilities survive serialization");
+            Check(artifacts.Read<SemanticMap>(semanticPath).Sky.SequenceEqual(map.Sky), "Materialized sky probabilities survive serialization");
+            var header = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(semanticPath))!;
+            Check(header["buffers"]!.AsObject().Remove("sky"), "A semantic map must store its sky buffer");
+            File.WriteAllText(semanticPath, header.ToJsonString());
+            Reject(() => session.Read<SemanticMap>(semanticPath));
         }));
         tests.Run("Binary UV records preserve precision and reject truncated buffers", () => InDirectory(directory =>
         {

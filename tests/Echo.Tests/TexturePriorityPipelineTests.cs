@@ -184,7 +184,8 @@ public sealed class TexturePriorityPipelineTests
                     Width = 16,
                     Height = 16,
                     Vegetation = Enumerable.Repeat(material == "vegetation" ? (byte)255 : (byte)0, 256).ToArray(),
-                    Rock = Enumerable.Repeat(material == "rock" ? (byte)255 : (byte)0, 256).ToArray()
+                    Rock = Enumerable.Repeat(material == "rock" ? (byte)255 : (byte)0, 256).ToArray(),
+                    Sky = new byte[256]
                 });
                 files.AtomicJson(store.PathFor($"artifacts/semantics/{material}/units.json"), new Dictionary<string, string> { ["photo"] = mapPath });
             }

@@ -174,16 +174,15 @@ public sealed class BulkArtifactStore : IBulkArtifactStore
                     Save("samples", volume.Samples, new VolumeRecordCodec());
                     break;
                 case SemanticMap semantic:
+                    SemanticMapDimensions.Validate(semantic.Width, semantic.Height,
+                        semantic.VegetationSamples.Count, semantic.RockSamples.Count, semantic.SkySamples.Count);
                     header.Kind = "semantics";
                     header.ImageId = semantic.ImageId;
                     header.Width = semantic.Width;
                     header.Height = semantic.Height;
                     Save("vegetation", semantic.VegetationSamples, new ByteRecordCodec());
                     Save("rock", semantic.RockSamples, new ByteRecordCodec());
-                    if (semantic.SkySamples.Count > 0)
-                    {
-                        Save("sky", semantic.SkySamples, new ByteRecordCodec());
-                    }
+                    Save("sky", semantic.SkySamples, new ByteRecordCodec());
                     break;
                 case TextureCoordinates coordinates:
                     header.Kind = "uvs";
