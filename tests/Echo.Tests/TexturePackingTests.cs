@@ -205,7 +205,7 @@ public sealed class TexturePackingTests
             var metal = OpenMetal(64, requireMetal);
             if (metal == null)
             {
-                return;
+                throw new TestSkippedException("Metal texture placement is unavailable");
             }
 
             using var observed = new ObservedTexturePlacementSession(metal, compute, null);
@@ -267,7 +267,7 @@ public sealed class TexturePackingTests
             using var session = OpenMetal(65, requireMetal);
             if (session == null)
             {
-                return;
+                throw new TestSkippedException("Metal texture placement is unavailable");
             }
 
             Console.WriteLine("  Verified backend: " + session.Backend);

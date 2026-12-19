@@ -31,6 +31,7 @@ public sealed class ComputeTextureTests
         {
             if (probe == null)
             {
+                tests.SkipGroup("Metal texture projection is unavailable");
                 return;
             }
         }

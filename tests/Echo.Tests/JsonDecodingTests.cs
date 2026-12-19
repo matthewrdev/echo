@@ -160,12 +160,6 @@ public sealed class JsonDecodingTests
                 }
             }
         });
-        tests.Run("Inspection summaries omit bulk payload while retaining camera and cloud metadata", () =>
-        {
-            var cloud = new DenseCloudReport { InputSamples = 100, RetainedSamples = 50, Preview = [new CloudPoint()], ImageIds = ["p"] };
-            var report = Read<DenseCloudOverview>(json.Encode(cloud)).ToReport();
-            Check(report.Preview.Count == 0 && report.RetainedSamples == 50 && report.InputSamples == 100 && report.ImageIds.Single() == "p", "Cloud summary");
-        });
     }
 
     private void CropShapeWireNames()

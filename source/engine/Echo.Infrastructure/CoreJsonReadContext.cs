@@ -44,7 +44,6 @@ namespace Echo.Infrastructure;
 [JsonSerializable(typeof(ReconstructionOverview))]
 [JsonSerializable(typeof(DepthMap))]
 [JsonSerializable(typeof(DenseCloudReport))]
-[JsonSerializable(typeof(DenseCloudOverview))]
 [JsonSerializable(typeof(FusedVolume))]
 [JsonSerializable(typeof(Surface))]
 [JsonSerializable(typeof(SemanticMap))]

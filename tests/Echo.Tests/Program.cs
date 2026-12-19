@@ -170,7 +170,7 @@ Register(provider.GetRequiredService<MetadataTests>().Run);
 Register(provider.GetRequiredService<HeifImportTests>().Run, "--handoff");
 Register(provider.GetRequiredService<JsonDecodingTests>().Run);
 Register(provider.GetRequiredService<TextureRunOptionsTests>().Run, "--texture");
-Register(provider.GetRequiredService<MobilePhotoSubsetTests>().Run, "--photo-trimming");
+Register(provider.GetRequiredService<MobilePhotoSubsetTests>().Run, "--photo-trimming", "--mobile");
 Register(provider.GetRequiredService<PhotoDeduplicationTests>().Run, "--photo-trimming");
 Register(provider.GetRequiredService<ScaleSpaceFeatureTests>().Run);
 Register(provider.GetRequiredService<GuidedMatchingTests>().Run);
@@ -244,6 +244,19 @@ Register(provider.GetRequiredService<VisualReconstructionTests>().Run, "--recons
 Register(provider.GetRequiredService<ReconstructionTests>().Run, "--reconstruction");
 
 var selectedGroups = registrations.SelectMany(item => item.Groups).Intersect(args).ToHashSet(StringComparer.Ordinal);
+var unknown = args.Except(selectedGroups).Except(["--benchmark", "--require-metal"]).ToArray();
+if (unknown.Length > 0)
+{
+    Console.Error.WriteLine("Unknown test selection: " + string.Join(", ", unknown));
+    return 2;
+}
+
+if (args.Contains("--benchmark") && !selectedGroups.Contains("--compute"))
+{
+    Console.Error.WriteLine("--benchmark requires --compute.");
+    return 2;
+}
+
 var tests = new TestSuite();
 System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
 foreach (var registration in registrations)

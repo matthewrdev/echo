@@ -40,7 +40,7 @@ public sealed class ComputeTests
         {
             if (!System.Numerics.Vector.IsHardwareAccelerated)
             {
-                return;
+                throw new TestSkippedException("SIMD acceleration is unavailable");
             }
 
             var random = new Random(314);

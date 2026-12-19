@@ -113,7 +113,7 @@ public sealed class ResourcePlannerTests
             {
                 if (session == null)
                 {
-                    return;
+                    throw new TestSkippedException("Metal is unavailable");
                 }
 
                 session.Allocate(0, 4096);

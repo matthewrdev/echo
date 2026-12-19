@@ -41,7 +41,7 @@ public sealed class PerformanceTraceTests
             using (var context = contexts.Create(store, run, default, null))
             {
                 context.Start();
-                context.BeginOperation("mesh", "Simplifying");
+                context.ReportOperation("mesh", new OperationProgress("Simplifying", "Simplifying…"));
                 context.ReportResources();
                 context.ReportResources();
                 context.Complete();

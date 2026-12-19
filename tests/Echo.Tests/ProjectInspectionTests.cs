@@ -92,6 +92,9 @@ public sealed class ProjectInspectionTests
             });
             var healthy = inspector.Inspect(store, summary: true);
             Check(healthy.Warnings.Count == 0 && healthy.Reconstruction?.Cameras.Count == 1, "Supported artifacts remain readable");
+            Check(healthy.Cloud is { Preview.Count: 0, RetainedSamples: 17, InputSamples: 100, ImageIds: ["p"] }, "Summary retains binary metadata only");
+            var full = inspector.Inspect(store);
+            Check(full.Cloud?.Preview.Single().Position[2] == 3, "Full inspection reads the binary preview");
             File.WriteAllText(store.PathFor("artifacts/cloud/saved/cloud.bin"), "{");
             var result = inspector.Inspect(store, summary: true);
             Check(result.Reconstruction?.Cameras.Single().ImageId == "saved-photo" && result.Cloud == null, "Independent artifacts are preserved");
@@ -122,7 +125,7 @@ public sealed class ProjectInspectionTests
             Directory.CreateDirectory(store.PathFor(run.Artifacts["alignment"]));
             Directory.CreateDirectory(store.PathFor(run.Artifacts["cloud"]));
             store.SaveRun(run);
-            PackedTestFiles.WriteCloud(store.PathFor("artifacts/cloud/saved/cloud.bin"), new DenseCloudReport { RetainedSamples = 17 });
+            PackedTestFiles.WriteCloud(store.PathFor("artifacts/cloud/saved/cloud.bin"), new DenseCloudReport { InputSamples = 100, RetainedSamples = 17, Preview = [new CloudPoint { Position = [1, 2, 3] }], ImageIds = ["p"] });
             action(store);
         }
         finally

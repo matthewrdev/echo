@@ -190,7 +190,7 @@ public sealed class RunRecoveryTests
             Check(context.Run.Progress.Completed == 532 && context.Run.Progress.Total == 1682, "Child checkpoint erased parent work counters");
             Check(context.Run.Progress.Message == "Validating overlap" && context.Run.Progress.Operation == "Guided matching", "Child checkpoint hid the active algorithm");
             Check(context.Run.Progress.Updated == advanced, "Checkpoint start falsely reported completed work");
-            context.BeginOperation("alignment", "Camera refinement");
+            context.ReportOperation("alignment", new OperationProgress("Camera refinement", "Camera refinement…"));
             Check(context.Run.Progress.Completed == null, "A real operation transition must reset counters");
         }));
         tests.Run("Substeps reset counters and resource heartbeats preserve last work time", () => WithProject(store =>
@@ -198,10 +198,10 @@ public sealed class RunRecoveryTests
             using var context = contexts.Create(store, SaveRun(store), default, null);
             context.ReportOperation("mesh", new OperationProgress("Surface extraction", "Extracting", 4000000000, 5000000000, "cells"));
             Check(context.Run.Progress?.Completed == 4000000000 && context.Run.Progress.Unit == "cells", "Large work counters were truncated");
-            context.BeginOperation("mesh", "Hole repair");
+            context.ReportOperation("mesh", new OperationProgress("Hole repair", "Hole repair…"));
             Check(context.Run.Progress?.Completed == null && context.Run.Progress?.Total == null, "Previous percentage leaked into a different operation");
             context.BeginStep("mesh", ["Prepare", "Collapse"], 1, 100);
-            context.BeginOperation("mesh", "Saving mesh");
+            context.ReportOperation("mesh", new OperationProgress("Saving mesh", "Saving mesh…"));
             Check(context.Run.Progress!.Steps.Length == 0 && context.Run.Progress.StepIndex == null,
                 "Finished simplification steps leaked into the next operation");
             var updated = context.Run.Progress!.Updated;
@@ -218,7 +218,7 @@ public sealed class RunRecoveryTests
             Check(progress.Unit == "lattice cells" && progress.Operation == "Surface extraction", "Text update changed the operation units");
             var saved = store.GetRun(context.Run.Id).Progress!;
             Check(saved.Completed == progress.Completed && saved.Total == progress.Total, "Polling would see different progress from the live operation");
-            context.BeginOperation("mesh", "Geometry simplification");
+            context.ReportOperation("mesh", new OperationProgress("Geometry simplification", "Geometry simplification…"));
             Check(context.Run.Progress!.Completed == null && context.Run.Progress.Total == null, "A genuine new operation must reset its counters");
         }));
         tests.Run("Mesh stage plan survives operation transitions, text messages and polling", () => WithProject(store =>

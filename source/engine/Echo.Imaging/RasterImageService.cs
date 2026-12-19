@@ -15,12 +15,6 @@ public sealed class RasterImageService : IRasterImageService
         this.fileOperations = fileOperations;
     }
 
-    public RasterPixels ReadPixels(string path)
-    {
-        using var image = Decode(path);
-        return new RasterPixels(image.Width, image.Height, image.Pixels);
-    }
-
     public GrayscaleImage ResizeGray(RasterPixels source, int width)
     {
         return ResizeGray(source.Pixels, source.Width, source.Height, width);

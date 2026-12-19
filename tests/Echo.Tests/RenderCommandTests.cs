@@ -104,7 +104,7 @@ public sealed class RenderCommandTests
             {
                 if (!OperatingSystem.IsMacOS())
                 {
-                    return;
+                    throw new TestSkippedException("Native rendering requires macOS");
                 }
 
                 var helper = store.PathFor("render helper");

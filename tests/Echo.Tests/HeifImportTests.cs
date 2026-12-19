@@ -52,6 +52,7 @@ public sealed class HeifImportTests
         });
         if (!OperatingSystem.IsMacOS())
         {
+            tests.SkipGroup("HEIF import requires macOS");
             return;
         }
 

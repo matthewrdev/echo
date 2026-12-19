@@ -614,9 +614,6 @@ public sealed class RunContext : IDisposable
         }
     }
 
-    public void BeginOperation(string stage, string operation)
-        => ReportOperation(stage, new OperationProgress(operation, operation + "…"));
-
     public void ReportOperation(string stage, OperationProgress progress)
     {
         lock (reportGate)
