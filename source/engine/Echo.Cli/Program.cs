@@ -64,7 +64,7 @@ services
     .AddTexturing()
     .AddMetalTexturing()
     .AddRendering()
-    .AddCli<Echo.Handoff.HostedHandoffProcessing>();
+    .AddCli();
 
 var worker = Environment.GetEnvironmentVariable("ECHO_WORKER_ID");
 Environment.SetEnvironmentVariable("ECHO_WORKER_ID", null);

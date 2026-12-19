@@ -115,7 +115,7 @@ public sealed class HandoffServer : IHandoffServer
         app.MapGet("/v1/processing/preview", (string jobId, CancellationToken aborted) =>
         {
             var status = processing.Status(data.Id);
-            var active = status.ProjectId == data.Id && status.JobId == jobId && status.State == "running";
+            var active = status.ProjectId == data.Id && status.JobId == jobId && status.State is "running" or "paused";
             if (!active || status.RunId == null)
             {
                 throw new EchoException("No preview for this processing request.", 6);
@@ -185,7 +185,6 @@ public sealed class HandoffServer : IHandoffServer
         {
             try
             {
-                await processing.StopAsync();
                 await app.StopAsync(CancellationToken.None);
             }
             finally

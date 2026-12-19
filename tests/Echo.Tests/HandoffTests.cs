@@ -14,6 +14,7 @@ namespace Echo.Tests;
 public sealed class HandoffTests
 {
     private readonly IProjectStoreFactory stores;
+    private readonly Echo.Host.IHostClient host;
     private readonly IHandoffServer server;
     private readonly MobileReviewFixture fixture;
     private readonly IHandoffReviews reviews;
@@ -21,8 +22,9 @@ public sealed class HandoffTests
     private readonly ICloudBuilder clouds;
 
     public HandoffTests(IProjectStoreFactory stores, IHandoffServer server, MobileReviewFixture fixture, IHandoffReviews reviews,
-        IPlyWriter ply, ICloudBuilder clouds)
+        IPlyWriter ply, ICloudBuilder clouds, Echo.Host.IHostClient host)
     {
+        this.host = host;
         this.ply = ply;
         this.clouds = clouds;
         this.stores = stores;
@@ -256,25 +258,21 @@ public sealed class HandoffTests
             File.Delete(originalPath);
             File.Move(savedOriginal, originalPath);
             var jobId = Guid.NewGuid().ToString();
-            using (var runLease = store.Lock("run"))
-            {
-                using var start = await client.PostAsync("v1/processing?jobId=" + jobId, null);
-                Check(start.IsSuccessStatusCode, "Authenticated processing request is accepted");
-                HandoffProcessingStatus? status = null;
-                for (var attempt = 0; attempt < 100; attempt++)
-                {
-                    status = await client.GetFromJsonAsync<HandoffProcessingStatus>("v1/processing");
-                    if (status?.State != "running")
-                    {
-                        break;
-                    }
-                    await Task.Delay(20);
-                }
-                Check(status?.State == "failed", "An existing project lock prevents remote processing");
-                using var duplicate = await client.PostAsync("v1/processing?jobId=" + jobId, null);
-                var duplicateStatus = await duplicate.Content.ReadFromJsonAsync<HandoffProcessingStatus>();
-                Check(duplicateStatus?.JobId == jobId && duplicateStatus.State == "failed", "A repeated request must not launch another run");
-            }
+            using var start = await client.PostAsync("v1/processing?jobId=" + jobId, null);
+            Check(start.IsSuccessStatusCode, "Authenticated processing request is accepted");
+            var status = await client.GetFromJsonAsync<HandoffProcessingStatus>("v1/processing");
+            Check(status?.State == "queued", "The phone sees the actual host state");
+            using var duplicate = await client.PostAsync("v1/processing?jobId=" + jobId, null);
+            var repeated = await duplicate.Content.ReadFromJsonAsync<HandoffProcessingStatus>();
+            Check(repeated?.JobId == jobId && repeated.State == "queued", "Repeated requests reuse the job");
+            var submitted = host.Jobs().Single(job => job.MobileProjectId == store.Load().Id);
+            Check(submitted.Project == store.ProjectFile && submitted.Id == jobId, "Host receives the paired project");
+            Check(submitted.Arguments.Contains("--revision") && submitted.Arguments.Contains("--headless"), "Host pins the input revision");
+            using var second = await client.PostAsync("v1/processing?jobId=" + Guid.NewGuid(), null);
+            Check(second.StatusCode == HttpStatusCode.Conflict, "Concurrent phone jobs are rejected");
+            using var cancel = await client.DeleteAsync("v1/processing?jobId=" + jobId);
+            Check((await cancel.Content.ReadFromJsonAsync<HandoffProcessingStatus>())?.State == "cancelled", "Cancel reaches the host");
+
             using var badExtension = await UploadAsync(client, bytes, hash, "../png");
             Check(badExtension.StatusCode == HttpStatusCode.BadRequest, "Filename traversal is rejected");
             store.Edit(project => project.Id = "replacement-project");

@@ -77,20 +77,18 @@ public struct HTTPSDesktopTransferClient: DesktopTransferClient {
         let session = makeSession(pairing)
         defer { session.invalidateAndCancel() }
         let received = try await receivedPhotos(session: session, pairing: pairing, captureSet: captureSet)
-        // Older receivers reject concurrent requests and have no received-photo endpoint.
-        let parallelism = received == nil ? 1 : 4
         try await withThrowingTaskGroup(of: Bool.self) { group in
             var confirmed = 0
             var skipped = 0
             var next = 0
             while confirmed < files.count {
                 try Task.checkCancellation()
-                while next < files.count && next - confirmed < parallelism {
+                while next < files.count && next - confirmed < 4 {
                     let file = files[next]
                     next += 1
                     group.addTask {
                         let hash = try checksum(file)
-                        if received?.contains(hash) == true { return true }
+                        if received.contains(hash) { return true }
                         _ = try await upload(
                             file: file, captureSet: captureSet, pairing: pairing, session: session, hash: hash)
                         return false
@@ -106,10 +104,9 @@ public struct HTTPSDesktopTransferClient: DesktopTransferClient {
 
     private func receivedPhotos(
         session: URLSession, pairing: DesktopPairing, captureSet: String
-    ) async throws -> Set<String>? {
+    ) async throws -> Set<String> {
         let request = try request(pairing: pairing, path: "v1/photos/received", captureSet: captureSet)
         let (data, response) = try await session.data(for: request)
-        if (response as? HTTPURLResponse)?.statusCode == 404 { return nil }
         try validate(response, data: data)
         let result = try JSONDecoder().decode(ReceivedPhotos.self, from: data)
         guard result.projectId == pairing.projectId else {

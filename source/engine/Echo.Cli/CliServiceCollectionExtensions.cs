@@ -18,9 +18,9 @@ namespace Echo.Cli;
 
 public static class CliServiceCollectionExtensions
 {
-    public static IServiceCollection AddCli<TProcessing>(this IServiceCollection services) where TProcessing : class, Echo.Handoff.IHandoffProcessing
+    public static IServiceCollection AddCli(this IServiceCollection services)
     {
-        Echo.Handoff.HandoffServiceCollectionExtensions.AddHandoff<TProcessing>(services);
+        Echo.Handoff.HandoffServiceCollectionExtensions.AddHandoff(services);
         services.AddSingleton<IHostStore, HostStore>();
         services.AddSingleton<IHostProcess, HostProcess>();
         services.AddSingleton<IHostServer, HostServer>();

@@ -83,13 +83,8 @@ public sealed class HostedHandoffProcessing : IHandoffProcessing
         }
     }
 
-    // The receiver owns only its connection. Closing it leaves the worker on the Mac.
-    public Task StopAsync() => Task.CompletedTask;
-
     private HandoffProcessingStatus Describe(HostJob job)
     {
-        // Older phone clients expect a single active state.
-        var state = job.ExitCode == null ? "running" : job.State;
         var message = job.State switch
         {
             "queued" => "Waiting in the Mac queue.",
@@ -99,6 +94,6 @@ public sealed class HostedHandoffProcessing : IHandoffProcessing
             "completed" => "Processing completed on Mac.",
             _ => job.Message
         };
-        return new HandoffProcessingStatus(job.MobileProjectId!, job.Id, state, job.Stage, message, job.RunId);
+        return new HandoffProcessingStatus(job.MobileProjectId!, job.Id, job.State, job.Stage, message, job.RunId);
     }
 }

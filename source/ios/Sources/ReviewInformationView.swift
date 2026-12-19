@@ -12,14 +12,6 @@ struct ReviewInformationView: View {
     @Environment(\.dismiss) private var dismiss
 
     // Earlier phone builds wrote this note even after a successful GPS fit.
-    static func processingNote(_ warning: String, georeferenced: Bool) -> String {
-        guard georeferenced,
-            warning
-                == "Phone preview: reduced images, estimated calibration, arbitrary scale. Use desktop processing for final results."
-        else { return warning }
-        return "On-device processing used reduced images and estimated camera calibration."
-    }
-
     var body: some View {
         NavigationStack {
             List {
@@ -59,7 +51,7 @@ struct ReviewInformationView: View {
                     if let warnings = saved.review.warnings, !warnings.isEmpty {
                         DisclosureGroup("Processing notes") {
                             ForEach(warnings, id: \.self) { warning in
-                                Text(Self.processingNote(warning, georeferenced: saved.review.georeferenced))
+                                Text(warning)
                                     .font(.caption)
                             }
                         }

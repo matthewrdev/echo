@@ -26,8 +26,8 @@ struct DesktopProcessingView: View {
                     if !status.stage.isEmpty { LabeledContent("Stage", value: status.stage.capitalized) }
                     Text(status.message).font(.caption)
                 }
-                if let job = status?.jobId, status?.state == "running" {
-                    ProgressView("Processing on Mac…")
+                if let job = status?.jobId, status?.isActive == true {
+                    ProgressView(status?.message ?? "Processing on Mac…")
                     if let run = status?.runId {
                         DesktopLivePreview(
                             client: client, pairing: pairing, job: job, run: run, stage: status?.stage ?? ""
@@ -94,13 +94,13 @@ struct DesktopProcessingView: View {
         do {
             let updated = try await client.processing(pairing: pairing, method: method, jobID: jobID)
             try Task.checkCancellation()
-            if status?.state == "running", updated.jobId == status?.jobId, updated.state != "running",
+            if status?.isActive == true, updated.jobId == status?.jobId, !updated.isActive,
                 !notifications.handlesCompletion(updated.jobId)
             {
                 completion = updated.state.capitalized + " · " + updated.message
             }
             status = updated
-            if updated.jobId == requestID && updated.state != "running" { requestID = UUID().uuidString }
+            if updated.jobId == requestID && !updated.isActive { requestID = UUID().uuidString }
             message = nil
         } catch is CancellationError {
         } catch { message = error.localizedDescription }

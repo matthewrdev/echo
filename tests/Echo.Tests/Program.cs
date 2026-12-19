@@ -63,7 +63,7 @@ services
     .AddTexturing()
     .AddMetalTexturing()
     .AddRendering()
-    .AddCli<Echo.Handoff.HandoffProcessing>()
+    .AddCli()
     .AddValidation()
     .AddTests();
 

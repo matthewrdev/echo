@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix="eh-", dir="/tmp") as temp:
     try:
         invoke("host", "pause")
         remote = str(uuid.uuid4())
-        assert mobile_request("POST", remote)["state"] == "running"
+        assert mobile_request("POST", remote)["state"] == "queued"
         assert mobile_request("GET")["jobId"] == remote
         assert mobile_request("DELETE", remote)["state"] == "cancelled"
         stale = submit("--revision", "999999")

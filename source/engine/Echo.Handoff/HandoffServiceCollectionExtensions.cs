@@ -4,7 +4,7 @@ namespace Echo.Handoff;
 
 public static class HandoffServiceCollectionExtensions
 {
-    public static IServiceCollection AddHandoff<TProcessing>(this IServiceCollection services) where TProcessing : class, IHandoffProcessing
+    public static IServiceCollection AddHandoff(this IServiceCollection services)
     {
         services.AddSingleton<IHandoffImporter, HandoffImporter>();
         services.AddSingleton<IHandoffPhotos, HandoffPhotos>();
@@ -14,7 +14,7 @@ public static class HandoffServiceCollectionExtensions
         services.AddSingleton<IHandoffVertexReader, HandoffVertexReader>();
         services.AddSingleton<IReconstructionReviewBuilder, ReconstructionReviewBuilder>();
         services.AddSingleton<IHandoffReviews, HandoffReviews>();
-        services.AddSingleton<IHandoffProcessing, TProcessing>();
+        services.AddSingleton<IHandoffProcessing, HostedHandoffProcessing>();
         services.AddSingleton<IHandoffServer, HandoffServer>();
         return services;
     }

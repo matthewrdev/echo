@@ -10,6 +10,7 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<ProjectCatalogTests>();
         services.AddSingleton<ImageSetTests>();
         services.AddSingleton<ArtifactInputFilterTests>();
+        services.AddSingleton<Echo.Host.IHostClient, TestHostClient>();
         services.AddSingleton<HandoffTests>();
         services.AddSingleton<MobileReviewFixture>();
         services.AddSingleton<MobileAlignmentFixture>();
