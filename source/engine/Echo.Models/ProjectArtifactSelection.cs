@@ -26,8 +26,7 @@ public static class ProjectArtifactSelection
 
     public static void ApplyPolygon(ProjectData project, ProjectArtifact artifact)
     {
-        var selectedIds = artifact.GeoPolygonIds
-            ?? (artifact.GeoPolygonId == null ? null : new List<string> { artifact.GeoPolygonId });
+        var selectedIds = artifact.GeoPolygonIds;
         var polygons = project.Catalog.GeoPolygons
             .Where(polygon => selectedIds == null || selectedIds.Contains(polygon.Id)).ToArray();
         if (selectedIds == null && polygons.Length == 0)

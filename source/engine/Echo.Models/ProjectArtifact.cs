@@ -12,10 +12,6 @@ public sealed class ProjectArtifact
     {
         get; set;
     }
-    public string? GeoPolygonId
-    {
-        get; set;
-    }
     public Settings? Settings
     {
         get; set;

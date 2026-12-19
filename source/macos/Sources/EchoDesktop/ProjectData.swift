@@ -25,7 +25,7 @@ struct ProjectData: Decodable {
                     project.images[index].enabled && selected.contains(project.images[index].id)
             }
         }
-        let selectedIDs = artifact.geoPolygonIds ?? artifact.geoPolygonId.map { [$0] }
+        let selectedIDs = artifact.geoPolygonIds
         let polygons = (catalog?.geoPolygons ?? []).filter { selectedIDs?.contains($0.id) ?? true }
         if selectedIDs != nil || !polygons.isEmpty {
             let cropIDs = Set(polygons.map(\.id))

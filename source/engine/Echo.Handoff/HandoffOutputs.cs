@@ -82,7 +82,7 @@ public sealed class HandoffOutputs : IHandoffOutputs
         }
 
         // A mobile crop belongs to its output. Keep existing implicit selections unchanged.
-        foreach (var item in catalog.Artifacts.Where(item => item.GeoPolygonIds == null && item.GeoPolygonId == null))
+        foreach (var item in catalog.Artifacts.Where(item => item.GeoPolygonIds == null))
         {
             item.GeoPolygonIds = catalog.GeoPolygons.Select(polygon => polygon.Id).ToList();
         }

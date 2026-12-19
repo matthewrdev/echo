@@ -52,10 +52,9 @@ struct ProjectArtifactEditor: View {
             }
             .sheet(isPresented: $creatingPolygon) {
                 ProjectGeoPolygonEditor(workspace: workspace) { id in
-                    if var selected = artifact.geoPolygonIds ?? artifact.geoPolygonId.map({ [$0] }) {
+                    if var selected = artifact.geoPolygonIds {
                         selected.append(id)
                         artifact.geoPolygonIds = selected
-                        artifact.geoPolygonId = nil
                     }
                 }
             }

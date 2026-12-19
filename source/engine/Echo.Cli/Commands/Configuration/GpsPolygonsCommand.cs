@@ -45,7 +45,6 @@ public sealed class GpsPolygonsCommand : ICliCommand
                     data.Settings.GpsPolygons = polygons.Count == 0 ? null : polygons;
                     var areas = polygons.Where(polygon => polygon.Mode == CropRegionMode.Include).ToArray();
                     var defaultArtifact = data.Catalog.Artifacts.Single(artifact => artifact.Id == "default");
-                    defaultArtifact.GeoPolygonId = null;
                     defaultArtifact.GeoPolygonIds = areas.Select(polygon => polygon.Id).ToList();
                     foreach (var polygon in areas)
                     {

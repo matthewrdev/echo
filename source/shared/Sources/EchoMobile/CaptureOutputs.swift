@@ -38,7 +38,6 @@ public struct CaptureOutputs: Codable, Sendable {
         let id = outputs[index].id
         let previous = configurations[id] ?? CaptureProcessingConfiguration()
         if configuration.polygon != previous.polygon {
-            outputs[index].geoPolygonId = nil
             outputs[index].geoPolygonIds = []
             if let polygon = configuration.polygon, polygon.mode == 1 {
                 try polygon.validate()

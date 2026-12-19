@@ -68,7 +68,6 @@ struct CaptureOutputEditor: View {
                                 ids.removeAll { $0 == polygon.id }
                                 if include { ids.append(polygon.id) }
                                 output.wrappedValue.geoPolygonIds = ids
-                                output.wrappedValue.geoPolygonId = nil
                             }))
                 }
                 if catalog.polygons.isEmpty { Text("No polygons").foregroundStyle(.secondary) }

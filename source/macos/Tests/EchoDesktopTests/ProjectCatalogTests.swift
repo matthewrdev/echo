@@ -19,7 +19,7 @@ final class ProjectCatalogTests: XCTestCase {
         project.catalog = ProjectCatalog(
             artifacts: [
                 ProjectArtifact(id: "default", name: "Default"),
-                ProjectArtifact(id: "cliff", name: "Cliff", geoPolygonId: "area", settings: settings),
+                ProjectArtifact(id: "cliff", name: "Cliff", geoPolygonIds: ["area"], settings: settings),
             ], geoPolygons: [polygon])
         let selected = project.selectingArtifact("cliff")
         XCTAssertEqual(selected.settings.textureSize, 1024)

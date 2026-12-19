@@ -5,7 +5,6 @@ struct ProjectArtifact: Codable, Identifiable {
     var name = "Untitled artefact"
     var imageIds: [String]?
     var geoPolygonIds: [String]?
-    var geoPolygonId: String?
     var filterInputImageIds: [String]? = nil
     var filters: [ProjectArtifactFilter]? = nil
     var settings: ProcessingSettings?

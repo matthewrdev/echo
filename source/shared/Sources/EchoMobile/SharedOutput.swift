@@ -5,7 +5,6 @@ public struct SharedOutput: Codable, Identifiable, Equatable, Sendable {
     public var name: String
     public var imageIds: [String]?
     public var geoPolygonIds: [String]?
-    public var geoPolygonId: String?
     public var settings: [String: SharedSetting]?
     public var filters: [SharedFilter] = []
     public var metadata: [String: String] = [:]
@@ -16,7 +15,7 @@ public struct SharedOutput: Codable, Identifiable, Equatable, Sendable {
     }
 
     public func crops(in polygons: [SharedPolygon]) -> [SharedPolygon] {
-        let ids = geoPolygonIds ?? geoPolygonId.map { [$0] }
+        let ids = geoPolygonIds
         return polygons.filter { ids?.contains($0.id) ?? true }
     }
 

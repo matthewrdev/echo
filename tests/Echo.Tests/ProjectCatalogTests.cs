@@ -186,7 +186,7 @@ public sealed class ProjectCatalogTests
             store.Edit(project => project.Catalog = catalog);
             var saved = store.Load().Catalog;
             var artifact = saved.Artifacts.Single(item => item.Id == "cliff");
-            Check(artifact.Name == "Cliff" && artifact.GeoPolygonId == "area", "Artefact identity and area round trip");
+            Check(artifact.Name == "Cliff" && artifact.GeoPolygonIds is ["area"], "Artefact identity and area round trip");
             Check(artifact.Settings!.TexturePackingDivisor == 4 && artifact.Settings.TextureSize == 1024,
                 "All artefact processing settings round trip");
             Check(artifact.Metadata["owner"] == "survey" && saved.TerrainLayers[0].ElevationSource == "terrain.tif",
@@ -208,7 +208,7 @@ public sealed class ProjectCatalogTests
             catalog.Artifacts.RemoveAt(0);
             ImportRejected(catalog);
             catalog = Catalog();
-            catalog.Artifacts[1].GeoPolygonId = "missing";
+            catalog.Artifacts[1].GeoPolygonIds = ["missing"];
             ImportRejected(catalog);
             catalog = Catalog();
             catalog.Artifacts[1].Id = "default";
@@ -327,7 +327,7 @@ public sealed class ProjectCatalogTests
             var saved = store.Load();
             Check(saved.Catalog.GeoPolygons.Select(polygon => polygon.Id).SequenceEqual(["area", "new-area"]),
                 "Only include polygons become reusable artefact boundaries");
-            Check(saved.Catalog.Artifacts.Single(artifact => artifact.Id == "cliff").GeoPolygonId == "area",
+            Check(saved.Catalog.Artifacts.Single(artifact => artifact.Id == "cliff").GeoPolygonIds is ["area"],
                 "Importing a global crop preserves named artefact selections");
             ProjectArtifactSelection.ApplyPolygon(saved, ProjectArtifactSelection.Resolve(saved, null));
             Check(saved.Settings.GpsPolygons!.Single(polygon => polygon.Id == "cutout").Mode == CropRegionMode.Exclude,
@@ -425,7 +425,7 @@ public sealed class ProjectCatalogTests
             new() { Id = "default", Name = "Default" },
             new()
             {
-                Id = "cliff", Name = "Cliff", GeoPolygonId = "area",
+                Id = "cliff", Name = "Cliff", GeoPolygonIds = ["area"],
                 Settings = new Settings { TexturePackingDivisor = 4, TextureSize = 1024 },
                 Metadata = new() { ["owner"] = "survey" }
             }

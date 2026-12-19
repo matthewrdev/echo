@@ -38,7 +38,7 @@ struct ArtifactFiltersTree: View {
                     if artifact.imageIds != nil {
                         Text("Image selection · \(artifact.imageIds?.count ?? 0)").foregroundStyle(.secondary)
                     }
-                    if let ids = artifact.geoPolygonIds ?? artifact.geoPolygonId.map({ [$0] }), !ids.isEmpty {
+                    if let ids = artifact.geoPolygonIds, !ids.isEmpty {
                         Button(
                             ids.count == 1 ? "Output boundary · 1 polygon" : "Output boundary · \(ids.count) polygons"
                         ) {

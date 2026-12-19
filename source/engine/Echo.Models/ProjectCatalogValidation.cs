@@ -40,11 +40,6 @@ public static class ProjectCatalogValidation
         var polygonIds = polygons.Select(polygon => polygon.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var artifact in artifacts)
         {
-            if (artifact.GeoPolygonId != null && !polygonIds.Contains(artifact.GeoPolygonId))
-            {
-                throw new EchoException("Artefact references an unknown geographic polygon: " + artifact.GeoPolygonId, 2);
-            }
-
             ValidateSelection(artifact.GeoPolygonIds, polygonIds, "geographic polygon");
             ValidateSelection(artifact.ImageIds, imageIds, "image");
             ValidateFilters(artifact.Filters, polygonIds, demSources.Select(source => source.Id).ToHashSet(StringComparer.Ordinal));

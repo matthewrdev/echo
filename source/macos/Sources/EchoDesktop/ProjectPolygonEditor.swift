@@ -73,10 +73,6 @@ struct ProjectPolygonEditor: View {
         draft.geoPolygons.removeAll { $0.id == id }
         selectedPolygonID = draft.geoPolygons.first?.id
         for index in draft.artifacts.indices {
-            if draft.artifacts[index].geoPolygonId == id {
-                draft.artifacts[index].geoPolygonId = nil
-                draft.artifacts[index].geoPolygonIds = []
-            }
             draft.artifacts[index].geoPolygonIds?.removeAll { $0 == id }
         }
     }

@@ -10,7 +10,6 @@ struct ProjectArtifactInputsEditor: View {
     var canEdit = true
     @State private var imageQuery = ""
 
-    private var polygonSelection: [String]? { artifact.geoPolygonIds ?? artifact.geoPolygonId.map { [$0] } }
     private var filteredPhotos: [Photo] {
         imageQuery.isEmpty ? photos : photos.filter { $0.name.localizedCaseInsensitiveContains(imageQuery) }
     }
@@ -67,10 +66,9 @@ struct ProjectArtifactInputsEditor: View {
                     Toggle(
                         "Include all geographic polygons",
                         isOn: Binding(
-                            get: { polygonSelection == nil },
+                            get: { artifact.geoPolygonIds == nil },
                             set: {
                                 artifact.geoPolygonIds = $0 ? nil : polygons.map(\.id)
-                                artifact.geoPolygonId = nil
                             }))
                     Text(
                         "Included polygons define the combined processing area. Include all also covers future polygons."
@@ -79,20 +77,19 @@ struct ProjectArtifactInputsEditor: View {
                     if let addPolygon {
                         Button("New geographic polygon…", action: addPolygon).disabled(!canEdit)
                     }
-                    if polygonSelection != nil {
+                    if artifact.geoPolygonIds != nil {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(polygons) { polygon in
                                     Toggle(
                                         polygon.name,
                                         isOn: Binding(
-                                            get: { polygonSelection?.contains(polygon.id) ?? true },
+                                            get: { artifact.geoPolygonIds?.contains(polygon.id) ?? true },
                                             set: { included in
-                                                var selected = polygonSelection ?? polygons.map(\.id)
+                                                var selected = artifact.geoPolygonIds ?? polygons.map(\.id)
                                                 selected.removeAll { $0 == polygon.id }
                                                 if included { selected.append(polygon.id) }
                                                 artifact.geoPolygonIds = selected
-                                                artifact.geoPolygonId = nil
                                             }))
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
