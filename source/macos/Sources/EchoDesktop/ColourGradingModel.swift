@@ -39,6 +39,10 @@ final class ColourGradingModel: ObservableObject {
         scanning = true
         progress = 0
         error = nil
+        let reportProgress: @MainActor @Sendable (Double) -> Void = { [weak self] value in
+            guard let self, self.generation == token else { return }
+            self.progress = value
+        }
         let worker = Task.detached(priority: .utility) {
             let report = try PackedPreviewReader().cloud(
                 Data(contentsOf: folder.appendingPathComponent("cloud.bin"), options: .mappedIfSafe),
@@ -49,10 +53,7 @@ final class ColourGradingModel: ObservableObject {
                 regions: regions,
                 minimumSupport: minimumSupport
             ) { value in
-                Task { @MainActor [weak self] in
-                    guard let self, self.generation == token else { return }
-                    self.progress = value
-                }
+                Task { await reportProgress(value) }
             }
         }
         scanTask = Task { [weak self] in
