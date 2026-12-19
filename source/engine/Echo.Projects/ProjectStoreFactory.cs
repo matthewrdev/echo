@@ -1,6 +1,4 @@
-using Echo.Imaging;
 using Echo.Infrastructure;
-using Echo.Metadata;
 
 namespace Echo.Projects;
 
@@ -9,23 +7,20 @@ public sealed class ProjectStoreFactory : IProjectStoreFactory
     private readonly IProjectLocationResolver locations;
     private readonly IFileOperations fileOperations;
     private readonly IJsonCodec jsonCodec;
-    private readonly IMetadataReader metadataReader;
-    private readonly IRasterImageService rasterImageService;
+    private readonly IPhotoImportPreparer preparer;
 
     public ProjectStoreFactory(IProjectLocationResolver locations, IFileOperations fileOperations,
         IJsonCodec jsonCodec,
-        IMetadataReader metadataReader,
-        IRasterImageService rasterImageService)
+        IPhotoImportPreparer preparer)
     {
         this.locations = locations;
         this.fileOperations = fileOperations;
         this.jsonCodec = jsonCodec;
-        this.metadataReader = metadataReader;
-        this.rasterImageService = rasterImageService;
+        this.preparer = preparer;
     }
 
     public IProjectStore Open(string root)
     {
-        return new ProjectStore(locations.Resolve(root), fileOperations, jsonCodec, metadataReader, rasterImageService);
+        return new ProjectStore(locations.Resolve(root), fileOperations, jsonCodec, preparer);
     }
 }

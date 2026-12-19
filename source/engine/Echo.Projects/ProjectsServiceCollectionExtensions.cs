@@ -6,6 +6,7 @@ public static class ProjectsServiceCollectionExtensions
 {
     public static IServiceCollection AddProjects(this IServiceCollection services)
     {
+        services.AddSingleton<IPhotoImportPreparer, PhotoImportPreparer>();
         services.AddSingleton<IPhotoDeduplicator, PhotoDeduplicator>();
         services.AddSingleton<IPhotoDeletionService, PhotoDeletionService>();
         services.AddSingleton<IProjectManagementService, ProjectManagementService>();
