@@ -43,67 +43,16 @@ internal sealed class DepthLevelEstimator
     {
         trace?.Operation(new OperationProgress($"Depth preparation {levelWidth}px", "Preparing image pyramid"));
         var preparationStart = Stopwatch.GetTimestamp();
-        var patchSpacing = Math.Min(photo.Width, levelWidth) >= 1280 ? 2 : 1;
-        // Fine image detail needs the subpixel prefilter even while the matching
-        // footprint remains small. Tying this to wide patches made 640–1024px
-        // refinement reject otherwise consistent surfaces through resampling noise.
-        var filterImages = Math.Min(photo.Width, levelWidth) >= 640;
-        var margin = 2 * patchSpacing + 1;
-        var reference = sources.ReadLevel(photo, levelWidth, filterImages, cancellation);
-        var gray = reference.Pixels;
-        var width = reference.Width;
-        var height = reference.Height;
-        var result = new DepthMap
-        {
-            ImageId = photo.Id,
-            Width = width,
-            Height = height,
-            Depth = new float[width * height],
-            Confidence = new float[width * height]
-        };
-        var skyMask = skySemantics == null ? null : DepthSkyFilter.CreateSearchMask(skySemantics, photo.Id, width, height, cancellation);
-        var near = range.Near;
-        var far = range.Far;
-        var focal = CameraGeometry.Focal(photo, camera) * width / photo.Width;
-        var centre = new V3(camera.Centre);
-        var patchRight = CameraGeometry.Rotate(camera.Rotation, new V3(patchSpacing / focal, 0, 0));
-        var patchDown = CameraGeometry.Rotate(camera.Rotation, new V3(0, patchSpacing / focal, 0));
-        var views = new StereoView[neighbours.Length];
-        for (var index = 0; index < neighbours.Length; index++)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            var other = neighbours[index].Camera;
-            var otherPhoto = neighbours[index].Photo;
-            var resized = sources.ReadLevel(otherPhoto, levelWidth, filterImages, cancellation);
-            var inverse = neighbours[index].WorldToCamera;
-            views[index] = new StereoView
-            {
-                Centre = new V3(other.Centre),
-                Focal = CameraGeometry.Focal(otherPhoto, other) * resized.Width / otherPhoto.Width,
-                Width = resized.Width,
-                Height = resized.Height,
-                Gray = resized.Pixels,
-                WorldToCamera = inverse,
-                PatchRight = CameraGeometry.Rotate(inverse, patchRight),
-                PatchDown = CameraGeometry.Rotate(inverse, patchDown)
-            };
-        }
-
-        if (views.Length == 0)
-        {
-            throw new EchoException($"No suitable stereo neighbour for {photo.Name}.", 5);
-        }
-
-        var planeDepths = new double[project.Settings.DepthPlanes];
-        for (var plane = 0; plane < planeDepths.Length; plane++)
-        {
-            planeDepths[plane] = 1 / (1 / near + (1 / far - 1 / near) * plane / (project.Settings.DepthPlanes - 1));
-        }
-
+        var level = PrepareLevel(photo, camera, neighbours, range, levelWidth, prior, sources, project.Settings.DepthPlanes,
+            skySemantics, cancellation);
+        var result = level.Result;
+        var width = result.Width;
+        var height = result.Height;
+        var margin = level.Margin;
         var options = new ParallelOptions
         {
             CancellationToken = cancellation,
-            MaxDegreeOfParallelism = maxWorkers > 0 ? maxWorkers : compute?.Resources?.WorkerLimit ?? Echo.Resources.ResourceSizing.Workers(reference.Height, minimumItems: 8)
+            MaxDegreeOfParallelism = maxWorkers > 0 ? maxWorkers : compute?.Resources?.WorkerLimit ?? Echo.Resources.ResourceSizing.Workers(height, minimumItems: 8)
         };
         if (pacing != null)
         {
@@ -111,11 +60,11 @@ internal sealed class DepthLevelEstimator
         }
 
         var operation = prior == null ? "initial depth search" : "depth refinement and missing-depth search";
-        var sampleCount = planeDepths.Length + (prior == null ? 0 : project.Settings.DepthRefinementSamples);
-        var description = $"{levelLabel}, {operation}, {views.Length} neighbours, up to {sampleCount} samples/pixel";
+        var sampleCount = level.PlaneDepths.Length + (prior == null ? 0 : project.Settings.DepthRefinementSamples);
+        var description = $"{levelLabel}, {operation}, {level.Views.Length} neighbours, up to {sampleCount} samples/pixel";
         progress?.Invoke(description);
         var levelProgress = new DepthLevelProgress(progress, description, height - 2 * margin);
-        using var acceleration = OpenAcceleration(project.Settings.DepthBackend, views, cancellation);
+        using var acceleration = OpenAcceleration(project.Settings.DepthBackend, level.Views, cancellation);
         if (acceleration.Failure != null)
         {
             progress?.Invoke($"{levelLabel}: CPU fallback: {acceleration.Failure}");
@@ -131,7 +80,7 @@ internal sealed class DepthLevelEstimator
         long cpuSearches = 0;
         long validatedSearches = 0;
         var validate = project.Settings.DepthBackend == "metal-validated";
-        var maximumPlanes = Math.Max(planeDepths.Length, project.Settings.DepthRefinementSamples);
+        var maximumPlanes = Math.Max(level.PlaneDepths.Length, project.Settings.DepthRefinementSamples);
         var columns = Math.Max(1, width - 2 * margin);
         // Bound each worker's batch by both samples and cost-buffer size. A row
         // is the minimum unit; no hypotheses or usable pixels are discarded.
@@ -148,8 +97,7 @@ internal sealed class DepthLevelEstimator
             pacing?.Checkpoint(cancellation);
             var y = margin + batch * rowsPerBatch;
             var end = Math.Min(height - margin, y + rowsPerBatch);
-            DepthRowSearch.Search(y, end, gray, width, height, patchSpacing, focal, camera, centre, views, prior, near, far,
-                planeDepths, scratch, result, acceleration, skyMask, validate, cancellation);
+            DepthRowSearch.Search(level, y, end, scratch, acceleration, validate, cancellation);
             for (var row = y; row < end; row++)
             {
                 levelProgress.CompleteRow();
@@ -215,7 +163,7 @@ internal sealed class DepthLevelEstimator
             CorrectedSearches = validatedSearches - matchedSearches
         });
         progress?.Invoke($"{levelLabel}: {retainedSamples:N0}/{result.Depth.Length:N0} depth samples retained ({100.0 * retainedSamples / result.Depth.Length:F2}%); {globalSearches:N0} full-range searches, {recoveredSamples:N0} recovery candidates before filtering");
-        metrics?.Invoke(new DepthLevelMetrics(photo.Id, width, height, views.Length,
+        metrics?.Invoke(new DepthLevelMetrics(photo.Id, width, height, level.Views.Length,
             Stopwatch.GetElapsedTime(preparationStart, searchStart).TotalSeconds,
             Stopwatch.GetElapsedTime(searchStart, filterStart).TotalSeconds,
             Stopwatch.GetElapsedTime(filterStart).TotalSeconds)
@@ -230,6 +178,69 @@ internal sealed class DepthLevelEstimator
         });
 
         return result;
+    }
+
+    private DepthSearchLevel PrepareLevel(Photo photo, CameraPose camera, DepthNeighbour[] neighbours,
+        DepthSearchRange range, int levelWidth, DepthMap? prior, DepthSourceImages sources, int depthPlanes,
+        SemanticMap? skySemantics, CancellationToken cancellation)
+    {
+        var patchSpacing = Math.Min(photo.Width, levelWidth) >= 1280 ? 2 : 1;
+        // Fine image detail needs the subpixel prefilter even while the matching
+        // footprint remains small. Tying this to wide patches made 640–1024px
+        // refinement reject otherwise consistent surfaces through resampling noise.
+        var filterImages = Math.Min(photo.Width, levelWidth) >= 640;
+        var reference = sources.ReadLevel(photo, levelWidth, filterImages, cancellation);
+        var width = reference.Width;
+        var height = reference.Height;
+        var result = new DepthMap
+        {
+            ImageId = photo.Id,
+            Width = width,
+            Height = height,
+            Depth = new float[width * height],
+            Confidence = new float[width * height]
+        };
+        var skyMask = skySemantics == null ? null : DepthSkyFilter.CreateSearchMask(skySemantics, photo.Id, width, height, cancellation);
+        var near = range.Near;
+        var far = range.Far;
+        var focal = CameraGeometry.Focal(photo, camera) * width / photo.Width;
+        var centre = new V3(camera.Centre);
+        var patchRight = CameraGeometry.Rotate(camera.Rotation, new V3(patchSpacing / focal, 0, 0));
+        var patchDown = CameraGeometry.Rotate(camera.Rotation, new V3(0, patchSpacing / focal, 0));
+        var views = new StereoView[neighbours.Length];
+        for (var index = 0; index < neighbours.Length; index++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var other = neighbours[index].Camera;
+            var otherPhoto = neighbours[index].Photo;
+            var resized = sources.ReadLevel(otherPhoto, levelWidth, filterImages, cancellation);
+            var inverse = neighbours[index].WorldToCamera;
+            views[index] = new StereoView
+            {
+                Centre = new V3(other.Centre),
+                Focal = CameraGeometry.Focal(otherPhoto, other) * resized.Width / otherPhoto.Width,
+                Width = resized.Width,
+                Height = resized.Height,
+                Gray = resized.Pixels,
+                WorldToCamera = inverse,
+                PatchRight = CameraGeometry.Rotate(inverse, patchRight),
+                PatchDown = CameraGeometry.Rotate(inverse, patchDown)
+            };
+        }
+
+        if (views.Length == 0)
+        {
+            throw new EchoException($"No suitable stereo neighbour for {photo.Name}.", 5);
+        }
+
+        var planeDepths = new double[depthPlanes];
+        for (var plane = 0; plane < planeDepths.Length; plane++)
+        {
+            planeDepths[plane] = 1 / (1 / near + (1 / far - 1 / near) * plane / (depthPlanes - 1));
+        }
+
+        return new DepthSearchLevel(reference, camera, centre, focal, patchSpacing, views, range, planeDepths, prior,
+            skyMask, result);
     }
 
     private DepthAccelerationState OpenAcceleration(string backend, StereoView[] views, CancellationToken cancellation)

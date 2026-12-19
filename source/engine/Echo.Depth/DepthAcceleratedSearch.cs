@@ -1,26 +1,27 @@
 using Echo.Geometry;
-using Echo.Models;
 
 namespace Echo.Depth;
 
 internal static class DepthAcceleratedSearch
 {
-    public static void Resolve(DepthBatchScratch batch, DepthRowScratch scratch, StereoView[] views, V3 centre,
-        DepthMap result, DepthAccelerationState acceleration, bool validate, double[] planeDepths, bool refining, CancellationToken cancellation)
+    public static void Resolve(DepthSearchLevel level, DepthBatchScratch batch, DepthRowScratch scratch,
+        DepthAccelerationState acceleration, bool validate, CancellationToken cancellation)
     {
-        SearchAcceleratedBatch(batch.Local, false, views, centre, result, scratch, acceleration, validate, planeDepths, cancellation);
+        SearchAcceleratedBatch(level, batch.Local, false, scratch, acceleration, validate, cancellation);
         scratch.GlobalSearches += batch.Global.Count;
-        var missing = SearchAcceleratedBatch(batch.Global, true, views, centre, result, scratch, acceleration, validate, planeDepths, cancellation);
-        if (refining)
+        var missing = SearchAcceleratedBatch(level, batch.Global, true, scratch, acceleration, validate, cancellation);
+        if (level.Prior != null)
         {
             scratch.RecoveredSamples += batch.Global.Count - missing;
         }
     }
 
-    private static int SearchAcceleratedBatch(List<DepthSearchSample> samples, bool checkAmbiguity,
-        StereoView[] views, V3 centre, DepthMap result, DepthRowScratch scratch, DepthAccelerationState acceleration,
-        bool validate, double[] planeDepths, CancellationToken cancellation)
+    private static int SearchAcceleratedBatch(DepthSearchLevel level, List<DepthSearchSample> samples, bool checkAmbiguity,
+        DepthRowScratch scratch, DepthAccelerationState acceleration, bool validate, CancellationToken cancellation)
     {
+        var views = level.Views;
+        var centre = level.Centre;
+        var result = level.Result;
         var rejected = 0;
         if (samples.Count == 0)
         {
@@ -77,7 +78,7 @@ internal static class DepthAcceleratedSearch
                 {
                     scratch.Batch.Global.Add(sample with
                     {
-                        Hypotheses = planeDepths
+                        Hypotheses = level.PlaneDepths
                     });
                 }
 
