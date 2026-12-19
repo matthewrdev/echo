@@ -1,6 +1,6 @@
-import EchoTestSupport
 import AppKit
 import EchoRendering
+import EchoTestSupport
 import SceneKit
 import XCTest
 

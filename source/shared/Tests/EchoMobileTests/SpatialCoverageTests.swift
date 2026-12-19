@@ -1,5 +1,5 @@
-import EchoTestSupport
 import EchoMobile
+import EchoTestSupport
 import XCTest
 
 final class SpatialCoverageTests: XCTestCase {

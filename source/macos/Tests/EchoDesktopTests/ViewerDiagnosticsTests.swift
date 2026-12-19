@@ -1,5 +1,5 @@
-import EchoTestSupport
 import EchoRendering
+import EchoTestSupport
 import SceneKit
 import XCTest
 
