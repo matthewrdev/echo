@@ -30,16 +30,16 @@ public sealed class ProcessingMetadataTests
 
     internal void Run(TestSuite tests)
     {
-        tests.Run("Generated checkpoint fingerprints preserve historical JSON bytes", () =>
+        tests.Run("Generated checkpoint fingerprints preserve serialized JSON bytes", () =>
         {
             var settings = new Settings { ComputeBackend = ComputeBackend.Metal };
-            var cloud = new DenseCloudInputs(["artifacts/depth-image/test"], "artifacts/alignment/test", settings, "Metal", cloudVersion: 6);
+            var cloud = new DenseCloudInputs(["artifacts/depth-image/test"], "artifacts/alignment/test", settings, "Metal");
             var exclusions = new List<ExclusionRegion> { new() { Id = "hull", Shape = ExclusionShape.Cylinder, Mode = CropRegionMode.Include } };
             var crops = new List<GpsPolygon> { new() { Id = "crop", Vertices = [new(-33, 150), new(-33.01, 150.01), new(-33.01, 150)] } };
             var photo = new Photo { Name = "Écho < test &\" example" };
             var hints = new[] { new Hint { Type = "camera" } };
             var subject = new SubjectDistancePlan();
-            var legacy = new
+            var expectedInputs = new
             {
                 resetRevision = "test",
                 inputs = new
@@ -58,19 +58,19 @@ public sealed class ProcessingMetadataTests
             };
             var current = new Dictionary<string, object?>
             {
-                ["resetRevision"] = legacy.resetRevision,
+                ["resetRevision"] = expectedInputs.resetRevision,
                 ["inputs"] = new Dictionary<string, object?>
                 {
                     ["cloud"] = cloud,
                     ["exclusions"] = exclusions,
                     ["crops"] = crops,
-                    ["cameras"] = legacy.inputs.cameras,
+                    ["cameras"] = expectedInputs.inputs.cameras,
                     ["hints"] = hints,
                     ["subject"] = subject,
-                    ["backend"] = legacy.inputs.backend,
-                    ["island"] = legacy.inputs.island,
-                    ["finish"] = legacy.inputs.finish,
-                    ["priority"] = legacy.inputs.priority
+                    ["backend"] = expectedInputs.inputs.backend,
+                    ["island"] = expectedInputs.inputs.island,
+                    ["finish"] = expectedInputs.inputs.finish,
+                    ["priority"] = expectedInputs.inputs.priority
                 }
             };
             var expected = files.Hash(new
@@ -78,10 +78,10 @@ public sealed class ProcessingMetadataTests
                 storageVersion = 3,
                 version = "fixture",
                 stage = "fusion",
-                inputs = legacy
+                inputs = expectedInputs
             });
             Check(new CheckpointFingerprint().Hash("fusion", "fixture", current) == expected,
-                "Generated fingerprint changed historical keys for nested inputs, enums, or escapes");
+                "Generated fingerprint changed keys for nested inputs, enums, or escapes");
         });
         tests.Run("Depth step progress survives checkpoint events and resets between steps and stages", () => WithProject(store =>
         {

@@ -1,5 +1,4 @@
 using Echo.Compute;
-using Echo.DenseCloud;
 using Echo.Geometry;
 using Echo.Imaging;
 using Echo.Infrastructure;
@@ -18,21 +17,19 @@ public sealed class CropPipelineTests
     private readonly IRunContextFactory contexts;
     private readonly IFileOperations files;
     private readonly IJsonCodec json;
-    private readonly ICloudBuilder clouds;
     private readonly IRasterImageService images;
     private readonly IComputeService compute;
     private readonly IPipelineStage cloudStage;
     private readonly IPipelineStage fusionStage;
 
     public CropPipelineTests(IProjectStoreFactory stores, IRunContextFactory contexts, IFileOperations files,
-        IJsonCodec json, ICloudBuilder clouds, IRasterImageService images, IComputeService compute,
+        IJsonCodec json, IRasterImageService images, IComputeService compute,
         IEnumerable<IPipelineStage> stages)
     {
         this.stores = stores;
         this.contexts = contexts;
         this.files = files;
         this.json = json;
-        this.clouds = clouds;
         this.images = images;
         this.compute = compute;
         cloudStage = stages.Single(stage => stage.Name == "cloud");
@@ -145,32 +142,12 @@ public sealed class CropPipelineTests
             Check(Directory.GetDirectories(store.PathFor("artifacts/fusion-grid")).Length == 3,
                 "A changed voxel size reused the old grid");
         }));
-        foreach (var version in new[] { 4, 5, 6, 7, 8 })
-        {
-            tests.Run($"Depth-edge support rebuilds a version {version} cloud before crop reuse", () => WithProject(store =>
-            {
-                var legacy = SaveLegacy(store, version, cropped: false);
-                store.Edit(project => project.Settings.ExclusionRegions = [new ExclusionRegion { Mode = CropRegionMode.Include }]);
-                var run = Process(store);
-                Check(run.Artifacts["cloud"] != legacy, "A previous depth-support algorithm was incorrectly reused");
-                Check(Process(store).Artifacts["cloud"] == run.Artifacts["cloud"], "The rebuilt full cloud was not reusable");
-            }));
-        }
-
-        tests.Run("Previously cropped checkpoints cannot become full-cloud inputs", () => WithProject(store =>
-        {
-            var legacy = SaveLegacy(store, 7, cropped: true);
-            var run = Process(store);
-            Check(run.Artifacts["cloud"] != legacy, "A cropped legacy checkpoint was reused as the complete cloud");
-            var report = PackedTestFiles.ReadCloud(store.PathFor(run.Artifacts["cloud"] + "/cloud.bin"));
-            Check(report.RetainedSamples > 1000, "The complete cloud was not regenerated from original depth maps");
-        }));
         tests.Run("Current cloud reuse honours reset revisions and checkpoint integrity", () => WithProject(store =>
         {
-            var legacy = Process(store).Artifacts["cloud"];
+            var original = Process(store).Artifacts["cloud"];
             store.Edit(project => project.StageRevisions["cloud"] = "reset-one");
             var reset = Process(store).Artifacts["cloud"];
-            Check(reset != legacy && Process(store).Artifacts["cloud"] == reset, "Cloud reuse bypassed the requested reset revision");
+            Check(reset != original && Process(store).Artifacts["cloud"] == reset, "Cloud reuse bypassed the requested reset revision");
             File.AppendAllText(store.PathFor(reset + "/cloud.ply"), "corrupt");
             try
             {
@@ -197,32 +174,24 @@ public sealed class CropPipelineTests
         var units = json.Read<List<string>>(store.PathFor(run.Artifacts["depth"] + "/units.json"));
         var implementation = settings.ComputeBackend == ComputeBackend.Cpu ? "cpu" : compute.GetImplementation(ComputeOperation.Cloud);
         var manifest = json.Read<Artifact>(store.PathFor(run.Artifacts["cloud"] + "/manifest.json"));
-        foreach (var version in new[] { 9 })
+        object inputs = new DenseCloudInputs(units, run.Artifacts["alignment"], settings, implementation);
+        if (run.Snapshot.StageRevisions.TryGetValue("cloud", out var resetRevision))
         {
-            object inputs = new DenseCloudInputs(units, run.Artifacts["alignment"], settings, implementation, version);
-            if (run.Snapshot.StageRevisions.TryGetValue("cloud", out var resetRevision))
+            inputs = new
             {
-                inputs = new
-                {
-                    resetRevision,
-                    inputs
-                };
-            }
-
-            var key = files.Hash(new
-            {
-                storageVersion = 3,
-                version = manifest.AlgorithmVersion,
-                stage = "cloud",
+                resetRevision,
                 inputs
-            });
-            if (key == manifest.Key)
-            {
-                return;
-            }
+            };
         }
 
-        throw new InvalidOperationException("Saved cloud does not match a compatible complete-cloud key");
+        var key = files.Hash(new
+        {
+            storageVersion = 3,
+            version = manifest.AlgorithmVersion,
+            stage = "cloud",
+            inputs
+        });
+        Check(key == manifest.Key, "Saved cloud does not match the full-cloud key");
     }
 
     private GpsPolygon GpsRectangle(GeoPosition origin, CropRegionMode mode, double minX, double maxX, double minZ, double maxZ)
@@ -308,76 +277,5 @@ public sealed class CropPipelineTests
 
         context.Complete();
         return run;
-    }
-
-    private string SaveLegacy(IProjectStore store, int version, bool cropped)
-    {
-        var run = NewRun(store);
-        using var context = contexts.Create(store, run, default, null);
-        context.Start();
-        var settings = run.Snapshot.Settings;
-        var depthUnits = context.DepthUnits();
-        var alignment = context.Artifact("alignment");
-        // Independent historical payloads verify exact serialized key compatibility.
-        object legacy = version is 4 or >= 8 ? new
-        {
-            depthUnits,
-            alignment,
-            cloudVersion = version,
-            settings.ComputeBackend,
-            computeImplementation = "cpu",
-            settings.CloudNeighbours,
-            settings.CloudMinimumSupport,
-            settings.CloudDepthTolerance,
-            settings.CloudReprojectionTolerancePixels,
-            settings.CloudMinimumParallaxDegrees
-        } : new
-        {
-            depthUnits,
-            alignment,
-            cloudVersion = version,
-            ExclusionRegions = cropped ? new[] { new ExclusionRegion { Id = "fixture" } } : Array.Empty<ExclusionRegion>(),
-            settings.ComputeBackend,
-            computeImplementation = "cpu",
-            settings.CloudNeighbours,
-            settings.CloudMinimumSupport,
-            settings.CloudDepthTolerance,
-            settings.CloudReprojectionTolerancePixels,
-            settings.CloudMinimumParallaxDegrees
-        };
-        var inputs = new Dictionary<string, object?>
-        {
-            ["depthUnits"] = depthUnits,
-            ["alignment"] = alignment,
-            ["cloudVersion"] = version
-        };
-        if (version is >= 5 and <= 7)
-        {
-            inputs["exclusionRegions"] = cropped ? new[] { new ExclusionRegion { Id = "fixture" } } : Array.Empty<ExclusionRegion>();
-        }
-
-        inputs["computeBackend"] = settings.ComputeBackend;
-        inputs["computeImplementation"] = "cpu";
-        inputs["cloudNeighbours"] = settings.CloudNeighbours;
-        inputs["cloudMinimumSupport"] = settings.CloudMinimumSupport;
-        inputs["cloudDepthTolerance"] = settings.CloudDepthTolerance;
-        inputs["cloudReprojectionTolerancePixels"] = settings.CloudReprojectionTolerancePixels;
-        inputs["cloudMinimumParallaxDegrees"] = settings.CloudMinimumParallaxDegrees;
-        var artifact = context.Build("cloud", inputs, directory =>
-        {
-            var cloud = new FusionFixture().Cloud;
-            clouds.Write(Path.Combine(directory, "cloud.ply"), cloud);
-            PackedTestFiles.WriteCloud(Path.Combine(directory, "cloud.bin"), clouds.Report(cloud));
-        });
-        var expected = files.Hash(new
-        {
-            storageVersion = 3,
-            version = "echo-0.1.0",
-            stage = "cloud",
-            inputs = legacy
-        });
-        Check(artifact == "artifacts/cloud/" + expected, "Historical cloud checkpoint bytes changed.");
-        context.Complete();
-        return artifact;
     }
 }

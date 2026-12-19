@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using Echo.Models;
 
 namespace Echo.Pipeline.Cloud;
@@ -6,14 +5,10 @@ namespace Echo.Pipeline.Cloud;
 public sealed class DenseCloudInputs
 {
     public DenseCloudInputs(IReadOnlyList<string> depthUnits, string alignment, Settings settings,
-        string computeImplementation, int cloudVersion = 9)
+        string computeImplementation)
     {
         DepthUnits = depthUnits;
         Alignment = alignment;
-        CloudVersion = cloudVersion;
-        // Versions 5–7 added crop masks without changing uncropped validation.
-        // Version 4 predates cropping. Only their full-cloud keys are compatible.
-        ExclusionRegions = cloudVersion is >= 5 and <= 7 ? [] : null;
         ComputeBackend = settings.ComputeBackend;
         ComputeImplementation = computeImplementation;
         CloudNeighbours = settings.CloudNeighbours;
@@ -23,7 +18,7 @@ public sealed class DenseCloudInputs
         CloudMinimumParallaxDegrees = settings.CloudMinimumParallaxDegrees;
     }
 
-    // Keep the historical property order: serialized input bytes are checkpoint keys.
+    // Property order determines the serialized checkpoint key.
     public IReadOnlyList<string> DepthUnits
     {
         get;
@@ -32,15 +27,7 @@ public sealed class DenseCloudInputs
     {
         get;
     }
-    public int CloudVersion
-    {
-        get;
-    }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<ExclusionRegion>? ExclusionRegions
-    {
-        get;
-    }
+    public int CloudVersion => 9;
     public ComputeBackend ComputeBackend
     {
         get;
