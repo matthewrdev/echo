@@ -1,3 +1,4 @@
+import EchoMobile
 import SwiftUI
 
 struct ProcessingQueueView: View {

@@ -10,7 +10,9 @@ struct EchoMonitorApp: App {
             .deletingLastPathComponent()
         let client = HostCommandClient(executable: desktop.appendingPathComponent("Contents/MacOS/echo"))
         let monitor = MonitorModel(
-            client: client, registry: HostJobRegistry(environment: ProcessInfo.processInfo.environment, home: .homeDirectory), desktop: desktop,
+            client: client,
+            registry: HostJobRegistry(environment: ProcessInfo.processInfo.environment, home: .homeDirectory),
+            desktop: desktop,
             notifications: MonitorNotifications(makeCenter: { .current() }, defaults: .standard))
         _model = StateObject(wrappedValue: monitor)
         delegate.review = HostQuitReview(client: client, name: "Monitor")

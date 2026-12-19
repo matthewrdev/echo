@@ -1,3 +1,4 @@
+import EchoAtlas
 import EchoRendering
 import SwiftUI
 

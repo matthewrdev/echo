@@ -7,7 +7,8 @@ public actor HostJobRegistry {
     private var jobs: [EchoHostJob] = []
 
     public init(environment: [String: String], home: URL) {
-        let root = environment["ECHO_HOST_HOME"].map { URL(fileURLWithPath: $0) }
+        let root =
+            environment["ECHO_HOST_HOME"].map { URL(fileURLWithPath: $0) }
             ?? home.appendingPathComponent(".echo/host")
         file = root.appendingPathComponent("jobs.json")
     }

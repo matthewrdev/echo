@@ -9,7 +9,9 @@ final class ProcessingQueueTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = FileProcessingQueueStore(root: root, files: .default)
         let cli = TestHostCLI()
-        let queue = ProcessingQueue(client: CLIProjectClient(cli: cli), store: store, processInfo: .processInfo, host: DesktopProcessingHost(cli: cli, readJobs: cli.readJobs))
+        let queue = ProcessingQueue(
+            client: CLIProjectClient(cli: cli), store: store, processInfo: .processInfo,
+            host: DesktopProcessingHost(cli: cli, readJobs: cli.readJobs))
         for target in ["alignment", "export"] {
             queue.enqueue(
                 QueuedProcessingJob(
@@ -48,7 +50,8 @@ final class ProcessingQueueTests: XCTestCase {
         try store.save([job])
         let cli = TestHostCLI()
         let queue = ProcessingQueue(
-            client: CLIProjectClient(cli: cli), store: store, processInfo: .processInfo, host: DesktopProcessingHost(cli: cli, readJobs: cli.readJobs))
+            client: CLIProjectClient(cli: cli), store: store, processInfo: .processInfo,
+            host: DesktopProcessingHost(cli: cli, readJobs: cli.readJobs))
         await queue.refreshHost()
         XCTAssertTrue(cli.submissions.isEmpty)
         XCTAssertFalse(queue.running)

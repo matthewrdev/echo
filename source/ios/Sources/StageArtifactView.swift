@@ -61,7 +61,8 @@ struct StageArtifactView: View {
                                 if stage == .matching {
                                     HStack(spacing: 2) {
                                         ForEach(pairPhotos(image), id: \.id) { photo in
-                                            CaptureThumbnail(url: saved.photoURL(photo)).frame(width: 49, height: 72).clipped()
+                                            CaptureThumbnail(url: saved.photoURL(photo)).frame(width: 49, height: 72)
+                                                .clipped()
                                         }
                                     }
                                 } else {
@@ -105,7 +106,8 @@ struct StageArtifactView: View {
                     if [.features, .matching, .depth].contains(stage) {
                         images = try FileManager.default.contentsOfDirectory(at: path, includingPropertiesForKeys: nil)
                             .filter {
-                                $0.pathExtension.lowercased() == (stage == .matching ? "json" : stage == .depth ? "png" : "jpg")
+                                $0.pathExtension.lowercased()
+                                    == (stage == .matching ? "json" : stage == .depth ? "png" : "jpg")
                             }
                             .sorted { $0.lastPathComponent < $1.lastPathComponent }
                     } else if [.alignment, .cloud, .fusion, .mesh].contains(stage) {

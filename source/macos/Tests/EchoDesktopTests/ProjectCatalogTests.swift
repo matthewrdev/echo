@@ -88,7 +88,8 @@ final class ProjectCatalogTests: XCTestCase {
         let workspace = WorkspaceViewModel(
             client: CLIProjectClient(cli: cli), project: "/tmp/echo-artifact-test.echo",
             logReader: RunLogReader(formatter: RunEventFormatter()), eventFormatter: RunEventFormatter(),
-            recentProjectStore: UserDefaultsRecentProjectStore(defaults: defaults), clipboard: SystemTextClipboard(), processingQueue: TestWorkspaceQueue.make(cli: cli))
+            recentProjectStore: UserDefaultsRecentProjectStore(defaults: defaults), clipboard: SystemTextClipboard(),
+            processingQueue: TestWorkspaceQueue.make(cli: cli))
         await workspace.reload()
         var project = try XCTUnwrap(workspace.inspection?.project)
         var settings = project.settings
