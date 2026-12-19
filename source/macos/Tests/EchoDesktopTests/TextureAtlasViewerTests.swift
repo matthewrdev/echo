@@ -97,7 +97,11 @@ final class TextureAtlasViewerTests: XCTestCase {
             fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
         let presentation = try await reader.load(
             root: root, run: run, stage: .texture, unit: nil, mode: "Atlas", slice: 0)
-        let data = try XCTUnwrap(presentation.atlas)
+        var data = try XCTUnwrap(presentation.atlas)
+        if let source = data.semanticSource {
+            let labels = try await source.load()
+            data.semantics = try XCTUnwrap(labels)
+        }
         XCTAssertFalse(data.triangles.isEmpty)
         XCTAssertGreaterThan(data.coverage.statistics.coveredTexels, 0)
         let model = ArtifactViewModel(reader: reader)
@@ -105,7 +109,7 @@ final class TextureAtlasViewerTests: XCTestCase {
         XCTAssertTrue(model.modes.contains("Atlas"))
         XCTAssertFalse(model.modes.contains("Coverage"), "Atlas variants share one viewer")
 
-        for mode in TextureAtlasViewMode.allCases {
+        for mode in TextureAtlasViewMode.available(semanticsAvailable: data.semantics != nil) {
             let view = NSHostingView(
                 rootView: TextureAtlasViewport(data: data, mode: .constant(mode)).padding(16)
                     .background(Color.white).environment(\.colorScheme, .light))
@@ -114,7 +118,6 @@ final class TextureAtlasViewerTests: XCTestCase {
             window.contentView = view
             defer { window.contentView = nil }
             view.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(100))
             let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
             view.cacheDisplay(in: view.bounds, to: bitmap)
             if let output = environment["ECHO_TEST_RENDER_DIR"] {

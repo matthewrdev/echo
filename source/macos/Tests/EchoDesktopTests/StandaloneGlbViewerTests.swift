@@ -1,5 +1,6 @@
 import AppKit
 import EchoRendering
+import SceneKit
 import SwiftUI
 import XCTest
 
@@ -30,21 +31,43 @@ final class StandaloneGlbViewerTests: XCTestCase {
                 to: directory.appendingPathComponent("glb-atlas-\(mode.rawValue).png"))
         }
         try await capture(
-            StandaloneModelView(url: file, reader: reader), to: directory.appendingPathComponent("glb-window.png"))
+            StandaloneModelView(url: file, reader: reader), to: directory.appendingPathComponent("glb-mesh.png"),
+            captureScene: true)
     }
 
     @MainActor
-    private func capture<Content: View>(_ content: Content, to url: URL) async throws {
+    private func capture<Content: View>(_ content: Content, to url: URL, captureScene: Bool = false) async throws {
         let view = NSHostingView(rootView: content.background(Color.white).environment(\.colorScheme, .light))
         view.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view
         defer { window.contentView = nil }
         view.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .seconds(2))
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let bitmap: NSBitmapImageRep
+        if captureScene {
+            // AppKit's bitmap cache excludes the Metal layer. Capture the actual viewport.
+            let deadline = ContinuousClock.now + .seconds(15)
+            while viewport(in: view)?.scene == nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+                view.layoutSubtreeIfNeeded()
+            }
+            let viewport = try XCTUnwrap(viewport(in: view))
+            let scene = try XCTUnwrap(viewport.scene)
+            XCTAssertNotNil(scene.rootNode.childNode(withName: "artifact", recursively: false)?.geometry)
+            bitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(viewport.snapshot().tiffRepresentation)))
+        } else {
+            bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+        }
         try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
+    }
+
+    @MainActor
+    private func viewport(in view: NSView) -> ArtifactSceneView? {
+        if let viewport = view as? ArtifactSceneView { return viewport }
+        for child in view.subviews {
+            if let viewport = viewport(in: child) { return viewport }
+        }
+        return nil
     }
 }
