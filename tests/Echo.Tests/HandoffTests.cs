@@ -362,6 +362,7 @@ public sealed class HandoffTests
             Check(review.PointPhotos?.Count == review.Points.Count, "Photo provenance stays aligned with sampled points");
             Check(review.Points.Count == 20000, "Sparse previews have a bounded point count");
             Check(review.Cameras.Count == 1 && review.Photos.Count == 2, "Camera poses and snapshot photographs survive");
+            Check(review.Cameras.Single().FocalPixels == 640, "Mobile reviews retain the desktop camera focal length");
             Check(review.Photos.Count(photo => !photo.Placed) == 1, "Unregistered photographs remain visible");
             Check(review.ModelBytes > 0 && review.ModelSha256?.Length == 64, "Download has a size and checksum");
             var model = reviews.Model(directory.FullName, projectId, run.Id);

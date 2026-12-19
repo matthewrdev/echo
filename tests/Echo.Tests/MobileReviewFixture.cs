@@ -54,7 +54,7 @@ public sealed class MobileReviewFixture
         {
             Cameras =
             [
-                new CameraPose { ImageId = placed.Id, Centre = [0, 0, -2] }
+                new CameraPose { ImageId = placed.Id, FocalPixels = 640, Centre = [0, 0, -2] }
             ],
             Points = Enumerable.Range(0, 25000).Select(index => new CloudPoint
             {

@@ -1,5 +1,3 @@
-using System.Text.Json;
-using Echo.Telemetry;
 using System.Security.Cryptography;
 using Echo.Infrastructure;
 using Echo.Models;
@@ -12,18 +10,18 @@ namespace Echo.Handoff;
 public sealed class HandoffReviews : IHandoffReviews
 {
     public const long MaximumModelBytes = 100L * 1024 * 1024;
-    private readonly IPerformanceTraceStore traces;
+    private readonly IReconstructionReviewBuilder builder;
     private readonly IProjectStoreFactory stores;
     private readonly IStagePreviewArtifacts previews;
     private readonly IHandoffVertexReader vertices;
     private readonly IJsonCodec json;
 
-    public HandoffReviews(IProjectStoreFactory stores, IStagePreviewArtifacts previews, IPerformanceTraceStore traces,
+    public HandoffReviews(IProjectStoreFactory stores, IStagePreviewArtifacts previews, IReconstructionReviewBuilder builder,
         IHandoffVertexReader vertices, IJsonCodec json)
     {
         this.vertices = vertices;
         this.json = json;
-        this.traces = traces;
+        this.builder = builder;
         this.stores = stores;
         this.previews = previews;
     }
@@ -92,80 +90,13 @@ public sealed class HandoffReviews : IHandoffReviews
             Contained(store, store.PathFor(relative));
         }
         var scene = hasAlignment ? previews.Alignment(store, run) : new ReconstructionScene();
-        if (scene.Cameras.Count > 2000 || run.Snapshot.Images.Count > 5000)
+        if (scene.Cameras.Count > ReconstructionReviewBuilder.MaximumCameras || run.Snapshot.Images.Count > ReconstructionReviewBuilder.MaximumPhotos)
         {
             throw new EchoException("This run is too large for mobile review. Use a smaller capture set.", 2);
         }
 
-        var placed = scene.Cameras.Select(camera => camera.ImageId).ToHashSet();
-        var result = new HandoffReview
-        {
-            Quality = ReconstructionQualityAnalyzer.Analyze(run.Snapshot, scene),
-            CreatedUtc = run.Created.ToString("O"),
-            Status = run.Status,
-            Warnings = scene.Warnings,
-            CompletedStages = run.Artifacts.Keys.ToList(),
-            ProjectId = projectId,
-            ProjectName = run.Snapshot.Name,
-            RunId = run.Id,
-            Frame = scene.Frame,
-            Origin = scene.Origin,
-            Georeferenced = scene.Origin != null,
-            Cameras = scene.Cameras.Select(camera => new HandoffCamera
-            {
-                ImageId = camera.ImageId,
-                Centre = camera.Centre,
-                Rotation = camera.Rotation
-            }).ToList(),
-            Photos = run.Snapshot.Images.Where(photo => photo.Enabled && !photo.Discarded).Select(photo => new HandoffPhoto
-            {
-                Id = photo.Id,
-                Name = photo.Name,
-                Hash = photo.Hash,
-                Placed = placed.Contains(photo.Id)
-            }).ToList()
-        };
-        result.PointPhotos = [];
-        var quality = result.Quality!;
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        quality.SettingsJson = JsonSerializer.Serialize(run.Snapshot.Settings, options);
-        if (run.Artifacts.TryGetValue("alignment", out var alignmentPath))
-        {
-            var surveyPath = store.PathFor(alignmentPath + "/survey-control.json");
-            if (File.Exists(surveyPath))
-            {
-                quality.Survey = JsonSerializer.Deserialize<SurveyControlReport>(File.ReadAllText(Contained(store, surveyPath)), options);
-            }
-        }
-        if (run.Artifacts.ContainsKey("features"))
-        {
-            foreach (var photo in quality.Photos)
-            {
-                try
-                {
-                    photo.DetectedFeatures = previews.Features(store, run, photo.Id).Features.Count;
-                }
-                catch (Exception error) when (error is IOException or EchoException)
-                {
-                    photo.DetectedFeatures = null;
-                }
-            }
-        }
-        var traceDirectory = store.PathFor($"runs/{run.Id}");
-        var trace = traces.List(traceDirectory).FirstOrDefault();
-        if (trace != null)
-        {
-            QualityTraceStatistics.Apply(quality, traces.Read(traceDirectory, trace.Id));
-        }
-
-        var count = Math.Min(20000, scene.Points.Count);
-        for (var index = 0; index < count; index++)
-        {
-            var point = scene.Points[(int)((long)index * scene.Points.Count / count)];
-            result.Points.Add(point.Position);
-            result.PointPhotos.Add(new[] { point.ImageA, point.ImageB }.Where(placed.Contains).Distinct().ToArray());
-        }
-
+        var result = builder.Build(store, run, scene, path => Contained(store, path));
+        result.ProjectId = projectId;
         if (run.Artifacts.ContainsKey("export"))
         {
             var path = Contained(store, previews.ExportPath(store, run));

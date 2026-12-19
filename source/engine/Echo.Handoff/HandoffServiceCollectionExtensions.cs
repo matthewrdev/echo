@@ -12,6 +12,7 @@ public static class HandoffServiceCollectionExtensions
         services.AddSingleton<IHandoffTerrain, HandoffTerrain>();
         services.AddSingleton<IHandoffOutputs, HandoffOutputs>();
         services.AddSingleton<IHandoffVertexReader, HandoffVertexReader>();
+        services.AddSingleton<IReconstructionReviewBuilder, ReconstructionReviewBuilder>();
         services.AddSingleton<IHandoffReviews, HandoffReviews>();
         services.AddSingleton<IHandoffProcessing, TProcessing>();
         services.AddSingleton<IHandoffServer, HandoffServer>();
