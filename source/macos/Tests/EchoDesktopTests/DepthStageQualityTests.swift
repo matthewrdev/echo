@@ -80,6 +80,15 @@ final class DepthStageQualityTests: XCTestCase {
         let masked = try await reader.load(maskedRequest)
         XCTAssertEqual(try XCTUnwrap(masked.coverage), 2.0 / 3.0, accuracy: 0.0001)
         XCTAssertEqual(masked.maskedMapCount, 1)
+
+        let file = root.appendingPathComponent("sky-a/semantics.json")
+        let header = try JSONDecoder().decode(BulkArtifactHeader.self, from: Data(contentsOf: file))
+        let buffer = file.deletingLastPathComponent().appendingPathComponent(try XCTUnwrap(header.buffers["sky"]))
+        try FileManager.default.removeItem(at: buffer)
+        let missing = try await reader.load(maskedRequest)
+        XCTAssertEqual(missing.coverage, first.coverage)
+        XCTAssertEqual(missing.maskedMapCount, 0)
+
         try BinaryArtifactFixture.write(
             root.appendingPathComponent("sky-a/semantics.json"),
             value: ["imageId": "different-image", "width": 4, "height": 1, "sky": [255, 255, 255, 255]])

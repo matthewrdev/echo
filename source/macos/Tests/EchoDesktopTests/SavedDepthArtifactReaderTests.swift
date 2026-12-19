@@ -37,7 +37,13 @@ final class SavedDepthArtifactReaderTests: XCTestCase {
         let repeatedConfidence = try await reader.load(root: root, run: run, unit: units[0], mode: "Confidence")
         XCTAssertTrue(try XCTUnwrap(repeatedConfidence.depthImage).overlay === confidence.depthImage?.overlay)
 
-        try writeDepth(units[0].file, imageID: photos[0].id, value: 123.25)
+        // Replace only the sample buffer so the header cannot invalidate the cached presentation.
+        let header = try JSONDecoder().decode(BulkArtifactHeader.self, from: Data(contentsOf: units[0].file))
+        let samples = root.appendingPathComponent(try XCTUnwrap(header.buffers["depth"]))
+        var data = try Data(contentsOf: samples)
+        var value = Float(123.25).bitPattern.littleEndian
+        withUnsafeBytes(of: &value) { data.replaceSubrange(16..<20, with: $0) }
+        try data.write(to: samples, options: .atomic)
         let changed = try await reader.load(root: root, run: run, unit: units[0], mode: "Depth")
         XCTAssertEqual(changed.depthImage?.map.depth, [123.25, 0])
         XCTAssertFalse(try XCTUnwrap(changed.depthImage).overlay === depth.overlay)
@@ -148,6 +154,9 @@ final class SavedDepthArtifactReaderTests: XCTestCase {
         XCTAssertEqual(quality.coverage, 0.5)
         XCTAssertEqual(quality.surfaceCoverage, 1)
         XCTAssertTrue(surface.detail.contains("surface coverage"))
+        let labels = try await reader.load(root: root, run: run, unit: unit, mode: "Semantics")
+        XCTAssertEqual(labels.depthImage?.semantics?.sky, [0, 255])
+        XCTAssertEqual(labels.depthImage?.quality.surfaceCoverage, quality.surfaceCoverage)
         XCTAssertFalse(try XCTUnwrap(surface.depthImage).overlay === missing.depthImage?.overlay)
         let confidence = try await reader.load(root: root, run: run, unit: unit, mode: "Confidence")
         XCTAssertEqual(confidence.depthImage?.quality.surfaceCoverage, quality.surfaceCoverage)
@@ -164,6 +173,7 @@ final class SavedDepthArtifactReaderTests: XCTestCase {
             mask, value: ["imageId": "different", "width": 2, "height": 1, "sky": [0, 255]])
         let mismatched = try await reader.load(root: root, run: run, unit: unit, mode: "Depth")
         XCTAssertFalse(try XCTUnwrap(mismatched.depthImage).quality.hasSkyMask)
+        XCTAssertNil(mismatched.depthImage?.semantics)
         try Data("invalid mask".utf8).write(to: mask, options: .atomic)
         let invalid = try await reader.load(root: root, run: run, unit: unit, mode: "Depth")
         XCTAssertFalse(try XCTUnwrap(invalid.depthImage).quality.hasSkyMask)

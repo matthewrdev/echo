@@ -61,6 +61,10 @@ enum BinaryArtifactFixture {
         } else if let sky = object["sky"] as? [NSNumber] {
             header["kind"] = "semantics"
             try save("sky", size: 1, count: sky.count, bytes: Data(sky.map(\.uint8Value)))
+            for name in ["vegetation", "rock"] {
+                let layer = (object[name] as? [NSNumber])?.map(\.uint8Value) ?? [UInt8](repeating: 0, count: sky.count)
+                try save(name, size: 1, count: layer.count, bytes: Data(layer))
+            }
         } else if let vertices = object["vertices"] as? [[NSNumber]], let faces = object["faces"] as? [[NSNumber]] {
             header["kind"] = "surface"
             let sources = object["sourceImages"] as? [String] ?? []

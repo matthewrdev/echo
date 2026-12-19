@@ -103,6 +103,8 @@ final class ArtifactJSONReader {
             cost = map.depth.count * 8
         case let sky as SkyProbabilityMap:
             cost = sky.sky.count
+        case let labels as SemanticProbabilityMap:
+            cost = labels.sky.count + labels.vegetation.count + labels.rock.count
         default:
             cost = T.self == ReconstructionMetadata.self ? 4096 : data.count * 2
         }

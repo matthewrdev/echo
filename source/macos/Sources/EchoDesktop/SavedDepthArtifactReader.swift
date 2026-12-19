@@ -25,24 +25,23 @@ actor SavedDepthArtifactReader {
             root.appendingPathComponent($0).appendingPathComponent("units.json")
         }
         let semanticUnits: [String: String]? = try readOptional(semanticIndex)
-        let skyFile = semanticUnits?[photoID].map {
+        let semanticFile = semanticUnits?[photoID].map {
             root.appendingPathComponent($0).appendingPathComponent("semantics.json")
         }
-        let files = ([unit.file, photograph] + [alignment, semanticIndex, skyFile].compactMap { $0 })
+        let files = ([unit.file, photograph] + [alignment, semanticIndex, semanticFile].compactMap { $0 })
 
         let artifact: CachedDepthArtifact
         if let index = cache.firstIndex(where: { $0.inputs == files && $0.files.allSatisfy(\.isCurrent) }) {
             artifact = cache.remove(at: index)
         } else {
             artifact = try read(
-                file: unit.file, photograph: photograph, alignment: alignment, skyFile: skyFile, files: files)
+                file: unit.file, photograph: photograph, alignment: alignment, semanticFile: semanticFile, files: files)
         }
         guard artifact.depth.map.imageId == photoID else {
             throw CLIError(message: "Depth map does not match its photograph.")
         }
         try Task.checkCancellation()
-        // Keep both display modes and a small set of recently inspected photos.
-        // The maps and source photograph are shared by the two presentations.
+        // Share the maps and source photograph across modes for recently inspected photos.
         cache.insert(artifact, at: 0)
         if cache.count > 3 { cache.removeLast() }
         let depth: DepthImagePresentation
@@ -65,7 +64,7 @@ actor SavedDepthArtifactReader {
             depthImage: depth)
     }
 
-    private func read(file: URL, photograph: URL, alignment: URL?, skyFile: URL?, files: [URL]) throws
+    private func read(file: URL, photograph: URL, alignment: URL?, semanticFile: URL?, files: [URL]) throws
         -> CachedDepthArtifact
     {
         let dependencies = ArtifactDependencies()
@@ -73,8 +72,11 @@ actor SavedDepthArtifactReader {
         let map = try maps.read(file, dependencies: dependencies)
         let image = NSImage(contentsOf: photograph)
         let metadata: ReconstructionMetadata? = try readOptional(alignment, dependencies: dependencies)
-        let sky: SkyProbabilityMap? = try readOptional(skyFile, dependencies: dependencies)
-        let labels: SemanticProbabilityMap? = try readOptional(skyFile, dependencies: dependencies)
+        let saved: SemanticProbabilityMap? = try readOptional(semanticFile, dependencies: dependencies)
+        let labels = saved?.imageId == map.imageId ? saved : nil
+        let sky = labels.map {
+            SkyProbabilityMap(imageId: $0.imageId, width: $0.width, height: $0.height, sky: $0.sky)
+        }
         let quality = DepthQualitySummary(map: map, sky: sky)
         let depth = try DepthImagePresentation(
             identity: file.path, overlay: images.depth(map, confidence: false), photograph: image,
