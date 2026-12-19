@@ -55,8 +55,8 @@ public sealed class BundleAdjuster : IBundleAdjuster
         var lens = default(RadialLens);
         var reporting = new BundleProgress(progress, trace, project.Settings.BundleIterations);
         var cameras = scene.Cameras;
-        var constraints = new BundleCameraConstraints(project, scene, groundControlIds);
-        var photos = constraints.Photos;
+        var priors = new BundleCameraPriors(project, scene);
+        var photos = priors.Photos;
 
         reporting.Report(new OperationProgress("Build bundle tracks", "Linking multi-view observations"));
         var tracks = triangulator.Build(photos, cameras, pairs, cancellation, cache);
@@ -72,6 +72,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
         }
 
         var residuals = GC.AllocateUninitializedArray<double>(offsets[^1]);
+        var constraints = new BundleCameraConstraints(project, scene, priors, groundControlIds);
         BundleResiduals.MeasureErrors(tracks, photos, cameras, lens, residuals, cancellation);
         var report = new BundleReport
         {
@@ -95,7 +96,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
         var blocks = new PointBlock[tracks.Count];
         trace?.Measurement("Bundle cameras per solve", cameras.Count, "cameras");
         trace?.Measurement("Bundle tracks per solve", tracks.Count, "tracks");
-        trace?.Measurement("Bundle observations per solve", tracks.Sum(track => (long)track.Observations.Count), "observations");
+        trace?.Measurement("Bundle observations per solve", residuals.Length, "observations");
         trace?.Measurement("Bundle camera system dimension", parameter, "parameters");
         trace?.Measurement("Bundle dense matrix size", (long)parameter * parameter * sizeof(double), "bytes");
         var lookup = new int[parameter];
@@ -175,7 +176,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
         }
 
         reporting.Report(new OperationProgress("Finalize bundle tracks", "Removing inconsistent observations"));
-        BundleSceneWriter.Finish(scene, tracks, photos, lens, residuals, eliminator, constraints.Initial, report, cancellation);
+        BundleSceneWriter.Finish(scene, tracks, photos, lens, residuals, eliminator, priors.InitialCentres, report, cancellation);
         if (checkpoint != null && (previewRequested?.Invoke() ?? true))
         {
             checkpoint(scene);

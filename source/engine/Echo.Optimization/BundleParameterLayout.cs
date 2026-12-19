@@ -63,10 +63,28 @@ internal sealed class BundleParameterLayout
         Count = parameter;
     }
 
-    public int[][] CameraIndices { get; }
-    public int[] FocalIndices { get; }
-    public int[] FocalRepresentatives { get; }
-    public int RadialIndex { get; }
-    public int Dimension { get; }
-    public int Count { get; }
+    public int[][] CameraIndices
+    {
+        get;
+    }
+    public int[] FocalIndices
+    {
+        get;
+    }
+    public int[] FocalRepresentatives
+    {
+        get;
+    }
+    public int RadialIndex
+    {
+        get;
+    }
+    public int Dimension
+    {
+        get;
+    }
+    public int Count
+    {
+        get;
+    }
 }

@@ -5,97 +5,33 @@ namespace Echo.Optimization;
 
 internal sealed class BundleCameraConstraints
 {
-    private const double PriorWeight = 1.0 / 100;
     private readonly Evaluation evaluation = new();
     private readonly List<CameraPose> cameras;
     private readonly Photo[] photos;
-    private readonly CameraState[] initial;
-    private readonly BundlePositionAccuracy?[] precisePositions;
-    private readonly bool hasPreciseReference;
+    private readonly BundleCameraPriors priors;
     private readonly bool usePositionPriors;
     private readonly List<BundleControlObservation> control;
 
-    public BundleCameraConstraints(ProjectData project, ReconstructionScene scene, IReadOnlySet<string>? groundControlIds)
+    public BundleCameraConstraints(ProjectData project, ReconstructionScene scene, BundleCameraPriors priors,
+        IReadOnlySet<string>? groundControlIds)
     {
+        this.priors = priors;
+        photos = priors.Photos;
         cameras = scene.Cameras;
-        var imageLookup = new Dictionary<string, Photo>(project.Images.Count, StringComparer.Ordinal);
-        foreach (var photo in project.Images)
-        {
-            imageLookup.Add(photo.Id, photo);
-        }
-
-        photos = new Photo[cameras.Count];
-        initial = new CameraState[cameras.Count];
-        precisePositions = new BundlePositionAccuracy?[cameras.Count];
-        for (var i = 0; i < cameras.Count; i++)
-        {
-            photos[i] = imageLookup[cameras[i].ImageId];
-            initial[i] = new CameraState(cameras[i]);
-            var position = photos[i].Gps;
-            double? verticalUncertainty = null;
-            foreach (var hint in project.Hints)
-            {
-                var applies = hint.Enabled && hint.Type == "camera" && hint.ImageId == photos[i].Id;
-                if (applies && hint.Position != null)
-                {
-                    position = hint.Position;
-                    verticalUncertainty = hint.VerticalUncertaintyMetres;
-                }
-            }
-
-            if (scene.Origin != null && position != null)
-            {
-                initial[i] = initial[i] with
-                {
-                    Centre = CameraGeometry.ToLocal(position, scene.Origin).Array
-                };
-                var ellipsoidalFrame = GeographicCoordinates.HasEllipsoidalHeight(scene.Origin)
-                    && GeographicCoordinates.HasEllipsoidalHeight(position);
-                if (ellipsoidalFrame && verticalUncertainty is > 0)
-                {
-                    precisePositions[i] = new BundlePositionAccuracy(
-                        1 / CameraGeometry.Square(Math.Max(.01, position.UncertaintyMetres)),
-                        1 / CameraGeometry.Square(Math.Max(.01, verticalUncertainty.Value)));
-                }
-            }
-        }
-
-        for (var i = 0; i < cameras.Count; i++)
-        {
-            if (cameras[i].FocalPixels <= 0)
-            {
-                cameras[i].FocalPixels = photos[i].FocalPixels;
-            }
-        }
-
         control = BuildControlObservations(project, scene, groundControlIds);
-        hasPreciseReference = precisePositions.Count(position => position != null) >= 3;
         usePositionPriors = scene.Origin != null && control.Count == 0;
     }
 
     public Photo[] Photos => photos;
-    public CameraState[] Initial => initial;
 
     public BundleParameterLayout Layout(ReconstructionScene scene, bool calibrate) =>
-        new(scene, photos, hasPreciseReference, control.Count, calibrate);
+        new(scene, photos, priors.HasPreciseReference, control.Count, calibrate);
 
     public double AddCost(double cost, BundleParameterLayout layout)
     {
         if (usePositionPriors)
         {
-            for (var i = hasPreciseReference ? 0 : 1; i < cameras.Count; i++)
-            {
-                if (precisePositions[i] is { } accuracy)
-                {
-                    var delta = new V3(cameras[i].Centre) - new V3(initial[i].Centre);
-                    cost += accuracy.HorizontalWeight * (delta.X * delta.X + delta.Z * delta.Z)
-                        + accuracy.VerticalWeight * delta.Y * delta.Y;
-                }
-                else if (photos[i].Gps != null && i > 0)
-                {
-                    cost += (new V3(cameras[i].Centre) - new V3(initial[i].Centre)).Length * (new V3(cameras[i].Centre) - new V3(initial[i].Centre)).Length * PriorWeight;
-                }
-            }
+            cost = priors.AddCost(cost);
         }
 
         foreach (var observation in control)
@@ -136,27 +72,7 @@ internal sealed class BundleCameraConstraints
 
         if (usePositionPriors)
         {
-            for (var i = hasPreciseReference ? 0 : 1; i < cameras.Count; i++)
-            {
-                var accuracy = precisePositions[i];
-                if (accuracy == null && (photos[i].Gps == null || i == 0))
-                {
-                    continue;
-                }
-
-                for (var axis = 0; axis < 3; axis++)
-                {
-                    var index = cameraIndices[i][axis];
-                    if (index < 0)
-                    {
-                        continue;
-                    }
-
-                    var weight = (axis == 1 ? accuracy?.VerticalWeight : accuracy?.HorizontalWeight) ?? PriorWeight;
-                    h[index * parameter + index] += weight;
-                    b[index] += (initial[i].Centre[axis] - cameras[i].Centre[axis]) * weight;
-                }
-            }
+            priors.Accumulate(layout, h, b);
         }
 
         foreach (var observation in control)

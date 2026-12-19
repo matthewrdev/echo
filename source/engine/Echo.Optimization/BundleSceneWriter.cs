@@ -6,7 +6,7 @@ namespace Echo.Optimization;
 internal static class BundleSceneWriter
 {
     public static void Finish(ReconstructionScene scene, List<Track> tracks, Photo[] photos,
-        RadialLens lens, double[] residuals, SchurEliminator eliminator, CameraState[] initial,
+        RadialLens lens, double[] residuals, SchurEliminator eliminator, V3[] initial,
         BundleReport report, CancellationToken cancellation)
     {
         var cameras = scene.Cameras;
@@ -30,7 +30,7 @@ internal static class BundleSceneWriter
         report.Observations = tracks.Sum(t => t.Observations.Count);
         residuals.AsSpan(0, retained).CopyTo(sorted);
         report.FinalMedianError = BundleResiduals.Median(sorted[..retained]);
-        report.MaximumCameraMovementMetres = cameras.Select((c, i) => (new V3(c.Centre) - new V3(initial[i].Centre)).Length).Max();
+        report.MaximumCameraMovementMetres = cameras.Select((c, i) => (new V3(c.Centre) - initial[i]).Length).Max();
         foreach (var camera in cameras)
         {
             camera.Source += "; joint bundle adjustment";
