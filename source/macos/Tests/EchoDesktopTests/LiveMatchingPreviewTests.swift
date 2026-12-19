@@ -37,12 +37,7 @@ final class LiveMatchingPreviewTests: XCTestCase {
         var firstEntry = Data([0x45, 0x49, 0x4D, 0x31])
         firstEntry.append(frame(entries[0]))
         try firstEntry.write(to: journal)
-        let json = ArtifactJSONReader()
-        let reader = SavedArtifactReader(
-            scenes: NativeSceneFactory(), images: ArtifactImageRenderer(), glb: GlbAssetReader(),
-            featureMatches: FeatureMatchIndexer(json: json),
-            depths: SavedDepthArtifactReader(maps: DepthMapReader(), images: ArtifactImageRenderer(), json: json),
-            fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
+        let reader = ArtifactReaderFactory().make()
         let model = ArtifactViewModel(reader: reader)
         let snapshot = ProjectData(
             id: "project", name: "Test", revision: 1, images: photos, settings: ProcessingSettings(), hints: [])

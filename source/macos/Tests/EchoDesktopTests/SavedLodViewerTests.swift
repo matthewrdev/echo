@@ -16,12 +16,7 @@ final class SavedLodViewerTests: XCTestCase {
         let root = URL(fileURLWithPath: path)
         let stage: PipelineStage = environment["ECHO_TEST_LOD_STAGE"] == "texture" ? .texture : .export
         let run = try await SavedRunFixture.read(root, id: runID)
-        let json = ArtifactJSONReader()
-        let reader = SavedArtifactReader(
-            scenes: NativeSceneFactory(), images: ArtifactImageRenderer(), glb: GlbAssetReader(),
-            featureMatches: FeatureMatchIndexer(json: json),
-            depths: SavedDepthArtifactReader(maps: DepthMapReader(), images: ArtifactImageRenderer(), json: json),
-            fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
+        let reader = ArtifactReaderFactory().make()
         let model = ArtifactViewModel(reader: reader)
         await model.configure(root: path, run: run, stage: stage)
         XCTAssertTrue(model.modes.contains("Scene graph"))

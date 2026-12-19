@@ -56,12 +56,7 @@ final class AlignmentPreviewTests: XCTestCase {
                 id: "preview-review", name: "Preview", revision: 1, images: [],
                 settings: ProcessingSettings(), hints: []),
             artifacts: ["alignmentPreview": "."], error: nil, progress: nil)
-        let json = ArtifactJSONReader()
-        let reader = SavedArtifactReader(
-            scenes: NativeSceneFactory(), images: ArtifactImageRenderer(), glb: GlbAssetReader(),
-            featureMatches: FeatureMatchIndexer(json: json),
-            depths: SavedDepthArtifactReader(maps: DepthMapReader(), images: ArtifactImageRenderer(), json: json),
-            fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
+        let reader = ArtifactReaderFactory().make()
         let loadStart = Date()
         let presentation = try await reader.load(
             root: root, run: run, stage: .alignment, unit: nil, mode: "", slice: 0,

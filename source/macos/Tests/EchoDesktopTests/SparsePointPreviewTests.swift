@@ -54,12 +54,7 @@ final class SparsePointPreviewTests: XCTestCase {
         }
         let root = URL(fileURLWithPath: path)
         let run = try await SavedRunFixture.read(root, id: runID)
-        let json = ArtifactJSONReader()
-        let reader = SavedArtifactReader(
-            scenes: NativeSceneFactory(), images: ArtifactImageRenderer(), glb: GlbAssetReader(),
-            featureMatches: FeatureMatchIndexer(json: json),
-            depths: SavedDepthArtifactReader(maps: DepthMapReader(), images: ArtifactImageRenderer(), json: json),
-            fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
+        let reader = ArtifactReaderFactory().make()
         for maximumError in [Double?.none, 1.0] {
             let value = try await reader.load(
                 root: root, run: run, stage: .alignment, unit: nil, mode: "", slice: 0,

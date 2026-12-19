@@ -89,12 +89,7 @@ final class TextureAtlasViewerTests: XCTestCase {
         }
         let root = URL(fileURLWithPath: project)
         let run = try await SavedRunFixture.read(root, id: runID)
-        let json = ArtifactJSONReader()
-        let reader = SavedArtifactReader(
-            scenes: NativeSceneFactory(), images: ArtifactImageRenderer(), glb: GlbAssetReader(),
-            featureMatches: FeatureMatchIndexer(json: json),
-            depths: SavedDepthArtifactReader(maps: DepthMapReader(), images: ArtifactImageRenderer(), json: json),
-            fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
+        let reader = ArtifactReaderFactory().make()
         let presentation = try await reader.load(
             root: root, run: run, stage: .texture, unit: nil, mode: "Atlas", slice: 0)
         var data = try XCTUnwrap(presentation.atlas)

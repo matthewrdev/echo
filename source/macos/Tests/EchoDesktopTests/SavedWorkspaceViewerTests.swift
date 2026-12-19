@@ -27,12 +27,7 @@ final class SavedWorkspaceViewerTests: XCTestCase {
         workspace.selectedStage = .features
         await workspace.reload()
         let run = try XCTUnwrap(workspace.displayedRun, workspace.status)
-        let json = ArtifactJSONReader()
-        let reader = SavedArtifactReader(
-            scenes: NativeSceneFactory(), images: ArtifactImageRenderer(), glb: GlbAssetReader(),
-            featureMatches: FeatureMatchIndexer(json: json),
-            depths: SavedDepthArtifactReader(maps: DepthMapReader(), images: ArtifactImageRenderer(), json: json),
-            fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
+        let reader = ArtifactReaderFactory().make()
         let model = ArtifactViewModel(reader: reader)
         await model.configure(root: path, run: run, stage: .features)
         XCTAssertNotNil(model.presentation?.features)

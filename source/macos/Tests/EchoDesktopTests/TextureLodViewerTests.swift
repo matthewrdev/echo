@@ -44,12 +44,7 @@ final class TextureLodViewerTests: XCTestCase {
                     "catalog": ProjectFixture.catalog,
                 ],
             ]))
-        let json = ArtifactJSONReader()
-        let reader = SavedArtifactReader(
-            scenes: NativeSceneFactory(), images: ArtifactImageRenderer(), glb: GlbAssetReader(),
-            featureMatches: FeatureMatchIndexer(json: json),
-            depths: SavedDepthArtifactReader(maps: DepthMapReader(), images: ArtifactImageRenderer(), json: json),
-            fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
+        let reader = ArtifactReaderFactory().make()
         let model = ArtifactViewModel(reader: reader)
         await model.configure(root: directory.path, run: run, stage: .texture)
         XCTAssertTrue(model.modes.contains("Scene graph"))

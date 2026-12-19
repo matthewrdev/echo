@@ -13,12 +13,7 @@ final class LiveDepthPreviewTests: XCTestCase {
         }
         let root = URL(fileURLWithPath: path)
         let run = try await SavedRunFixture.read(root, id: id)
-        let json = ArtifactJSONReader()
-        let reader = SavedArtifactReader(
-            scenes: NativeSceneFactory(), images: ArtifactImageRenderer(), glb: GlbAssetReader(),
-            featureMatches: FeatureMatchIndexer(json: json),
-            depths: SavedDepthArtifactReader(maps: DepthMapReader(), images: ArtifactImageRenderer(), json: json),
-            fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
+        let reader = ArtifactReaderFactory().make()
         let saved = try await reader.units(root: root, run: run, stage: .depth)
         XCTAssertGreaterThanOrEqual(saved.count, 2)
         let completed = Array(saved.reversed().prefix(2))

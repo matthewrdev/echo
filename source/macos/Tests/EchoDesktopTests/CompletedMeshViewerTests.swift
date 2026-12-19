@@ -15,13 +15,8 @@ final class CompletedMeshViewerTests: XCTestCase {
             throw XCTSkip("Set ECHO_TEST_PROJECT and ECHO_TEST_RUN to inspect a completed mesh.")
         }
         let root = URL(fileURLWithPath: project)
-        let json = ArtifactJSONReader()
         let run = try await SavedRunFixture.read(root, id: runID)
-        let reader = SavedArtifactReader(
-            scenes: NativeSceneFactory(), images: ArtifactImageRenderer(), glb: GlbAssetReader(),
-            featureMatches: FeatureMatchIndexer(json: json),
-            depths: SavedDepthArtifactReader(maps: DepthMapReader(), images: ArtifactImageRenderer(), json: json),
-            fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
+        let reader = ArtifactReaderFactory().make()
         let presentation: ArtifactPresentation
         do {
             presentation = try await reader.load(

@@ -80,12 +80,7 @@ final class DenseCloudPreviewTests: XCTestCase {
         }
         let root = URL(fileURLWithPath: path)
         let run = try await SavedRunFixture.read(root, id: id)
-        let json = ArtifactJSONReader()
-        let reader = SavedArtifactReader(
-            scenes: NativeSceneFactory(), images: ArtifactImageRenderer(), glb: GlbAssetReader(),
-            featureMatches: FeatureMatchIndexer(json: json),
-            depths: SavedDepthArtifactReader(maps: DepthMapReader(), images: ArtifactImageRenderer(), json: json),
-            fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
+        let reader = ArtifactReaderFactory().make()
         let presentation = try await reader.load(
             root: root, run: run, stage: .cloud, unit: nil, mode: "All support", slice: 0.5,
             cloudDetail: .percentage(100))

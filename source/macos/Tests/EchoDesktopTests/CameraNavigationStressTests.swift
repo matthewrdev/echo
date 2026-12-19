@@ -51,13 +51,8 @@ final class CameraNavigationStressTests: XCTestCase {
             throw XCTSkip("Set ECHO_TEST_CAMERA_PROJECT and ECHO_TEST_CAMERA_RUN to stress a saved cloud.")
         }
         let root = URL(fileURLWithPath: project)
-        let json = ArtifactJSONReader()
         let run = try await SavedRunFixture.read(root, id: runID)
-        let reader = SavedArtifactReader(
-            scenes: NativeSceneFactory(), images: ArtifactImageRenderer(), glb: GlbAssetReader(),
-            featureMatches: FeatureMatchIndexer(json: json),
-            depths: SavedDepthArtifactReader(maps: DepthMapReader(), images: ArtifactImageRenderer(), json: json),
-            fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
+        let reader = ArtifactReaderFactory().make()
         let presentation = try await reader.load(root: root, run: run, stage: .cloud, unit: nil, mode: "", slice: 0.5)
         try await exercise(presentation)
     }

@@ -17,13 +17,8 @@ final class SavedCameraComparisonTests: XCTestCase {
             throw XCTSkip("Set ECHO_TEST_CAMERA_PROJECT and ECHO_TEST_CAMERA_RUN to inspect saved camera comparisons.")
         }
         let root = URL(fileURLWithPath: project)
-        let json = ArtifactJSONReader()
         let run = try await SavedRunFixture.read(root, id: runID)
-        let reader = SavedArtifactReader(
-            scenes: NativeSceneFactory(), images: ArtifactImageRenderer(), glb: GlbAssetReader(),
-            featureMatches: FeatureMatchIndexer(json: json),
-            depths: SavedDepthArtifactReader(maps: DepthMapReader(), images: ArtifactImageRenderer(), json: json),
-            fusion: SavedFusionArtifactReader(json: json, scenes: NativeSceneFactory()), json: json)
+        let reader = ArtifactReaderFactory().make()
         for stage in [PipelineStage.cloud, .mesh, .texture] {
             let presentation = try await reader.load(
                 root: root, run: run, stage: stage, unit: nil, mode: "Textured", slice: 0.5)
