@@ -220,6 +220,7 @@ public sealed class ProcessingAllocationTests
                 foreach (var vertex in triangle)
                 {
                     var point = mesh.Vertices[vertex];
+                    patch.SourceVertices.TryAdd(vertex, vertex);
                     patch.Coordinates.TryAdd(vertex, [point[0], point[1]]);
                 }
             }

@@ -143,6 +143,11 @@ public sealed class TextureTests
                 chart.Coordinates.Add(1, [2, 0]);
                 chart.Coordinates.Add(2, [2, 2]);
                 chart.Coordinates.Add(3, [0, 2]);
+                foreach (var vertex in chart.Coordinates.Keys)
+                {
+                    chart.SourceVertices.Add(vertex, vertex);
+                }
+
                 chart.Faces.AddRange([1, 0]);
                 chart.Triangles.AddRange(mesh.Faces.Reverse());
                 var layout = new TextureLayout { Patches = [chart], TexelsPerWorldUnit = 32, MinimumAtlasSize = 128, GutterPixels = 4 };

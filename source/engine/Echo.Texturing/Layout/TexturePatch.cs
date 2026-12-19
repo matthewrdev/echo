@@ -13,14 +13,13 @@ public sealed class TexturePatch
     {
         get;
     } = [];
-    // Triangles and coordinates use UV vertex keys, which can be duplicated at
-    // seams. An empty mapping retains the geometric keys used by legacy layouts.
+    // UV seams can map multiple chart vertices to the same surface vertex.
     public Dictionary<int, int> SourceVertices
     {
         get;
     } = [];
 
-    public int SourceVertex(int vertex) => SourceVertices.Count == 0 ? vertex : SourceVertices[vertex];
+    public int SourceVertex(int vertex) => SourceVertices[vertex];
 
     public Dictionary<int, double[]> Coordinates
     {

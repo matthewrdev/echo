@@ -10,8 +10,6 @@ namespace Echo.Pipeline.Texture;
 public sealed class TextureLayoutStore : ITextureLayoutStore
 {
     private const int LayoutV3 = 0x33594c54;
-    private const int LayoutV2 = 0x32594c54;
-    private const int LayoutV1 = 0x31594c54;
     private readonly IFileOperations files;
 
     public TextureLayoutStore(IFileOperations files)
@@ -65,8 +63,7 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
     {
         using var stream = File.OpenRead(path);
         using var reader = new BinaryReader(stream);
-        var version = reader.ReadInt32();
-        if (version is not (LayoutV1 or LayoutV2 or LayoutV3))
+        if (reader.ReadInt32() != LayoutV3)
         {
             throw new InvalidDataException("Unsupported texture layout checkpoint.");
         }
@@ -87,8 +84,8 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
             var patch = new TexturePatch
             {
                 QuarterTurns = reader.ReadInt32(),
-                Vegetation = version == LayoutV3 ? ReadClass(reader) : null,
-                Inferred = version == LayoutV3 ? ReadClass(reader) : null,
+                Vegetation = ReadClass(reader),
+                Inferred = ReadClass(reader),
                 Bounds = ReadRect(reader),
                 AtlasBounds = ReadRect(reader)
             };
@@ -105,22 +102,18 @@ public sealed class TextureLayoutStore : ITextureLayoutStore
 
                 seen[face] = true;
                 patch.Faces.Add(face);
-                patch.Triangles.Add(version == LayoutV1 ? mesh.Faces[face]
-                    : [ReadCount(reader, int.MaxValue), ReadCount(reader, int.MaxValue), ReadCount(reader, int.MaxValue)]);
+                patch.Triangles.Add([ReadCount(reader, int.MaxValue), ReadCount(reader, int.MaxValue), ReadCount(reader, int.MaxValue)]);
             }
 
             remainingFaces -= faces;
-            var vertices = ReadCount(reader, (int)Math.Min(version == LayoutV1 ? mesh.Vertices.Count : int.MaxValue, (long)faces * 3));
+            var vertices = ReadCount(reader, (int)Math.Min(int.MaxValue, (long)faces * 3));
             patch.Coordinates.EnsureCapacity(vertices);
             for (var entry = 0; entry < vertices; entry++)
             {
-                var vertex = ReadCount(reader, version == LayoutV1 ? mesh.Vertices.Count - 1 : int.MaxValue);
-                if (version != LayoutV1)
+                var vertex = ReadCount(reader, int.MaxValue);
+                if (!patch.SourceVertices.TryAdd(vertex, ReadCount(reader, mesh.Vertices.Count - 1)))
                 {
-                    if (!patch.SourceVertices.TryAdd(vertex, ReadCount(reader, mesh.Vertices.Count - 1)))
-                    {
-                        throw new InvalidDataException("Texture layout repeats a UV vertex.");
-                    }
+                    throw new InvalidDataException("Texture layout repeats a UV vertex.");
                 }
 
                 var u = reader.ReadDouble();

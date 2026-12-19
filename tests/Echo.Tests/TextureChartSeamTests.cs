@@ -402,44 +402,6 @@ public sealed class TextureChartSeamTests
                 File.Delete(path);
             }
         });
-        tests.Run("Legacy UV layouts still read with geometric vertex keys", () =>
-        {
-            var path = Path.Combine(Path.GetTempPath(), "echo-legacy-layout-" + Guid.NewGuid().ToString("N"));
-            try
-            {
-                var mesh = new Surface { Vertices = [[0, 0, 0], [1, 0, 0], [0, 1, 0]], Faces = [[0, 1, 2]] };
-                using (var writer = new BinaryWriter(File.Create(path)))
-                {
-                    writer.Write(0x31594c54);
-                    writer.Write(256);
-                    writer.Write(4);
-                    writer.Write(0);
-                    writer.Write(1d);
-                    writer.Write(1d);
-                    writer.Write(1);
-                    writer.Write(0);
-                    for (var i = 0; i < 8; i++)
-                    {
-                        writer.Write(0f);
-                    }
-                    writer.Write(1);
-                    writer.Write(0);
-                    writer.Write(3);
-                    for (var vertex = 0; vertex < 3; vertex++)
-                    {
-                        writer.Write(vertex);
-                        writer.Write(mesh.Vertices[vertex][0]);
-                        writer.Write(mesh.Vertices[vertex][1]);
-                    }
-                }
-                var patch = layouts.Read(path, mesh, default).Patches.Single();
-                Check(patch.Triangles.Single().SequenceEqual(new[] { 0, 1, 2 }) && patch.SourceVertex(2) == 2, "Legacy identity mapping remains valid");
-            }
-            finally
-            {
-                File.Delete(path);
-            }
-        });
     }
 
     private ProjectData Project() => new() { Settings = new Settings { TextureChartFaces = 2048, TextureSize = 8192, ComputeBackend = ComputeBackend.Cpu } };
