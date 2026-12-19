@@ -56,7 +56,16 @@ public sealed class GlbWriter : IGlbWriter
         var layout = new GlbBufferLayout(mesh.Vertices.Count, mesh.Faces.Count, textureLength, minimum, maximum);
         var imageOffset = layout.ImageOffset;
         var binaryLength = layout.BinaryLength;
-        var json = GlbDocumentWriter.Create(layout);
+        Span<byte> signature = stackalloc byte[8];
+        var png = false;
+        if (textureLength >= signature.Length)
+        {
+            texture.ReadExactly(signature);
+            texture.Position -= signature.Length;
+            png = signature.SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+        }
+
+        var json = GlbDocumentWriter.Create(layout, png);
         var padding = (4 - json.Length % 4) % 4;
         var totalLength = 12L + 8 + json.Length + padding + 8 + binaryLength;
         if (totalLength > uint.MaxValue)

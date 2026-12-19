@@ -10,6 +10,7 @@ public static class ExportServiceCollectionExtensions
         services.AddSingleton<IGeoPackageWriter, GeoPackageWriter>();
         services.AddSingleton<IGisWriter, GisWriter>();
         services.AddSingleton<IGlbCompressor, GlbCompressor>();
+        services.AddSingleton<ITexturedGlbReader, TexturedGlbReader>();
         services.AddSingleton<IGlbWriter, GlbWriter>();
         services.AddSingleton<IGlbMetadataWriter, GlbMetadataWriter>();
         services.AddSingleton<ILasWriter, LasWriter>();

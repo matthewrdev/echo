@@ -4,7 +4,7 @@ namespace Echo.Export;
 
 public static class GlbDocumentWriter
 {
-    public static byte[] Create(GlbBufferLayout layout)
+    public static byte[] Create(GlbBufferLayout layout, bool png = false)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
@@ -46,7 +46,7 @@ public static class GlbDocumentWriter
             writer.WriteEndArray();
             writer.WriteEndObject();
             writer.WriteEndArray();
-            WriteMaterial(writer);
+            WriteMaterial(writer, png);
             writer.WriteStartArray("buffers");
             writer.WriteStartObject();
             writer.WriteNumber("byteLength", layout.BinaryLength);
@@ -72,7 +72,7 @@ public static class GlbDocumentWriter
         return stream.ToArray();
     }
 
-    private static void WriteMaterial(Utf8JsonWriter writer)
+    private static void WriteMaterial(Utf8JsonWriter writer, bool png)
     {
         writer.WriteStartArray("materials");
         writer.WriteStartObject();
@@ -109,7 +109,7 @@ public static class GlbDocumentWriter
         writer.WriteStartArray("images");
         writer.WriteStartObject();
         writer.WriteNumber("bufferView", 4);
-        writer.WriteString("mimeType", "image/jpeg");
+        writer.WriteString("mimeType", png ? "image/png" : "image/jpeg");
         writer.WriteEndObject();
         writer.WriteEndArray();
     }
