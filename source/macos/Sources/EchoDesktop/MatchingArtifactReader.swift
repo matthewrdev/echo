@@ -7,7 +7,7 @@ struct MatchingArtifactReader {
         }
         let header = try JSONDecoder().decode(MatchArtifactHeader.self, from: metadata)
         guard header.storage == "echo-matches-v1", header.pointCount >= 0, header.lineCount >= 0 else {
-            throw CLIError(message: "Unsupported matching artifact. Migrate this project to binary storage.")
+            throw CLIError(message: "Unsupported matching artifact. Rebuild the matching checkpoints.")
         }
         if T.self == ImagePairSummary.self {
             return ImagePairSummary(a: header.a, b: header.b, count: header.pointCount) as! T
@@ -46,7 +46,7 @@ struct MatchingArtifactReader {
     private func features(_ file: URL, metadata: Data) throws -> FeatureSet {
         let header = try JSONDecoder().decode(FeatureArtifactHeader.self, from: metadata)
         guard header.storage == "echo-features-v1", header.descriptorCount >= 0 else {
-            throw CLIError(message: "Unsupported feature artifact. Migrate this project to binary storage.")
+            throw CLIError(message: "Unsupported feature artifact. Rebuild the matching checkpoints.")
         }
         let tableBytes = try length(header.pointCount, 32, header.lineCount, 48)
         let bytes = try length(tableBytes, 1, header.descriptorCount, 4)

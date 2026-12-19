@@ -48,6 +48,7 @@ public sealed class ModelAssetCacheTests
             Check(other.EnsureAvailable(asset, default, messages.Add) == path, "Projects share one path");
             Check(download.Requests == 1 && File.ReadAllBytes(path).SequenceEqual(content), "Reuse requires no network request");
             Check(messages.Any(message => message.Contains("no download needed")), "Explain cached model reuse");
+            download.Status = System.Net.HttpStatusCode.OK;
             File.WriteAllBytes(path, [0]);
             other.EnsureAvailable(asset, default);
             Check(download.Requests == 2 && File.ReadAllBytes(path).SequenceEqual(content), "A corrupt entry is replaced after verification");

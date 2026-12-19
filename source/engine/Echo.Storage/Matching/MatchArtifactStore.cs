@@ -20,7 +20,7 @@ public sealed class MatchArtifactStore : IMatchArtifactStore
         var header = JsonSerializer.Deserialize(stream, MatchingStorageJsonContext.Default.MatchArtifactHeader);
         var valid = header != null && header.Storage == "echo-matches-v1"
             && header.PointCount >= 0 && header.LineCount >= 0;
-        return valid ? header! : throw new InvalidDataException("Unsupported pair artifact. Migrate this project to binary matching storage.");
+        return valid ? header! : throw new InvalidDataException("Unsupported pair artifact. Rebuild the matching checkpoints.");
     }
 
     public ImagePair Read(string path)

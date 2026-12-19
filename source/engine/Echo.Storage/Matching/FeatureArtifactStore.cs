@@ -22,7 +22,7 @@ public sealed class FeatureArtifactStore : IFeatureArtifactStore
         var header = JsonSerializer.Deserialize(stream, MatchingStorageJsonContext.Default.FeatureArtifactHeader);
         var valid = header != null && header.Storage == "echo-features-v1" && header.PointCount >= 0
             && header.LineCount >= 0 && header.DescriptorCount >= 0;
-        return valid ? header! : throw new InvalidDataException("Unsupported feature artifact. Migrate this project to binary matching storage.");
+        return valid ? header! : throw new InvalidDataException("Unsupported feature artifact. Rebuild the matching checkpoints.");
     }
 
     public int PointCount(string path)
@@ -32,7 +32,7 @@ public sealed class FeatureArtifactStore : IFeatureArtifactStore
         return header.PointCount;
     }
 
-    private static long PayloadBytes(FeatureArtifactHeader header)
+    private long PayloadBytes(FeatureArtifactHeader header)
     {
         return header.PointCount * 32L + header.LineCount * 48L + header.DescriptorCount * 4L;
     }
