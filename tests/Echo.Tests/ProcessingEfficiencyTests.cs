@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Echo.Models;
 using Echo.Depth;
+using Echo.Resources;
 using Echo.Geometry;
 using Echo.Imaging;
 using Echo.Infrastructure;
@@ -92,20 +93,17 @@ public sealed class ProcessingEfficiencyTests
                 }
             }
         });
-        tests.Run("Automatic depth memory scales with runtime capacity and preserves manual overrides", () =>
+        tests.Run("Depth memory respects parent limits, explicit requests and runtime headroom", () =>
         {
             const long megabyte = 1024 * 1024;
             const long gigabyte = 1024 * megabyte;
-            Check(DepthMemoryBudget.ResolveMegabytes(0, 8 * gigabyte) == 7168, "8 GiB capacity allows 7 GiB");
-            Check(DepthMemoryBudget.ResolveMegabytes(0, 16 * gigabyte) == 14336, "16 GiB capacity allows 14 GiB");
-            Check(DepthMemoryBudget.ResolveMegabytes(0, 64 * gigabyte) == 57344, "64 GiB capacity allows 56 GiB");
-            Check(DepthMemoryBudget.ResolveMegabytes(0, 128 * gigabyte) == 114688, "128 GiB workstations are not capped at 32 GiB");
+            Check(ResourceSizing.AutomaticBytes(0, 0, 0) == gigabyte, "Unknown capacity uses the fallback");
+            Check(ResourceSizing.AutomaticBytes(512 * megabyte, 0, 0) == 448 * megabyte, "Small capacity retains headroom");
+            Check(ResourceSizing.AutomaticBytes(long.MaxValue, 0, 0) == long.MaxValue - long.MaxValue / 8, "Headroom cannot overflow");
+            Check(ResourceSizing.AutomaticBytes(8 * gigabyte, gigabyte, 0) == gigabyte, "Automatic inherits the parent");
+            Check(ResourceSizing.AutomaticBytes(8 * gigabyte, gigabyte, 4096) == gigabyte, "The parent bounds manual requests");
+            Check(ResourceSizing.AutomaticBytes(8 * gigabyte, gigabyte, 512) == 512 * megabyte, "Smaller manual request wins");
             new Settings { DepthMemoryBudgetMb = 65536 }.Validate();
-            Check(DepthMemoryBudget.ResolveMegabytes(0, long.MaxValue) == int.MaxValue, "Unrepresentable capacities saturate without overflow");
-            Check(DepthMemoryBudget.ResolveMegabytes(0, 512 * megabyte) == 448, "Small runtime capacities retain proportional headroom");
-            Check(DepthMemoryBudget.ResolveMegabytes(0, 0) == 1024, "Conservative fallback when runtime capacity is unavailable");
-            Check(DepthMemoryBudget.ResolveMegabytes(2048, 64 * gigabyte) == 2048, "Explicit 2 GB remains explicit");
-            Check(DepthMemoryBudget.ResolveMegabytes(4096, 8 * gigabyte) == 4096, "Explicit 4 GB remains explicit");
         });
         tests.Run("Depth memory settings accept automatic mode and retain saved manual budgets", () =>
         {

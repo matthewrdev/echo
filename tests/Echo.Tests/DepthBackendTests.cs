@@ -211,7 +211,8 @@ public sealed class DepthBackendTests
             }));
         tests.Run("Shared level leases prepare once, obey idle eviction and recover after cancelled preparation", () =>
         {
-            using var cache = new DepthImageLevelCache(0);
+            using var images = new DepthDecodedImageCache(0);
+            var cache = images.Levels;
             var key = new DepthImageLevelKey("photo", 16, true);
             var created = 0;
             GrayscaleImage Prepare()

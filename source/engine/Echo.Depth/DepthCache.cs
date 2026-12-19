@@ -1,38 +1,39 @@
-using System.Buffers;
-using Echo.Imaging;
-
 namespace Echo.Depth;
 
-internal sealed class DepthImageLevelCache : IDisposable
+internal sealed class DepthCache<TKey, TValue> : IDisposable where TKey : notnull
 {
     private readonly object gate = new();
     private readonly long idleBudget;
-    private readonly Dictionary<DepthImageLevelKey, DepthImageLevel> entries = new();
-    private readonly LinkedList<DepthImageLevel> idle = new();
+    private readonly Dictionary<TKey, DepthCacheEntry<TKey, TValue>> entries = new();
+    private readonly LinkedList<DepthCacheEntry<TKey, TValue>> idle = new();
+    private readonly Func<TValue, long> size;
+    private readonly Action<TValue> release;
     private long idleBytes;
     private bool disposed;
 
-    public DepthImageLevelCache(long idleBudget)
+    public DepthCache(long idleBudget, Func<TValue, long> size, Action<TValue> release)
     {
+        this.size = size;
+        this.release = release;
         this.idleBudget = Math.Max(0, idleBudget);
     }
 
-    internal GrayscaleImage Rent(DepthImageLevelKey key, Func<GrayscaleImage> prepare)
+    internal TValue Rent(TKey key, Func<TValue> prepare)
     {
-        DepthImageLevel entry;
+        DepthCacheEntry<TKey, TValue> entry;
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (!entries.TryGetValue(key, out entry!))
             {
-                entry = new DepthImageLevel(key, prepare);
+                entry = new DepthCacheEntry<TKey, TValue>(key, prepare);
                 entries.Add(key, entry);
             }
 
             if (entry.IdleNode.List != null)
             {
                 idle.Remove(entry.IdleNode);
-                idleBytes -= entry.Bytes;
+                idleBytes -= size(entry.Image.Value);
             }
 
             entry.Users++;
@@ -49,7 +50,7 @@ internal sealed class DepthImageLevelCache : IDisposable
         }
     }
 
-    internal void Return(DepthImageLevelKey key)
+    internal void Return(TKey key)
     {
         lock (gate)
         {
@@ -68,12 +69,12 @@ internal sealed class DepthImageLevelCache : IDisposable
             if (disposed)
             {
                 entries.Remove(key);
-                ArrayPool<float>.Shared.Return(entry.Image.Value.Pixels);
+                release(entry.Image.Value);
                 return;
             }
 
             idle.AddFirst(entry.IdleNode);
-            idleBytes += entry.Bytes;
+            idleBytes += size(entry.Image.Value);
             while (idleBytes > idleBudget && idle.Last is { } oldest)
             {
                 Evict(oldest);
@@ -81,13 +82,13 @@ internal sealed class DepthImageLevelCache : IDisposable
         }
     }
 
-    private void Evict(LinkedListNode<DepthImageLevel> node)
+    private void Evict(LinkedListNode<DepthCacheEntry<TKey, TValue>> node)
     {
         var entry = node.Value;
         idle.Remove(node);
         entries.Remove(entry.Key);
-        idleBytes -= entry.Bytes;
-        ArrayPool<float>.Shared.Return(entry.Image.Value.Pixels);
+        idleBytes -= size(entry.Image.Value);
+        release(entry.Image.Value);
     }
 
     public void Dispose()
