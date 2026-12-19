@@ -14,13 +14,45 @@
 
 ## Why Apple silicon?
 
-Reconstructing a cliff from hundreds of photos means comparing millions of pixels, working out where each camera was and keeping large depth maps in memory.
+Apple silicon combines high-performance CPU cores and a parallel GPU on a single chip. Echo uses the CPU for precision work like refining camera positions and the GPU for the millions of independent comparisons involved in matching photos and estimating depth.
 
-* **Metal runs image comparisons in parallel on the GPU.** To estimate depth, Echo tests how well a patch of rock lines up across neighbouring photos at different distances. The GPU can test many pixels and distances at once.
-* **[Accelerate](https://developer.apple.com/documentation/Accelerate/solving-systems-of-linear-equations-with-lapack) speeds up the maths behind camera alignment.** Echo refines camera positions and angles until matching features line up more closely. Apple’s optimised linear algebra routines solve the equations at each step in double precision.
-* **Unified memory lets the CPU and GPU share data.** Echo uses [shared Metal buffers](https://developer.apple.com/documentation/metal/mtlresourceoptions/storagemodeshared) so both processors can work with the same depth data without copying it between system RAM and separate GPU memory.
+* **Metal compute kernels** run the same calculation across many inputs in parallel. For [depth estimation](source/engine/Echo.Depth.Metal/Native/StereoCost.metal), the GPU compares image patches across neighbouring photos for many pixels and candidate depths at once.
+* **Threadgroup memory** lets GPU threads share frequently used values locally, reducing repeated reads from main memory. Echo’s [point matcher](source/engine/Echo.Compute.Metal/Native/01PointDescriptors.metal) compares 32 features from each photo in a tile. That gives 1,024 comparisons, with each feature’s data reused across 32 matches.
+* **[Accelerate](https://developer.apple.com/documentation/Accelerate/solving-systems-of-linear-equations-with-lapack)** provides CPU routines optimised for double-precision linear algebra. During [camera alignment](source/engine/Echo.Optimization.Accelerate/AccelerateBundleLinearSolver.cs), Echo uses a Cholesky factorisation to solve for camera adjustments in place, avoiding a second copy of the matrix.
+* **Unified memory** lets the CPU and GPU work on the same data without a transfer between system RAM and separate GPU memory. Echo uses [shared Metal buffers](https://developer.apple.com/documentation/metal/mtlresourceoptions/storagemodeshared) for [image data and candidate depths](source/engine/Echo.Depth.Metal/Native/MetalDepthSession.swift).
+* **Metal’s recommended working set size** tells Echo how much memory the GPU can use efficiently. Echo combines that recommendation with the Mac’s physical memory size to [set a GPU memory budget](source/engine/Echo.Compute.Metal/Native/ComputeDevice.swift), leaving room for CPU processing and macOS.
 
-Memory capacity matters too. A single 8K × 8K texture takes 256 MiB uncompressed at four bytes per pixel. Photos, depth maps, geometry and temporary buffers all draw from the same pool.
+## Why C#?
+
+C# lets us use the same language for the CLI and the numerical code at the heart of reconstruction. We get a straightforward build and control over memory layout, SIMD instructions, CPU parallelism and when to hand work to Metal.
+
+### Build and deployment
+
+* **The .NET SDK** restores dependencies and builds the CLI and engine together. With [Xcode and the SDK](#get-started) installed, one command builds the C# solution end to end — `dotnet build Echo.slnx -c Release`.
+* **Native AOT** compiles C# ahead of time into native machine code. Echo ships its [mobile engine](source/engine/Echo.Mobile.Native/Echo.Mobile.Native.csproj) as a native library that Swift can call on iPhone and iPad.
+
+### SIMD and CPU parallelism
+
+* **SIMD vectors** apply one instruction to several values at once. `Vector<float>` adapts to the hardware’s vector width when [blurring pixels](source/engine/Echo.Features/GaussianBlur.cs). Fixed-width `Vector128<double>` lets Echo [project two 3D points](source/engine/Echo.Geometry/Cameras/CameraProjector.cs) at a time.
+* **Vector widening** lets us calculate in single precision and accumulate in double precision. The [feature matcher](source/engine/Echo.Matching/DescriptorBlocks.cs) packs corresponding values from different candidates side by side, one candidate per SIMD lane. It squares differences in `float`, then uses `Vector.WidenLower` and `Vector.WidenUpper` to sum them in `double`, preserving the order of additions for each candidate.
+* **`BitOperations`** lets us skip directly to set bits in a mask. The [depth search](source/engine/Echo.Depth/StereoDepthSearch.cs) packs 32 flags into one integer and uses `TrailingZeroCount` to find the next depth that needs checking.
+* **`Parallel.For`** distributes work across CPU cores and lets us cap concurrency. When [selecting image pairs](source/engine/Echo.Matching/ImagePairSelector.cs), Echo limits workers based on available memory and reuses each worker’s candidate list across photos.
+
+### Memory layout and allocation
+
+* **`Span<T>` and `ReadOnlySpan<T>`** give us views into contiguous memory without copying it. The [CPU matcher](source/engine/Echo.Matching/DescriptorMatcher.cs) slices one buffer into separate working areas for the best and second-best scores.
+* **`stackalloc` and `ArrayPool<T>`** keep temporary work from generating a stream of short-lived heap allocations. The matcher puts a few SIMD results on the stack and borrows larger arrays for scores and indices.
+* **Inline arrays** embed fixed-size storage directly in a struct. Echo uses `[InlineArray(10)]` to store ten error coefficients inside each [mesh vertex](source/engine/Echo.Simplification/Vertex.cs), saving one array allocation per vertex.
+* **`MemoryMarshal.Cast`** lets us reinterpret the same memory without converting or copying the data. Echo views those ten doubles as five `Vector128<double>` values and updates the coefficients in pairs.
+* **`GC.AllocateUninitializedArray<T>`** lets .NET skip zeroing memory when we’ll overwrite every element before reading it. Echo uses it for [resized image buffers](source/engine/Echo.Imaging/RasterImageService.cs).
+* **`ref` returns** let us update a value where it lives. With `CollectionsMarshal.GetValueRefOrAddDefault`, Echo can find and increment a [sparse matrix coefficient](source/engine/Echo.Texturing/Charts/TextureLinearSystem.cs) in a dictionary with one lookup.
+
+### From C# to Swift and Metal
+
+* **Platform invoke (P/Invoke)** lets C# call Swift through a C-compatible interface. Echo pairs [`DllImport` in C#](source/engine/Echo.Compute.Metal/MetalComputeNative.cs) with [`@_cdecl` in Swift](source/engine/Echo.Compute.Metal/Native/ComputeBridge.swift). C# decides when to use the GPU and Swift dispatches the Metal kernels.
+* **Memory pinning with `fixed`** keeps managed buffers at a stable address during a native call. Echo can pass pointers directly to the [Swift bridge](source/engine/Echo.Compute.Metal/MetalComputeSession.cs) for Metal and to [Accelerate](source/engine/Echo.Optimization.Accelerate/AccelerateBundleLinearSolver.cs) for linear solves.
+
+In automatic mode, the [feature matcher](source/engine/Echo.Matching/AcceleratedDescriptorMatcher.cs) keeps small searches on the CPU to avoid GPU launch overhead. For larger searches, C# sizes batches to fit Metal’s buffer limits and memory budget. Metal compares candidates in tiles and reduces the results on the GPU, so C# reads back only the best scores and indices. If Metal is unavailable or a batch won’t fit, the [CPU matcher](source/engine/Echo.Matching/DescriptorMatcher.cs) can take over.
 
 ## Get started
 
