@@ -106,10 +106,6 @@ if (args.FirstOrDefault() == "depth-sky")
 {
     return provider.GetRequiredService<DepthSkyBenchmark>().Run(args[1..]);
 }
-if (args.FirstOrDefault() == "metal-depth")
-{
-    return provider.GetRequiredService<MetalDepthBenchmark>().Run(args[1..]);
-}
 if (args.FirstOrDefault() == "align")
 {
     return provider.GetRequiredService<AlignmentBenchmark>().Run(args[1..]);

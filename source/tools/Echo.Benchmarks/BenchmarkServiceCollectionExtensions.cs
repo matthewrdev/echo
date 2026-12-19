@@ -24,7 +24,6 @@ public static class BenchmarkServiceCollectionExtensions
         services.AddSingleton<FusionPlanningBenchmark>();
         services.AddSingleton<FusionResumeBenchmark>();
         services.AddSingleton<MeshIndexBenchmark>();
-        services.AddSingleton<MetalDepthBenchmark>();
         services.AddSingleton<PairSelectionBenchmark>();
         services.AddSingleton<PairVerificationBenchmark>();
         services.AddSingleton<SceneStorageBenchmark>();
