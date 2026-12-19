@@ -6,6 +6,14 @@ struct SavedArtifactPresentation {
     let retainedStages: Set<PipelineStage>
     let sourceRuns: [PipelineStage: RunData]
 
+    init(root: String, current: RunData, candidates: [RunData]) {
+        let project = URL(fileURLWithPath: root)
+        self.init(current: current, candidates: candidates) { path in
+            FileManager.default.fileExists(
+                atPath: project.appendingPathComponent(path).appendingPathComponent("manifest.json").path)
+        }
+    }
+
     init(current: RunData, candidates: [RunData], artifactExists: (String) -> Bool = { _ in true }) {
         var artifacts = current.artifacts
         var sources: [PipelineStage: RunData] = [:]

@@ -98,7 +98,7 @@ struct ArtifactViewer: View {
                 .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityIdentifier("alignment.provisionalNotice")
             }
-            if workspace.stageStatus(workspace.selectedStage) == "Out of date" {
+            if workspace.stageStatus(workspace.selectedStage) == .outdated {
                 Label(
                     "These results use earlier inputs. Process again to rebuild this stage and its dependencies.",
                     systemImage: "exclamationmark.triangle.fill"

@@ -21,7 +21,7 @@ final class CancelledWorkspaceTests: XCTestCase {
         let workspace = workspace(cli: cli, root: folder.path, store: store)
         await workspace.reload()
         XCTAssertFalse(workspace.canResume, "A running job cannot be resumed concurrently")
-        XCTAssertEqual(workspace.stageStatus(.cloud), "Saved · awaiting validation")
+        XCTAssertEqual(workspace.stageStatus(.cloud).rawValue, "Saved · awaiting validation")
         XCTAssertEqual(
             workspace.destination, .artifact(.cloud), "Open the latest available result, not the unfinished target")
         XCTAssertEqual(cli.requestedRuns.count, 6, "Repeated cancellations must not hide the last completed run")
@@ -30,10 +30,10 @@ final class CancelledWorkspaceTests: XCTestCase {
         cli.status = "cancelled"
         await workspace.reload()
         XCTAssertEqual(workspace.destination, .images, "Polling must preserve the user's navigation")
-        XCTAssertEqual(workspace.stageStatus(.cloud), "Saved from earlier run")
-        XCTAssertTrue(workspace.progressMessage.contains("Saved results are still available"))
-        XCTAssertTrue(workspace.progressMessage.contains("Resume saved run"))
-        XCTAssertTrue(workspace.progressMessage.contains("unfinished steps"))
+        XCTAssertEqual(workspace.stageStatus(.cloud).rawValue, "Saved from earlier run")
+        XCTAssertTrue(workspace.progress.message.contains("Saved results are still available"))
+        XCTAssertTrue(workspace.progress.message.contains("Resume saved run"))
+        XCTAssertTrue(workspace.progress.message.contains("unfinished steps"))
         XCTAssertTrue(workspace.canResume)
         workspace.resume()
         for _ in 0..<200 where workspace.busy {
@@ -53,7 +53,7 @@ final class CancelledWorkspaceTests: XCTestCase {
 
         let reopened = self.workspace(cli: cli, root: folder.path, store: store)
         await reopened.reload()
-        XCTAssertEqual(reopened.stageStatus(.cloud), "Saved from earlier run")
+        XCTAssertEqual(reopened.stageStatus(.cloud), .retained)
         XCTAssertEqual(reopened.destination, .artifact(.cloud))
         reopened.selectedRun = "current"
         await reopened.reload()

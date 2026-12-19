@@ -68,7 +68,7 @@ struct StageLogView: View {
             if scope != .commands {
                 if entries.isEmpty {
                     Text(
-                        "\(workspace.stageStatus(activityStage)). Messages will appear here when this stage runs."
+                        "\(workspace.stageStatus(activityStage).rawValue). Messages will appear here when this stage runs."
                     )
                     .foregroundStyle(.secondary).frame(maxHeight: .infinity, alignment: .topLeading)
                 } else {

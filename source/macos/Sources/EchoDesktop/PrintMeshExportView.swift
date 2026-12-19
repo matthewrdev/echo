@@ -24,7 +24,7 @@ struct PrintMeshExportView: View {
                     workspace.sheet = nil
                     Task { @MainActor in
                         await Task.yield()
-                        workspace.exportArtifact(group: "mesh", format: "3mf", stage: .mesh, options: options)
+                        workspace.exportArtifact(group: .mesh, format: "3mf", stage: .mesh, options: options)
                     }
                 }
                 .keyboardShortcut(.defaultAction)

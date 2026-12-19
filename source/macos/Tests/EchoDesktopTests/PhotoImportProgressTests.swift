@@ -29,9 +29,9 @@ final class PhotoImportProgressTests: XCTestCase {
         for _ in 0..<100 where workspace.photoImportProgress?.completed != 290 {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(workspace.progressActivity, "Importing photos")
-        XCTAssertEqual(workspace.progressDetail, "Imported 290/540")
-        XCTAssertTrue(workspace.progressMessage.contains("photo.jpg"))
+        XCTAssertEqual(workspace.progress.activity, "Importing photos")
+        XCTAssertEqual(workspace.progress.detail, "Imported 290/540")
+        XCTAssertTrue(workspace.progress.message.contains("photo.jpg"))
         XCTAssertEqual(try XCTUnwrap(workspace.photoImportProgress).fractionCompleted, 290.0 / 540)
         XCTAssertFalse(workspace.canEdit)
         if WindowedTests.isEnabled, let output = ProcessInfo.processInfo.environment["ECHO_TEST_IMPORT_RENDER"] {
@@ -56,7 +56,7 @@ final class PhotoImportProgressTests: XCTestCase {
         for _ in 0..<100 where workspace.photoImportProgress?.completed != 291 {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(workspace.progressDetail, "Checked 291/540 · 290 imported · 1 already present")
+        XCTAssertEqual(workspace.progress.detail, "Checked 291/540 · 290 imported · 1 already present")
         await cli.emit(
             #"{"type":"imageImported","name":"last.jpg","count":539,"completed":540,"total":540,"skipped":1}"#)
         await cli.finish()

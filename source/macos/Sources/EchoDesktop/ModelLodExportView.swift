@@ -36,7 +36,7 @@ struct ModelLodExportView: View {
                     workspace.sheet = nil
                     Task { @MainActor in
                         await Task.yield()
-                        workspace.exportArtifact(group: "model-lods", stage: .texture, options: options)
+                        workspace.exportArtifact(group: .modelLods, stage: .texture, options: options)
                     }
                 }
                 .keyboardShortcut(.defaultAction)

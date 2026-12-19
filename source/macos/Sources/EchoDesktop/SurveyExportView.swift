@@ -45,7 +45,7 @@ struct SurveyExportView: View {
                     workspace.sheet = nil
                     Task { @MainActor in
                         await Task.yield()
-                        workspace.exportArtifact(group: "cloud", format: format, stage: .cloud, options: options)
+                        workspace.exportArtifact(group: .cloud, format: format, stage: .cloud, options: options)
                     }
                 }
                 .keyboardShortcut(.defaultAction)

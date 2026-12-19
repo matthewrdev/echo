@@ -6,8 +6,12 @@ import SwiftUI
 
 @MainActor
 final class WorkspaceViewModel: ObservableObject, ApplicationWork {
+    private func sourceRun(for stage: PipelineStage?) -> RunData? {
+        stage.flatMap { savedArtifactSources[$0] } ?? displayedRun
+    }
+
     var depthRangeAlignmentRunID: String? {
-        let run = savedArtifactSources[.alignment] ?? displayedRun
+        let run = sourceRun(for: .alignment)
         return run?.artifacts["alignment"] == nil ? nil : run?.id
     }
 
@@ -17,14 +21,14 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     func measureVolume(surface: MeshMeasurementSurface = .model) async throws -> MeshMeasurementResult {
-        guard let run = savedArtifactSources[.mesh] ?? displayedRun else { throw CocoaError(.fileNoSuchFile) }
+        guard let run = sourceRun(for: .mesh) else { throw CocoaError(.fileNoSuchFile) }
         return try await client.measureVolume(root: root, run: run.id, surface: surface)
     }
 
     private let previewControl: LivePreviewControl
     @Published var qualityReportRun: String?
 
-    func savedRun(id: String) -> RunData? { savedRuns.first { $0.id == id } }
+    func savedRun(id: String) -> RunData? { history?.runs.first { $0.id == id } }
 
     func qualityReport(runID: String) async throws -> DesktopReview {
         try await client.qualityReport(root: root, run: runID)
@@ -47,14 +51,16 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     private let commandLog: CLICommandLog?
     private var applyingProgress = false
     private var refreshing = false
-    private var pendingArtifactReload = false
+    private var pendingReload = false
     private var lastPollFiles: WorkspacePollFiles?
     private var lastPollRoot = ""
     private var lastPollSelection = ""
     private var lastRecoveryCheck: Date?
     private var logIDs: Set<Int> = []
-    private var savedRunKey = ""
-    private var savedRuns: [RunData] = []
+    private var history: WorkspaceRunHistory?
+    private var selection: WorkspaceSelection {
+        WorkspaceSelection(root: root, run: selectedRun, artifact: selectedArtifactID)
+    }
     private var savedArtifactSources: [PipelineStage: RunData] = [:]
     @Published private(set) var displayedRun: RunData?
     @Published private(set) var retainedStages: Set<PipelineStage> = []
@@ -123,7 +129,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             loadArtifactEditors()
             lastPollFiles = nil
             if refreshing {
-                pendingArtifactReload = true
+                pendingReload = true
             } else if inspection != nil {
                 Task { await reload() }
             }
@@ -285,7 +291,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     var depthQualityRequest: DepthStageQualityRequest? {
-        DepthStageQualityRequest(root: root, run: savedArtifactSources[.depth] ?? displayedRun)
+        DepthStageQualityRequest(root: root, run: sourceRun(for: .depth))
     }
 
     var selectedStage: PipelineStage {
@@ -354,109 +360,38 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     var geographicRun: RunData? {
         guard let run = displayedRun else { return nil }
         for stage in [PipelineStage.export, .texture, .mesh, .alignment] {
-            if run.artifacts[stage.rawValue] != nil { return savedArtifactSources[stage] ?? run }
+            if run.artifacts[stage.rawValue] != nil { return sourceRun(for: stage) }
         }
         return run
     }
     var savedStageCount: Int {
         PipelineStage.allCases.filter { workingRun?.artifacts[$0.rawValue] != nil }.count
     }
-    var progressTitle: String {
-        if importingPhotos { return "Importing photos" }
-        if isWorking, let stage = workingRun?.progress.flatMap({ PipelineStage(rawValue: $0.stage) }) {
-            if workingRun?.progress?.phase == "checking" {
-                let target = workingRun.flatMap { PipelineStage(rawValue: $0.target) }?.title ?? "next stage"
-                return "Preparing \(target) · checking saved \(stage.title)"
-            }
-            return "\(stage.title) · stage \((PipelineStage.allCases.firstIndex(of: stage) ?? 0) + 1) of 9"
-        }
-        if let hostJob { return "Echo Host · " + hostJob.state.capitalized }
-        if isWorking { return "Working…" }
-        switch inspection?.run?.status {
-        case "completed": return "Processing complete"
-        case "failed", "needs-input": return "Processing needs attention"
-        case "cancelled": return "Processing stopped · saved work retained"
-        default: return "Ready to process"
-        }
-    }
-    var progressMessage: String {
-        if importingPhotos { return photoImportProgress?.detail ?? "Counting photos…" }
-        if cancelRequested {
-            return "Stopping… Your saved results will be kept."
-        }
-        if isWorking { return workingRun?.progress?.message ?? hostJob?.message ?? status }
-        if inspection?.run?.status == "cancelled" {
-            return
-                "Saved results are still available. Right-click a stage and choose Resume saved run to reuse saved work and repeat unfinished steps."
-        }
-        if let error = inspection?.run?.error { return error }
-        return inspection?.run == nil
-            ? "Choose a stage, then Process to that stage. Earlier stages run automatically."
-            : "Choose an artifact in the workspace tree to inspect its saved output."
+
+    var progress: WorkspaceProgress {
+        WorkspaceProgress(
+            run: inspection?.run, workingRun: workingRun, hostJob: hostJob,
+            status: status, isWorking: isWorking, importingPhotos: importingPhotos,
+            photoImportProgress: photoImportProgress, cancelRequested: cancelRequested)
     }
 
-    var progressActivity: String {
-        if importingPhotos { return progressTitle }
-        if hostJob?.state == "paused" { return "Echo Host · Paused" }
-        if isWorking, !cancelRequested, let title = workingRun?.progress?.stepActivityTitle {
-            return title
-        }
-        guard isWorking, !cancelRequested, let progress = workingRun?.progress,
-            let operation = progress.operation, !operation.isEmpty, progress.phase != "checking"
-        else { return progressTitle }
-        return operation
-    }
-
-    var progressDetail: String {
-        if importingPhotos { return photoImportProgress?.summary ?? "Counting photos…" }
-        if hostJob?.state == "queued" { return "Queued on Echo Host. You can close Echo." }
-        if cancelRequested { return "Stopping… Your saved results will be kept." }
-        if isWorking, workingRun?.progress?.phase == "checking" {
-            return
-                "Validating saved checkpoints. Existing results remain available; reconstruction is reused when compatible."
-        }
-        if isWorking, let progress = workingRun?.progress, let counts = progress.countSummary {
-            return progress.message.isEmpty ? counts : "\(progress.message)\n\(counts)"
-        }
-        return progressMessage
-    }
-
-    func stageStatus(_ stage: PipelineStage) -> String {
+    func stageStatus(_ stage: PipelineStage) -> StageStatus {
         if let firstOutdatedStage, ProcessingImpact().stages(from: firstOutdatedStage).contains(stage),
             displayedRun?.artifacts[stage.rawValue] != nil
         {
-            return "Out of date"
+            return .outdated
         }
         if retainedStages.contains(stage) {
-            return inspection?.run?.status == "running" ? "Saved · awaiting validation" : "Saved from earlier run"
+            return inspection?.run?.status == "running" ? .awaitingValidation : .retained
         }
-        if displayedRun?.artifacts[stage.rawValue] != nil { return "Saved" }
+        if displayedRun?.artifacts[stage.rawValue] != nil { return .saved }
         if inspection?.run?.artifacts[stage.rawValue + "Preview"] != nil {
-            return inspection?.run?.status == "running" ? "Live preview" : "Partial preview"
+            return inspection?.run?.status == "running" ? .livePreview : .partialPreview
         }
         if inspection?.run?.status == "running", inspection?.run?.progress?.stage == stage.rawValue {
-            return "Processing"
+            return .processing
         }
-        return "Not processed"
-    }
-
-    func stageSymbol(_ stage: PipelineStage) -> String {
-        switch stageStatus(stage) {
-        case "Out of date": return "exclamationmark.triangle.fill"
-        case "Saved", "Saved · awaiting validation", "Saved from earlier run": return "checkmark.circle.fill"
-        case "Live preview", "Processing": return "arrow.trianglehead.2.clockwise.rotate.90"
-        case "Partial preview": return "circle.lefthalf.filled"
-        default: return "circle"
-        }
-    }
-
-    func stageColor(_ stage: PipelineStage) -> Color {
-        switch stageStatus(stage) {
-        case "Out of date": return .orange
-        case "Saved", "Saved · awaiting validation", "Saved from earlier run": return .green
-        case "Live preview", "Processing": return .accentColor
-        default: return .secondary
-        }
+        return .unprocessed
     }
 
     func copyText(_ value: String) { clipboard.copy(value) }
@@ -470,30 +405,18 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             root: root, arguments: ["export-gis", "--run", runID, "--output", destination.path], progress: { _ in })
     }
 
-    func exportArtifact(group: String, format: String? = nil, stage: PipelineStage? = nil, options: [String] = []) {
-        guard canEdit, let runID = (stage.flatMap { savedArtifactSources[$0] } ?? displayedRun)?.id else { return }
-        let name = [group, format, String(runID.prefix(8))].compactMap { $0 }.joined(separator: "-")
-        let formatOptions = format.map { ["--format", $0] } ?? []
-        let panel = NSSavePanel()
-        panel.title = "Export saved run"
-        panel.prompt = "Export"
-        panel.nameFieldStringValue = "Echo-\(name)"
-        panel.message = "Choose a name and location for the new export folder."
-        panel.canCreateDirectories = true
-        let feature: FileDialogFeature =
-            switch group {
-            case "cloud": .pointCloudExport
-            case "images": .imageExport
-            default: .meshExport
-            }
-        let fallback = URL(fileURLWithPath: root).deletingLastPathComponent()
-        guard let destination = fileDialogLocations.choose(panel, for: feature, fallback: fallback) else { return }
+    func exportArtifact(
+        group: ArtifactExportGroup, format: String? = nil, stage: PipelineStage? = nil, options: [String] = []
+    ) {
+        guard canEdit, let runID = sourceRun(for: stage)?.id else { return }
         let projectRoot = root
-        perform("Exporting \(format?.uppercased() ?? group)…") {
-            try await self.client.command(
-                root: projectRoot,
-                arguments: ["export", group, "--run", runID, "--output", destination.path] + formatOptions + options,
-                progress: { _ in })
+        guard
+            let destination = group.destination(
+                root: projectRoot, runID: runID, format: format, locations: fileDialogLocations)
+        else { return }
+        let arguments = group.arguments(runID: runID, destination: destination, format: format, options: options)
+        perform("Exporting \(format?.uppercased() ?? group.rawValue)…") {
+            try await self.client.command(root: projectRoot, arguments: arguments, progress: { _ in })
             NSWorkspace.shared.open(destination)
         }
     }
@@ -551,13 +474,11 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     private func pollWorkspace() async {
         guard !root.isEmpty, !refreshing, !renamingProject, !importingPhotos else { return }
-        let requestedRoot = root
-        let requestedRun = selectedRun
-        let requestedArtifact = selectedArtifactID
+        let request = selection
         let inspectedID = inspection?.run?.id
         let workingID = activeRun?.id
-        let files = await client.pollFiles(root: requestedRoot, selectedRun: inspectedID, activeRun: workingID)
-        guard requestedRoot == root, requestedRun == selectedRun, requestedArtifact == selectedArtifactID, !refreshing,
+        let files = await client.pollFiles(root: request.root, selectedRun: inspectedID, activeRun: workingID)
+        guard request == selection, !refreshing,
             !importingPhotos
         else { return }
 
@@ -572,8 +493,8 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             previous.project == files.project, previous.imports == files.imports, !runFilesChanged, !needsRecoveryCheck
         else {
             if await loadWorkspace(refreshRuns: runFilesChanged || needsRecoveryCheck || previous == nil) {
-                lastPollRoot = requestedRoot
-                lastPollSelection = requestedRun
+                lastPollRoot = request.root
+                lastPollSelection = request.run
                 lastPollFiles = files
                 lastRecoveryCheck = Date()
             }
@@ -601,8 +522,8 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             }
         }
         if files.events != previous.events, let id = inspectedID,
-            let entries = try? await logReader.read(root: requestedRoot, runID: id),
-            requestedRoot == root, requestedRun == selectedRun, requestedArtifact == selectedArtifactID
+            let entries = try? await logReader.read(root: request.root, runID: id),
+            request == selection
         {
             replaceLogs(entries)
         }
@@ -610,6 +531,10 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     func reload() async {
         lastPollFiles = nil
+        if refreshing {
+            pendingReload = true
+            return
+        }
         _ = await loadWorkspace(refreshRuns: true)
     }
 
@@ -618,74 +543,35 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         refreshing = true
         defer {
             refreshing = false
-            if pendingArtifactReload {
-                pendingArtifactReload = false
+            if pendingReload {
+                pendingReload = false
                 Task { await reload() }
             }
         }
-        let requestedRoot = root
-        let requestedRun = selectedRun
-        let requestedArtifact = selectedArtifactID
+        let request = selection
         do {
-            let cachedRuns = runs
-            async let summaries = refreshRuns ? client.runs(root: requestedRoot) : cachedRuns
-            let cachedInspection = lastPollRoot == requestedRoot ? inspection : nil
-            async let snapshot = client.inspect(root: requestedRoot, run: requestedRun, cached: cachedInspection)
-            let result = try await (summaries, snapshot)
-            guard requestedRoot == root, requestedRun == selectedRun,
-                requestedArtifact == selectedArtifactID, !renamingProject
-            else { return false }
-            let inspectedRun = result.1.run
-            let key = requestedRoot + "/" + (inspectedRun?.id ?? "none")
-            let history = result.0.filter { $0.id != inspectedRun?.id && $0.status != "running" }
-            let previousHistory = runs.filter { $0.id != inspectedRun?.id && $0.status != "running" }
-            if key != savedRunKey || history != previousHistory {
-                var previous: [RunData] = []
-                for summary in history {
-                    if let saved = try? await client.run(root: requestedRoot, id: summary.id) {
-                        previous.append(saved)
-                    }
-                }
-                guard requestedRoot == root, requestedRun == selectedRun,
-                    requestedArtifact == selectedArtifactID, !renamingProject
-                else { return false }
-                savedRuns = previous
-                savedRunKey = key
-            }
-            let available = inspectedRun.map { [$0] + savedRuns } ?? savedRuns
-            let matching = available.filter { $0.artifactID == requestedArtifact }
-            let matchingIDs = Set(matching.map(\.id))
-            artifactRuns = result.0.filter { matchingIDs.contains($0.id) }
-            var visibleInspection = result.1
-            if requestedRun == "latest" {
-                if let latest = matching.first {
-                    if latest.id != inspectedRun?.id {
-                        visibleInspection = try await client.inspect(root: requestedRoot, run: latest.id)
-                    }
-                } else {
-                    visibleInspection = Inspection(
-                        projectRoot: result.1.projectRoot, project: result.1.project, run: nil,
-                        reconstruction: nil, cloud: nil)
-                }
-            }
-            guard requestedRoot == root, requestedRun == selectedRun,
-                requestedArtifact == selectedArtifactID, !renamingProject
-            else { return false }
-            if let run = visibleInspection.run, requestedRun == "latest" {
-                let projectURL = URL(fileURLWithPath: requestedRoot)
-                let presentation = SavedArtifactPresentation(current: run, candidates: matching) { path in
-                    FileManager.default.fileExists(
-                        atPath: projectURL.appendingPathComponent(path).appendingPathComponent("manifest.json").path)
-                }
-                displayedRun = presentation.run
-                retainedStages = presentation.retainedStages
-                savedArtifactSources = presentation.sourceRuns
+            let snapshot = try await WorkspaceRunSnapshot(
+                client: client, selection: request,
+                summaries: refreshRuns ? nil : runs, cached: lastPollRoot == request.root ? inspection : nil,
+                history: history)
+            guard request == selection, !renamingProject else { return false }
+            let visibleInspection = snapshot.inspection
+            let entries: [RunLogEntry]
+            if let run = visibleInspection.run {
+                entries = try await logReader.read(root: request.root, runID: run.id)
             } else {
-                displayedRun = visibleInspection.run
-                retainedStages = []
-                savedArtifactSources = [:]
+                entries = []
             }
-            runs = result.0
+            let commandEntries = await commandLog?.entries(root: request.root) ?? []
+            let persistenceError = await commandLog?.persistenceError(root: request.root)
+            guard request == selection, !renamingProject else { return false }
+
+            history = snapshot.history
+            artifactRuns = snapshot.artifactRuns
+            displayedRun = snapshot.presentation?.run ?? visibleInspection.run
+            retainedStages = snapshot.presentation?.retainedStages ?? []
+            savedArtifactSources = snapshot.presentation?.sourceRuns ?? [:]
+            runs = snapshot.runs
             let selectOpeningStage = inspection == nil && destination == .images
             if selectOpeningStage,
                 let stage = PipelineStage.allCases.last(where: {
@@ -699,31 +585,21 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             synchronizeOutputMode()
             openingProject = false
             openingError = nil
-            if recordedRoot != requestedRoot {
-                recentProjects = recentProjectStore.record(path: requestedRoot, name: result.1.project.name)
-                recordedRoot = requestedRoot
+            if recordedRoot != request.root {
+                recentProjects = recentProjectStore.record(path: request.root, name: visibleInspection.project.name)
+                recordedRoot = request.root
             }
-            if let active = activeRun {
-                workingRun =
-                    active.id == result.1.run?.id
-                    ? result.1.run : try await client.run(root: requestedRoot, id: active.id)
-            } else {
-                workingRun = nil
-                if hostJob == nil {
-                    cancelRequested = false
-                    cancellationRequestedAt = nil
-                }
+            workingRun = snapshot.workingRun
+            if workingRun == nil && hostJob == nil {
+                cancelRequested = false
+                cancellationRequestedAt = nil
             }
             updateHostJob()
             let measuredRun = workingRun ?? visibleInspection.run
-            telemetry.record(root: requestedRoot, runID: measuredRun?.id, resources: measuredRun?.progress?.resources)
-            if let run = visibleInspection.run {
-                replaceLogs(try await logReader.read(root: requestedRoot, runID: run.id))
-            } else {
-                replaceLogs([])
-            }
-            commands = await commandLog?.entries(root: requestedRoot) ?? []
-            commandLogError = await commandLog?.persistenceError(root: requestedRoot)
+            telemetry.record(root: request.root, runID: measuredRun?.id, resources: measuredRun?.progress?.resources)
+            replaceLogs(entries)
+            commands = commandEntries
+            commandLogError = persistenceError
             if !busy {
                 status =
                     visibleInspection.run.map { "\($0.target.capitalized) · \($0.status)" }
@@ -731,7 +607,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             }
             return true
         } catch {
-            guard requestedRoot == root, requestedRun == selectedRun, requestedArtifact == selectedArtifactID else {
+            guard request == selection else {
                 return false
             }
             status = error.localizedDescription
@@ -904,31 +780,19 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     private func clearProject() {
-        openingProject = false
-        destination = .images
-        imagesViewMode = .tiles
-        root = ""
-        workingRun = nil
-        telemetry.record(root: root, runID: nil, resources: nil)
-        showsTelemetry = false
-        inspection = nil
-        displayedRun = nil
-        retainedStages = []
-        savedRuns = []
-        artifactRuns = []
-        savedArtifactSources = [:]
-        savedRunKey = ""
-        runs = []
-        replaceLogs([])
-        commands = []
-        commandLogError = nil
-        selectedPhotoID = nil
-        openingError = nil
-        recordedRoot = ""
+        resetProject(root: "")
     }
 
     private func open(path: String) {
-        root = ProjectFileLocation.root(URL(fileURLWithPath: path)).path
+        resetProject(root: ProjectFileLocation.root(URL(fileURLWithPath: path)).path)
+        Task { await reload() }
+    }
+
+    private func resetProject(root: String) {
+        self.root = root
+        openingProject = !root.isEmpty
+        openingError = nil
+        recordedRoot = ""
         destination = .images
         imagesViewMode = .tiles
         query = ""
@@ -937,12 +801,12 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         selectedRun = "latest"
         selectedPhotoID = nil
         inspection = nil
+        selectedArtifactID = "default"
         displayedRun = nil
         retainedStages = []
-        savedRuns = []
         artifactRuns = []
         savedArtifactSources = [:]
-        savedRunKey = ""
+        history = nil
         runs = []
         workingRun = nil
         telemetry.record(root: root, runID: nil, resources: nil)
@@ -950,9 +814,9 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         replaceLogs([])
         commands = []
         commandLogError = nil
-        openingProject = true
-        openingError = nil
-        Task { await reload() }
+        lastPollFiles = nil
+        lastPollRoot = ""
+        lastRecoveryCheck = nil
     }
 
     func createProject() {
@@ -1383,7 +1247,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     func processingForecast() async -> ProcessingForecast? {
         guard let inspection else { return nil }
         let project = inspection.project.selectingArtifact(selectedArtifactID)
-        let history = savedRuns + (inspection.run.map { [$0] } ?? [])
+        let history = (self.history?.runs ?? []) + (inspection.run.map { [$0] } ?? [])
         return await ProcessingForecast.load(
             project: project, root: root, runs: history.filter { $0.artifactID == selectedArtifactID }, client: client)
     }
@@ -1424,7 +1288,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                             try await self.commandLog?.prune(root: projectRoot, before: logCutoff)
                         }
                         self.selectedRun = "latest"
-                        self.savedRunKey = ""
+                        self.history = nil
                         self.storageInventory = try await self.client.storage(root: projectRoot)
                     }
                 }, actionTitle: plan.kind.actionTitle, destructive: true)
@@ -1439,11 +1303,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         for saved in summaries.dropFirst() {
             candidates.append(try await client.run(root: root, id: saved.id))
         }
-        let project = URL(fileURLWithPath: root)
-        let presentation = SavedArtifactPresentation(current: current, candidates: candidates) { path in
-            FileManager.default.fileExists(
-                atPath: project.appendingPathComponent(path).appendingPathComponent("manifest.json").path)
-        }
+        let presentation = SavedArtifactPresentation(root: root, current: current, candidates: candidates)
         return Array(Set([current.id] + presentation.sourceRuns.values.map(\.id))).sorted()
     }
 

@@ -15,10 +15,10 @@ struct GlobalProgressView: View {
                     ).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(workspace.progressActivity).font(.headline).lineLimit(1)
-                        .help(workspace.progressActivity)
-                    Text(workspace.progressDetail).font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary).lineLimit(2).help(workspace.progressMessage)
+                    Text(workspace.progress.activity).font(.headline).lineLimit(1)
+                        .help(workspace.progress.activity)
+                    Text(workspace.progress.detail).font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary).lineLimit(2).help(workspace.progress.message)
                         .textSelection(.enabled)
                 }
                 Spacer(minLength: 10)

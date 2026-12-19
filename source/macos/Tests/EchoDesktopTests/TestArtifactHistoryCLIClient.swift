@@ -5,6 +5,7 @@ import Foundation
 final class TestArtifactHistoryCLIClient: CLIClient {
     var latestStatus = "completed"
     var delayLatest = false
+    var unavailableRun: String?
     private(set) var measuredRun: String?
     private(set) var measuredSurface: String?
     var hullAvailable = true
@@ -43,6 +44,7 @@ final class TestArtifactHistoryCLIClient: CLIClient {
                 })
         }
         if command.prefix(2) == ["run", "status"] {
+            if command[2] == unavailableRun { throw CocoaError(.fileReadUnknown) }
             return try JSONSerialization.data(withJSONObject: run(command[2]))
         }
         throw CLIError(message: "Unexpected test command: \(command)")

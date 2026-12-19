@@ -73,7 +73,7 @@ struct ArtifactProcessingTree: View {
             group.stages.contains(where: { $0.rawValue == progress.stage }) && progress.phase != "checking"
                 ? progress : nil
         }
-        let outdated = isSelected && group.stages.contains { workspace.stageStatus($0) == "Out of date" }
+        let outdated = isSelected && group.stages.contains { workspace.stageStatus($0) == .outdated }
         let saved = isSelected ? group.stages.filter { workspace.displayedRun?.artifacts[$0.rawValue] != nil }.count : 0
         let symbol =
             activity != nil
@@ -125,7 +125,7 @@ struct ArtifactProcessingTree: View {
         }
         if !isSelected { return "Select to view saved results" }
         if outdated { return "Out of date" }
-        if !group.isExpandable { return workspace.stageStatus(group.target) }
+        if !group.isExpandable { return workspace.stageStatus(group.target).rawValue }
         if saved > 0 { return "\(saved)/\(group.stages.count) stages saved" }
         return group.stages.map(\.shortTitle).joined(separator: " → ")
     }
@@ -134,19 +134,20 @@ struct ArtifactProcessingTree: View {
         let activity = workingRun?.progress.flatMap {
             $0.stage == stage.rawValue && $0.phase != "checking" ? $0 : nil
         }
+        let status = isSelected ? workspace.stageStatus(stage) : nil
         let anotherRun = activity != nil && workingRun?.id != workspace.inspection?.run?.id
         let activityHelp =
             (anotherRun ? "Processing in the active run; the viewer shows a saved run.\n" : "")
-            + (workspace.cancelRequested ? workspace.progressMessage + "\n" : "")
+            + (workspace.cancelRequested ? workspace.progress.message + "\n" : "")
             + (activity?.activityDescription ?? "")
         return ArtifactTreeNode(
             title: stage.shortTitle, symbol: stage.symbol,
             selected: isSelected && workspace.destination == .artifact(stage),
             statusSymbol: activity != nil
-                ? "arrow.trianglehead.2.clockwise.rotate.90" : isSelected ? workspace.stageSymbol(stage) : nil,
-            statusColor: activity != nil ? .accentColor : isSelected ? workspace.stageColor(stage) : .secondary,
+                ? "arrow.trianglehead.2.clockwise.rotate.90" : status?.symbol,
+            statusColor: activity != nil ? .accentColor : status?.color ?? .secondary,
             statusHelp: activity != nil
-                ? activityHelp : isSelected ? workspace.stageStatus(stage) : "Select to view saved results",
+                ? activityHelp : status?.rawValue ?? "Select to view saved results",
             statusDetail: isSelected && stage == .depth ? depthQuality.summary?.label : nil,
             statusDetailColor: depthQualityColor,
             statusDetailHelp: isSelected && stage == .depth ? depthQuality.summary?.help ?? "" : "",

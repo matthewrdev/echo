@@ -47,7 +47,7 @@ final class ArtifactHistoryTests: XCTestCase {
         XCTAssertNil(workspace.inspection?.run)
         XCTAssertNil(workspace.geographicRun)
         XCTAssertTrue(workspace.artifactRuns.isEmpty)
-        XCTAssertEqual(workspace.stageStatus(.texture), "Not processed")
+        XCTAssertEqual(workspace.stageStatus(.texture).rawValue, "Not processed")
 
         workspace.selectedRun = "default-old"
         await workspace.reload()
@@ -66,6 +66,20 @@ final class ArtifactHistoryTests: XCTestCase {
         XCTAssertEqual(workspace.displayedRun?.id, "default-latest")
         XCTAssertNil(workspace.displayedRun?.artifacts["texture"])
         XCTAssertFalse(workspace.canEdit)
+    }
+
+    @MainActor
+    func testTransientRunReadFailureDoesNotCacheIncompleteHistory() async throws {
+        let cli = TestArtifactHistoryCLIClient()
+        let workspace = try workspace(cli: cli)
+        cli.unavailableRun = "default-old"
+        await workspace.reload()
+        XCTAssertEqual(workspace.artifactRuns.map(\.id), ["default-latest"])
+        XCTAssertNil(workspace.displayedRun?.artifacts["mesh"])
+        cli.unavailableRun = nil
+        await workspace.reload()
+        XCTAssertEqual(workspace.artifactRuns.map(\.id), ["default-latest", "default-old"])
+        XCTAssertEqual(workspace.displayedRun?.artifacts["mesh"], "artifacts/mesh/default")
     }
 
     @MainActor
