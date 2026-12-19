@@ -95,7 +95,7 @@ public sealed class CommandApplication : ICommandApplication
         }
 
         var group = arguments.Words[2];
-        var isProjectCommand = group is "images" or "sets" or "storage" or "config" or "hints" or "gps-polygons"
+        var isProjectCommand = group is "point-photos" or "preflight" or "images" or "sets" or "storage" or "config" or "hints" or "gps-polygons"
             or "pipeline" or "run" or "trace" or "inspect" or "geo" or "geo-probe" or "project-image-geometry" or "export" or "export-gis" or "render" or "preview" or "mobile";
         if (!isProjectCommand)
         {

@@ -22,6 +22,22 @@ public struct MobileMeshEncoder {
             root.removeValue(forKey: "extras")
             root.removeValue(forKey: "extensions")
         }
+        return try encode(mesh, metadata: root, textureMimeType: textureMimeType, unlit: true)
+    }
+
+    func encodeScan(_ mesh: MobileMesh) throws -> Data {
+        try encode(
+            mesh,
+            metadata: [
+                "asset": ["version": "2.0", "generator": "Echo LiDAR"],
+                "extras": ["units": "metres", "frame": "ARKit local, Y up"],
+            ], textureMimeType: "image/png", unlit: false)
+    }
+
+    private func encode(_ mesh: MobileMesh, metadata: [String: Any], textureMimeType: String, unlit: Bool) throws
+        -> Data
+    {
+        var root = metadata
         var binary = Data()
         var views: [[String: Any]] = []
         // Views follow the desktop export: normals sit before the texture, which stays last.
@@ -63,7 +79,18 @@ public struct MobileMeshEncoder {
         root["scenes"] = [["nodes": [0]]]
         root["scene"] = 0
         root.removeValue(forKey: "extensionsRequired")
-        root["extensionsUsed"] = ["KHR_materials_unlit"]
+        if unlit {
+            root["extensionsUsed"] = ["KHR_materials_unlit"]
+        } else {
+            root["materials"] = [
+                [
+                    "pbrMetallicRoughness": [
+                        "baseColorTexture": ["index": 0], "metallicFactor": 0, "roughnessFactor": 1,
+                    ],
+                    "doubleSided": true,
+                ]
+            ]
+        }
         var json = try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
         while !json.count.isMultiple(of: 4) { json.append(32) }
         var output = Data()

@@ -25,6 +25,11 @@ struct CloneProjectView: View {
             HStack {
                 Text("Artifacts").font(.headline)
                 Spacer()
+                Button("Archive exports") { selection.selected = selection.exports }
+                    .disabled(selection.exports.isEmpty)
+                    .help(
+                        "Include all exported results and their required dependencies alongside originals and settings."
+                    )
                 Button("All") { selection.selected = Set(selection.artifacts.map(\.path)) }
                 Button("None") { selection.selected = [] }
             }

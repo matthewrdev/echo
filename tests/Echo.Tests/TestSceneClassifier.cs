@@ -35,6 +35,8 @@ public sealed class TestSceneClassifier : ISemanticModelProvider, ISceneSegmente
 
     public string GetImplementation(ComputeBackend backend) => Implementation;
 
+    public SceneObjectMask SegmentObjects(string imagePath, CancellationToken cancellation) => throw new NotSupportedException();
+
     public ISceneSegmentationSession Open(string modelPath, ComputeBackend backend = ComputeBackend.Auto) => this;
 
     public SemanticMap Segment(string imagePath, string imageId, SemanticInferencePlan plan, CancellationToken cancellation)

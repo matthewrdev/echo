@@ -16,6 +16,7 @@ public sealed class RunCommand : ICliCommand
     private readonly IProcessor processor;
     private readonly IRunStateRecovery runStateRecovery;
     private readonly IJsonCodec json;
+    private readonly HostedRun? hosted;
 
     public RunCommand(IProjectStoreFactory storeFactory,
         ICommandOutput output,
@@ -23,7 +24,7 @@ public sealed class RunCommand : ICliCommand
         IFileOperations fileOperations,
         IProcessor processor,
         IRunStateRecovery runStateRecovery,
-        IJsonCodec json)
+        IJsonCodec json, HostedRun? hosted = null)
     {
         this.storeFactory = storeFactory;
         this.output = output;
@@ -32,6 +33,7 @@ public sealed class RunCommand : ICliCommand
         this.processor = processor;
         this.runStateRecovery = runStateRecovery;
         this.json = json;
+        this.hosted = hosted;
     }
 
     public IReadOnlyCollection<string> Names => ["run"];
@@ -66,6 +68,11 @@ public sealed class RunCommand : ICliCommand
             ?? throw new EchoException("--project PATH is required.", 2);
         var store = storeFactory.Open(projectPath);
         store.Load();
+
+        if (hosted != null && action is "start" or "resume")
+        {
+            return hosted.Execute(store, args);
+        }
 
         switch (action)
         {
@@ -102,7 +109,7 @@ public sealed class RunCommand : ICliCommand
             && (!args.Options.ContainsKey("events") || args.IsHuman);
         var valid = action switch
         {
-            "start" => args.Words.Count == 2 && args.Options.Keys.All(key => key is "project" or "target"
+            "start" => args.Words.Count == 2 && args.Options.Keys.All(key => key is "project" or "revision" or "project-id" or "target"
                 or "settings" or "artifact" or "alpha-scene-graph" or "events" or "headless" or "outputs" or "trace" or "colour-tuning" or "edge-softening" or "lens-flare-correction" or "subject-distance" or "json"
                 or "packing-ratio" or "reuse-islands" or "reuse-colour-tolerance" or "reuse-variation-tolerance"),
             "resume" => args.Words.Count == 3 && args.Options.Keys.All(key => key is "project" or "events" or "headless" or "outputs" or "trace" or "json"),
@@ -125,6 +132,13 @@ public sealed class RunCommand : ICliCommand
         if (resumeId == null)
         {
             var project = store.Load();
+            var changed = args.Get("revision", null) is string revision && revision != project.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var replaced = args.Get("project-id", null) is string expected && expected != project.Id;
+            if (changed || replaced)
+            {
+                throw new EchoException("The queued project changed. Review its settings before resubmitting.", 2);
+            }
+
             var artifact = ProjectArtifactSelection.Resolve(project, artifactId);
             var effective = settings ?? artifact.Settings ?? project.Settings;
             if (effective.ProcessingKind == ProcessingKind.Lod && !args.Options.ContainsKey("alpha-scene-graph"))

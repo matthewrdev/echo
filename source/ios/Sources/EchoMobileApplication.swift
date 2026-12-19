@@ -7,6 +7,7 @@ import EchoQuickTransfer
 import MapboxMaps
 import NetworkExtension
 import SwiftUI
+import UserNotifications
 
 #if DEBUG
     import Ansight
@@ -15,6 +16,7 @@ import SwiftUI
 @main
 struct EchoMobileApplication: App {
     @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var notifications: ProcessingNotifications
     @StateObject private var model: CaptureViewModel
 
     @StateObject private var maps: MapboxSettings
@@ -78,12 +80,16 @@ struct EchoMobileApplication: App {
                 localRoutingID: routingID),
             downloader: DJIPhotoDownloader(), library: library, logger: logger)
         let activity = ForegroundActivity(application: .shared)
+        let reviews = HTTPSDesktopReviewClient(logger: logger)
+        _notifications = StateObject(wrappedValue: ProcessingNotifications(center: .current(), client: reviews))
         _model = StateObject(
             wrappedValue: CaptureViewModel(
-                activity: activity,
+                activity: activity, videoExtractor: VideoFrameExtractor(),
                 locationIndex: PhotoLocationIndex(directory: URL.cachesDirectory) { PhotoLocation.read($0) },
-                library: library, transfer: HTTPSDesktopTransferClient(logger: logger),
-                reviews: HTTPSDesktopReviewClient(logger: logger),
+                library: library,
+                scans: ScanLibrary(root: documents.appendingPathComponent("LiDARScans"), files: files),
+                transfer: HTTPSDesktopTransferClient(logger: logger),
+                reviews: reviews,
                 reviewLibrary: reviewLibrary,
                 engine: NativeAlignmentEngine(
                     activity: activity,
@@ -100,6 +106,7 @@ struct EchoMobileApplication: App {
     var body: some Scene {
         WindowGroup {
             CaptureLibraryView(model: model)
+                .environmentObject(notifications)
                 .environmentObject(maps)
                 .environmentObject(offlineMaps)
                 .onChange(of: scenePhase) { _, phase in

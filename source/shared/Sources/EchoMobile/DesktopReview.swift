@@ -29,6 +29,17 @@ public struct DesktopReview: Codable, Sendable {
     public var gpuMilliseconds: Double?
     public var depthExecutions: [PhoneDepthExecution]?
 
+    func validatePreview(project: String, run: String) throws {
+        try validate()
+        guard projectId == project, runId == run, status == "running",
+            points.count <= 4096, cameras.isEmpty, photos.isEmpty, modelBytes == 0, modelSha256 == nil,
+            let stages = completedStages, stages.count <= 1, points.isEmpty == stages.isEmpty,
+            stages.allSatisfy({ ["alignment", "cloud", "mesh"].contains($0) })
+        else {
+            throw MobileError("Preview does not match this active run.")
+        }
+    }
+
     public func validate() throws {
         if let quality {
             let metrics = [quality.medianReprojectionError, quality.p95ReprojectionError].compactMap { $0 }

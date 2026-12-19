@@ -1,8 +1,12 @@
+import EchoJobs
 import Foundation
 import SwiftUI
 
 @MainActor
 final class ProcessingQueue: ObservableObject {
+    @Published private(set) var activeJobs: [EchoHostJob] = []
+    let host: DesktopProcessingHost?
+    @Published private(set) var connectionError: String?
     private let client: ProjectClient
     private let store: ProcessingQueueStore
     private let processInfo: ProcessInfo
@@ -13,14 +17,17 @@ final class ProcessingQueue: ObservableObject {
     @Published private(set) var paused = true
     @Published private(set) var error: String?
 
-    init(client: ProjectClient, store: ProcessingQueueStore, processInfo: ProcessInfo) {
+    init(
+        client: ProjectClient, store: ProcessingQueueStore, processInfo: ProcessInfo, host: DesktopProcessingHost? = nil
+    ) {
+        self.host = host
         self.processInfo = processInfo
         self.client = client
         self.store = store
         do {
             jobs = try store.load().map { job in
                 var job = job
-                if job.status == "running" {
+                if job.status == "running" && job.hostID == nil {
                     job.status = "interrupted"
                     job.message = "Echo closed during this job. Inspect its saved run before retrying."
                 }
@@ -42,13 +49,16 @@ final class ProcessingQueue: ObservableObject {
     }
 
     func remove(_ id: UUID) {
-        guard jobs.first(where: { $0.id == id })?.status != "running" else { return }
+        guard let job = jobs.first(where: { $0.id == id }), !job.hosted, job.status != "running" else { return }
         persist(jobs.filter { $0.id != id })
     }
 
     func retry(_ id: UUID) {
-        guard let index = jobs.firstIndex(where: { $0.id == id }), jobs[index].status != "running" else { return }
+        guard let index = jobs.firstIndex(where: { $0.id == id }), !jobs[index].hosted, jobs[index].status != "running"
+        else { return }
         var updated = jobs
+        updated[index].hostID = nil
+        updated[index].runID = nil
         updated[index].status = "pending"
         updated[index].message = ""
         persist(updated)
@@ -67,7 +77,7 @@ final class ProcessingQueue: ObservableObject {
                 worker = nil
             }
             while !paused, let job = jobs.first(where: { $0.status == "pending" }) {
-                await execute(job)
+                if let host { await submit(job, to: host) } else { await execute(job) }
             }
         }
     }
@@ -76,6 +86,7 @@ final class ProcessingQueue: ObservableObject {
 
     func stop() async throws {
         paused = true
+        if host != nil { return }
         while running {
             if let job = jobs.first(where: { $0.status == "running" }) {
                 let candidates = try await client.runs(root: job.root).filter {
@@ -90,6 +101,82 @@ final class ProcessingQueue: ObservableObject {
                 }
             }
             try await Task.sleep(for: .milliseconds(300))
+        }
+    }
+
+    func refreshHost() async {
+        guard let host else { return }
+        do {
+            try await host.refresh()
+            if connectionError != nil { connectionError = nil }
+            reconcile(host)
+        } catch {
+            connectionError = error.localizedDescription
+        }
+    }
+
+    func control(_ action: String, id: String) async throws {
+        guard let host else { return }
+        try await host.control(action, id: id)
+        reconcile(host)
+    }
+
+    private func reconcile(_ host: DesktopProcessingHost) {
+        let active = host.jobs.filter { !$0.isFinished }.sorted { $0.submittedAt < $1.submittedAt }
+        if active != activeJobs { activeJobs = active }
+        var updated = jobs
+        var changed = false
+        for index in updated.indices where updated[index].hosted {
+            let job = updated[index]
+            if let remote = host.jobs.first(where: { $0.id == job.hostID }) {
+                let message = remote.message ?? remote.stage ?? ""
+                if job.status == remote.state && job.message == message && job.runID == remote.runId { continue }
+                updated[index].status = remote.state
+                updated[index].message = message
+                updated[index].runID = remote.runId
+            } else if !running {
+                updated[index].status = "interrupted"
+                updated[index].message = "Echo Host has no record of this job. Check the project before retrying."
+            } else {
+                continue
+            }
+            changed = true
+        }
+        if changed { persist(updated) }
+    }
+
+    private func submit(_ job: QueuedProcessingJob, to host: DesktopProcessingHost) async {
+        do {
+            let project = try await client.project(root: job.root)
+            guard project.id == job.projectID, project.revision == job.revision else {
+                throw CLIError(message: "Project changed. Remove the job and queue the current project.")
+            }
+            guard !paused, let index = jobs.firstIndex(where: { $0.id == job.id }) else { return }
+            let settings = try store.settingsURL(for: job)
+            var arguments = [
+                "--artifact", job.artifactID, "--target", job.target,
+                "--settings", settings.path, "--outputs", "stages", "--events", "ndjson",
+            ]
+            if job.settings.processingKind == .lod { arguments.append("--alpha-scene-graph") }
+            let hostID = UUID().uuidString
+            var updated = jobs
+            updated[index].hostID = hostID
+            updated[index].status = "submitting"
+            guard persist(updated) else {
+                paused = true
+                return
+            }
+            try await host.submit(
+                id: hostID, root: job.root, projectID: project.id, revision: project.revision, arguments: arguments)
+            reconcile(host)
+        } catch {
+            paused = true
+            if jobs.first(where: { $0.id == job.id })?.hostID != nil {
+                // Submission may have committed before the client lost its reply.
+                connectionError = error.localizedDescription
+            } else {
+                _ = update(job.id, status: "failed", message: error.localizedDescription)
+            }
         }
     }
 

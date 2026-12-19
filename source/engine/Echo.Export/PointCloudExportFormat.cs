@@ -10,5 +10,6 @@ public enum PointCloudExportFormat
     GeoLas,
     Laz,
     Copc,
-    E57
+    E57,
+    Splat
 }

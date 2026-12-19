@@ -12,6 +12,10 @@ struct CaptureDetailView: View {
     @State private var storage = false
     private var currentProject: CaptureProject { model.projects.first(where: { $0.id == project.id }) ?? project }
     @State private var terrain: CaptureTerrain?
+    @State private var recordPath = false
+    @State private var capturePath = CapturePath()
+    @State private var pathAvailable = false
+    @State private var clearPath = false
     @State private var plannedTrack: PlannedTrack?
     @State private var located: [LocatedPhoto] = []
     @State private var locationsLoaded = false
@@ -20,11 +24,19 @@ struct CaptureDetailView: View {
     @State private var selected: [PhotosPickerItem] = []
     @State private var selectedTab = "workflow"
     @State private var offlineSettings = false
+    @State private var fieldCheck = false
+    @State private var notes = false
+    @State private var sparsePreview = false
+    @State private var referenceData: Data?
     @State private var camera = false
     @State private var selectingPhotos = false
     @State private var addingPhotos = false
+    @State private var videoPicker = false
+    @State private var movie: PhotosPickerItem?
     @State private var libraryPicker = false
     @State private var transfer = false
+    @State private var livePairing: DesktopPairing?
+    @StateObject private var uploads = LivePhotoTransfer()
     @State private var outputs = CaptureOutputs()
     @State private var addingOutput = false
     @State private var outputName = ""
@@ -55,7 +67,7 @@ struct CaptureDetailView: View {
             CaptureMapView(
                 located: located, loading: !locationsLoaded, project: project, library: model.library,
                 offlineSettings: $offlineSettings,
-                plannedTrack: $plannedTrack, terrain: terrain, outputs: outputs,
+                plannedTrack: $plannedTrack, capturePath: capturePath, terrain: terrain, outputs: outputs,
                 onDelete: { model.removePhoto($0, from: project) }
             )
             .id(outputs.activeID)
@@ -102,9 +114,19 @@ struct CaptureDetailView: View {
                 }
             }
         }
+        .confirmationDialog("Delete this capture’s recorded path?", isPresented: $clearPath, titleVisibility: .visible)
+        {
+            Button("Delete path", role: .destructive) {
+                do {
+                    try model.library.saveCapturePath(CapturePath(), in: project)
+                    capturePath = CapturePath()
+                } catch { self.error = error.localizedDescription }
+            }
+        }
         .confirmationDialog("Add images", isPresented: $addingPhotos, titleVisibility: .visible) {
             Button("Camera") { camera = true }
             Button("Photo library") { libraryPicker = true }
+            Button("Extract photos from video") { videoPicker = true }
             Button("Import from drone") { drone = true }
             Button("Import from Mac") { macImport = true }
         }
@@ -112,6 +134,13 @@ struct CaptureDetailView: View {
             isPresented: $libraryPicker, selection: $selected, selectionBehavior: .ordered,
             matching: .images, preferredItemEncoding: .current
         )
+        .photosPicker(isPresented: $videoPicker, selection: $movie, matching: .videos, preferredItemEncoding: .current)
+        .onChange(of: movie) { _, selection in
+            if let selection {
+                model.importVideo(selection, to: project)
+                movie = nil
+            }
+        }
         .onAppear { loadTrack() }
         .onChange(of: model.revision) { _, _ in
             if model.projects.contains(where: { $0.id == project.id }) { reload() } else { dismiss() }
@@ -123,12 +152,40 @@ struct CaptureDetailView: View {
                 selected = []
             }
         }
-        .fullScreenCover(isPresented: $camera, onDismiss: { model.revision += 1 }) {
+        .sheet(isPresented: $notes) {
+            FieldNotesView(library: model.library, project: project, photos: photos, located: located)
+        }
+        .sheet(isPresented: $fieldCheck, onDismiss: fieldCheckDismissed) {
+            FieldCheckView(
+                photos: photos, saved: activeRun,
+                preview: {
+                    sparsePreview = true
+                    fieldCheck = false
+                },
+                resume: { data in
+                    referenceData = data
+                    fieldCheck = false
+                })
+        }
+        .fullScreenCover(isPresented: $camera, onDismiss: cameraDismissed) {
             CaptureCameraScreen(
                 logger: model.logger, location: model.location, photoCount: photos.count, located: located,
-                plannedTrack: plannedTrack,
-                terrain: terrain,
-                onPhoto: model.cameraSaver(for: project, didSave: photoSaved))
+                plannedTrack: plannedTrack, capturePath: $capturePath, recordPath: recordPath,
+                savePath: { try model.library.saveCapturePath($0, in: project) },
+                terrain: terrain, referenceData: referenceData,
+                onPhoto: model.cameraSaver(for: project) { [livePairing] url in
+                    if let livePairing {
+                        uploads.add(url, project: project, pairing: livePairing, client: model.transfer)
+                    }
+                    photoSaved(url)
+                }
+            )
+            .overlay(alignment: .top) {
+                if livePairing != nil {
+                    Text(uploads.status).font(.caption).padding(6).background(.thinMaterial, in: Capsule())
+                        .padding(.top, 60).allowsHitTesting(false)
+                }
+            }
         }
         .sheet(isPresented: $showingInfo) {
             CaptureProjectInfoView(model: model, project: currentProject, locationsLoaded: locationsLoaded) {
@@ -162,13 +219,7 @@ struct CaptureDetailView: View {
         .sheet(isPresented: $editingProject, onDismiss: reload) {
             CaptureOutputEditor(project: project, library: model.library, catalog: outputs, projectSettings: true)
         }
-        .sheet(
-            isPresented: $syncing,
-            onDismiss: {
-                reload()
-                loadTrack()
-            }
-        ) {
+        .sheet(isPresented: $syncing, onDismiss: syncingDismissed) {
             NavigationStack {
                 MacConnectionView(
                     client: model.transfer, pairings: model.pairings, linkedProjectID: outputs.baseline?.projectId,
@@ -179,14 +230,19 @@ struct CaptureDetailView: View {
                     .toolbar { Button("Done") { syncing = false } }
             }
         }
-        .sheet(isPresented: $transfer) {
+        .sheet(isPresented: $transfer, onDismiss: transferDismissed) {
             NavigationStack {
                 MacConnectionView(
                     client: model.transfer, pairings: model.pairings, linkedProjectID: outputs.baseline?.projectId
                 ) { pairing in
                     TransferView(
                         client: model.transfer, activity: model.activity, project: currentProject, photos: photos,
-                        pairing: pairing)
+                        pairing: pairing
+                    ) {
+                        livePairing = pairing
+                        uploads.begin(pairing)
+                        transfer = false
+                    }
                 }
                 .navigationTitle("Send to Mac")
                 .toolbar { Button("Done") { transfer = false } }
@@ -198,12 +254,37 @@ struct CaptureDetailView: View {
         .sheet(isPresented: $drone, onDismiss: reload) {
             DroneImportView(model: model.droneImport, project: project)
         }
-        .fullScreenCover(isPresented: $alignment, onDismiss: reload) {
+        .fullScreenCover(isPresented: $alignment, onDismiss: alignmentDismissed) {
             LocalAlignmentView(
                 engine: model.engine, project: currentProject, photos: photos, client: model.reviews,
                 reviewLibrary: model.reviewLibrary, transfer: model.transfer, pairings: model.pairings,
-                library: model.library, sampler: model.photoSampler)
+                library: model.library, sampler: model.photoSampler, fieldPreview: sparsePreview)
         }
+    }
+
+    private func fieldCheckDismissed() {
+        if sparsePreview { alignment = true }
+        if referenceData != nil { camera = true }
+    }
+
+    private func cameraDismissed() {
+        livePairing = nil
+        referenceData = nil
+        model.revision += 1
+    }
+
+    private func syncingDismissed() {
+        reload()
+        loadTrack()
+    }
+
+    private func transferDismissed() {
+        if livePairing != nil { camera = true }
+    }
+
+    private func alignmentDismissed() {
+        sparsePreview = false
+        reload()
     }
 
     private var photoActions: some View {
@@ -232,11 +313,30 @@ struct CaptureDetailView: View {
             Section {
                 Button("Add images", systemImage: "plus") { addingPhotos = true }
                     .accessibilityIdentifier("add-images").disabled(!model.canManageProjects)
-                if model.importing { ProgressView("Importing photographs…") }
+                if let progress = model.videoProgress {
+                    ProgressView("Extracting video frames…", value: progress)
+                    Text("Up to 180 distinct, sharp frames. Extracted photos have no GPS data.").font(.caption)
+                    Button("Stop and keep imported frames", role: .cancel) { model.cancelVideo() }
+                } else if model.importing {
+                    ProgressView("Importing photographs…")
+                }
                 if !loadedPhotos && error == nil { ProgressView("Loading photos…") }
                 Button("Process", systemImage: "play.fill") { alignment = true }
                     .disabled(model.importing || !loadedPhotos)
             }
+            Section("Fieldwork") {
+                Button("Before you leave", systemImage: "checklist") { fieldCheck = true }
+                    .disabled(photos.isEmpty)
+                Button("Field notes", systemImage: "note.text") { notes = true }
+                Toggle("Record GPS path in camera", isOn: $recordPath).disabled(!pathAvailable)
+                if recordPath {
+                    Text("Saves your walking path locally while the camera is open. View it on the Map tab.").font(
+                        .caption)
+                }
+                if !capturePath.segments.isEmpty {
+                    Button("Clear recorded path", role: .destructive) { clearPath = true }
+                }
+            }.disabled(!loadedPhotos || !model.canManageProjects)
             Section("Outputs") {
                 Picker("Active output", selection: Binding(get: { outputs.activeID }, set: selectOutput)) {
                     Text("On-device default").tag(String?.none)
@@ -255,6 +355,10 @@ struct CaptureDetailView: View {
                 }
             }.disabled(!model.canManageProjects)
             Section("Shared project") {
+                if !uploads.status.isEmpty {
+                    Text(uploads.status)
+                    Button("Clear transfer and stop pending uploads") { uploads.stop() }
+                }
                 if let name = outputs.desktopName {
                     Label(name, systemImage: "laptopcomputer")
                     if let date = outputs.lastSync { LabeledContent("Last sync", value: date.formatted()) }
@@ -334,6 +438,14 @@ struct CaptureDetailView: View {
     }
 
     private func loadTrack() {
+        do {
+            capturePath = try model.library.capturePath(in: project)
+            pathAvailable = true
+        } catch {
+            pathAvailable = false
+            recordPath = false
+            self.error = error.localizedDescription
+        }
         do {
             let directory = model.library.imagesDirectory(for: project).deletingLastPathComponent()
             plannedTrack = try PlannedTrackStore(directory: directory).load()

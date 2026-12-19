@@ -28,6 +28,46 @@ internal sealed class ImageGeometryProjection : IImageGeometryProjection
         this.registration = registration;
     }
 
+    public IReadOnlyList<PointObservation> Observations(string project, string runId, double[] position, CancellationToken cancellation)
+    {
+        if (position.Length != 3 || !position.All(double.IsFinite))
+        {
+            throw new EchoException("Provide three finite model coordinates.", 2);
+        }
+
+        var store = projects.Open(project);
+        var run = store.GetRun(runId);
+        if (!run.Artifacts.TryGetValue("alignment", out var alignment) || !run.Artifacts.TryGetValue("mesh", out var mesh))
+        {
+            throw new EchoException("The selected run needs a saved alignment and mesh.", 2);
+        }
+
+        var scene = json.Read<ReconstructionOverview>(store.PathFor(alignment + "/scene.json"));
+        var calibrationPath = store.PathFor(alignment + "/calibration.json");
+        var calibration = File.Exists(calibrationPath) ? json.Read<LensCalibration>(calibrationPath) : null;
+        var surface = json.Read<Surface>(store.PathFor(ResolveMesh(store, run, mesh)));
+        using var raycaster = raycasters.Create(surface, cancellation);
+        var photos = run.Snapshot.Images.ToDictionary(photo => photo.Id);
+        ProjectedImageFeature[] feature = [new("query", "point", [new ImageGeometrySample([], position, null, false)], [])];
+        var observations = new List<PointObservation>();
+        foreach (var camera in scene.Cameras)
+        {
+            if (!photos.TryGetValue(camera.ImageId, out var photo))
+            {
+                continue;
+            }
+
+            var review = ImageProjectionReviewBuilder.Build(photo, camera, feature, raycaster, cancellation, calibration);
+            if (review.Features[0].Samples[0] is ImageProjectionReviewSample sample)
+            {
+                var distance = (new V3(camera.Centre) - new V3(position)).Length;
+                observations.Add(new PointObservation(photo.Id, photo.Name, sample.Pixel, distance, sample.SurfaceDistance));
+            }
+        }
+
+        return observations.OrderBy(item => item.SurfaceDistance ?? double.PositiveInfinity).ThenBy(item => item.Distance).ToList();
+    }
+
     public ImageGeometryResult Project(ImageGeometryRequest request, CancellationToken cancellation)
     {
         ValidateRequest(request);

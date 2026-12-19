@@ -69,6 +69,9 @@ final class MeshViewTests: XCTestCase {
             case .density:
                 XCTAssertGreaterThan(center.greenComponent, center.redComponent)
                 XCTAssertGreaterThan(center.greenComponent, center.blueComponent)
+            case .inclination:
+                XCTAssertGreaterThan(center.greenComponent, center.blueComponent)
+                XCTAssertGreaterThan(center.redComponent, center.blueComponent)
             case .normals:
                 XCTAssertGreaterThan(center.blueComponent, 0.9)
                 XCTAssertGreaterThan(center.blueComponent, center.redComponent + 0.1)

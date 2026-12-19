@@ -32,6 +32,23 @@ struct Artifact3DViewer: View {
     @State private var selected: SparseSelection?
     @State private var observationIndex = 0.0
 
+    @State private var analysis = false
+    @State private var analysisPoint: SCNVector3?
+
+    private var surfaceNode: SCNNode? {
+        guard selectSurfacePoint == nil, placeExclusion == nil, cropBrush == nil, textureBrush == nil,
+            restorationModel == nil, texturePainting == nil, presentation.lod == nil,
+            let node = presentation.scene?.rootNode.childNode(withName: "artifact", recursively: false),
+            node.geometry?.elements.first?.primitiveType == .triangles
+        else { return nil }
+        return node
+    }
+
+    private var pointSelection: ((SCNVector3) -> Void)? {
+        if analysis, surfaceNode != nil { return { analysisPoint = $0 } }
+        return selectSurfacePoint
+    }
+
     private var mode: MeshViewMode { displayMode ?? presentation.meshMode }
 
     var body: some View {
@@ -46,7 +63,7 @@ struct Artifact3DViewer: View {
                         selected = $0
                         observationIndex = 0
                     }, exclusionRegions: exclusionRegions, selectedExclusionID: selectedExclusionID,
-                    selectSurfacePoint: selectSurfacePoint, cropBrush: cropBrush, finishCropStroke: finishCropStroke,
+                    selectSurfacePoint: pointSelection, cropBrush: cropBrush, finishCropStroke: finishCropStroke,
                     cropStrokeError: cropStrokeError, placeExclusion: placeExclusion,
                     changeExclusion: changeExclusion,
                     texturePainting: texturePainting, textureBrush: textureBrush,
@@ -55,6 +72,8 @@ struct Artifact3DViewer: View {
                     colourGrade: colourGrade
                 )
                 .onChange(of: presentation.id) {
+                    analysis = false
+                    analysisPoint = nil
                     controller.densityHover.clear()
                     measurement.clear()
                 }
@@ -64,7 +83,12 @@ struct Artifact3DViewer: View {
                 }
                 .onChange(of: mode) { controller.densityHover.clear() }
                 .overlay(alignment: .topLeading) {
-                    if let density = presentation.density, mode.usesAtlas {
+                    if mode == .inclination {
+                        Text(
+                            "Blue <85° · Yellow 85–95° · Orange >95° to <150° · Purple ≥150°\nRelative to +Y using face winding"
+                        )
+                        .font(.caption).padding(8).background(.regularMaterial).padding(10)
+                    } else if let density = presentation.density, mode.usesAtlas {
                         TexelDensityOverlay(
                             density: density, metric: presentation.metricScale, heatmap: mode == .density,
                             hover: controller.densityHover, scene: presentation.scene
@@ -78,6 +102,13 @@ struct Artifact3DViewer: View {
                     VStack(alignment: .trailing, spacing: 10) {
                         SceneOrientationView(orientation: controller.orientation, metricScale: presentation.metricScale)
                         SceneOrientationControls(controller: controller, metricScale: presentation.metricScale)
+                        if surfaceNode != nil {
+                            Button("Surface analysis", systemImage: "square.3.layers.3d") {
+                                analysisPoint = nil
+                                analysis.toggle()
+                            }.labelStyle(ViewerIconLabelStyle()).buttonStyle(.plain).help(
+                                "Sections, contours, orthographic export and photo inspection")
+                        }
                         if let lod = presentation.lod {
                             Button("Tile settings", systemImage: "square.stack.3d.up") { showTileSettings = true }
                                 .labelStyle(ViewerIconLabelStyle()).buttonStyle(.plain)
@@ -117,6 +148,17 @@ struct Artifact3DViewer: View {
                             .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
                             .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
                     }.padding(10)
+                }
+                if analysis, let node = surfaceNode {
+                    SurfaceAnalysisPanel(
+                        artifact: node, camera: controller.view?.pointOfView, metric: presentation.metricScale,
+                        origin: presentation.origin, data: presentation.cameraInspection, point: analysisPoint,
+                        inspect: { id in
+                            selected = .camera(id)
+                            showSourceCamera = true
+                        }, close: { analysis = false }
+                    )
+                    .id(presentation.id)
                 }
                 if let data = presentation.sparseInspection, let selected {
                     Divider()

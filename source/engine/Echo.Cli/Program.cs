@@ -64,8 +64,22 @@ services
     .AddTexturing()
     .AddMetalTexturing()
     .AddRendering()
-    .AddCli();
+    .AddCli<Echo.Handoff.HostedHandoffProcessing>();
+
+var worker = Environment.GetEnvironmentVariable("ECHO_WORKER_ID");
+Environment.SetEnvironmentVariable("ECHO_WORKER_ID", null);
+if (OperatingSystem.IsMacOS() && worker == null)
+{
+    services.AddSingleton<Echo.Cli.Commands.Processing.HostedRun>();
+}
 
 using var provider = services.BuildServiceProvider();
 
-return provider.GetRequiredService<ICommandApplication>().Run(args);
+var exitCode = provider.GetRequiredService<ICommandApplication>().Run(args);
+if (Guid.TryParseExact(worker, "D", out _))
+{
+    var result = provider.GetRequiredService<Echo.Host.IHostStore>().PathFor(worker + ".result");
+    File.WriteAllText(result, exitCode.ToString(CultureInfo.InvariantCulture));
+}
+
+return exitCode;

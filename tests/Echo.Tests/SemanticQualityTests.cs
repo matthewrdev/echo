@@ -41,6 +41,30 @@ public sealed class SemanticQualityTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Object masks separate people, vehicles and uncertain pixels without changing standard semantics", () =>
+        {
+            const int pixels = 8;
+            var logits = new float[150 * pixels];
+            var classes = new[] { 12, 20, 80, 83, 102, 127, 2 };
+            for (var i = 0; i < classes.Length; i++)
+            {
+                logits[classes[i] * pixels + i] = 20;
+            }
+
+            var mask = SceneObjectClassification.Decode(pixels, 1, logits);
+            Check(mask.Labels.SequenceEqual(new byte[] { 1, 2, 2, 2, 2, 2, 0, 0 }), "Object classes");
+            var photo = new Photo { Id = "a", Width = 800, Height = 100 };
+            var points = Enumerable.Range(0, 5).Select(i => new CloudPoint
+            {
+                ImageB = "a",
+                PixelB = [120 + 100 * i, 40],
+                Position = [i, 1, 2]
+            }).ToList();
+            var box = ObjectMaskProjection.Suggest(photo, mask, points).Single();
+            Check(box.Mode == CropRegionMode.Exclude && box.CentreX == 2, "Vehicle support");
+            Check(ObjectMaskProjection.Suggest(photo, mask, Enumerable.Repeat(points[0], 10)).Count == 0, "Repeated track");
+        });
+
         tests.Run("Blocked semantic decoding preserves scalar probabilities across block tails", () =>
         {
             const int pixels = 513;

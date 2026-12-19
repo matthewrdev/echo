@@ -51,6 +51,7 @@ struct ArtifactExportMenu: View {
 
                 Menu("Point cloud") {
                     option("PLY", group: "cloud", format: "ply", stage: .cloud)
+                    option("Gaussian splats from cloud", group: "cloud", format: "splat", stage: .cloud)
                     option("PTS", group: "cloud", format: "pts", stage: .cloud)
                     option("XYZ", group: "cloud", format: "xyz", stage: .cloud)
                     option("DXF", group: "cloud", format: "dxf", stage: .cloud)

@@ -10,6 +10,15 @@ package struct SurfaceGeometryBuilder {
         surface: Surface, uvs: [[Double]], texture: NSImage?, mode: MeshViewMode, density: TexelDensity? = nil,
         densityScale: TexelDensityScale = .absolute
     ) -> SCNGeometry {
+        if mode == .inclination {
+            let colours = surface.faces.map { face -> SIMD3<Float> in
+                let a = position(surface.vertices[face[0]])
+                let b = position(surface.vertices[face[1]])
+                let c = position(surface.vertices[face[2]])
+                return SurfaceInclination.colour(normal: simd_cross(b - a, c - a))
+            }
+            return faceColourGeometry(surface: surface, colours: colours)
+        }
         if mode == .normals { return normalGeometry(surface) }
 
         if mode == .density, let density = density ?? TexelDensity(surface: surface, uvs: uvs, texture: texture) {

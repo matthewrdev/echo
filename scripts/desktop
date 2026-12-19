@@ -9,6 +9,12 @@ xcrun swift build --package-path "$repo_dir/source/macos" -c release >&2
 native_bin="$(xcrun swift build --package-path "$repo_dir/source/macos" -c release --show-bin-path)"
 app_dir="$repo_dir/source/macos/.build/Echo.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
+monitor_app="$app_dir/Contents/Helpers/EchoMonitor.app"
+mkdir -p "$monitor_app/Contents/MacOS" "$monitor_app/Contents/Resources"
+cp "$native_bin/EchoMonitor" "$monitor_app/Contents/MacOS/EchoMonitor"
+cp "$repo_dir/scripts/Monitor-Info.plist" "$monitor_app/Contents/Info.plist"
+cp "$repo_dir/assets/Echo.icns" "$monitor_app/Contents/Resources/Echo.icns"
+codesign --force --sign - "$monitor_app" >&2
 cp "$native_bin/EchoDesktop" "$app_dir/Contents/MacOS/EchoDesktop"
 # SwiftPM resource bundles must travel with the executable (including local Ansight builds).
 for resource_bundle in "$native_bin"/*.bundle; do
@@ -19,7 +25,7 @@ for resource_bundle in "$native_bin"/*.bundle; do
 done
 cp "$repo_dir/scripts/Info.plist" "$app_dir/Contents/Info.plist"
 cp "$repo_dir/assets/Echo.icns" "$app_dir/Contents/Resources/Echo.icns"
-printf '#!/bin/bash\nexec %q "$@"\n' "$repo_dir/scripts/echo" > "$app_dir/Contents/MacOS/echo"
+printf '#!/bin/bash\nexport DOTNET_ROOT=%q\nexport ECHO_RENDERER=%q\nexec %q "$@"\n' "$DOTNET_ROOT" "$native_bin/EchoRender" "$repo_dir/source/engine/Echo.Cli/bin/Release/net11.0/echo" > "$app_dir/Contents/MacOS/echo"
 chmod +x "$app_dir/Contents/MacOS/echo"
 codesign --force --sign - "$app_dir" >&2
 export ECHO_RENDERER="$native_bin/EchoRender"

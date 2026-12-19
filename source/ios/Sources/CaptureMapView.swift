@@ -12,6 +12,8 @@ struct CaptureMapView: View {
     @State private var selectedArea: CaptureAreaLabel?
     @State private var showNames = true
     @Binding var plannedTrack: PlannedTrack?
+    let capturePath: CapturePath
+    @State private var showPath = true
     let terrain: CaptureTerrain?
     let outputs: CaptureOutputs
     let onDelete: (URL) -> String?
@@ -42,7 +44,8 @@ struct CaptureMapView: View {
             if loading {
                 ProgressView("Reading photo locations…")
             } else if !mapSettings.token.hasPrefix("pk."),
-                located.isEmpty && plannedTrack == nil && terrain == nil && polygon == nil && exclusions.isEmpty
+                located.isEmpty && capturePath.segments.isEmpty && plannedTrack == nil && terrain == nil
+                    && polygon == nil && exclusions.isEmpty
                     && boundaries.isEmpty && focal.isEmpty
             {
                 ContentUnavailableView(
@@ -85,6 +88,7 @@ struct CaptureMapView: View {
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red).padding(6) }
         }
+        .onChange(of: capturePath) { _, _ in frameLocations() }
         .onChange(of: plannedTrack) { _, _ in
             showTrack = true
             frameLocations()
@@ -200,6 +204,11 @@ struct CaptureMapView: View {
         }
         if outputs.baseline == nil && outputs.polygons.isEmpty {
             Text("Sync with Echo on Mac to load project boundaries and filters.").font(.caption)
+        }
+        if !capturePath.segments.isEmpty {
+            MapLayerToggle(
+                "Recorded path", symbol: "location.fill", detail: "Arrows show walking direction", color: .purple,
+                isOn: $showPath)
         }
         PlannedTrackControls(
             directory: library.imagesDirectory(for: project).deletingLastPathComponent(), track: $plannedTrack)
@@ -321,6 +330,7 @@ struct CaptureMapView: View {
     private var captureScene: MapScene {
         var markers: [MapMarker] = []
         var shapes = showTrack ? (plannedTrack?.shapes ?? []) : []
+        if showPath { shapes += capturePath.shapes }
         for photo in located where showCameras || showFrustums {
             let color = MapColor().hex(CameraTiltPalette().color(pitch: photo.location.pitch))
             let position = MapCoordinate(latitude: photo.location.latitude, longitude: photo.location.longitude)

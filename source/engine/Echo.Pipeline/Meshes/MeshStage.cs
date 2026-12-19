@@ -84,7 +84,7 @@ public sealed class MeshStage : IPipelineStage
             ["fusionPath"] = fusionPath,
             ["depthUnits"] = depthUnits,
             ["alignment"] = alignment,
-            ["completionVersion"] = (project.Settings.MeshCompleteSurface ? 23 : 11)
+            ["completionVersion"] = (project.Settings.MeshCompleteSurface ? 25 : 11)
                 + (project.Settings.ExclusionRegions.Any(region => region.Shape == ExclusionShape.ProjectedHull) ? 1 : 0),
             ["meshCompleteSurface"] = project.Settings.MeshCompleteSurface,
             ["meshCloseInteriorHoles"] = project.Settings.MeshCloseInteriorHoles,
@@ -124,12 +124,15 @@ public sealed class MeshStage : IPipelineStage
         var originalInputs = new Dictionary<string, object?>(meshInputs);
         meshInputs["photographRefinementVersion"] = 1;
 
+        var meshVersion = project.Settings.MeshCompleteSurface
+            ? "echo-0.1.0-surface28-parallel-poisson"
+            : "echo-0.1.0-surface27-regional-recovery";
         var meshPath = context.Build("mesh", GpsCropFingerprint.Apply(meshInputs, project.Settings.GpsPolygons), dir =>
         {
             var progress = new MeshProgress(project.Settings, update => context.ReportOperation(Name, update));
             var prepared = context.Build(tiled ? "mesh-prepared" : "mesh",
                 GpsCropFingerprint.Apply(tiled ? preparedInputs : originalInputs, project.Settings.GpsPolygons),
-                folder => Prepare(context, folder, progress), algorithmVersion: "echo-0.1.0-surface27-regional-recovery",
+                folder => Prepare(context, folder, progress), algorithmVersion: meshVersion,
                 sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
             var preparedDirectory = store.PathFor(prepared);
             // Sharpness refinement reads the immutable prepared geometry and writes
@@ -160,7 +163,7 @@ public sealed class MeshStage : IPipelineStage
             }
 
             progress.Begin(MeshPhase.SaveMesh);
-        }, sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
+        }, algorithmVersion: meshVersion, sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
         context.Publish("mesh", meshPath);
     }
 

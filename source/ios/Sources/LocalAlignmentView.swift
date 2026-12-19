@@ -11,6 +11,7 @@ struct LocalAlignmentView: View {
     let pairings: any DesktopPairingStore
     let library: CaptureLibrary
     let sampler: any PhotoSubsetSampling
+    var fieldPreview = false
     @State private var pending: PendingProcessingJob?
     @State private var completedResult: SavedDesktopReview?
     @State private var openedRunID: String?
@@ -188,6 +189,10 @@ struct LocalAlignmentView: View {
                     target = catalog.targets[output.id] ?? "model"
                     finalRefinement = catalog.refinements[output.id] ?? false
                 }
+                if fieldPreview {
+                    target = "alignment"
+                    finalRefinement = false
+                }
                 selected = Set(try library.previewSelection(in: project))
                 configuration = try library.processingConfiguration(in: project)
                 pending = try engine.jobs.load(project)
@@ -223,7 +228,7 @@ struct LocalAlignmentView: View {
     }
 
     private func saveRunOptions() {
-        guard let output else { return }
+        guard !fieldPreview, let output else { return }
         do {
             var catalog = try library.outputs(in: project)
             catalog.targets[output.id] = target

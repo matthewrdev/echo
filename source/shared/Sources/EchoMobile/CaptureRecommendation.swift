@@ -1,6 +1,6 @@
 import Foundation
 
-public struct CaptureRecommendation: Identifiable, Sendable {
+public struct CaptureRecommendation: Identifiable, Sendable, Encodable {
     public let id: String
     public let title: String
     public let action: String

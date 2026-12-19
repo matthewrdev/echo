@@ -109,6 +109,8 @@ final class CameraGuidanceAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBuff
                 prompt: length == -2 ? "Guidance is busy. Hold steady." : "Guidance could not compare this frame.",
                 featureCount: 0, matchCount: 0, points: [])
         }
+        result?.previewTime = started
+        result?.previewSuitable = AutomaticShutter.suitable(frame.pixels, width: frame.width, height: frame.height)
         result?.analysisMilliseconds = (ProcessInfo.processInfo.systemUptime - started) * 1000
         let version = referenceVersion
         let completed = result

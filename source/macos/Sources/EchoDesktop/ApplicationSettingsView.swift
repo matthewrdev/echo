@@ -32,6 +32,8 @@ struct ApplicationSettingsView: View {
             .formStyle(.grouped)
             .tabItem { Label("Processing", systemImage: "gearshape.2") }
 
+            MonitorSettingsView().tabItem { Label("Host", systemImage: "menubar.rectangle") }
+
             MapboxSettingsView().tabItem { Label("Maps", systemImage: "map") }
 
             AlphaFeaturesView()

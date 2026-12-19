@@ -112,6 +112,17 @@ public sealed class HandoffServer : IHandoffServer
         app.MapGet("/v1/outputs", () => Results.Json(outputs.Read(project, data.Id)));
         app.MapPut("/v1/outputs", (HandoffOutputChanges changes) => Results.Json(outputs.Apply(project, data.Id, changes)));
         app.MapGet("/v1/processing", () => Results.Json(processing.Status(data.Id)));
+        app.MapGet("/v1/processing/preview", (string jobId, CancellationToken aborted) =>
+        {
+            var status = processing.Status(data.Id);
+            var active = status.ProjectId == data.Id && status.JobId == jobId && status.State == "running";
+            if (!active || status.RunId == null)
+            {
+                throw new EchoException("No preview for this processing request.", 6);
+            }
+
+            return Results.Json(reviews.Preview(project, data.Id, status.RunId, aborted));
+        });
         app.MapPost("/v1/processing", (string jobId) => Results.Json(processing.Start(project, data.Id, jobId, cancellation)));
         app.MapDelete("/v1/processing", (string jobId) => Results.Json(processing.Cancel(data.Id, jobId)));
         app.MapGet("/v1/photos/{imageId}/thumbnail", (string imageId) => Results.File(

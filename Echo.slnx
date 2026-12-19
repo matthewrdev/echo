@@ -9,6 +9,7 @@
     <Project Path="source/engine/Echo.Storage/Echo.Storage.csproj" />
     <Project Path="source/engine/Echo.SceneSemantics/Echo.SceneSemantics.csproj" />
     <Project Path="source/engine/Echo.Infrastructure/Echo.Infrastructure.csproj" />
+    <Project Path="source/engine/Echo.Host/Echo.Host.csproj" />
     <Project Path="source/engine/Echo.Cli/Echo.Cli.csproj" />
     <Project Path="source/engine/Echo.Rendering/Echo.Rendering.csproj" />
     <Project Path="source/engine/Echo.Models/Echo.Models.csproj" />

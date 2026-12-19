@@ -26,6 +26,9 @@ final class CameraCaptureController: UIViewController {
     private var statusVersion = 0
     private var referenceVersion = 0
     private var guidance: CameraGuidanceAnalyzer?
+    private var automatic = false
+    private var gate = AutomaticShutter()
+    private var template = CaptureTemplate.general
     private var mode = CaptureGuidanceMode.load(from: .standard)
     private var guidanceEnabled: Bool { mode == .guided }
     private let queue = DispatchQueue(label: "echo.camera")
@@ -142,7 +145,9 @@ final class CameraCaptureController: UIViewController {
             onResult: { [weak self] result, aspect, version in
                 guard let self, self.visible, self.guidanceEnabled, self.referenceVersion == version else { return }
                 self.latestGuidance = result
-                self.guidanceMessage.text = result?.prompt ?? "Checking overlap…"
+                self.considerAutomaticCapture(result)
+                let prompt = result?.prompt ?? "Checking overlap…"
+                self.guidanceMessage.text = self.automatic ? "Auto · " + prompt : prompt
                 self.features.aspect = aspect
                 self.features.quality = result?.matchQuality ?? 0
                 self.features.lines = result?.lines ?? []
@@ -349,12 +354,20 @@ final class CameraCaptureController: UIViewController {
     }
 
     @objc private func cameraRuntimeError(_ notification: Notification) {
+        if automatic {
+            automatic = false
+            updateGuidance()
+        }
         if let error = notification.userInfo?[AVCaptureSessionErrorKey] as? Error {
             logger.failure("camera.session", error: error)
         }
     }
 
     @objc private func cameraInterrupted(_ notification: Notification) {
+        if automatic {
+            automatic = false
+            updateGuidance()
+        }
         let reason = notification.userInfo?[AVCaptureSessionInterruptionReasonKey] as? NSNumber
         logger.record("camera.interrupted", level: .warning, fields: ["reason": reason?.stringValue ?? "unknown"])
     }
@@ -364,6 +377,10 @@ final class CameraCaptureController: UIViewController {
     }
 
     @objc private func backgrounded() {
+        if automatic {
+            automatic = false
+            updateGuidance()
+        }
         guidance?.setEnabled(false)
         location.stop()
     }
@@ -374,13 +391,42 @@ final class CameraCaptureController: UIViewController {
         guidance?.setEnabled(guidanceEnabled)
     }
 
+    private func considerAutomaticCapture(_ result: CaptureGuidanceResult?) {
+        guard automatic, captures.isEmpty, shutter.isEnabled, session.isRunning,
+            UIApplication.shared.applicationState == .active, let camera,
+            !camera.isAdjustingFocus, !camera.isAdjustingExposure
+        else {
+            gate = AutomaticShutter()
+            return
+        }
+        if gate.shouldCapture(result, template: template, now: ProcessInfo.processInfo.systemUptime) {
+            takePhoto()
+        }
+    }
+
     private func selectMode(_ selection: CaptureGuidanceMode) {
+        if selection != .guided { automatic = false }
         mode = selection
         mode.save(to: .standard)
         updateGuidance()
     }
 
     private func updateGuidance() {
+        gate = AutomaticShutter()
+        let autoAction = UIAction(title: "Automatic shutter", state: automatic ? .on : .off) { [weak self] _ in
+            guard let self else { return }
+            self.automatic.toggle()
+            self.selectMode(.guided)
+        }
+        let templates = UIMenu(
+            title: "Subject · " + template.rawValue,
+            children: CaptureTemplate.allCases.map { item in
+                UIAction(title: item.rawValue, state: item == template ? .on : .off) { [weak self] _ in
+                    self?.template = item
+                    self?.selectMode(.guided)
+                    self?.showStatus(item.hint)
+                }
+            })
         guidanceToggle.menu = UIMenu(
             title: "Capture guidance",
             children: CaptureGuidanceMode.allCases.map { choice in
@@ -390,8 +436,8 @@ final class CameraCaptureController: UIViewController {
                 ) { [weak self] _ in
                     self?.selectMode(choice)
                 }
-            })
-        guidanceToggle.setTitle(mode.rawValue, for: .normal)
+            } + [autoAction, templates])
+        guidanceToggle.setTitle(automatic ? "Auto" : mode.rawValue, for: .normal)
         guidanceToggle.setImage(
             UIImage(systemName: mode.icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 22)),
             for: .normal)
@@ -445,6 +491,11 @@ final class CameraCaptureController: UIViewController {
             })
     }
 
+    func seedReference(_ data: Data) {
+        guard referenceVersion == 0 else { return }
+        rememberReference(data, thumbnail: Self.thumbnail(data))
+    }
+
     private func rememberReference(_ data: Data, thumbnail: CGImage?) {
         referenceVersion += 1
         matchQuality.update(quality: 0, available: true)
@@ -493,6 +544,7 @@ final class CameraCaptureController: UIViewController {
 
     @objc private func takePhoto() {
         guard shutter.isEnabled else { return }
+        gate = AutomaticShutter()
         let trace = EchoLogOperation("camera.capture", logger: logger)
         let photoLocation = location.snapshot()
         let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
@@ -520,6 +572,10 @@ final class CameraCaptureController: UIViewController {
                     let savedWithLocation = attached
                     DispatchQueue.main.async { [self] in
                         if let failure {
+                            if automatic {
+                                automatic = false
+                                updateGuidance()
+                            }
                             showStatus(failure)
                         } else {
                             if visible { rememberReference(jpeg, thumbnail: thumbnail) }
@@ -537,6 +593,10 @@ final class CameraCaptureController: UIViewController {
                 case .failure(let error):
                     trace.fail(error)
                     DispatchQueue.main.async { [self] in
+                        if automatic {
+                            automatic = false
+                            updateGuidance()
+                        }
                         showStatus(error.localizedDescription)
                         captures[id] = nil
                         updateShutter()

@@ -220,7 +220,7 @@ final class SavedArtifactReader: ArtifactReader {
                 title: stage.title, detail: detail, scene: scene, sceneIdentity: run.id + stage.rawValue,
                 cameraInspection: CameraInspectionData(
                     root: root, cameras: reconstruction?.cameras ?? [], photos: photos),
-                metricScale: metricScale(), density: density, meshMode: meshMode)
+                origin: reconstruction?.origin, metricScale: metricScale(), density: density, meshMode: meshMode)
         case .export:
             if mode == "Scene graph" {
                 return try await loadLod(root: root, run: run, folder: folder, stage: stage, metricScale: metricScale())
@@ -240,7 +240,7 @@ final class SavedArtifactReader: ArtifactReader {
                 scene: scene, sceneIdentity: run.id + stage.rawValue,
                 cameraInspection: CameraInspectionData(
                     root: root, cameras: reconstruction?.cameras ?? [], photos: photos),
-                metricScale: metricScale(), density: density, meshMode: meshMode)
+                origin: reconstruction?.origin, metricScale: metricScale(), density: density, meshMode: meshMode)
         case .alignment, .cloud, .mesh:
             let alignmentPath = run.artifacts["alignment"] ?? run.artifacts["alignmentPreview"]
             var totalSparsePoints: Int?
@@ -386,6 +386,7 @@ final class SavedArtifactReader: ArtifactReader {
                 sparseInspection: inspection,
                 cameraInspection: stage == .cloud || stage == .mesh
                     ? CameraInspectionData(root: root, cameras: reconstruction?.cameras ?? [], photos: photos) : nil,
+                origin: reconstruction?.origin,
                 metricScale: reconstruction?.origin != nil && !(reconstruction?.frame.contains("arbitrary") ?? true),
                 density: density, meshMode: meshMode)
         }

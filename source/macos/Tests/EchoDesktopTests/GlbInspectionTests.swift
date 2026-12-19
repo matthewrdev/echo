@@ -67,7 +67,8 @@ final class GlbInspectionTests: XCTestCase {
             let geometry = try await StandaloneModelPreview.geometry(asset, mode: mode)
             XCTAssertEqual(geometry.elements.first?.primitiveCount, 1)
             XCTAssertEqual(geometry.firstMaterial?.fillMode, mode == .wireframe ? .lines : .fill)
-            XCTAssertEqual(geometry.sources(for: .color).isEmpty, mode != .normals && mode != .density)
+            XCTAssertEqual(
+                geometry.sources(for: .color).isEmpty, mode != .normals && mode != .density && mode != .inclination)
         }
         let atlas = try await StandaloneModelPreview.atlas(asset)
         XCTAssertEqual(atlas.triangles.count, 1)

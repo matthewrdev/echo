@@ -1,3 +1,4 @@
+using Echo.Host;
 using Echo.Cli.Commands.Configuration;
 using Echo.Cli.Commands.Export;
 using Echo.Cli.Commands.Geography;
@@ -17,9 +18,18 @@ namespace Echo.Cli;
 
 public static class CliServiceCollectionExtensions
 {
-    public static IServiceCollection AddCli(this IServiceCollection services)
+    public static IServiceCollection AddCli<TProcessing>(this IServiceCollection services) where TProcessing : class, Echo.Handoff.IHandoffProcessing
     {
-        Echo.Handoff.HandoffServiceCollectionExtensions.AddHandoff(services);
+        Echo.Handoff.HandoffServiceCollectionExtensions.AddHandoff<TProcessing>(services);
+        services.AddSingleton<IHostStore, HostStore>();
+        services.AddSingleton<IHostProcess, HostProcess>();
+        services.AddSingleton<IHostServer, HostServer>();
+        services.AddSingleton<IHostClient, HostClient>();
+        services.AddSingleton<ICliCommand, HostCommand>();
+        services.AddSingleton<ICliCommand, MonitorCommand>();
+        services.AddSingleton<ICliCommand, SurveyCommand>();
+        services.AddSingleton<ICliCommand, FieldCommand>();
+        services.AddSingleton<ICliCommand, PreflightCommand>();
         services.AddSingleton<IArgumentParser, ArgumentParser>();
         services.AddSingleton<ICommandApplication, CommandApplication>();
         services.AddSingleton<ICommandOutput, CommandOutput>();
@@ -48,6 +58,7 @@ public static class CliServiceCollectionExtensions
         services.AddSingleton<ICliCommand, PreviewCommand>();
         services.AddSingleton<ICliCommand, ProjectCommand>();
         services.AddSingleton<ICliCommand, ProjectCatalogCommand>();
+        services.AddSingleton<ICliCommand, PointPhotosCommand>();
         services.AddSingleton<ICliCommand, ProjectImageGeometryCommand>();
         services.AddSingleton<ICliCommand, RenderCommand>();
         services.AddSingleton<ICliCommand, RunCommand>();

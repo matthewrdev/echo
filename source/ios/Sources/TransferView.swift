@@ -7,6 +7,7 @@ struct TransferView: View {
     let project: CaptureProject
     let photos: [URL]
     let pairing: DesktopPairing
+    let startCamera: () -> Void
     @State private var working = false
     @State private var sent = 0
     @State private var skipped = 0
@@ -19,6 +20,12 @@ struct TransferView: View {
                 Label(pairing.projectName, systemImage: "laptopcomputer").font(.headline)
                 Text("\(photos.count) photos will be added to this desktop project as a new capture set.")
                 Button("Send photos") { send(pairing) }.disabled(working)
+            }
+            Section("Live transfer") {
+                Button("Open camera and send new shots", systemImage: "camera") { startCamera() }.disabled(working)
+                Text(
+                    "New originals will upload to this Mac while you capture. Close the camera to end this session. Keep Echo open until transfers finish."
+                )
             }
             if working {
                 Section {

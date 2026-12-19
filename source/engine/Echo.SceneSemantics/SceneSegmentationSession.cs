@@ -38,6 +38,32 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
         session = new InferenceSession(modelPath, options);
     }
 
+    public SceneObjectMask SegmentObjects(string imagePath, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        const int edge = SemanticTileConstants.TileSize;
+        using var bitmap = images.Decode(imagePath);
+        using var resized = bitmap.Resize(new SKImageInfo(edge, edge), new SKSamplingOptions(SKFilterMode.Linear))
+            ?? throw new EchoException("Unable to resize the photograph.", 5);
+        var shape = session.OutputMetadata["logits"].Dimensions;
+        var valid = shape.Length == 4 && shape[0] == 1;
+        if (!valid || shape[1] != 150)
+        {
+            throw new EchoException("Expected ADE20K output logits.", 5);
+        }
+
+        ResolveCellSize(shape[3], shape[2]);
+        using var output = OrtValue.CreateAllocatedTensorValue(OrtAllocator.DefaultInstance, TensorElementType.Float, [1, 150, shape[2], shape[3]]);
+        using var input = OrtValue.CreateAllocatedTensorValue(OrtAllocator.DefaultInstance, TensorElementType.Float, [1, 3, edge, edge]);
+        using var options = new RunOptions();
+        using var registration = cancellation.Register(() => options.Terminate = true);
+        var inference = new SemanticTileInference(session, input, output, options, cancellation, shape[3], shape[2]);
+        var pixels = images.BorrowPixels(resized, out var swapRedBlue);
+        RunTile(pixels, edge, 0, 0, inference, swapRedBlue, cancellation);
+        GC.KeepAlive(resized);
+        return SceneObjectClassification.Decode(shape[3], shape[2], output.GetTensorDataAsSpan<float>());
+    }
+
     /// <summary>
     /// Runs segmentation over overlapping tiles of an aspect-preserving resize, adds rock from one
     /// whole-photograph pass for context, then raises vegetation where the photograph is green.

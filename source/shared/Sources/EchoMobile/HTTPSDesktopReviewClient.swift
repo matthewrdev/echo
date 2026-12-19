@@ -50,6 +50,14 @@ public struct HTTPSDesktopReviewClient: DesktopReviewClient {
         }
     }
 
+    public func preview(job: String, run: String, pairing: DesktopPairing) async throws -> DesktopReview {
+        let bytes = try await data(
+            path: ["v1", "processing", "preview"], pairing: pairing, limit: 512 * 1024, jobID: job)
+        let preview = try JSONDecoder().decode(DesktopReview.self, from: bytes)
+        try preview.validatePreview(project: pairing.projectId, run: run)
+        return preview
+    }
+
     public func review(run: String, pairing: DesktopPairing) async throws -> DesktopReview {
         let operation = EchoLogOperation("desktop.review", logger: logger)
         return try await operation.performAsync {

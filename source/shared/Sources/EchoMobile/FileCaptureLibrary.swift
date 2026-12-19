@@ -58,6 +58,29 @@ public final class FileCaptureLibrary: CaptureLibrary {
         try files.removeItem(at: projectDirectory(project))
     }
 
+    public func capturePath(in project: CaptureProject) throws -> CapturePath {
+        let url = try projectDirectory(project).appendingPathComponent("capture-path.json")
+        guard files.fileExists(atPath: url.path) else { return CapturePath() }
+        let path = try JSONDecoder().decode(CapturePath.self, from: Data(contentsOf: url))
+        guard path.segments.allSatisfy({ $0.allSatisfy { $0.valid && abs($0.latitude) <= 85 } }) else {
+            throw MobileError("Invalid capture path.")
+        }
+        return path
+    }
+
+    public func saveCapturePath(_ path: CapturePath, in project: CaptureProject) throws {
+        let url = try projectDirectory(project).appendingPathComponent("capture-path.json")
+        try JSONEncoder().encode(path).write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+    }
+
+    public func fieldNotes(in project: CaptureProject) throws -> [FieldNote] {
+        try FieldNoteStore(directory: projectDirectory(project), files: files).read()
+    }
+
+    public func saveFieldNotes(_ notes: [FieldNote], in project: CaptureProject) throws {
+        try FieldNoteStore(directory: projectDirectory(project), files: files).save(notes)
+    }
+
     public func photoGroups(in project: CaptureProject) throws -> CapturePhotoGroups {
         let path = try projectDirectory(project).appendingPathComponent("photo-groups.json")
         guard files.fileExists(atPath: path.path) else { return CapturePhotoGroups() }

@@ -6,7 +6,15 @@ struct GuidedProcessingView: View {
     var body: some View {
         Form {
             if let project = workspace.inspection?.project.selectingArtifact(workspace.selectedArtifactID) {
-                let photos = project.images.filter(\.enabled)
+                let photos = project.images.filter { $0.enabled && !$0.isDiscarded }
+                if let run = workspace.displayedRun, let error = run.error, !error.isEmpty {
+                    Section("Selected run failure") {
+                        Text(error).textSelection(.enabled)
+                        if let action = ProcessingFailureAdvice.action(for: error) {
+                            Label(action, systemImage: "lightbulb")
+                        }
+                    }
+                }
                 Section("Capture readiness") {
                     LabeledContent("Selected photographs", value: photos.count.formatted())
                     LabeledContent("Photographs with GPS", value: photos.filter { $0.gps != nil }.count.formatted())
@@ -28,6 +36,7 @@ struct GuidedProcessingView: View {
                         workspace.sheet = .settings
                     }
                 }
+                ProcessingForecastView(workspace: workspace)
                 Section("1. Check the capture") {
                     Text(
                         "Use the current matching and alignment settings to build camera positions and a sparse cloud. Review unregistered photos, disconnected groups and viewing angles in the quality report."
@@ -54,6 +63,9 @@ struct GuidedProcessingView: View {
                     Text(
                         "Compatible saved work is reused automatically. Inspect surface coverage and texture quality, then export for your intended use."
                     )
+                    if workspace.processingQueue != nil {
+                        Button("Open processing queue") { workspace.sheet = .processingQueue }
+                    }
                     Button("Reconstruct textured model") {
                         workspace.sheet = nil
                         workspace.start(through: .export)

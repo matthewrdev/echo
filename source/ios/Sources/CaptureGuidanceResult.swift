@@ -1,6 +1,8 @@
 import Foundation
 
 struct CaptureGuidanceResult: Decodable {
+    var previewSuitable: Bool? = nil
+    var previewTime: Double? = nil
     var candidateCount: Int? = nil
     var verifiedCount: Int? = nil
     var coveredCells: Int? = nil

@@ -15,6 +15,7 @@ struct ArtifactPresentation {
     var sceneIdentity: String = ""
     var sparseInspection: SparseInspectionData?
     var cameraInspection: CameraInspectionData?
+    var origin: GeoPosition?
     var metricScale = false
     var density: TexelDensity?
     var meshMode: MeshViewMode = .textured

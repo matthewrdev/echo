@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <memory>
 
-extern "C" int echo_poisson_reconstruct(const char* inputPath, const char* outputPath, int depth,
+int reconstructWithBudget(unsigned int workers, const char* inputPath, const char* outputPath, int depth,
     char* error, int errorCapacity, int (*cancelled)(), void (*progress)(const char*))
 {
     try
@@ -30,8 +30,26 @@ extern "C" int echo_poisson_reconstruct(const char* inputPath, const char* outpu
         parameters.alignDir = 2;
 
         if (progress) progress("Solving screened Poisson surface…");
-        std::unique_ptr<Reconstructor::Implicit<double, 3, Signatures>> surface(
-            Algorithm::Solver<double, 3, Signatures>::Solve(input, parameters));
+        std::unique_ptr<Reconstructor::Implicit<double, 3, Signatures>> surface;
+        auto solve = [&] { surface.reset(Algorithm::Solver<double, 3, Signatures>::Solve(input, parameters)); };
+        if (workers == 1)
+        {
+            solve();
+        }
+        else
+        {
+            auto queue = dispatch_queue_create("echo.poisson.solve", DISPATCH_QUEUE_SERIAL);
+            dispatch_queue_set_specific(queue, &ThreadPool::solveKey, &workers, nullptr);
+            __block std::exception_ptr failure;
+            dispatch_sync(queue, ^{
+                try { solve(); }
+                catch (...) { failure = std::current_exception(); }
+            });
+            dispatch_release(queue);
+            if (failure) std::rethrow_exception(failure);
+        }
+
+        // ARM64 extraction shares flags that must only be updated serially.
         PoissonVertexStream vertices((std::string(outputPath) + ".vertices").c_str());
         PoissonFaceStream faces((std::string(outputPath) + ".faces").c_str());
         Reconstructor::LevelSetExtractionParameters extraction;
@@ -63,4 +81,10 @@ extern "C" int echo_poisson_reconstruct(const char* inputPath, const char* outpu
         if (error && errorCapacity > 0) std::snprintf(error, size_t(errorCapacity), "%s", exception.what());
         return 1;
     }
+}
+
+extern "C" int echo_poisson_reconstruct(const char* inputPath, const char* outputPath, int depth,
+    char* error, int errorCapacity, int (*cancelled)(), void (*progress)(const char*))
+{
+    return reconstructWithBudget(1, inputPath, outputPath, depth, error, errorCapacity, cancelled, progress);
 }

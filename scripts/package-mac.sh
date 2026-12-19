@@ -73,6 +73,8 @@ fi
 architecture="arm64"
 if [[ "$runtime" == "osx-x64" ]]; then architecture="x86_64"; fi
 xcrun swift build --package-path source/macos -c release --arch "$architecture"
+xcrun swift build --package-path source/shared -c release --arch "$architecture" --product EchoField
+field_bin="$(xcrun swift build --package-path source/shared -c release --arch "$architecture" --show-bin-path)"
 native_bin="$(xcrun swift build --package-path source/macos -c release --arch "$architecture" --show-bin-path)"
 bash scripts/build-icon.sh
 staging_dir="$(mktemp -d)"
@@ -136,6 +138,11 @@ stage_processor() {
 }
 
 stage_processor
+monitor_app="$staged_app/Contents/Helpers/EchoMonitor.app"
+mkdir -p "$monitor_app/Contents/MacOS" "$monitor_app/Contents/Resources"
+cp "$native_bin/EchoMonitor" "$monitor_app/Contents/MacOS/EchoMonitor"
+cp scripts/Monitor-Info.plist "$monitor_app/Contents/Info.plist"
+cp assets/Echo.icns "$monitor_app/Contents/Resources/Echo.icns"
 cp "$native_bin/EchoDesktop" "$staged_app/Contents/MacOS/EchoDesktop"
 # SwiftPM resource bundles must travel with the executable (including local Ansight builds).
 for resource_bundle in "$native_bin"/*.bundle; do
@@ -143,6 +150,8 @@ for resource_bundle in "$native_bin"/*.bundle; do
         cp -R "$resource_bundle" "$staged_app/Contents/Resources/"
     fi
 done
+cp "$field_bin/EchoField" "$staged_app/Contents/MacOS/EchoField"
+ln -s "../../MacOS/EchoField" "$processor_dir/EchoField"
 cp "$native_bin/EchoRender" "$staged_app/Contents/MacOS/EchoRender"
 ln -s "../../MacOS/EchoRender" "$processor_dir/EchoRender"
 cp -R licenses "$staged_app/Contents/Resources/licenses"
@@ -155,7 +164,7 @@ sign_app() {
     bundle_identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$staged_app/Contents/Info.plist")"
     find "$staged_app/Contents" -type f -print0 > "$staging_dir/files"
     while IFS= read -r -d '' target; do
-        if [[ "$target" == "$staged_app/Contents/MacOS/EchoDesktop" ]]; then
+        if [[ "$target" == "$staged_app/Contents/MacOS/EchoDesktop" || "$target" == "$monitor_app/Contents/MacOS/EchoMonitor" ]]; then
             continue
         fi
         case "$(file -b "$target")" in
@@ -177,6 +186,7 @@ sign_app() {
         codesign --verify --strict --all-architectures "$target"
     done < "$staging_dir/files"
 
+    codesign "${signing_arguments[@]}" "$monitor_app"
     codesign "${signing_arguments[@]}" "$staged_app"
     codesign --verify --deep --strict --all-architectures "$staged_app"
 }

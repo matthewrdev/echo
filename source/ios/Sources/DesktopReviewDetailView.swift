@@ -1,3 +1,4 @@
+import ARKit
 import EchoMobile
 import SceneKit
 import SwiftUI
@@ -10,6 +11,7 @@ struct DesktopReviewDetailView: View {
     @StateObject private var profiler = ModelRenderingProfiler()
     @State private var scene: SCNScene?
     @State private var selected: DesktopPhoto?
+    @State private var augmented = false
     @State private var information = false
     @State private var camerasVisible = true
     @State private var showModel = false
@@ -128,6 +130,21 @@ struct DesktopReviewDetailView: View {
 
     @ViewBuilder
     private var viewerActions: some View {
+        if !profiler.recording, ARWorldTrackingConfiguration.isSupported,
+            let node = scene?.rootNode.childNode(withName: "review-artifact", recursively: false),
+            let geometry = node.geometry,
+            let placement = ModelPlacement(
+                minimum: SIMD3<Float>(node.boundingBox.min), maximum: SIMD3<Float>(node.boundingBox.max),
+                metric: EchoGlbMetadata(review: saved.review).scaleKnown)
+        {
+            Button {
+                augmented = true
+            } label: {
+                Image(systemName: "arkit").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Inspect in augmented reality")
+            .fullScreenCover(isPresented: $augmented) { ModelARView(geometry: geometry, placement: placement) }
+        }
         if profiler.recording {
             Button {
                 profiler.stop()

@@ -34,6 +34,10 @@ public enum CaptureQualityAnalyzer {
                     kCGImageSourceThumbnailMaxPixelSize: 256,
                 ] as CFDictionary)
         else { throw MobileError("Cannot decode photo.") }
+        return try inspect(image, url: url)
+    }
+
+    static func inspect(_ image: CGImage, url: URL) throws -> CaptureQualityResult {
         let width = image.width
         let height = image.height
         guard width > 2, height > 2 else { throw MobileError("Photo is too small.") }

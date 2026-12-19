@@ -7,6 +7,7 @@ struct CaptureMiniMap<Handle: View>: View {
     @ObservedObject var location: CaptureLocationService
     let located: [LocatedPhoto]
     let plannedTrack: PlannedTrack?
+    let capturePath: CapturePath
     let terrain: CaptureTerrain?
     @EnvironmentObject private var offlineMaps: OfflineFieldMapModel
     @EnvironmentObject private var mapSettings: MapboxSettings
@@ -116,6 +117,7 @@ struct CaptureMiniMap<Handle: View>: View {
     private var mapScene: MapScene {
         var markers: [MapMarker] = []
         var shapes = plannedTrack?.shapes ?? []
+        shapes += capturePath.shapes
         let poses = nearby.map(\.location) + (current.map { [$0] } ?? [])
         for (index, pose) in poses.enumerated() {
             let active = current != nil && index == poses.count - 1

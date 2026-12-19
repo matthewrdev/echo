@@ -2,6 +2,7 @@ import EchoMobile
 import Foundation
 
 protocol ProjectClient {
+    func objectMask(root: String, run: String, photo: String) async throws -> ObjectMaskResult
     func regionPreview(root: String, artifact: String) async throws -> RegionPreview
     func regionTerrain(root: String, artifact: String, source: String) async throws -> CaptureTerrain
     func qualityReport(root: String, run: String) async throws -> DesktopReview
@@ -29,6 +30,10 @@ protocol ProjectClient {
 }
 
 extension ProjectClient {
+    func objectMask(root: String, run: String, photo: String) async throws -> ObjectMaskResult {
+        throw CocoaError(.featureUnsupported)
+    }
+
     func regionPreview(root: String, artifact: String) async throws -> RegionPreview {
         throw CocoaError(.featureUnsupported)
     }

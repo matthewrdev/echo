@@ -7,6 +7,21 @@ if [[ ! -x "$cli_executable" ]]; then
   source "$repo_dir/scripts/xcode-environment.sh"
   dotnet build "$repo_dir/source/engine/Echo.Cli/Echo.Cli.csproj" -c Release --nologo -m:1 >&2
 fi
+if [[ "${1:-}" == "monitor" && -z "${ECHO_MONITOR:-}" ]]; then
+  for app in "$repo_dir/source/macos/.build/Echo.app" "$HOME/Applications/Echo.app" "/Applications/Echo.app"; do
+    monitor="$app/Contents/Helpers/EchoMonitor.app/Contents/MacOS/EchoMonitor"
+    if [[ -x "$monitor" ]]; then
+      export ECHO_MONITOR="$monitor"
+      break
+    fi
+  done
+fi
+if [[ "${1:-}" == "field" && "$(uname -s)" == "Darwin" && -z "${ECHO_FIELD:-}" ]]; then
+  source "$repo_dir/scripts/xcode-environment.sh"
+  xcrun swift build --package-path "$repo_dir/source/shared" -c release --product EchoField >&2
+  field_bin="$(xcrun swift build --package-path "$repo_dir/source/shared" -c release --show-bin-path)"
+  export ECHO_FIELD="$field_bin/EchoField"
+fi
 if [[ "$(uname -s)" == "Darwin" && -z "${ECHO_RENDERER:-}" ]]; then
   preview_action=false
   skip_value=false
@@ -19,7 +34,7 @@ if [[ "$(uname -s)" == "Darwin" && -z "${ECHO_RENDERER:-}" ]]; then
       --help|-h|--json) continue ;;
       --*|-p) skip_value=true; continue ;;
     esac
-    if [[ "$argument" =~ ^(render|export-gis|export-map|geo-probe|drone)$ ]] ||
+    if [[ "$argument" =~ ^(survey|render|export-gis|export-map|geo-probe|drone)$ ]] ||
       { $preview_action && [[ "$argument" =~ ^(mesh|texture|export)$ ]]; }; then
       source "$repo_dir/scripts/xcode-environment.sh"
       xcrun swift build --package-path "$repo_dir/source/macos" -c release --product EchoRender >&2

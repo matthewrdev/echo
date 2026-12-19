@@ -27,7 +27,13 @@ struct GlobalProgressView: View {
                 Toggle("Telemetry", systemImage: "chart.xyaxis.line", isOn: $workspace.showsTelemetry)
                     .toggleStyle(.button)
                     .help("Show or hide memory, CPU and thread charts")
-                if workspace.activeRun != nil {
+                if let job = workspace.hostJob, ["paused", "running"].contains(job.state) {
+                    let paused = job.state == "paused"
+                    Button(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill") {
+                        workspace.setHostPaused(!paused)
+                    }.disabled(workspace.cancelRequested)
+                }
+                if workspace.activeRun != nil || workspace.hostJob != nil {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         let waiting =
                             workspace.cancelRequested

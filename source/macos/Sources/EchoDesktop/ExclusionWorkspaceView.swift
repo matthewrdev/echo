@@ -23,6 +23,7 @@ struct ExclusionWorkspaceView: View {
     @State private var regions: [ExclusionRegion] = []
     @State private var selectedID: String?
     @State private var placing = false
+    @State private var showObjectMasks = false
     @State private var paintingCrop = false
     @State private var brushRadius = 14.0
     @State private var brushMode: CropRegionMode = .include
@@ -163,6 +164,22 @@ struct ExclusionWorkspaceView: View {
                         }
                     }
                 }.fixedSize()
+            }
+            if let run = workspace.displayedRun, !paintingCrop, !placing {
+                Button("Mask people and vehicles…", systemImage: "person.crop.rectangle") {
+                    showObjectMasks = true
+                }
+                .sheet(isPresented: $showObjectMasks) {
+                    ObjectMaskSheet(workspace: workspace, run: run) { boxes in
+                        guard workspace.displayedRun?.id == run.id else { return }
+                        regions.append(contentsOf: boxes)
+                        selectedID = boxes.first?.id
+                    }
+                }
+                VegetationMaskControl(
+                    run: run, root: URL(fileURLWithPath: workspace.root), regions: $regions, selectedID: $selectedID
+                )
+                .id(run.id)
             }
             Toggle("Paint crop", isOn: $paintingCrop)
                 .toggleStyle(.button)

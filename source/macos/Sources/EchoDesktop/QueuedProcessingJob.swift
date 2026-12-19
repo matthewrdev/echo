@@ -12,4 +12,6 @@ struct QueuedProcessingJob: Codable, Identifiable {
     var status = "pending"
     var message = ""
     var runID: String?
+    var hostID: String?
+    var hosted: Bool { hostID != nil && ["queued", "running", "paused", "cancelling", "submitting"].contains(status) }
 }

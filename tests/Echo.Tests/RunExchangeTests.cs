@@ -88,6 +88,12 @@ public sealed class RunExchangeTests
                 }
 
                 var ply = Export(store, run, "cloud", "ply");
+                var splat = Export(store, run, "cloud", "splat");
+                var bytes = File.ReadAllBytes(Path.Combine(splat, "cloud.splat"));
+                Check(bytes.Length == 32 && BitConverter.ToSingle(bytes, 4) == 2 && BitConverter.ToSingle(bytes, 12) > 0,
+                    "Each Gaussian has a position and a positive radius");
+                Check(bytes.AsSpan(24).SequenceEqual(new byte[] { 4, 5, 6, 220, 255, 128, 128, 128 }),
+                    "An isolated point has colour, opacity and identity orientation");
                 var pts = Export(store, run, "cloud", "pts");
                 var xyz = Export(store, run, "cloud", "xyz");
                 var dxf = Export(store, run, "cloud", "dxf");

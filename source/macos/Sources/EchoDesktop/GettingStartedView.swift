@@ -70,6 +70,10 @@ struct GettingStartedView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(width: 310).disabled(workspace.openingProject || workspace.busy)
             VStack(alignment: .leading, spacing: 16) {
+                if let queue = workspace.processingQueue, !queue.activeJobs.isEmpty {
+                    ActiveJobsView(queue: queue, open: workspace.openProject(at:))
+                        .disabled(workspace.openingProject || workspace.busy)
+                }
                 HStack {
                     Text("Recent Projects").font(.title2.bold())
                     Spacer()

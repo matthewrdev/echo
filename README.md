@@ -45,6 +45,7 @@ See `./scripts/package-mac.sh --help` for distribution signing and notarisation.
 
 1. **Create a project** and add overlapping photos from a folder or iPhone using **+** in Photos. JPEG, PNG, TIFF, HEIC and HEIF are supported; convert camera RAW files first.
 2. **Choose processing settings** and run the pipeline. Keep good overlap and photograph the subject from several positions; GPS helps place the result geographically.
+   On Mac, Echo Host keeps processing when you quit Desktop. Open the Echo menu bar item to pause, resume or cancel jobs and enable completion alerts.
 3. **Inspect each stage.** Check photo matches and registered cameras, then review depth, the dense cloud, mesh and texture. Saved runs remain available for comparison. Open **Quality report** from the workspace toolbar or a saved run for registration statistics, camera connections, reprojection errors, calibration and checkpoint results. Reports can be saved or shared as PDFs; unavailable measurements are labelled explicitly.
 4. **Export the result.** Use **Export saved run** for a textured GLB or point cloud. Processing timings show where the run spent its time.
 
@@ -77,6 +78,8 @@ Use `./scripts/echo doctor` to check dependencies and `./scripts/echo --help` to
 ## iPhone and iPad
 
 Echo mobile captures photos, runs smaller reconstructions on-device, and transfers originals and results over the local network. Install XcodeGen, run `bash scripts/build-ios.sh`, then open `source/ios/EchoMobile.xcodeproj` and select your signing team. [Ansight development setup](source/ios/ANSIGHT.md).
+
+Use **Workflow → Before you leave** to check capture quality or resume from a reference photo. In the camera guidance menu, choose a subject and enable **Automatic shutter** to capture subsequent overlapping views. **Send to Mac** also offers live transfer for new shots.
 
 To copy a desktop capture to your phone, open the project on your Mac, select **Images**, then choose **+ → Receive from iPhone…** in the toolbar, then open a mobile capture and choose **Workflow → Import from Mac**. Pair by QR code, select a capture set or individual photos, and import. Originals retain their metadata; retries skip photos already in the capture. Both devices must be on the same network. JPEG, PNG and HEIC/HEIF originals up to 40 MB each are supported; unavailable originals are identified in the list.
 

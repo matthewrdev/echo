@@ -16,6 +16,12 @@ final class CLIProjectClient: ProjectClient {
         }.value
     }
 
+    func objectMask(root: String, run: String, photo: String) async throws -> ObjectMaskResult {
+        let data = try await cli.execute(
+            ["--project", root, "preflight", "objects", "--run", run, "--image-id", photo], progress: { _ in })
+        return try JSONDecoder().decode(ObjectMaskResult.self, from: data)
+    }
+
     func regionPreview(root: String, artifact: String) async throws -> RegionPreview {
         let bytes = try await cli.execute(
             ["--project", root, "artifact-preview", "--artifact", artifact], progress: { _ in })

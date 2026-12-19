@@ -1,6 +1,7 @@
 import Foundation
 
 public protocol DesktopReviewClient: Sendable {
+    func preview(job: String, run: String, pairing: DesktopPairing) async throws -> DesktopReview
     func processing(pairing: DesktopPairing, method: String, jobID: String?) async throws -> DesktopProcessingStatus
     func photoThumbnail(photo: String, pairing: DesktopPairing) async throws -> Data
     func photos(pairing: DesktopPairing) async throws -> DesktopPhotoCatalog
@@ -12,6 +13,10 @@ public protocol DesktopReviewClient: Sendable {
 }
 
 extension DesktopReviewClient {
+    public func preview(job: String, run: String, pairing: DesktopPairing) async throws -> DesktopReview {
+        throw MobileError("This connection does not support live previews.")
+    }
+
     public func photoThumbnail(photo: String, pairing: DesktopPairing) async throws -> Data {
         throw MobileError("Photo thumbnail unavailable.")
     }

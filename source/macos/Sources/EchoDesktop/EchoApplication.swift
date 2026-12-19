@@ -2,6 +2,7 @@ import CoreLocation
 import CoreWLAN
 import EchoDiagnostics
 import EchoDrone
+import EchoJobs
 import EchoMaps
 import EchoMobile
 import EchoQuickTransfer
@@ -39,6 +40,7 @@ struct EchoApplication: App {
         _mobileReceiver = StateObject(wrappedValue: MobileReceiverModel(executable: options.cli))
         let commandLog = CLICommandLog()
         let cli = ProcessCLIClient(executable: options.cli, commandLog: commandLog)
+        let host = DesktopProcessingHost(cli: cli)
         let projects = CLIProjectClient(cli: cli, traces: PackedTraceReader())
         let droneImport = DroneImportViewModel(
             service: DroneImportService(cli: cli, reader: DroneSourceReader(), grouping: DroneImportGrouping()))
@@ -89,7 +91,7 @@ struct EchoApplication: App {
                 store: FileProcessingQueueStore(
                     root: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                         .appendingPathComponent("Echo/ProcessingQueue", isDirectory: true), files: .default),
-                processInfo: .processInfo))
+                processInfo: .processInfo, host: host))
         _workspace = StateObject(wrappedValue: workspace)
         _artifacts = StateObject(wrappedValue: ArtifactViewModel(reader: reader))
         appDelegate.openModel = { [weak modelWindows] in modelWindows?.open($0) }
@@ -105,8 +107,10 @@ struct EchoApplication: App {
         appDelegate.isImportingDrone = { [weak droneImport, weak wirelessDroneImport] in
             droneImport?.busy == true || wirelessDroneImport?.busy == true
         }
+        let review = HostQuitReview(client: HostCommandClient(executable: options.cli), name: "Echo")
         appDelegate.termination = ApplicationTerminationCoordinator(
-            work: workspace, confirmation: NativeQuitConfirmation())
+            work: workspace, confirmation: NativeQuitConfirmation(backgroundProcessing: true),
+            hostReview: review.confirm)
     }
 
     var body: some Scene {
@@ -152,7 +156,8 @@ struct EchoApplication: App {
                 Button("New Project…") { workspace.createProject() }.keyboardShortcut("n")
                 Button("Open Project…") { workspace.openProject() }.keyboardShortcut("o")
                 Button("Flight plan vs actual…") { showsFlightComparison = true }
-                Button("Open GLB…") { modelWindows.chooseFile() }.keyboardShortcut("o", modifiers: [.command, .shift])
+                Button("Open GLB or Splat…") { modelWindows.chooseFile() }.keyboardShortcut(
+                    "o", modifiers: [.command, .shift])
             }
         }
         Settings {

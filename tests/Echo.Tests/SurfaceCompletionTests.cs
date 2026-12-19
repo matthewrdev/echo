@@ -4,6 +4,7 @@ using Echo.Meshing.Repair;
 using Echo.Meshing.Visibility;
 using Echo.Meshing;
 using Echo.Models;
+using Echo.Resources;
 using Echo.Storage.Artifacts;
 using Echo.Storage.Pages;
 using Echo.Storage.Resources;
@@ -17,12 +18,15 @@ public sealed class SurfaceCompletionTests
     private readonly ISurfaceReconstructor reconstructor;
     private readonly IPoissonSurfaceCodec codec;
     private readonly IMeshBuilder meshes;
+    private readonly IProcessingResourcePlanner planner;
 
-    public SurfaceCompletionTests(ISurfaceReconstructor reconstructor, IPoissonSurfaceCodec codec, IMeshBuilder meshes)
+    public SurfaceCompletionTests(ISurfaceReconstructor reconstructor, IPoissonSurfaceCodec codec, IMeshBuilder meshes,
+        IProcessingResourcePlanner planner)
     {
         this.reconstructor = reconstructor;
         this.codec = codec;
         this.meshes = meshes;
+        this.planner = planner;
     }
 
     internal void Run(TestSuite tests)
@@ -555,7 +559,19 @@ public sealed class SurfaceCompletionTests
                 }
             }
 
+            var plan = planner.Plan(new Settings { ProcessingMemoryBudgetMb = 512 });
+            var granted = 0;
+            using var stage = planner.BeginStage(plan, "mesh", (name, value, unit) =>
+            {
+                if (name == "Poisson solve workers")
+                {
+                    granted = (int)value;
+                }
+            }, maximumWorkers: 2);
+            var available = stage.AvailableWorkers;
             var completed = reconstructor.Reconstruct(measured, scene, .08, default);
+            Check(granted == available, "Poisson must use the stage worker limit");
+            Check(stage.AvailableWorkers == available, "Poisson must release the stage workers");
             Check(completed.Faces.Count > 1000, "The actual bundled solver produced a surface");
             Check(completed.Vertices.All(point => point.All(double.IsFinite)), "All vertices are finite");
             var topology = SurfaceTopologyBuilder.Build(completed, default);

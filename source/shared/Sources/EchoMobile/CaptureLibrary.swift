@@ -1,6 +1,10 @@
 import Foundation
 
 public protocol CaptureLibrary {
+    func capturePath(in project: CaptureProject) throws -> CapturePath
+    func saveCapturePath(_ path: CapturePath, in project: CaptureProject) throws
+    func fieldNotes(in project: CaptureProject) throws -> [FieldNote]
+    func saveFieldNotes(_ notes: [FieldNote], in project: CaptureProject) throws
     func outputs(in project: CaptureProject) throws -> CaptureOutputs
     func saveOutputs(_ outputs: CaptureOutputs, in project: CaptureProject) throws
     func projects() throws -> [CaptureProject]

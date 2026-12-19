@@ -13,8 +13,8 @@ final class StandaloneModelWindows: NSObject, NSWindowDelegate {
 
     func chooseFile() {
         let panel = NSOpenPanel()
-        panel.title = "Open GLB"
-        panel.allowedContentTypes = [UTType(filenameExtension: "glb") ?? .data]
+        panel.title = "Open GLB or Splat"
+        panel.allowedContentTypes = ["glb", "splat"].compactMap { UTType(filenameExtension: $0) }
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         guard panel.runModal() == .OK else { return }
@@ -22,7 +22,7 @@ final class StandaloneModelWindows: NSObject, NSWindowDelegate {
     }
 
     func open(_ url: URL) {
-        guard url.isFileURL, url.pathExtension.lowercased() == "glb" else { return }
+        guard url.isFileURL, ["glb", "splat"].contains(url.pathExtension.lowercased()) else { return }
         let key = url.standardizedFileURL
         if let window = windows[key] {
             window.makeKeyAndOrderFront(nil)
@@ -35,7 +35,11 @@ final class StandaloneModelWindows: NSObject, NSWindowDelegate {
         window.representedURL = key
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 600, height: 400)
-        window.contentView = NSHostingView(rootView: StandaloneModelView(url: url, reader: reader))
+        if url.pathExtension.lowercased() == "splat" {
+            window.contentView = NSHostingView(rootView: SplatViewer(url: url))
+        } else {
+            window.contentView = NSHostingView(rootView: StandaloneModelView(url: url, reader: reader))
+        }
         window.delegate = self
         windows[key] = window
         window.center()

@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 final class CaptureViewModel: ObservableObject {
     let logger: any EchoLogging
     let locationIndex: PhotoLocationIndex
+    let scans: ScanLibrary
     let library: CaptureLibrary
     let pairings: any DesktopPairingStore
     let transfer: DesktopTransferClient
@@ -17,6 +18,9 @@ final class CaptureViewModel: ObservableObject {
     let reviewLibrary: FileReviewLibrary
     let location: CaptureLocationService
     let engine: NativeAlignmentEngine
+    private let videoExtractor: VideoFrameExtractor
+    private var videoTask: Task<Void, Never>?
+    @Published private(set) var videoProgress: Double?
     let photoSampler: any PhotoSubsetSampling
     let droneImport: DroneImportModel
     let storage: CaptureStorageService
@@ -28,17 +32,19 @@ final class CaptureViewModel: ObservableObject {
     let activity: ForegroundActivity
 
     init(
-        activity: ForegroundActivity, locationIndex: PhotoLocationIndex,
-        library: CaptureLibrary, transfer: DesktopTransferClient, reviews: DesktopReviewClient,
+        activity: ForegroundActivity, videoExtractor: VideoFrameExtractor, locationIndex: PhotoLocationIndex,
+        library: CaptureLibrary, scans: ScanLibrary, transfer: DesktopTransferClient, reviews: DesktopReviewClient,
         reviewLibrary: FileReviewLibrary, engine: NativeAlignmentEngine, location: CaptureLocationService,
         droneImport: DroneImportModel, photoSampler: any PhotoSubsetSampling, storage: CaptureStorageService,
         logger: any EchoLogging, pairings: any DesktopPairingStore
     ) {
         self.activity = activity
+        self.videoExtractor = videoExtractor
         self.locationIndex = locationIndex
         self.logger = logger
         self.pairings = pairings
         self.library = library
+        self.scans = scans
         self.transfer = transfer
         self.reviews = reviews
         self.reviewLibrary = reviewLibrary
@@ -228,6 +234,38 @@ final class CaptureViewModel: ObservableObject {
             return suffix
         }.value
         logger.info("capture.photo.saved", fields: ["bytes": String(data.count), "format": suffix])
+    }
+
+    func cancelVideo() {
+        videoTask?.cancel()
+    }
+
+    func importVideo(_ item: PhotosPickerItem, to project: CaptureProject) {
+        guard canManageProjects else { return }
+        importing = true
+        videoProgress = 0
+        videoTask = activity.keepAwake { [self] in
+            defer {
+                importing = false
+                videoTask = nil
+                videoProgress = nil
+                revision += 1
+            }
+            do {
+                guard let movie = try await item.loadTransferable(type: ImportedMovie.self) else {
+                    throw MobileError("Cannot load the selected movie.")
+                }
+                defer { try? FileManager.default.removeItem(at: movie.url) }
+                try Task.checkCancellation()
+                try await videoExtractor.extract(from: movie.url) { [self] jpeg in
+                    try await self.save(jpeg, to: project)
+                } progress: { [self] fraction in
+                    await MainActor.run { self.videoProgress = fraction }
+                }
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        }
     }
 
     func importPhotos(_ items: [PhotosPickerItem], to project: CaptureProject) async {

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct CaptureLibraryView: View {
     @ObservedObject var model: CaptureViewModel
+    @State private var scans = false
     @State private var showingFlights = false
     @State private var creating = false
     @State private var showingSavedResults = false
@@ -17,6 +18,10 @@ struct CaptureLibraryView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $selectedProjectID) {
+                Section {
+                    Button("LiDAR scans", systemImage: "cube.transparent") { scans = true }
+                        .disabled(!model.canManageProjects)
+                }
                 Section("Captures on this device") {
                     if model.projects.isEmpty {
                         CaptureEmptyStateView {
@@ -72,6 +77,7 @@ struct CaptureLibraryView: View {
                     }.keyboardShortcut("n")
                 }
             }
+            .sheet(isPresented: $scans) { ScanLibraryView(library: model.scans) }
             .sheet(isPresented: $showingFlights) {
                 NavigationStack {
                     FlightComparisonView().toolbar {

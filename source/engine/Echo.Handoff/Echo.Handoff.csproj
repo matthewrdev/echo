@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="../Echo.Host/Echo.Host.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../Echo.Projects/Echo.Projects.csproj" />
     <ProjectReference Include="../Echo.Pipeline/Echo.Pipeline.csproj" />

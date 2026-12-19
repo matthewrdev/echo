@@ -64,7 +64,7 @@ services
     .AddTexturing()
     .AddMetalTexturing()
     .AddRendering()
-    .AddCli()
+    .AddCli<Echo.Handoff.HandoffProcessing>()
     .AddMigrate()
     .AddValidation()
     .AddTests();
@@ -182,7 +182,7 @@ Run(provider.GetRequiredService<MobileCoverageTests>().Run, "--coverage", "--mob
 Run(provider.GetRequiredService<HandoffTests>().Run, "--handoff");
 Run(provider.GetRequiredService<CommandHelpTests>().Run);
 Run(provider.GetRequiredService<HumanOutputTests>().Run);
-Run(provider.GetRequiredService<ImageProjectionTests>().Run);
+Run(provider.GetRequiredService<ImageProjectionTests>().Run, "--exchange");
 Run(provider.GetRequiredService<RunScriptingTests>().Run);
 Run(provider.GetRequiredService<ColourGradingTests>().Run);
 Run(provider.GetRequiredService<ColourGradingPipelineTests>().Run);

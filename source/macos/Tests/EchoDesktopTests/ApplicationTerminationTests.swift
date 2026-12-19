@@ -5,6 +5,24 @@ import XCTest
 
 @MainActor
 final class ApplicationTerminationTests: XCTestCase {
+    func testHostReviewDoesNotLoopAfterApprovalAndAllowsRetryAfterKeepOpen() {
+        let work = TestApplicationWork()
+        work.isWorking = false
+        let confirmation = TestQuitConfirmation()
+        var prompts = 0
+        let coordinator = ApplicationTerminationCoordinator(work: work, confirmation: confirmation) {
+            prompts += 1
+            return prompts == 2
+        }
+        for expected: NSApplication.TerminateReply in [.terminateCancel, .terminateNow, .terminateNow] {
+            XCTAssertEqual(
+                coordinator.requestTermination { _ in XCTFail("Host-only quit must reply synchronously") }, expected)
+        }
+        XCTAssertEqual(prompts, 2)
+        XCTAssertEqual(work.stopCount, 0)
+        XCTAssertEqual(confirmation.prompts, 0)
+    }
+
     func testIdleQuitDoesNotPrompt() {
         let work = TestApplicationWork()
         work.isWorking = false

@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import EchoJobs
 import EchoMobile
 import SwiftUI
 
@@ -78,6 +79,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     var livePreviewsEnabled: Bool { outputMode == .full }
     @Published var root: String {
         didSet {
+            if oldValue != root { hostJob = nil }
             outputMode = previewControl.mode(root: root)
             outputModeOverride = previewControl.overrideMode(root: root)
         }
@@ -305,8 +307,27 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         }
     }
 
+    @Published private(set) var hostJob: EchoHostJob?
+    var needsTerminationReview: Bool {
+        processingQueue?.host == nil ? isWorking : busy || processingQueue?.running == true
+    }
+
+    private func updateHostJob() {
+        let previous = hostJob
+        let current = processingQueue?.host?.active(root: root, run: activeRun?.id)
+        if previous?.id != current?.id || previous?.state != current?.state || previous?.message != current?.message
+            || previous?.progress != current?.progress
+        {
+            hostJob = current
+            if current == nil && activeRun == nil {
+                cancelRequested = false
+                cancellationRequestedAt = nil
+            }
+        }
+    }
+
     var activeRun: RunSummary? { runs.first { $0.status == "running" } }
-    var canEdit: Bool { !quitting && !busy && activeRun == nil && processingQueue?.running != true }
+    var canEdit: Bool { !quitting && !busy && activeRun == nil && hostJob == nil && processingQueue?.running != true }
     var canResume: Bool {
         guard canEdit, let run = inspection?.run else { return false }
         return ["cancelled", "failed", "needs-input"].contains(run.status)
@@ -323,7 +344,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         return groups.keys.sorted().map { PhotoGroup(name: $0, photos: groups[$0]!) }
     }
 
-    var isWorking: Bool { busy || activeRun != nil || processingQueue?.running == true }
+    var isWorking: Bool { busy || hostJob != nil || activeRun != nil || processingQueue?.running == true }
     var showsProgress: Bool {
         let needsAttention = ["failed", "needs-input"].contains(inspection?.run?.status ?? "")
         return isWorking || needsAttention || showsTelemetry
@@ -357,6 +378,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
             }
             return "\(stage.title) · stage \((PipelineStage.allCases.firstIndex(of: stage) ?? 0) + 1) of 9"
         }
+        if let hostJob { return "Echo Host · " + hostJob.state.capitalized }
         if isWorking { return "Working…" }
         switch inspection?.run?.status {
         case "completed": return "Processing complete"
@@ -370,7 +392,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         if cancelRequested {
             return "Stopping… Your saved results will be kept."
         }
-        if isWorking { return workingRun?.progress?.message ?? status }
+        if isWorking { return workingRun?.progress?.message ?? hostJob?.message ?? status }
         if inspection?.run?.status == "cancelled" {
             return
                 "Saved results are still available. Right-click a stage and choose Resume saved run to reuse saved work and repeat unfinished steps."
@@ -383,6 +405,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     var progressActivity: String {
         if importingPhotos { return progressTitle }
+        if hostJob?.state == "paused" { return "Echo Host · Paused" }
         if isWorking, !cancelRequested, let title = workingRun?.progress?.stepActivityTitle {
             return title
         }
@@ -394,6 +417,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     var progressDetail: String {
         if importingPhotos { return photoImportProgress?.summary ?? "Counting photos…" }
+        if hostJob?.state == "queued" { return "Queued on Echo Host. You can close Echo." }
         if cancelRequested { return "Stopping… Your saved results will be kept." }
         if isWorking, workingRun?.progress?.phase == "checking" {
             return
@@ -525,6 +549,8 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     func poll() async {
         while !Task.isCancelled {
+            await processingQueue?.refreshHost()
+            updateHostJob()
             await pollWorkspace()
             let discoveringImages = isWorking && ["features", "depth"].contains(workingRun?.progress?.stage ?? "")
             try? await Task.sleep(for: .seconds(discoveringImages ? 1 : 3))
@@ -691,9 +717,12 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                     ? result.1.run : try await client.run(root: requestedRoot, id: active.id)
             } else {
                 workingRun = nil
-                cancelRequested = false
-                cancellationRequestedAt = nil
+                if hostJob == nil {
+                    cancelRequested = false
+                    cancellationRequestedAt = nil
+                }
             }
+            updateHostJob()
             let measuredRun = workingRun ?? visibleInspection.run
             telemetry.record(root: requestedRoot, runID: measuredRun?.id, resources: measuredRun?.progress?.resources)
             if let run = visibleInspection.run {
@@ -1149,7 +1178,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         selectedRun = "latest"
         var arguments = [
             "run", "start", "--target", (stage ?? selectedStage).rawValue,
-            "--events", "none",
+            "--events", processingQueue?.host == nil ? "none" : "ndjson",
         ]
         if selectedArtifactID != "default" {
             arguments += ["--artifact", selectedArtifactID]
@@ -1157,22 +1186,61 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         if UserDefaults.standard.bool(forKey: "echo.alpha.sceneGraph") {
             arguments.append("--alpha-scene-graph")
         }
-        execute("Processing saved inputs…", arguments)
+        if processingQueue?.host != nil {
+            submitToHost(Array(arguments.dropFirst(2)))
+        } else {
+            execute("Processing saved inputs…", arguments)
+        }
     }
 
     func resume() {
         guard canResume, let run = inspection?.run else { return }
         guard synchronizeOutputMode() else { return }
-        execute("Resuming saved run…", ["run", "resume", run.id, "--events", "none"])
+        if processingQueue?.host != nil {
+            submitToHost(["--run", run.id, "--events", "ndjson"])
+        } else {
+            execute("Resuming saved run…", ["run", "resume", run.id, "--events", "none"])
+        }
+    }
+
+    private func submitToHost(_ arguments: [String]) {
+        guard let host = processingQueue?.host, let project = inspection?.project else { return }
+        let path = root
+        perform("Submitting to Echo Host…") {
+            try await host.submit(
+                id: UUID().uuidString, root: path, projectID: project.id,
+                revision: project.revision, arguments: arguments)
+            self.updateHostJob()
+        }
+    }
+
+    func setHostPaused(_ paused: Bool) {
+        guard let id = hostJob?.id else { return }
+        Task {
+            do {
+                try await processingQueue?.control(paused ? "pause" : "resume", id: id)
+                updateHostJob()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     func cancel() {
-        guard let run = activeRun else { return }
+        let run = activeRun
+        let path = root
+        let jobID = hostJob?.id
+        guard run != nil || jobID != nil else { return }
         cancelRequested = true
         cancellationRequestedAt = Date()
         Task {
             do {
-                try await client.command(root: root, arguments: ["run", "cancel", run.id], progress: { _ in })
+                if let jobID {
+                    try await processingQueue?.control("cancel", id: jobID)
+                    updateHostJob()
+                } else if let run {
+                    try await client.command(root: path, arguments: ["run", "cancel", run.id], progress: { _ in })
+                }
                 status = "Stop requested. Checking worker state…"
                 await reload()
             } catch {
@@ -1186,6 +1254,11 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     func stopForTermination() async throws {
         quitting = true
         defer { quitting = false }
+        if processingQueue?.host != nil {
+            status = "Waiting for local operations to finish…"
+            while busy || processingQueue?.running == true { try await Task.sleep(for: .milliseconds(150)) }
+            return
+        }
         status = "Stopping processing before quitting…"
         try await processingQueue?.stop()
         var requested = Set<String>()
@@ -1340,6 +1413,18 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         action?()
     }
 
+    func objectMask(run: String, photo: String) async throws -> ObjectMaskResult {
+        try await client.objectMask(root: root, run: run, photo: photo)
+    }
+
+    func processingForecast() async -> ProcessingForecast? {
+        guard let inspection else { return nil }
+        let project = inspection.project.selectingArtifact(selectedArtifactID)
+        let history = savedRuns + (inspection.run.map { [$0] } ?? [])
+        return await ProcessingForecast.load(
+            project: project, root: root, runs: history.filter { $0.artifactID == selectedArtifactID }, client: client)
+    }
+
     func loadStorage() {
         perform("Inspecting generated files…") {
             self.storageInventory = try await self.client.storage(root: self.root)
@@ -1439,7 +1524,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         Task {
             do {
                 try await operation()
-                status = "Completed."
+                status = hostJob == nil ? "Completed." : "Echo Host will continue processing after you quit."
             } catch is CancellationError {
                 status = "Processing stopped. Saved results are still available."
             } catch {

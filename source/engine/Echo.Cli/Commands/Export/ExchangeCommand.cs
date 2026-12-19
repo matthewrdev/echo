@@ -26,7 +26,7 @@ public sealed class ExchangeCommand : ICliCommand
             "--project PATH export mesh --format glb|glb-draco|gltf|obj|stl|dae|fbx|usdz|ply|3mf --output NEW_DIRECTORY [--run RUN_ID] [--size-mm MILLIMETRES] [--include-metadata]",
             "Export a saved mesh. GLB Draco verifies decoded UV triangle counts. 3MF uses a closed hull scaled to --size-mm along its longest axis. Other mesh exports include available georeference sidecars. --include-metadata embeds optional Echo location, provenance and quality in GLB/GLB Draco."),
         new("export cloud",
-            "--project PATH export cloud --format ply|pts|xyz|dxf|las|geo-las|laz|copc|e57 --output NEW_DIRECTORY [--run RUN_ID] [--crs EPSG:CODE]",
+            "--project PATH export cloud --format ply|splat|pts|xyz|dxf|las|geo-las|laz|copc|e57 --output NEW_DIRECTORY [--run RUN_ID] [--crs EPSG:CODE]",
             "Export the saved dense cloud. LAZ, COPC, E57 and projected CRS exports use PDAL. LAS/LAZ/COPC support --crs EPSG:4978 or a projected EPSG code when the run has WGS84 ellipsoidal height."),
         new("export guide-tiles",
             "--project PATH export guide-tiles --output NEW_DIRECTORY [--run RUN_ID] [--tile-depth 1..4] [--detail-tile TILE_ID] [--leaf-texture-size PIXELS]",
@@ -151,6 +151,7 @@ public sealed class ExchangeCommand : ICliCommand
     private PointCloudExportFormat CloudFormat(string format) => format switch
     {
         "ply" => PointCloudExportFormat.Ply,
+        "splat" => PointCloudExportFormat.Splat,
         "pts" => PointCloudExportFormat.Pts,
         "xyz" => PointCloudExportFormat.Xyz,
         "dxf" => PointCloudExportFormat.Dxf,

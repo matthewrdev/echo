@@ -17,6 +17,14 @@ final class EchoApplicationDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.activate()
+        let monitor = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/EchoMonitor.app")
+        if FileManager.default.fileExists(atPath: monitor.path) {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = false
+            NSWorkspace.shared.openApplication(at: monitor, configuration: configuration) { _, error in
+                if let error { NSLog("Echo monitor launch failed: %@", error.localizedDescription) }
+            }
+        }
         startDiagnostics?()
         if let launchModel { openModel?(launchModel) }
     }
@@ -27,7 +35,7 @@ final class EchoApplicationDelegate: NSObject, NSApplicationDelegate {
             if url.pathExtension.lowercased() == "echo" {
                 openProject?(url)
                 showProjects?()
-            } else if url.pathExtension.lowercased() == "glb" {
+            } else if ["glb", "splat"].contains(url.pathExtension.lowercased()) {
                 openModel?(url)
             }
         }

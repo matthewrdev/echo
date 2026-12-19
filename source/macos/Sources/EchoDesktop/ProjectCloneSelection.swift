@@ -4,6 +4,10 @@ struct ProjectCloneSelection {
     var artifacts: [StoredArtifact] = []
     var selected: Set<String> = []
 
+    var exports: Set<String> {
+        Set(artifacts.filter { $0.stage == "export" }.map(\.path))
+    }
+
     var included: Set<String> {
         let byPath = Dictionary(uniqueKeysWithValues: artifacts.map { ($0.path, $0) })
         var result = selected

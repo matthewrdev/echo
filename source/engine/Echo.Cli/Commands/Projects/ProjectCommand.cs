@@ -1,4 +1,5 @@
 using Echo.Models;
+using Echo.Pipeline.Artifacts;
 using Echo.Projects;
 
 namespace Echo.Cli.Commands.Projects;
@@ -10,15 +11,17 @@ public sealed class ProjectCommand : ICliCommand
     private readonly IProjectManagementService management;
     private readonly IProjectCloneService cloning;
     private readonly IProjectLayoutMigrator layout;
+    private readonly IArtifactStorageService storage;
 
     public ProjectCommand(IProjectStoreFactory storeFactory, ICommandOutput output, IProjectManagementService management,
-        IProjectCloneService cloning, IProjectLayoutMigrator layout)
+        IProjectCloneService cloning, IProjectLayoutMigrator layout, IArtifactStorageService storage)
     {
         this.storeFactory = storeFactory;
         this.output = output;
         this.management = management;
         this.cloning = cloning;
         this.layout = layout;
+        this.storage = storage;
     }
 
     public IReadOnlyCollection<string> Names => ["project"];
@@ -40,6 +43,9 @@ public sealed class ProjectCommand : ICliCommand
         new("project delete",
             "--project PATH project delete --confirm PROJECT_ID",
             "Delete the project after confirming its ID."),
+        new("project archive",
+            "--project PATH project archive --name NAME [--run RUN_ID]",
+            "Copy originals, settings, exports and their dependencies into a sibling project. The source is unchanged."),
         new("project clone",
             "--project PATH project clone --name NAME [--artifacts PATH,PATH]",
             "Copy photos and settings into a new sibling project, including selected artifacts and their dependencies."),
@@ -81,13 +87,26 @@ public sealed class ProjectCommand : ICliCommand
                     deleted = project.Root
                 });
                 return 0;
+            case "archive":
+                var runId = arguments.Get("run", null);
+                var exports = storage.Inspect(project).Artifacts
+                    .Where(item => item.Stage == "export" && (runId == null || item.Runs.Contains(runId)))
+                    .Select(item => item.Path).ToList();
+                if (exports.Count == 0)
+                {
+                    throw new EchoException("No matching exports. Use project clone for an inputs-only copy.", 2);
+                }
+
+                output.Write(cloning.Clone(project, arguments.Get("name", null)
+                    ?? throw new EchoException("--name NAME is required.", 2), exports));
+                return 0;
             case "clone":
                 output.Write(cloning.Clone(project, arguments.Get("name", null)
                     ?? throw new EchoException("--name NAME is required.", 2),
                     (arguments.Get("artifacts", "") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)));
                 return 0;
             default:
-                throw new EchoException("Expected project init, info, rename, clone or delete. Use --help.", 2);
+                throw new EchoException("Expected project init, info, rename, clone, archive or delete. Use --help.", 2);
         }
     }
 

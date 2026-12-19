@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using Echo.DenseCloud;
 using Echo.Handoff;
+using Echo.Pipeline.Exporting;
 using Echo.Models;
 using Echo.Projects;
 using SkiaSharp;
@@ -15,9 +17,14 @@ public sealed class HandoffTests
     private readonly IHandoffServer server;
     private readonly MobileReviewFixture fixture;
     private readonly IHandoffReviews reviews;
+    private readonly IPlyWriter ply;
+    private readonly ICloudBuilder clouds;
 
-    public HandoffTests(IProjectStoreFactory stores, IHandoffServer server, MobileReviewFixture fixture, IHandoffReviews reviews)
+    public HandoffTests(IProjectStoreFactory stores, IHandoffServer server, MobileReviewFixture fixture, IHandoffReviews reviews,
+        IPlyWriter ply, ICloudBuilder clouds)
     {
+        this.ply = ply;
+        this.clouds = clouds;
         this.stores = stores;
         this.server = server;
         this.fixture = fixture;
@@ -30,6 +37,7 @@ public sealed class HandoffTests
         tests.Run("Mobile HTTPS handoff authenticates, verifies, imports and safely retries photographs", () => VerifyAsync().GetAwaiter().GetResult());
         tests.Run("A verified mobile batch saves one snapshot and returns receipts in request order", VerifyBatch);
         tests.Run("Quality statistics recompute final residuals and count disconnected cameras", VerifyQualityStatistics);
+        tests.Run("An active mobile preview samples only committed stages under the worker lease", VerifyActivePreview);
         tests.Run("Mobile reviews bound sparse points and isolate saved project artifacts", VerifyReview);
     }
 
@@ -180,6 +188,8 @@ public sealed class HandoffTests
             Check(denied.StatusCode == HttpStatusCode.Unauthorized, "Unpaired requests are rejected");
             using var deniedStart = await client.PostAsync("v1/processing?jobId=" + Guid.NewGuid(), null);
             Check(deniedStart.StatusCode == HttpStatusCode.Unauthorized, "Unpaired processing requests are rejected");
+            using var deniedPreview = await client.GetAsync("v1/processing/preview?jobId=" + Guid.NewGuid());
+            Check(deniedPreview.StatusCode == HttpStatusCode.Unauthorized, "Unpaired preview requests are rejected");
             using var deniedPhotos = await client.GetAsync("v1/photos");
             Check(deniedPhotos.StatusCode == HttpStatusCode.Unauthorized, "Unpaired photo listing is rejected");
             Check(updates.IsEmpty, "Unpaired requests must not show sync activity");
@@ -190,6 +200,8 @@ public sealed class HandoffTests
             await VerifyTerrain(client, store);
             var idle = await client.GetFromJsonAsync<HandoffProcessingStatus>("v1/processing");
             Check(idle?.State == "idle" && idle.ProjectId == remote!.Id, "Processing status identifies the paired project");
+            using var stalePreview = await client.GetAsync("v1/processing/preview?jobId=" + Guid.NewGuid());
+            Check(stalePreview.StatusCode == HttpStatusCode.Conflict, "Idle receivers cannot expose saved runs through previews");
             using var invalidJob = await client.PostAsync("v1/processing?jobId=invalid", null);
             Check(invalidJob.StatusCode == HttpStatusCode.BadRequest, "Invalid job identifiers cannot start work");
             using var staleCancel = await client.DeleteAsync("v1/processing?jobId=" + Guid.NewGuid());
@@ -280,6 +292,62 @@ public sealed class HandoffTests
             }
 
             directory.Delete(recursive: true);
+        }
+    }
+
+    private void VerifyActivePreview()
+    {
+        var directory = Directory.CreateTempSubdirectory("echo-handoff-preview-");
+        try
+        {
+            var root = directory.FullName;
+            var store = stores.Open(root);
+            store.Init("Active preview");
+            using var lease = store.Lock("run");
+            var run = new RunData { Id = Guid.NewGuid().ToString("N"), Snapshot = store.Load() };
+            var project = run.Snapshot.Id;
+            HandoffReview Read() => reviews.Preview(root, project, run.Id, CancellationToken.None);
+            store.SaveRun(run);
+            var stage = "artifacts/alignment/test";
+            Directory.CreateDirectory(store.PathFor(stage));
+            var positions = Enumerable.Range(0, 8100).Select(i => new double[] { i, 2, 3 }).ToArray();
+            ply.Write(store.PathFor(stage + "/points.ply"), positions);
+            Check(Read().Points.Count == 0, "Uncommitted artifacts remain hidden");
+            run.Artifacts["alignment"] = stage;
+            store.SaveRun(run);
+            var sparse = Read();
+            Check(sparse.Points.Count == 4096 && sparse.Points.Last()[0] > 8000, "Sampling spans the complete alignment");
+            Reject(() => reviews.Preview(root, "other", run.Id, CancellationToken.None));
+            Reject(() => reviews.Preview(root, project, "../escape", CancellationToken.None));
+
+            var dense = "artifacts/cloud/test";
+            Directory.CreateDirectory(store.PathFor(dense));
+            clouds.Write(store.PathFor(dense + "/cloud.ply"), new DenseCloudData
+            {
+                Samples = [new DenseSample(1, 2, 3, 0, 0, 0, 0, 1), new DenseSample(4, 5, 6, 0, 0, 0, 0, 1)]
+            });
+            run.Artifacts["cloud"] = dense;
+            store.SaveRun(run);
+            var cloud = Read();
+            Check(cloud.CompletedStages.Single() == "cloud" && cloud.Points.Last()[2] == 6, "Dense vertex stride survives sampling");
+
+            var mesh = "artifacts/mesh/test";
+            Directory.CreateDirectory(store.PathFor(mesh));
+            var path = store.PathFor(mesh + "/mesh.ply");
+            ply.Write(path, [[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]]);
+            run.Artifacts["mesh"] = mesh;
+            store.SaveRun(run);
+            Check(Read().Points.Count == 3, "Mesh sampling excludes faces");
+            File.Delete(path);
+            File.CreateSymbolicLink(path, store.PathFor(stage + "/points.ply"));
+            Reject(() => Read());
+            run.Status = "completed";
+            store.SaveRun(run);
+            Reject(() => Read());
+        }
+        finally
+        {
+            directory.Delete(true);
         }
     }
 

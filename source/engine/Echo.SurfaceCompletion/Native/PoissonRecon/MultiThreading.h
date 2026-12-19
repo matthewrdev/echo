@@ -28,165 +28,70 @@ DAMAGE.
 #ifndef MULTI_THREADING_INCLUDED
 #define MULTI_THREADING_INCLUDED
 
-#include <thread>
-#include <vector>
-#include <atomic>
+#include <algorithm>
+#include <dispatch/dispatch.h>
+#include <exception>
 #include <functional>
-#include <future>
-#ifdef _OPENMP
-#include <omp.h>
-#endif // _OPENMP
+#include <thread>
+#include <atomic>
+#include <vector>
 
 namespace PoissonRecon
 {
 	struct ThreadPool
 	{
-		enum ParallelType
+		// The budget belongs to the synchronous solve queue. Extraction and
+		// embedded callers outside that queue retain the serial default.
+		inline static constexpr char solveKey = 0;
+		static unsigned int NumThreads()
 		{
-#ifdef _OPENMP
-			OPEN_MP ,
-#endif // _OPENMP
-			ASYNC ,
-			NONE
-		};
-		static const std::vector< std::string > ParallelNames;
-
-		enum ScheduleType
-		{
-			STATIC ,
-			DYNAMIC
-		};
-		static const std::vector< std::string > ScheduleNames;
-
-		static unsigned int NumThreads( void ){ return _NumThreads; }
-		// Echo configures this isolated worker before solving.
-		static void SetNumThreads( unsigned int count ){ if(count!=1) throw std::runtime_error("Echo Poisson uses one worker."); }
-		static const ParallelType ParallelizationType;
-		static size_t ChunkSize;
-		static ScheduleType Schedule;
-
-		template< typename Function , typename ... Functions >
-		static void ParallelSections( const Function &function , const Functions & ... functions )
-		{
-			std::vector< std::future< void > > futures;
-			if constexpr( sizeof ... (Functions) )
-			{
-				futures.reserve( sizeof...(Functions) );
-				_ParallelSections( futures , functions... );
-			}
-			function();
-			for( unsigned int i=0 ; i<futures.size() ; i++ ) futures[i].get();
+			auto budget = static_cast<const unsigned int*>(dispatch_get_specific(&solveKey));
+			return budget ? *budget : 1;
 		}
 
-		template< typename Function , typename ... Functions >
-		static void ParallelSections( const Function &&function , const Functions && ... functions )
+		// These sections update extraction scratch maps. Keep them on the
+		// calling thread even when the solve used multiple workers.
+		template<typename... Functions>
+		static void ParallelSections(const Functions&... functions)
 		{
-			std::vector< std::future< void > > futures;
-			if constexpr( sizeof ... (Functions) )
-			{
-				futures.reserve( sizeof...(Functions) );
-				_ParallelSections( futures , std::move(functions)... );
-			}
-			function();
-			for( unsigned int i=0 ; i<futures.size() ; i++ ) futures[i].get();
+			(functions(), ...);
 		}
 
-		static void ParallelFor( size_t begin , size_t end , const std::function< void ( unsigned int , size_t ) > &iterationFunction , unsigned int numThreads=_NumThreads , ParallelType pType=ParallelizationType , ScheduleType schedule=Schedule , size_t chunkSize=ChunkSize )
+		static void ParallelFor(size_t begin, size_t end,
+			const std::function<void(unsigned int, size_t)>& iterationFunction,
+			unsigned int numThreads = NumThreads())
 		{
-			if( begin>=end ) return;
-			size_t range = end - begin;
-			size_t chunks = ( range + chunkSize - 1 ) / chunkSize;
-			std::atomic< size_t > index;
-			index.store( 0 );
-
-			// If the computation is serial, go ahead and run it
-			if( pType==ParallelType::NONE || numThreads<=1 )
+			if (begin >= end) return;
+			const size_t range = end - begin;
+			const size_t lanes = std::min<size_t>(numThreads, 1 + (range - 1) / 512);
+			if (lanes <= 1)
 			{
-				for( size_t i=begin ; i<end ; i++ ) iterationFunction( 0 , i );
+				for (size_t i = begin; i < end; ++i) iterationFunction(0, i);
 				return;
 			}
 
-			// If the chunkSize is too large to satisfy all the threads, lower it
-			if( range<=chunkSize*(numThreads-1) )
+			// Contiguous partitions keep reductions stable for a given budget.
+			// Exceptions must never unwind through a libdispatch callback.
+			std::vector<std::exception_ptr> failures(lanes);
+			auto errors = failures.data();
+			dispatch_apply(lanes, DISPATCH_APPLY_AUTO, ^(size_t lane)
 			{
-				chunkSize = ( range + numThreads - 1 ) / numThreads;
-				chunks = numThreads = (unsigned int)( ( range + chunkSize - 1 ) / chunkSize );
-			}
-
-			std::function< void (unsigned int , size_t ) > _ChunkFunction = [ &iterationFunction , begin , end , chunkSize ]( unsigned int thread , size_t chunk )
+				try
 				{
-					const size_t _begin = begin + chunkSize*chunk;
-					const size_t _end = std::min< size_t >( end , _begin+chunkSize );
-					for( size_t i=_begin ; i<_end ; i++ ) iterationFunction( thread , i );
-				};
-			std::function< void (unsigned int ) > _StaticThreadFunction = [ &_ChunkFunction , chunks , numThreads ]( unsigned int thread )
+					const size_t first = begin + range * lane / lanes;
+					const size_t limit = begin + range * (lane + 1) / lanes;
+					for (size_t i = first; i < limit; ++i) iterationFunction((unsigned int)lane, i);
+				}
+				catch (...)
 				{
-					for( size_t chunk=thread ; chunk<chunks ; chunk+=numThreads ) _ChunkFunction( thread , chunk );
-				};
-
-			std::function< void (unsigned int ) > _DynamicThreadFunction = [ &_ChunkFunction , chunks , &index ]( unsigned int thread )
-				{
-					size_t chunk;
-					while( ( chunk=index.fetch_add(1) )<chunks ) _ChunkFunction( thread , chunk );
-				};
-
-			std::function< void (unsigned int ) > ThreadFunction;
-			if     ( schedule==ScheduleType::STATIC  ) ThreadFunction = _StaticThreadFunction;
-			else if( schedule==ScheduleType::DYNAMIC ) ThreadFunction = _DynamicThreadFunction;
-
-			if( false ){}
-#ifdef _OPENMP
-			else if( pType==ParallelType::OPEN_MP )
+					errors[lane] = std::current_exception();
+				}
+			});
+			for (const auto& error : failures)
 			{
-				if( schedule==ScheduleType::STATIC )
-#pragma omp parallel for num_threads( numThreads ) schedule( static , 1 )
-					for( int c=0 ; c<chunks ; c++ ) _ChunkFunction( omp_get_thread_num() , c );
-				else if( schedule==ScheduleType::DYNAMIC )
-#pragma omp parallel for num_threads( numThreads ) schedule( dynamic , 1 )
-					for( int c=0 ; c<chunks ; c++ ) _ChunkFunction( omp_get_thread_num() , c );
+				if (error) std::rethrow_exception(error);
 			}
-#endif // _OPENMP
-			else if( pType==ParallelType::ASYNC )
-			{
-				static std::vector< std::future< void > > futures;
-				futures.resize( numThreads-1 );
-				for( unsigned int t=1 ; t<numThreads ; t++ ) futures[t-1] = std::async( std::launch::async , ThreadFunction , t );
-				ThreadFunction( 0 );
-				for( unsigned int t=1 ; t<numThreads ; t++ ) futures[t-1].get();
-			}
-		}
-
-	private:
-		static const unsigned int _NumThreads;
-
-		template< typename Function , typename ... Functions >
-		static void _ParallelSections( std::vector< std::future< void > > &futures , const Function &function , const Functions & ... functions )
-		{
-			futures.push_back( std::async( std::launch::async , function ) );
-			if constexpr( sizeof...(Functions) ) _ParallelSections( futures , functions... );
-		}
-
-		template< typename Function , typename ... Functions >
-		static void _ParallelSections( std::vector< std::future< void > > &futures , const Function &&function , const Functions && ... functions )
-		{
-			futures.push_back( std::async( std::launch::async , function ) );
-			if constexpr( sizeof...(Functions) ) _ParallelSections( futures , std::move(functions)... );
 		}
 	};
-
-	inline const ThreadPool::ParallelType ThreadPool::ParallelizationType = ThreadPool::ParallelType::NONE;
-	inline const unsigned int ThreadPool::_NumThreads = 1;
-	inline ThreadPool::ScheduleType ThreadPool::Schedule = ThreadPool::DYNAMIC;
-	inline size_t ThreadPool::ChunkSize = 128;
-
-	const inline std::vector< std::string > ThreadPool::ParallelNames =
-	{
-#ifdef _OPENMP
-		"open mp" ,
-#endif // _OPENMP
-		"async" ,
-		"none"
-	};
-	const inline std::vector< std::string > ThreadPool::ScheduleNames = { "static" , "dynamic" };
 }
 #endif // MULTI_THREADING_INCLUDED

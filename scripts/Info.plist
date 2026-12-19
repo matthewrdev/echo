@@ -12,6 +12,11 @@
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>Gaussian Splat Cloud</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>dev.matthewr.echo.splat</string></array>
+</dict><dict>
 <key>CFBundleTypeName</key><string>GLB 3D Model</string>
 <key>CFBundleTypeRole</key><string>Viewer</string>
 <key>LSHandlerRank</key><string>Alternate</string>
@@ -30,6 +35,12 @@
 <key>public.filename-extension</key><array><string>echo</string></array>
 </dict></dict></array>
 <key>UTImportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>dev.matthewr.echo.splat</string>
+<key>UTTypeDescription</key><string>Gaussian Splat Cloud</string>
+<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+<key>UTTypeTagSpecification</key><dict>
+<key>public.filename-extension</key><array><string>splat</string></array>
+</dict></dict><dict>
 <key>UTTypeIdentifier</key><string>org.khronos.glb</string>
 <key>UTTypeDescription</key><string>GLB 3D Model</string>
 <key>UTTypeConformsTo</key><array><string>public.data</string></array>

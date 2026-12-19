@@ -13,6 +13,9 @@ final class ModelRenderApplication {
             case []:
                 let request = try decoder.decode(ModelRenderRequest.self, from: data)
                 response = try encoder.encode(ModelImageRenderer().render(request))
+            case ["survey"]:
+                let request = try decoder.decode(SurveyRequest.self, from: data)
+                response = try encoder.encode(request.render())
             case ["geographic-raster"]:
                 let request = try decoder.decode(GeographicRasterRequest.self, from: data)
                 response = try encoder.encode(request.render())

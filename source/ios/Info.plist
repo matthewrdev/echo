@@ -10,6 +10,7 @@
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>LSRequiresIPhoneOS</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>Record voice notes for this capture when you tap Record.</string>
     <key>NSCameraUsageDescription</key><string>Capture overlapping photographs and scan your Mac's Echo pairing code.</string>
     <key>NSLocationWhenInUseUsageDescription</key><string>Add GPS location and photo direction to captured photos so you can review them on a map and send them to Echo desktop.</string>
     <key>NSMotionUsageDescription</key><string>Estimate the rear camera's direction for captured photo metadata.</string>

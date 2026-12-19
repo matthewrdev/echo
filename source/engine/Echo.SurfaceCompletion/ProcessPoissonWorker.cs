@@ -8,6 +8,13 @@ namespace Echo.SurfaceCompletion;
 
 public sealed class ProcessPoissonWorker : IPoissonWorker
 {
+    private readonly IProcessingResourcePlanner planner;
+
+    public ProcessPoissonWorker(IProcessingResourcePlanner planner)
+    {
+        this.planner = planner;
+    }
+
     public void Execute(string input, string output, int depth, CancellationToken cancellation,
         Action<string>? progress = null, ProcessingMemoryTracker? memory = null)
     {
@@ -27,6 +34,14 @@ public sealed class ProcessPoissonWorker : IPoissonWorker
         start.ArgumentList.Add(input);
         start.ArgumentList.Add(output);
         start.ArgumentList.Add(depth.ToString(CultureInfo.InvariantCulture));
+        // Bound the additional per-lane solver scratch. A standalone call
+        // without a stage budget retains the original serial path.
+        const int maximumWorkers = 4;
+        var request = new ResourceRequest("Poisson solve", maximumWorkers, 16L << 20, maximumWorkers);
+        using var lease = planner.Current?.TryAcquire(request, cancellation);
+        var workers = lease?.Allocation.Workers ?? 1;
+        start.ArgumentList.Add(workers.ToString(CultureInfo.InvariantCulture));
+
         using var process = new Process { StartInfo = start };
         process.OutputDataReceived += (_, message) =>
         {

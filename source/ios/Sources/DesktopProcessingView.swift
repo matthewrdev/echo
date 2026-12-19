@@ -5,6 +5,10 @@ struct DesktopProcessingView: View {
     let pairing: DesktopPairing
     let client: DesktopReviewClient
     let library: FileReviewLibrary
+    @EnvironmentObject private var notifications: ProcessingNotifications
+    @State private var permissionError: String?
+    @State private var requesting = false
+    @State private var completion: String?
     @State private var status: DesktopProcessingStatus?
     @State private var message: String?
     @State private var busy = false
@@ -22,8 +26,33 @@ struct DesktopProcessingView: View {
                     if !status.stage.isEmpty { LabeledContent("Stage", value: status.stage.capitalized) }
                     Text(status.message).font(.caption)
                 }
-                if status?.state == "running" {
+                if let job = status?.jobId, status?.state == "running" {
                     ProgressView("Processing on Mac…")
+                    if let run = status?.runId {
+                        DesktopLivePreview(
+                            client: client, pairing: pairing, job: job, run: run, stage: status?.stage ?? ""
+                        )
+                        .id(run)
+                    }
+                    if notifications.watching(job) {
+                        Button("Stop alerts for this run", systemImage: "bell.slash") { notifications.stop(job) }
+                    } else {
+                        Button("Notify when this run finishes", systemImage: "bell") {
+                            requesting = true
+                            permissionError = nil
+                            Task {
+                                defer { requesting = false }
+                                do { try await notifications.watch(job, pairing: pairing) } catch {
+                                    permissionError = error.localizedDescription
+                                }
+                            }
+                        }.disabled(requesting)
+                    }
+                    Text(
+                        "You can leave this screen. Keep Echo open on the same Wi-Fi. Checks pause while iOS suspends Echo."
+                    )
+                    .font(.footnote)
+                    if let permissionError { Text(permissionError).foregroundStyle(.orange) }
                     Button("Cancel Mac run", role: .destructive) {
                         Task { await command("DELETE", jobID: status?.jobId) }
                     }.disabled(busy)
@@ -40,6 +69,13 @@ struct DesktopProcessingView: View {
             }
         }
         .navigationTitle("Process on Mac")
+        .alert("Mac processing", isPresented: Binding(get: { completion != nil }, set: { if !$0 { completion = nil } }))
+        {
+            Button("OK") { completion = nil }
+        } message: {
+            Text(completion ?? "")
+        }
+        .sensoryFeedback(.impact, trigger: completion != nil) { _, presented in presented }
         .navigationDestination(item: $selected) { saved in
             DesktopReviewDetailView(saved: saved, client: client, reviewLibrary: library, pairing: pairing)
         }
@@ -58,6 +94,11 @@ struct DesktopProcessingView: View {
         do {
             let updated = try await client.processing(pairing: pairing, method: method, jobID: jobID)
             try Task.checkCancellation()
+            if status?.state == "running", updated.jobId == status?.jobId, updated.state != "running",
+                !notifications.handlesCompletion(updated.jobId)
+            {
+                completion = updated.state.capitalized + " · " + updated.message
+            }
             status = updated
             if updated.jobId == requestID && updated.state != "running" { requestID = UUID().uuidString }
             message = nil

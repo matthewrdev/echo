@@ -40,6 +40,10 @@ public enum CaptureRecommendations {
     }
 
     public static func reconstruction(_ review: DesktopReview) -> [CaptureRecommendation] {
+        reconstruction(review, samples: PhotoSupportSample.samples(in: review))
+    }
+
+    static func reconstruction(_ review: DesktopReview, samples: [PhotoSupportSample]) -> [CaptureRecommendation] {
         var items: [CaptureRecommendation] = []
         let unregistered =
             review.quality?.photos.filter { !$0.registered }.map(\.id)
@@ -71,7 +75,7 @@ public enum CaptureRecommendations {
                         photoIDs: highError))
             }
         }
-        let weak = PhotoSupportSample.samples(in: review).filter { $0.photoIDs.count >= 2 && $0.angleDegrees < 15 }
+        let weak = samples.filter { $0.photoIDs.count >= 2 && $0.angleDegrees < 15 }
         if !weak.isEmpty {
             items.append(
                 CaptureRecommendation(

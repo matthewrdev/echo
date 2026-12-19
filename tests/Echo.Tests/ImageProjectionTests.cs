@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Echo.Cli;
 using Echo.Infrastructure;
+using Echo.ImageProjection;
 using Echo.Models;
 using Echo.Projects;
 using SkiaSharp;
@@ -10,12 +11,14 @@ namespace Echo.Tests;
 public sealed class ImageProjectionTests
 {
     private readonly ICommandApplication application;
+    private readonly IImageGeometryProjection projection;
     private readonly IProjectStoreFactory stores;
     private readonly IFileOperations files;
 
-    public ImageProjectionTests(ICommandApplication application, IProjectStoreFactory stores, IFileOperations files)
+    public ImageProjectionTests(ICommandApplication application, IProjectStoreFactory stores, IFileOperations files, IImageGeometryProjection projection)
     {
         this.application = application;
+        this.projection = projection;
         this.stores = stores;
         this.files = files;
     }
@@ -55,6 +58,14 @@ public sealed class ImageProjectionTests
                     ["mesh"] = "artifacts/mesh/test"
                 }
             });
+            var visible = projection.Observations(root, id, [0, 0, 2], CancellationToken.None).Single();
+            Check(visible.Pixel.SequenceEqual(new double[] { 50, 50 }) && visible.SurfaceDistance < 1e-8, "Visible point projects to the source pixel.");
+            var behind = projection.Observations(root, id, [0, 0, 4], CancellationToken.None).Single();
+            Check(behind.SurfaceDistance == 2, "The front triangle occludes the back surface.");
+            Check(projection.Observations(root, id, [0, 0, -1], CancellationToken.None).Count == 0, "Points behind the camera are excluded.");
+            Check(application.Run(["--project", root, "point-photos", "--run", id, "--x", "0", "--y", "0", "--z", "4",
+                "--tolerance", "0.001"]) == 0, "The point lookup CLI accepts a model-space tolerance.");
+
             var input = store.PathFor("geometry.json");
             File.WriteAllText(input, """
                 {"features":[

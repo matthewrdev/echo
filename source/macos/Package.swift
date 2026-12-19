@@ -19,10 +19,13 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "EchoDesktop", targets: ["EchoDesktop"]),
+        .executable(name: "EchoMonitor", targets: ["EchoMonitor"]),
         .executable(name: "EchoRender", targets: ["EchoRender"]),
     ],
     dependencies: [.package(path: "../shared"), .package(path: "../engine/Echo.Export/Native")] + ansightDependencies,
     targets: [
+        .target(name: "EchoJobs"),
+        .executableTarget(name: "EchoMonitor", dependencies: ["EchoJobs"]),
         .target(name: "EchoDrone"),
         .target(
             name: "EchoRendering",
@@ -33,7 +36,7 @@ let package = Package(
         .executableTarget(
             name: "EchoDesktop",
             dependencies: [
-                "EchoDrone", "EchoRendering", .product(name: "EchoDensity", package: "shared"),
+                "EchoJobs", "EchoDrone", "EchoRendering", .product(name: "EchoDensity", package: "shared"),
                 .product(name: "EchoMaps", package: "shared"),
                 .product(name: "EchoMobile", package: "shared"),
                 .product(name: "EchoQuickTransfer", package: "shared"),
@@ -49,7 +52,8 @@ let package = Package(
         .testTarget(
             name: "EchoDesktopTests",
             dependencies: [
-                "EchoDesktop", "EchoDrone", "EchoRendering", .product(name: "EchoDensity", package: "shared"),
+                "EchoDesktop", "EchoJobs", "EchoDrone", "EchoRendering",
+                .product(name: "EchoDensity", package: "shared"),
             ]),
     ]
 )

@@ -8,7 +8,14 @@ struct CaptureCameraScreen: View {
     let photoCount: Int
     let located: [LocatedPhoto]
     let plannedTrack: PlannedTrack?
+    @Binding var capturePath: CapturePath
+    let recordPath: Bool
+    let savePath: (CapturePath) throws -> Void
+    @Environment(\.scenePhase) private var phase
+    @State private var pathError: String?
+    @State private var lastFix: Date?
     let terrain: CaptureTerrain?
+    var referenceData: Data? = nil
     let onPhoto: @Sendable (Data) -> String?
     @Environment(\.dismiss) private var dismiss
     @AppStorage("capture-mini-map-visible") private var showMap = true
@@ -20,7 +27,8 @@ struct CaptureCameraScreen: View {
     var body: some View {
         let save: @Sendable (Data) -> String? = onPhoto
         ZStack {
-            CameraCaptureView(logger: logger, location: location, onPhoto: save).ignoresSafeArea()
+            CameraCaptureView(logger: logger, location: location, referenceData: referenceData, onPhoto: save)
+                .ignoresSafeArea()
             if showGrid { CaptureAlignmentGrid().ignoresSafeArea() }
             GeometryReader { geometry in
                 let landscape = geometry.size.width > geometry.size.height
@@ -32,7 +40,8 @@ struct CaptureCameraScreen: View {
                 let travelY = max(0, geometry.size.height - height - top - bottom)
                 if showMap {
                     CaptureMiniMap(
-                        location: location, located: located, plannedTrack: plannedTrack, terrain: terrain,
+                        location: location, located: located, plannedTrack: plannedTrack, capturePath: capturePath,
+                        terrain: terrain,
                         hide: { showMap = false }
                     ) {
                         HStack(spacing: 4) {
@@ -79,6 +88,10 @@ struct CaptureCameraScreen: View {
                     Label("\(photoCount)", systemImage: "photo.stack").font(.caption)
                         .padding(10).background(.ultraThinMaterial, in: Capsule())
                         .accessibilityLabel("\(photoCount) photographs captured")
+                    if recordPath {
+                        Image(systemName: "location.fill").foregroundStyle(lastFix == nil ? Color.orange : .green)
+                            .accessibilityLabel(lastFix == nil ? "Waiting for GPS" : "Recording GPS path")
+                    }
                     Spacer()
                     Button {
                         showGrid.toggle()
@@ -101,6 +114,35 @@ struct CaptureCameraScreen: View {
             }.coordinateSpace(name: "capture-screen")
         }
         .background(.black).statusBarHidden().persistentSystemOverlays(.hidden)
+        .task(id: phase) {
+            guard recordPath, phase == .active else { return }
+            lastFix = nil
+            while !Task.isCancelled {
+                let now = Date()
+                if let pose = location.snapshot(), let accuracy = pose.accuracy, accuracy <= 25 {
+                    let continuing = lastFix.map { now.timeIntervalSince($0) < 15 } ?? false
+                    if capturePath.record(pose, continuing: continuing) {
+                        do { try savePath(capturePath) } catch {
+                            pathError = error.localizedDescription
+                            lastFix = nil
+                            return
+                        }
+                    }
+                    lastFix = now
+                } else if let lastFix, now.timeIntervalSince(lastFix) > 15 {
+                    self.lastFix = nil
+                }
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            }
+        }
+        .alert(
+            "Path recording paused",
+            isPresented: Binding(get: { pathError != nil }, set: { if !$0 { pathError = nil } })
+        ) {
+            Button("OK") { pathError = nil }
+        } message: {
+            Text(pathError ?? "")
+        }
         .accessibilityAction(.escape) { dismiss() }
     }
 }

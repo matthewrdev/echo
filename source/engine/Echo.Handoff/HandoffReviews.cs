@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Echo.Telemetry;
 using System.Security.Cryptography;
+using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Previews;
 using Echo.Projects;
@@ -14,9 +15,14 @@ public sealed class HandoffReviews : IHandoffReviews
     private readonly IPerformanceTraceStore traces;
     private readonly IProjectStoreFactory stores;
     private readonly IStagePreviewArtifacts previews;
+    private readonly IHandoffVertexReader vertices;
+    private readonly IJsonCodec json;
 
-    public HandoffReviews(IProjectStoreFactory stores, IStagePreviewArtifacts previews, IPerformanceTraceStore traces)
+    public HandoffReviews(IProjectStoreFactory stores, IStagePreviewArtifacts previews, IPerformanceTraceStore traces,
+        IHandoffVertexReader vertices, IJsonCodec json)
     {
+        this.vertices = vertices;
+        this.json = json;
         this.traces = traces;
         this.stores = stores;
         this.previews = previews;
@@ -28,6 +34,48 @@ public sealed class HandoffReviews : IHandoffReviews
         return store.ListRuns().Where(run => run.Status == "completed")
             .OrderByDescending(run => run.Created).Take(100)
             .Select(run => new HandoffRun { Id = run.Id, Target = run.Target, Created = run.Created }).ToArray();
+    }
+
+    public HandoffReview Preview(string project, string projectId, string runId, CancellationToken cancellation)
+    {
+        if (!Guid.TryParseExact(runId, "N", out _))
+        {
+            throw new EchoException("Invalid active run.", 6);
+        }
+
+        var store = Open(project, projectId);
+        // The worker owns the run lease. Only follow artifact references from its atomic run manifest.
+        var manifest = Contained(store, store.PathFor($"runs/{runId}/run.json"));
+        if (new FileInfo(manifest).Length > 1024 * 1024)
+        {
+            throw new EchoException("Run metadata exceeds the preview limit.", 6);
+        }
+
+        var run = json.Read<StoredRunState>(manifest);
+        if (run.Id != runId || run.Status != "running")
+        {
+            throw new EchoException("The requested run is no longer processing.", 6);
+        }
+
+        var review = new HandoffReview { ProjectId = projectId, RunId = run.Id, Status = run.Status, Frame = "model-local" };
+        foreach (var stage in new[] { "mesh", "cloud", "alignment" })
+        {
+            if (!run.Artifacts.TryGetValue(stage, out var folder))
+            {
+                continue;
+            }
+
+            var file = stage == "alignment" ? "points.ply" : stage + ".ply";
+            var path = Contained(store, store.PathFor(folder + "/" + file));
+            review.Points = vertices.Read(path, stage, cancellation);
+            if (review.Points.Count > 0)
+            {
+                review.CompletedStages.Add(stage);
+                break;
+            }
+        }
+
+        return review;
     }
 
     public HandoffReview Review(string project, string projectId, string runId)

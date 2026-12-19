@@ -10,14 +10,69 @@ ECHO_CLI=/Applications/Echo.app/Contents/MacOS/echo
 "$ECHO_CLI" runtime-info
 ```
 
-Project commands accept both `--project PATH images list` and `project PATH images list`. Give each flag and value as a separate argument when calling from Python or Node. Keep stdout and stderr separate. For concurrent jobs, use separate projects. Inside a project, pass the run ID to queries and exports so a newer run cannot change the selection.
+Project commands accept both `--project PATH images list` and `project PATH images list`. Give each flag and value as a separate argument when calling from Python or Node. Keep stdout and stderr separate. On Mac, Echo Host queues reconstructions across projects. Inside a project, pass the run ID to queries and exports so a newer run cannot change the selection.
 
 ## Output and run control
 
 - Data commands write one JSON value to stdout. Help writes text. With default settings, import and run progress goes to stderr. Use `--events none` to suppress live progress. For a silent start or resume, add `--json` if you want the final JSON result.
 - With `--events ndjson`, import, start, and resume write one JSON object per stdout line. Dispatch on `type` and allow unknown fields and event types. A successful import ends with `imageImportCompleted` and an `imported` array. Run records include `runId` and `sequence`. A run that starts ends with `runCompleted`, `runCancelled`, or `runFailed` when the process shuts down normally.
 - Check the process exit code. `0` indicates success, `2` invalid arguments or input, `3` an operation error, `4` an unexpected error, `5` a missing requirement, `6` a busy project, and `130` cancellation. The CLI writes a JSON error with `schemaVersion`, `error`, and `exitCode` to stderr. Other diagnostics can precede the error.
-- Start and resume are foreground commands. Use a separate invocation of `run cancel RUN_ID` to request a checkpoint-aware stop, and `run status RUN_ID` to read the resulting state. Read retained events with `run events RUN_ID` as NDJSON.
+- Start and resume wait for completion. On Mac, the client follows a worker owned by Echo Host. Use a separate invocation of `run cancel RUN_ID` to request a checkpoint-aware stop, and `run status RUN_ID` to read the resulting state. Read retained events with `run events RUN_ID` as NDJSON.
+
+## Local processing on Mac
+
+Echo starts a per-user host on demand. It runs one reconstruction at a time. Desktop, paired phone and CLI requests share the queue. Closing Desktop or disconnecting a follower leaves the job running. Use Ctrl-C on a synchronous run to request cancellation.
+
+```bash
+"$ECHO_CLI" --project "$project" preflight
+"$ECHO_CLI" jobs submit --project "$project" --target export
+"$ECHO_CLI" jobs list
+"$ECHO_CLI" jobs follow "$job_id"
+```
+
+Use the returned job UUID for `jobs inspect`, `pause`, `resume`, `cancel` or `follow`. Use `jobs preview ID` to sample the latest available 3D stage during processing. Follow replays NDJSON and streams new events. Use the separate `runId` for exports and checkpoint recovery. A paused worker retains its memory. `host pause` holds the queue while the current worker continues. Use `host resume` to release it. `host stop` requires an empty queue. After an unexpected host exit, `host start` checks the recorded worker and resumes scheduling. Use `jobs submit --project PATH --run RUN_ID` to retry an interrupted reconstruction from checkpoints.
+
+The private registry, settings copies and event logs live under `~/.echo/host`. Project artifacts and checkpoints stay with the project. New submissions record the current project identity and revision, and reject changed inputs before processing. Scripts can require specific values with `--revision NUMBER --project-id ID`.
+
+### Menu bar preferences
+
+Use Echo → Settings → Host or the CLI bundled in Echo.app. Running `echo monitor settings` prints the current preferences as JSON. Each update changes one preference. macOS may ask you to approve login items or notifications. Keep the monitor running to receive alerts.
+
+```bash
+"$ECHO_CLI" monitor settings
+"$ECHO_CLI" monitor settings login on
+"$ECHO_CLI" monitor settings notifications on
+"$ECHO_CLI" monitor settings started on
+"$ECHO_CLI" monitor settings queue-completed off
+```
+
+The master switch `notifications` preserves the individual preferences for `started`, `completed`, `failed`, `cancelled`, `stalled`, `queue-completed`, `disconnected` and `low-disk`. All categories default to on. The monitor reports an unchanged processing stage, message and progress after ten minutes and warns below 10 GB free on an active project volume. Queue completion means no pending jobs remain, including after a cancellation or failure. Permission reflects the monitor’s last macOS check.
+
+## Fieldwork and survey tools on Mac
+
+```bash
+"$ECHO_CLI" field scan survey.echoscan scan-output
+"$ECHO_CLI" field video walk.mov frames
+"$ECHO_CLI" field check frames
+"$ECHO_CLI" field note "$capture" "Repeat the shaded pass"
+"$ECHO_CLI" field notes "$capture"
+"$ECHO_CLI" field path "$capture"
+"$ECHO_CLI" --project "$project" project archive --name "Survey archive"
+"$ECHO_CLI" --project "$project" export cloud --format splat --output splats
+"$ECHO_CLI" survey splat splats/cloud.splat --output cloud.png
+"$ECHO_CLI" survey section model.glb --level 0 --output profile.csv
+"$ECHO_CLI" survey contours model.glb --level 0 --interval 1 --output contours.csv
+"$ECHO_CLI" survey inclination model.glb --view front --output slopes.png
+"$ECHO_CLI" survey orthographic model.glb --view top --output plan.png
+"$ECHO_CLI" survey sun model.glb --lat 41.25 --lon 0.9 --date 2026-06-18T14:00:00Z --output light.png
+"$ECHO_CLI" survey change model.glb --reference earlier.glb --tolerance 0.1 --output change.png
+```
+
+Pass a saved mobile review JSON after the photo directory for alignment checks. Video frames have no GPS. Notes and paths use an Echo mobile capture directory. Survey distances use model units. Comparisons sample the current surface against an already aligned reference. Sunlight calculations assume east, up and south axes and include shadows from the loaded geometry only. Orthographic PNGs have no georeference. Use `export-map` for projected rasters.
+
+Use `--project PATH point-photos --x X --y Y --z Z --tolerance 0.02` to project a local model point into calibrated source photos. The tolerance is the maximum separation from the first mesh hit in model units. Omit it to inspect all in-frame candidates, including occluded ones.
+
+Use `preflight vegetation --run RUN_ID` for exclusion suggestions from saved cloud labels. `preflight objects --image-id ID --run RUN_ID` uses locally installed classification weights for a person and vehicle mask. Review suggestions before applying exclusions. `export cloud --format splat` converts a saved dense cloud to Gaussian primitives with locally estimated geometry and source colours. It does not optimise appearance against the original photos.
 
 ## Reproducible runs
 
