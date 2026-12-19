@@ -35,7 +35,7 @@ public sealed class ComputePassTests
         {
             if (probe == null)
             {
-                Console.WriteLine("SKIP compute passes: Metal is unavailable");
+                tests.SkipGroup("compute passes: Metal is unavailable");
                 return;
             }
         }

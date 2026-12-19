@@ -20,7 +20,7 @@ public sealed class CloudResidencyTests
         {
             if (probe == null)
             {
-                Console.WriteLine("SKIP cloud residency: Metal is unavailable");
+                tests.SkipGroup("cloud residency: Metal is unavailable");
                 return;
             }
         }

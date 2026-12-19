@@ -461,7 +461,7 @@ public sealed class FusionIntegrationTests
         {
             if (probe == null)
             {
-                Console.WriteLine("SKIP tiled fusion Metal checks: Metal is unavailable");
+                tests.SkipGroup("tiled fusion Metal checks: Metal is unavailable");
                 return;
             }
         }

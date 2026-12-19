@@ -80,7 +80,7 @@ public sealed class ComputeTests
         {
             if (probe == null)
             {
-                Console.WriteLine("SKIP compute parity: Metal is unavailable");
+                tests.SkipGroup("compute parity: Metal is unavailable");
                 return;
             }
 

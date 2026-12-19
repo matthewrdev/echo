@@ -261,8 +261,7 @@ public sealed class LodProcessingTests
         {
             if (probe == null)
             {
-                Console.WriteLine("SKIP Metal LOD boundaries: Metal unavailable");
-                return;
+                throw new TestSkippedException("Metal is unavailable");
             }
         }
 

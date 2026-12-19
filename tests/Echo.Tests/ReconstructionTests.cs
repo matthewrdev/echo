@@ -1,5 +1,4 @@
 using Echo.Storage.Journals;
-using System.Globalization;
 using System.Text.Json;
 using Echo.Geometry;
 using Echo.Models;
@@ -20,16 +19,8 @@ public sealed class ReconstructionTests
     private readonly Echo.Export.IGlbWriter glbWriter;
     private readonly Echo.Projects.IProjectStoreFactory storeFactory;
     private readonly Echo.Pipeline.IProcessor processor;
-    private readonly ProcessingSettingsTests settingsTests;
-    private readonly TextureTests textureTests;
-    private readonly ProcessingEfficiencyTests efficiencyTests;
-    private readonly LineFeatureTests lineTests;
-    private readonly ResetCommandTests resetCommandTests;
-    private readonly FeatureExtractionTests featureExtractionTests;
-    private readonly CloudProcessingTests cloudProcessingTests;
-    private readonly VisualReconstructionTests visualReconstructionTests;
     private readonly Echo.Pipeline.Artifacts.IStageResetService resetService;
-    public ReconstructionTests(Echo.Imaging.IRasterImageService rasterImageService, Echo.Infrastructure.IJsonCodec jsonCodec, Echo.Infrastructure.IFileOperations fileOperations, Echo.Reconstruction.IReconstructor reconstructor, Echo.Optimization.IBundleAdjuster bundleAdjuster, Echo.Meshing.IMeshBuilder meshBuilder, Echo.Simplification.IEdgeCollapse edgeCollapse, Echo.Export.IGlbWriter glbWriter, Echo.Projects.IProjectStoreFactory storeFactory, Echo.Pipeline.IProcessor processor, ProcessingSettingsTests settingsTests, TextureTests textureTests, Echo.Pipeline.Artifacts.IStageResetService resetService, ProcessingEfficiencyTests efficiencyTests, LineFeatureTests lineTests, ResetCommandTests resetCommandTests, FeatureExtractionTests featureExtractionTests, CloudProcessingTests cloudProcessingTests, VisualReconstructionTests visualReconstructionTests)
+    public ReconstructionTests(Echo.Imaging.IRasterImageService rasterImageService, Echo.Infrastructure.IJsonCodec jsonCodec, Echo.Infrastructure.IFileOperations fileOperations, Echo.Reconstruction.IReconstructor reconstructor, Echo.Optimization.IBundleAdjuster bundleAdjuster, Echo.Meshing.IMeshBuilder meshBuilder, Echo.Simplification.IEdgeCollapse edgeCollapse, Echo.Export.IGlbWriter glbWriter, Echo.Projects.IProjectStoreFactory storeFactory, Echo.Pipeline.IProcessor processor, Echo.Pipeline.Artifacts.IStageResetService resetService)
     {
         this.rasterImageService = rasterImageService;
         this.jsonCodec = jsonCodec;
@@ -41,29 +32,11 @@ public sealed class ReconstructionTests
         this.glbWriter = glbWriter;
         this.storeFactory = storeFactory;
         this.processor = processor;
-        this.settingsTests = settingsTests;
-        this.textureTests = textureTests;
-        this.efficiencyTests = efficiencyTests;
-        this.lineTests = lineTests;
-        this.resetCommandTests = resetCommandTests;
-        this.featureExtractionTests = featureExtractionTests;
-        this.cloudProcessingTests = cloudProcessingTests;
-        this.visualReconstructionTests = visualReconstructionTests;
         this.resetService = resetService;
     }
 
-    public int Run()
+    internal void Run(TestSuite tests)
     {
-        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        var tests = new TestSuite();
-        settingsTests.Run(tests);
-        textureTests.Run(tests);
-        efficiencyTests.Run(tests);
-        lineTests.Run(tests);
-        resetCommandTests.Run(tests);
-        featureExtractionTests.Run(tests);
-        cloudProcessingTests.Run(tests);
-        visualReconstructionTests.Run(tests);
         tests.Run("Composition registers all processing stages in dependency order", () =>
         {
             var expected = new[]
@@ -1097,7 +1070,6 @@ public sealed class ReconstructionTests
             }
         }
 
-        return tests.Finish();
     }
 
     private void Near(double actual, double expected, double tolerance) => Check(Math.Abs(actual - expected) < tolerance, $"Expected {expected} ± {tolerance}, got {actual}");

@@ -116,200 +116,155 @@ if (args.Contains("--lod-benchmark", StringComparer.Ordinal))
     return 0;
 }
 
-string[] groupOptions =
-[
-    "--adaptive-texture",
-    "--alignment-performance",
-    "--alignment-verification",
-    "--bundle-solver",
-    "--cloud-overlap",
-    "--compute",
-    "--depth",
-    "--disk-io",
-    "--exchange",
-    "--glb-metadata",
-    "--exclusions",
-    "--fusion",
-    "--gis",
-    "--handoff",
-    "--image-sets",
-    "--island-reuse",
-    "--lod",
-    "--matching-storage",
-    "--mesh",
-    "--mesh-collisions",
-    "--mobile",
-    "--coverage",
-    "--model-cache",
-    "--paging",
-    "--photo-restoration",
-    "--photo-trimming",
-    "--photograph-sharpness",
-    "--photographs",
-    "--processing-allocations",
-    "--project-catalog",
-    "--project-files",
-    "--reconstruction",
-    "--run-recovery",
-    "--scene-storage",
-    "--surface-completion",
-    "--surface-depth-support",
-    "--telemetry",
-    "--terrain-stitch",
-    "--texture",
-    "--render",
-    "--texture-charts",
-    "--validation",
-];
-var selectedGroups = args.Where(argument => groupOptions.Contains(argument, StringComparer.Ordinal)).ToHashSet(StringComparer.Ordinal);
-var runAll = selectedGroups.Count == 0;
+var registrations = new List<TestRegistration>();
 var requireMetal = args.Contains("--require-metal", StringComparer.Ordinal);
+
+Register(provider.GetRequiredService<MeshMeasurementTests>().Run);
+Register(provider.GetRequiredService<ProjectCatalogTests>().Run, "--project-catalog");
+Register(provider.GetRequiredService<ArtifactInputFilterTests>().Run, "--project-catalog");
+Register(provider.GetRequiredService<CameraRegistrationTests>().Run, "--alignment-performance");
+Register(provider.GetRequiredService<ProcessingAllocationTests>().Run, "--processing-allocations");
+Register(provider.GetRequiredService<CloudResidencyTests>().Run, "--cloud-overlap", "--processing-allocations");
+Register(provider.GetRequiredService<CloudOverlapTests>().Run, "--cloud-overlap");
+Register(provider.GetRequiredService<EpipolarReductionTests>().Run, "--alignment-performance");
+Register(provider.GetRequiredService<RadialCalibrationTests>().Run, "--alignment-performance", "--bundle-solver");
+Register(provider.GetRequiredService<BundleLinearSolverTests>().Run, "--alignment-performance", "--bundle-solver");
+Register(provider.GetRequiredService<MobilePagingTests>().Run, "--mobile");
+Register(provider.GetRequiredService<MobileAlignmentTests>().Run, "--mobile");
+Register(provider.GetRequiredService<MobileCoverageTests>().Run, "--coverage", "--mobile");
+Register(provider.GetRequiredService<HandoffTests>().Run, "--handoff");
+Register(provider.GetRequiredService<CommandHelpTests>().Run);
+Register(provider.GetRequiredService<HumanOutputTests>().Run);
+Register(provider.GetRequiredService<ImageProjectionTests>().Run, "--exchange");
+Register(provider.GetRequiredService<RunScriptingTests>().Run);
+Register(provider.GetRequiredService<ColourGradingTests>().Run);
+Register(provider.GetRequiredService<ColourGradingPipelineTests>().Run);
+Register(provider.GetRequiredService<LodProcessingTests>().Run, "--lod");
+Register(provider.GetRequiredService<ReconstructionValidationTests>().Run, "--validation");
+Register(provider.GetRequiredService<SurfaceDepthSupportTests>().Run, "--surface-depth-support", "--validation");
+Register(provider.GetRequiredService<MatchingStorageTests>().Run, "--matching-storage");
+Register(provider.GetRequiredService<MatchingMigrationTests>().Run, "--matching-storage");
+Register(provider.GetRequiredService<ExclusionRegionTests>().Run, "--exclusions");
+Register(provider.GetRequiredService<CropPipelineTests>().Run, "--exclusions");
+Register(provider.GetRequiredService<ModelAssetCacheTests>().Run, "--model-cache");
+Register(provider.GetRequiredService<SemanticArtifactReuseTests>().Run, "--model-cache");
+Register(provider.GetRequiredService<FusionCandidateTests>().Run, "--fusion");
+Register(provider.GetRequiredService<FusionIntegrationTests>().Run, "--fusion");
+Register(provider.GetRequiredService<ProcessingTelemetryTests>().Run, "--telemetry");
+Register(provider.GetRequiredService<PerformanceTraceTests>().Run, "--telemetry");
+Register(provider.GetRequiredService<PerformanceDiagnosticsTests>().Run, "--telemetry");
+Register(provider.GetRequiredService<PerformanceTraceExportTests>().Run, "--telemetry");
+Register(provider.GetRequiredService<ProgressivePreviewTests>().Run, "--alignment-performance", "--telemetry");
+Register(provider.GetRequiredService<SceneStorageTests>().Run, "--scene-storage");
+Register(provider.GetRequiredService<MeshingOptimizationTests>().Run, "--mesh");
+Register(provider.GetRequiredService<MeshCollisionTests>().Run, "--mesh", "--mesh-collisions");
+Register(provider.GetRequiredService<DiskIoTests>().Run, "--disk-io");
+Register(provider.GetRequiredService<GisExportTests>().Run, "--gis");
+Register(provider.GetRequiredService<GeographicFormatTests>().Run, "--gis");
+Register(provider.GetRequiredService<RunExchangeTests>().Run, "--exchange", "--gis");
+Register(provider.GetRequiredService<RunExchangeTests>().RunMetadataTests, "--glb-metadata", "--exchange");
+Register(provider.GetRequiredService<RunExchangeTests>().RunHandoffTests, "--gis");
+Register(provider.GetRequiredService<GisCommandTests>().Run, "--gis");
+Register(provider.GetRequiredService<RenderCommandTests>().Run, "--render");
+Register(provider.GetRequiredService<StagePreviewTests>().Run, "--render");
+Register(provider.GetRequiredService<PagingTests>().Run, "--mesh", "--paging");
+Register(provider.GetRequiredService<PagingSerializationTests>().Run, "--paging");
+Register(provider.GetRequiredService<MetadataTests>().Run);
+Register(provider.GetRequiredService<HeifImportTests>().Run, "--handoff");
+Register(provider.GetRequiredService<JsonDecodingTests>().Run);
+Register(provider.GetRequiredService<TextureRunOptionsTests>().Run, "--texture");
+Register(provider.GetRequiredService<MobilePhotoSubsetTests>().Run, "--photo-trimming");
+Register(provider.GetRequiredService<PhotoDeduplicationTests>().Run, "--photo-trimming");
+Register(provider.GetRequiredService<ScaleSpaceFeatureTests>().Run);
+Register(provider.GetRequiredService<GuidedMatchingTests>().Run);
+Register(provider.GetRequiredService<AlignmentVerificationTests>().Run, "--alignment-verification");
+Register(provider.GetRequiredService<FundamentalMatrixEstimatorTests>().Run, "--alignment-verification");
+Register(provider.GetRequiredService<Matrix3InverterTests>().Run);
+Register(provider.GetRequiredService<RunRecoveryTests>().Run, "--mesh", "--run-recovery");
+Register(provider.GetRequiredService<DepthProgressTests>().Run);
+Register(provider.GetRequiredService<DepthSkyFilterTests>().Run, "--depth");
+Register(provider.GetRequiredService<StereoImageFilterTests>().Run, "--depth");
+Register(provider.GetRequiredService<DepthBackendTests>().Run, "--depth");
+Register(provider.GetRequiredService<ProcessingMetadataTests>().Run);
+Register(provider.GetRequiredService<SemanticQualityTests>().Run, "--depth");
+Register(provider.GetRequiredService<VegetationCanopyTests>().Run, "--mesh", "--depth");
+Register(provider.GetRequiredService<DepthRecoveryTests>().Run, "--depth");
+Register(provider.GetRequiredService<DepthSamplingTests>().Run, "--depth");
+Register(provider.GetRequiredService<DepthRangeTests>().Run);
+Register(provider.GetRequiredService<DepthRangePreviewTests>().Run);
+Register(provider.GetRequiredService<ImageSetTests>().Run, "--image-sets");
+Register(provider.GetRequiredService<SubjectDistanceTests>().Run);
+Register(provider.GetRequiredService<SubjectDistanceRunOptionsTests>().Run);
+Register(provider.GetRequiredService<DepthNeighbourTests>().Run, "--depth");
+Register(provider.GetRequiredService<StereoCostBatchTests>().Run);
+Register(provider.GetRequiredService<GrayscaleSamplerTests>().Run);
+Register(provider.GetRequiredService<ArtifactStorageTests>().Run);
+Register(provider.GetRequiredService<ProjectManagementTests>().Run, "--project-files");
+Register(provider.GetRequiredService<ProjectLayoutTests>().Run, "--project-files");
+Register(provider.GetRequiredService<ConfigurationResetTests>().Run, "--project-files");
+Register(provider.GetRequiredService<ProjectCloneTests>().Run, "--project-files");
+Register(provider.GetRequiredService<ProjectInspectionTests>().Run);
+Register(provider.GetRequiredService<GaussianBlurTests>().Run);
+Register(provider.GetRequiredService<FeatureSetCacheTests>().Run, "--matching-storage");
+Register(provider.GetRequiredService<ResourcePlannerTests>().Run, "--compute", "--run-recovery");
+Register(provider.GetRequiredService<OrderedWorkTests>().Run);
+Register(provider.GetRequiredService<ImageStageConcurrencyTests>().Run, "--matching-storage");
+Register(provider.GetRequiredService<MeshQualityTests>().Run, "--mesh");
+Register(provider.GetRequiredService<PhotographSelectionTests>().Run, "--mesh", "--photographs");
+Register(provider.GetRequiredService<MeshPhotographRefinerTests>().Run, "--mesh", "--photograph-sharpness");
+Register(provider.GetRequiredService<SurfaceCompletionTests>().Run, "--mesh", "--surface-completion");
+Register(provider.GetRequiredService<FinalHoleRepairTests>().Run, "--mesh", "--surface-completion");
+Register(provider.GetRequiredService<SurfaceIslandTests>().Run);
+Register(provider.GetRequiredService<SkyGuardTests>().Run);
+Register(provider.GetRequiredService<FusionQualityTests>().Run, "--fusion");
+Register(provider.GetRequiredService<FusionSettingsTests>().Run, "--fusion");
+Register(provider.GetRequiredService<TextureParameterizationTests>().Run, "--texture", "--texture-charts");
+Register(suite => provider.GetRequiredService<TexturePackingTests>().Run(suite, requireMetal), "--texture");
+Register(provider.GetRequiredService<TextureRestorationTests>().Run, "--photo-restoration", "--processing-allocations", "--texture");
+Register(provider.GetRequiredService<TexturePriorityTests>().Run, "--texture");
+Register(provider.GetRequiredService<TextureCompletionBudgetTests>().Run, "--texture", "--texture-charts");
+Register(provider.GetRequiredService<TextureChartDiagnosticTests>().Run, "--texture", "--texture-charts");
+Register(provider.GetRequiredService<TextureChartSeamTests>().Run, "--texture", "--texture-charts");
+Register(provider.GetRequiredService<AdaptiveTextureTests>().Run, "--texture", "--texture-charts", "--adaptive-texture");
+Register(provider.GetRequiredService<TextureIslandReuseTests>().Run, "--island-reuse", "--texture");
+Register(provider.GetRequiredService<TexturePriorityPipelineTests>().Run, "--photo-restoration", "--texture");
+Register(provider.GetRequiredService<ComputeContractTests>().Run, "--compute");
+Register(suite => provider.GetRequiredService<ComputeTests>().Run(suite, requireMetal), "--compute");
+Register(provider.GetRequiredService<ComputePassTests>().Run, "--compute");
+Register(provider.GetRequiredService<ComputeTextureTests>().Run, "--compute");
+Register(provider.GetRequiredService<TerrainRasterSourceTests>().Run, "--terrain-stitch");
+Register(provider.GetRequiredService<TerrainStitchTests>().Run, "--gis", "--terrain-stitch");
+
+Register(provider.GetRequiredService<FusionIntegrationTests>().RunMetal, "--compute", "--fusion");
+Register(provider.GetRequiredService<ProcessingSettingsTests>().Run, "--reconstruction");
+Register(provider.GetRequiredService<TextureTests>().Run, "--reconstruction", "--texture");
+Register(provider.GetRequiredService<ProcessingEfficiencyTests>().Run, "--reconstruction");
+Register(provider.GetRequiredService<LineFeatureTests>().Run, "--reconstruction");
+Register(provider.GetRequiredService<ResetCommandTests>().Run, "--reconstruction");
+Register(provider.GetRequiredService<FeatureExtractionTests>().Run, "--reconstruction");
+Register(provider.GetRequiredService<CloudProcessingTests>().Run, "--reconstruction", "--cloud-overlap");
+Register(provider.GetRequiredService<VisualReconstructionTests>().Run, "--reconstruction");
+Register(provider.GetRequiredService<ReconstructionTests>().Run, "--reconstruction");
+
+var selectedGroups = registrations.SelectMany(item => item.Groups).Intersect(args).ToHashSet(StringComparer.Ordinal);
 var tests = new TestSuite();
-
-Run(provider.GetRequiredService<MeshMeasurementTests>().Run);
-Run(provider.GetRequiredService<ProjectCatalogTests>().Run, "--project-catalog");
-Run(provider.GetRequiredService<ArtifactInputFilterTests>().Run, "--project-catalog");
-Run(provider.GetRequiredService<CameraRegistrationTests>().Run, "--alignment-performance");
-Run(provider.GetRequiredService<ProcessingAllocationTests>().Run, "--processing-allocations");
-Run(provider.GetRequiredService<CloudResidencyTests>().Run, "--cloud-overlap", "--processing-allocations");
-Run(provider.GetRequiredService<CloudOverlapTests>().Run, "--cloud-overlap");
-Run(provider.GetRequiredService<EpipolarReductionTests>().Run, "--alignment-performance");
-Run(provider.GetRequiredService<RadialCalibrationTests>().Run, "--alignment-performance", "--bundle-solver");
-Run(provider.GetRequiredService<BundleLinearSolverTests>().Run, "--alignment-performance", "--bundle-solver");
-Run(provider.GetRequiredService<MobilePagingTests>().Run, "--mobile");
-Run(provider.GetRequiredService<MobileAlignmentTests>().Run, "--mobile");
-Run(provider.GetRequiredService<MobileCoverageTests>().Run, "--coverage", "--mobile");
-Run(provider.GetRequiredService<HandoffTests>().Run, "--handoff");
-Run(provider.GetRequiredService<CommandHelpTests>().Run);
-Run(provider.GetRequiredService<HumanOutputTests>().Run);
-Run(provider.GetRequiredService<ImageProjectionTests>().Run, "--exchange");
-Run(provider.GetRequiredService<RunScriptingTests>().Run);
-Run(provider.GetRequiredService<ColourGradingTests>().Run);
-Run(provider.GetRequiredService<ColourGradingPipelineTests>().Run);
-Run(provider.GetRequiredService<LodProcessingTests>().Run, "--lod");
-Run(provider.GetRequiredService<ReconstructionValidationTests>().Run, "--validation");
-Run(provider.GetRequiredService<SurfaceDepthSupportTests>().Run, "--surface-depth-support", "--validation");
-Run(provider.GetRequiredService<MatchingStorageTests>().Run, "--matching-storage");
-Run(provider.GetRequiredService<MatchingMigrationTests>().Run, "--matching-storage");
-Run(provider.GetRequiredService<ExclusionRegionTests>().Run, "--exclusions");
-Run(provider.GetRequiredService<CropPipelineTests>().Run, "--exclusions");
-Run(provider.GetRequiredService<ModelAssetCacheTests>().Run, "--model-cache");
-Run(provider.GetRequiredService<SemanticArtifactReuseTests>().Run, "--model-cache");
-Run(provider.GetRequiredService<FusionCandidateTests>().Run, "--fusion");
-Run(provider.GetRequiredService<FusionIntegrationTests>().Run, "--fusion");
-Run(provider.GetRequiredService<ProcessingTelemetryTests>().Run, "--telemetry");
-Run(provider.GetRequiredService<PerformanceTraceTests>().Run, "--telemetry");
-Run(provider.GetRequiredService<PerformanceDiagnosticsTests>().Run, "--telemetry");
-Run(provider.GetRequiredService<PerformanceTraceExportTests>().Run, "--telemetry");
-Run(provider.GetRequiredService<ProgressivePreviewTests>().Run, "--alignment-performance", "--telemetry");
-Run(provider.GetRequiredService<SceneStorageTests>().Run, "--scene-storage");
-Run(provider.GetRequiredService<MeshingOptimizationTests>().Run, "--mesh");
-Run(provider.GetRequiredService<MeshCollisionTests>().Run, "--mesh", "--mesh-collisions");
-Run(provider.GetRequiredService<DiskIoTests>().Run, "--disk-io");
-Run(provider.GetRequiredService<GisExportTests>().Run, "--gis");
-Run(provider.GetRequiredService<GeographicFormatTests>().Run, "--gis");
-Run(provider.GetRequiredService<RunExchangeTests>().Run, "--exchange", "--gis");
-Run(provider.GetRequiredService<RunExchangeTests>().RunMetadataTests, "--glb-metadata", "--exchange");
-Run(provider.GetRequiredService<RunExchangeTests>().RunHandoffTests, "--gis");
-Run(provider.GetRequiredService<GisCommandTests>().Run, "--gis");
-Run(provider.GetRequiredService<RenderCommandTests>().Run, "--render");
-Run(provider.GetRequiredService<StagePreviewTests>().Run, "--render");
-Run(provider.GetRequiredService<PagingTests>().Run, "--mesh", "--paging");
-Run(provider.GetRequiredService<PagingSerializationTests>().Run, "--paging");
-Run(provider.GetRequiredService<MetadataTests>().Run);
-Run(provider.GetRequiredService<HeifImportTests>().Run, "--handoff");
-Run(provider.GetRequiredService<JsonDecodingTests>().Run);
-Run(provider.GetRequiredService<TextureRunOptionsTests>().Run, "--texture");
-Run(provider.GetRequiredService<MobilePhotoSubsetTests>().Run, "--photo-trimming");
-Run(provider.GetRequiredService<PhotoDeduplicationTests>().Run, "--photo-trimming");
-Run(provider.GetRequiredService<ScaleSpaceFeatureTests>().Run);
-Run(provider.GetRequiredService<GuidedMatchingTests>().Run);
-Run(provider.GetRequiredService<AlignmentVerificationTests>().Run, "--alignment-verification");
-Run(provider.GetRequiredService<FundamentalMatrixEstimatorTests>().Run, "--alignment-verification");
-Run(provider.GetRequiredService<Matrix3InverterTests>().Run);
-Run(provider.GetRequiredService<RunRecoveryTests>().Run, "--mesh", "--run-recovery");
-Run(provider.GetRequiredService<DepthProgressTests>().Run);
-Run(provider.GetRequiredService<DepthSkyFilterTests>().Run, "--depth");
-Run(provider.GetRequiredService<StereoImageFilterTests>().Run, "--depth");
-Run(provider.GetRequiredService<DepthBackendTests>().Run, "--depth");
-Run(provider.GetRequiredService<ProcessingMetadataTests>().Run);
-Run(provider.GetRequiredService<SemanticQualityTests>().Run, "--depth");
-Run(provider.GetRequiredService<VegetationCanopyTests>().Run, "--mesh", "--depth");
-Run(provider.GetRequiredService<DepthRecoveryTests>().Run, "--depth");
-Run(provider.GetRequiredService<DepthSamplingTests>().Run, "--depth");
-Run(provider.GetRequiredService<DepthRangeTests>().Run);
-Run(provider.GetRequiredService<DepthRangePreviewTests>().Run);
-Run(provider.GetRequiredService<ImageSetTests>().Run, "--image-sets");
-Run(provider.GetRequiredService<SubjectDistanceTests>().Run);
-Run(provider.GetRequiredService<SubjectDistanceRunOptionsTests>().Run);
-Run(provider.GetRequiredService<DepthNeighbourTests>().Run, "--depth");
-Run(provider.GetRequiredService<StereoCostBatchTests>().Run);
-Run(provider.GetRequiredService<GrayscaleSamplerTests>().Run);
-Run(provider.GetRequiredService<ArtifactStorageTests>().Run);
-Run(provider.GetRequiredService<ProjectManagementTests>().Run, "--project-files");
-Run(provider.GetRequiredService<ProjectLayoutTests>().Run, "--project-files");
-Run(provider.GetRequiredService<ConfigurationResetTests>().Run, "--project-files");
-Run(provider.GetRequiredService<ProjectCloneTests>().Run, "--project-files");
-Run(provider.GetRequiredService<ProjectInspectionTests>().Run);
-Run(provider.GetRequiredService<GaussianBlurTests>().Run);
-Run(provider.GetRequiredService<FeatureSetCacheTests>().Run, "--matching-storage");
-Run(provider.GetRequiredService<ResourcePlannerTests>().Run, "--compute", "--run-recovery");
-Run(provider.GetRequiredService<OrderedWorkTests>().Run);
-Run(provider.GetRequiredService<ImageStageConcurrencyTests>().Run, "--matching-storage");
-Run(provider.GetRequiredService<MeshQualityTests>().Run, "--mesh");
-Run(provider.GetRequiredService<PhotographSelectionTests>().Run, "--mesh", "--photographs");
-Run(provider.GetRequiredService<MeshPhotographRefinerTests>().Run, "--mesh", "--photograph-sharpness");
-Run(provider.GetRequiredService<SurfaceCompletionTests>().Run, "--mesh", "--surface-completion");
-Run(provider.GetRequiredService<FinalHoleRepairTests>().Run, "--mesh", "--surface-completion");
-Run(provider.GetRequiredService<SurfaceIslandTests>().Run);
-Run(provider.GetRequiredService<SkyGuardTests>().Run);
-Run(provider.GetRequiredService<FusionQualityTests>().Run, "--fusion");
-Run(provider.GetRequiredService<FusionSettingsTests>().Run, "--fusion");
-Run(provider.GetRequiredService<TextureParameterizationTests>().Run, "--texture", "--texture-charts");
-Run(suite => provider.GetRequiredService<TexturePackingTests>().Run(suite, requireMetal), "--texture");
-Run(provider.GetRequiredService<TextureRestorationTests>().Run, "--photo-restoration", "--processing-allocations", "--texture");
-Run(provider.GetRequiredService<TexturePriorityTests>().Run, "--texture");
-Run(provider.GetRequiredService<TextureCompletionBudgetTests>().Run, "--texture", "--texture-charts");
-Run(provider.GetRequiredService<TextureChartDiagnosticTests>().Run, "--texture", "--texture-charts");
-Run(provider.GetRequiredService<TextureChartSeamTests>().Run, "--texture", "--texture-charts");
-Run(provider.GetRequiredService<AdaptiveTextureTests>().Run, "--texture", "--texture-charts", "--adaptive-texture");
-Run(provider.GetRequiredService<TextureIslandReuseTests>().Run, "--island-reuse", "--texture");
-Run(provider.GetRequiredService<TexturePriorityPipelineTests>().Run, "--photo-restoration", "--texture");
-Run(provider.GetRequiredService<ComputeContractTests>().Run, "--compute");
-Run(suite => provider.GetRequiredService<ComputeTests>().Run(suite, requireMetal), "--compute");
-Run(provider.GetRequiredService<ComputePassTests>().Run, "--compute");
-Run(provider.GetRequiredService<ComputeTextureTests>().Run, "--compute");
-Run(provider.GetRequiredService<TerrainRasterSourceTests>().Run, "--terrain-stitch");
-Run(provider.GetRequiredService<TerrainStitchTests>().Run, "--gis", "--terrain-stitch");
-
-// These suites are also run by the reconstruction group in the default run.
-if (!runAll && !selectedGroups.Contains("--reconstruction"))
+System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+foreach (var registration in registrations)
 {
-    Run(provider.GetRequiredService<CloudProcessingTests>().Run, "--cloud-overlap");
-    Run(provider.GetRequiredService<TextureTests>().Run, "--texture");
-}
-
-if (selectedGroups.Contains("--compute"))
-{
-    provider.GetRequiredService<FusionIntegrationTests>().RunMetal(tests);
-    if (args.Contains("--benchmark", StringComparer.Ordinal))
+    if (selectedGroups.Count == 0 || registration.Groups.Any(selectedGroups.Contains))
     {
-        provider.GetRequiredService<ComputeBenchmarks>().Run();
+        registration.Run(tests);
     }
 }
 
-var result = tests.Finish();
-if (runAll || selectedGroups.Contains("--reconstruction"))
+if (selectedGroups.Contains("--compute") && args.Contains("--benchmark", StringComparer.Ordinal))
 {
-    result = Math.Max(result, provider.GetRequiredService<ReconstructionTests>().Run());
+    provider.GetRequiredService<ComputeBenchmarks>().Run();
 }
 
-return result;
+return tests.Finish();
 
-void Run(Action<TestSuite> run, params string[] groups)
+void Register(Action<TestSuite> run, params string[] groups)
 {
-    if (runAll || groups.Any(selectedGroups.Contains))
-    {
-        run(tests);
-    }
+    registrations.Add(new TestRegistration(run, groups));
 }

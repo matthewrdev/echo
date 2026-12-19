@@ -410,8 +410,7 @@ public sealed class PerformanceTraceTests
             {
                 if (gpu == null)
                 {
-                    Console.WriteLine("SKIP GPU timing: no Metal device");
-                    return;
+                    throw new TestSkippedException("Metal is unavailable");
                 }
 
                 gpu.Upload<float>(0, Enumerable.Repeat(1f, 128 * 128).ToArray());

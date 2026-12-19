@@ -35,7 +35,7 @@ public sealed class CloudOverlapTests
         {
             if (probe == null)
             {
-                Console.WriteLine("SKIP cloud overlap GPU checks: Metal is unavailable");
+                tests.SkipGroup("cloud overlap GPU checks: Metal is unavailable");
                 return;
             }
         }

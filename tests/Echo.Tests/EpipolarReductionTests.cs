@@ -22,8 +22,7 @@ public sealed class EpipolarReductionTests
         using var session = compute.Open(ComputeBackend.Auto, default);
         if (session == null)
         {
-            Console.WriteLine("SKIP epipolar reduction: Metal is unavailable");
-            return;
+            throw new TestSkippedException("Metal is unavailable");
         }
 
         const int hypotheses = 32;
