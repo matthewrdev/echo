@@ -8,7 +8,6 @@ using Echo.Models;
 using Echo.Pipeline.Artifacts;
 using Echo.Projects;
 using Echo.Storage.Artifacts;
-using Echo.Storage.Journals;
 using Echo.Storage.Resources;
 using Echo.Storage;
 using Echo.Telemetry;
@@ -21,18 +20,13 @@ public sealed class RunContext : IDisposable
 
     private readonly ICheckpointStore checkpoints;
     private readonly IJsonCodec jsonCodec;
-    private readonly IFileOperations fileOperations;
-    private readonly Action<object>? output;
-    private readonly RunEventRecordCodec eventCodec = new();
-    private readonly RunProgressCodec progressCodec = new();
+    private readonly RunProgressJournal journal;
     private readonly object reportGate = new();
     private readonly object resourceGate = new();
     private readonly object traceSaveGate = new();
     private readonly OperationProgressFilter progressFilter = new();
     private readonly Stopwatch progressClock = Stopwatch.StartNew();
-    private readonly HashSet<string> processingStages = new(StringComparer.Ordinal);
     private readonly RunProcessingJournal processing;
-    private long sequence;
     private readonly IBulkArtifactStore bulk;
     private readonly IProcessingResourcePlanner resourcePlanner;
     private readonly ProcessingResourcePlan runResources;
@@ -43,10 +37,6 @@ public sealed class RunContext : IDisposable
     private RunOutputMode projectOutputMode = RunOutputMode.Full;
     private readonly RunOutputMode? outputMode;
     private readonly PerformanceTraceMode traceMode;
-    private long lastProgressSave = long.MinValue;
-    private long lastEventFlush = long.MinValue;
-    private bool eventsPending;
-    private BinaryJournal<RunEvent>? eventWriter;
     private WorkBuffers? work;
     private long diskReadBytes;
     private long diskWrittenBytes;
@@ -80,10 +70,8 @@ public sealed class RunContext : IDisposable
         Store = store;
         Run = run;
         Cancellation = cancellation;
-        this.output = output;
         this.checkpoints = checkpoints;
         this.jsonCodec = jsonCodec;
-        this.fileOperations = fileOperations;
         this.bulk = bulk;
         this.resourcePlanner = resourcePlanner;
         runResources = resources;
@@ -101,13 +89,9 @@ public sealed class RunContext : IDisposable
             throw new EchoException($"Run {run.Id} has unsupported processing metadata.", 2);
         }
 
-        processing = new RunProcessingJournal(store.PathFor($"runs/{run.Id}"));
-        var eventReader = new BinaryJournalReader<RunEvent>(eventCodec);
-        using var events = eventReader.OpenRead(store.PathFor($"runs/{run.Id}/events.bin"));
-        if (events != null)
-        {
-            sequence = eventReader.ReadLast(events)?.Sequence ?? 0;
-        }
+        var directory = store.PathFor($"runs/{run.Id}");
+        processing = new RunProcessingJournal(directory);
+        journal = new RunProgressJournal(directory, run, fileOperations, output, MeasureResources);
     }
 
     public bool LivePreviewsEnabled => OutputMode == RunOutputMode.Full;
@@ -214,7 +198,7 @@ public sealed class RunContext : IDisposable
             ReleaseStageResources();
             Memory.Dispose();
             traceSession?.Dispose();
-            eventWriter?.Dispose();
+            journal.Dispose();
             processing.Dispose();
         }
     }
@@ -295,7 +279,7 @@ public sealed class RunContext : IDisposable
     {
         lock (reportGate)
         {
-            FlushEventHistory(force: false);
+            journal.FlushEventHistory(force: false);
             var usage = MeasureResources();
             if (usage.WorkingSetBytes > Resources.MemoryBytes)
             {
@@ -318,7 +302,7 @@ public sealed class RunContext : IDisposable
                 }
 
                 Run.Progress.Resources = usage;
-                SaveProgress(true);
+                journal.SaveProgress(true);
                 Report("resourceProgress", new Dictionary<string, object?>
                 {
                     ["stage"] = Run.Progress.Stage,
@@ -461,29 +445,7 @@ public sealed class RunContext : IDisposable
     public string Build(string stage, object inputs, Action<string> action, Func<ProcessingMetadata>? metadata = null,
         string? algorithmVersion = null, IReadOnlyList<object>? compatibleInputs = null, IEnumerable<string?>? sources = null, PendingCheckpoint? pending = null)
     {
-        var owner = stage switch
-        {
-            "feature-image" => "features",
-            "features-preview" => "features",
-            "match-pair" => "matching",
-            "matching-feature-image" => "matching",
-            "matching-preview" => "matching",
-            "semantic-image" => "depth",
-            "semantics" => "depth",
-            "cliff-depth-image" => "depth",
-            "depth-image" => "depth",
-            "depth-preview" => "depth",
-            "alignment-preview" => "alignment",
-            "alignment-initial" => "alignment",
-            "alignment-guided-pair" => "alignment",
-            "cloud-preview" => "cloud",
-            "fusion-chunk" => "fusion",
-            "fusion-grid" => "fusion",
-            "texture-layout" => "texture",
-            "mesh-prepared" or "mesh-tile" or "cloud-semantics" => "mesh",
-            "texture-tile" => "texture",
-            _ => stage
-        };
+        var owner = CheckpointStage.Owner(stage);
         if (Run.Snapshot.StageRevisions.TryGetValue(owner, out var resetRevision))
         {
             inputs = new Dictionary<string, object?>
@@ -739,140 +701,8 @@ public sealed class RunContext : IDisposable
     {
         lock (reportGate)
         {
-            UpdateProgress(type, payload);
-
-            var record = new RunEvent(++sequence, DateTimeOffset.UtcNow, Run.Id, type, payload);
-            eventWriter ??= new BinaryJournal<RunEvent>(Store.PathFor($"runs/{Run.Id}/events.bin"), eventCodec);
-            eventWriter.Append(record, durable: false);
-            eventsPending = true;
-            FlushEventHistory(type is not ("stageProgress" or "resourceProgress"));
-            output?.Invoke(record);
+            journal.Append(type, payload);
         }
-    }
-
-    private void FlushEventHistory(bool force)
-    {
-        var now = Environment.TickCount64;
-        var due = lastEventFlush == long.MinValue || now - lastEventFlush >= 250;
-        if (eventsPending && (force || due))
-        {
-            eventWriter!.Flush(durable: false);
-            lastEventFlush = now;
-            eventsPending = false;
-        }
-    }
-
-    private void UpdateProgress(string type, Dictionary<string, object?> payload)
-    {
-        if (type is "stageStarted" or "stageProgress" or "imageCheckpoint" or "pairCheckpoint")
-        {
-            var stage = payload.GetValueOrDefault("stage") as string ?? "";
-            var reportedStage = stage;
-            if (stage is "cloud-preview" or "features-preview" or "matching-preview" or "depth-preview")
-            {
-                return;
-            }
-
-            stage = stage switch
-            {
-                "feature-image" => "features",
-                "match-pair" => "matching",
-                "matching-feature-image" => "matching",
-                "alignment-preview" => "alignment",
-                "alignment-initial" => "alignment",
-                "alignment-guided-pair" => "alignment",
-                "semantic-image" or "semantics" => Run.Progress?.Stage == "matching" ? "matching" : "depth",
-                "cliff-depth-image" => "depth",
-                "fusion-chunk" => "fusion",
-                "fusion-grid" => "fusion",
-                "texture-layout" => "texture",
-                "mesh-prepared" or "mesh-tile" or "cloud-semantics" => "mesh",
-                "texture-tile" => "texture",
-                "depth-image" => "depth",
-                _ => stage
-            };
-            if (type == "stageStarted")
-            {
-                processingStages.Add(stage);
-            }
-
-            var checking = !processingStages.Contains(stage);
-            var previous = Run.Progress?.Stage == stage ? Run.Progress : null;
-            var beginsChildCheckpoint = type == "stageStarted" && reportedStage != stage;
-            if (beginsChildCheckpoint && previous?.Phase == "processing")
-            {
-                // Checkpoint plumbing must not erase the algorithm's useful
-                // operation/counters or pretend another work item has finished.
-                return;
-            }
-
-            var completed = Count("completed");
-            var total = Count("total");
-            var unit = payload.GetValueOrDefault("unit") as string ?? (stage == "matching" ? "image pairs" : "images");
-            var operation = payload.GetValueOrDefault("operation") as string ?? previous?.Operation ?? "";
-            var operationChanged = operation != previous?.Operation;
-            var stageSteps = payload.GetValueOrDefault("stageSteps") as string[] ?? previous?.StageSteps ?? [];
-            var stageStepIndex = payload.GetValueOrDefault("stageStepIndex") as int? ?? previous?.StageStepIndex;
-            var steps = payload.GetValueOrDefault("steps") as string[] ?? (operationChanged ? [] : previous?.Steps ?? []);
-            var reportedStep = payload.GetValueOrDefault("stepIndex") as int?;
-            var stepIndex = reportedStep ?? (operationChanged ? null : previous?.StepIndex);
-            var continuesStep = steps.Length > 0 && reportedStep == null;
-            var uncounted = !completed.HasValue && !total.HasValue;
-            var messageOnly = type == "stageProgress" && !payload.ContainsKey("operation") && uncounted;
-            if (continuesStep || messageOnly)
-            {
-                completed ??= previous?.Completed;
-                total ??= previous?.Total;
-                if (messageOnly)
-                {
-                    unit = previous?.Unit ?? unit;
-                }
-            }
-
-            var started = operation == previous?.Operation ? previous.OperationStarted : DateTimeOffset.UtcNow;
-            Run.Progress = new RunProgress
-            {
-                Steps = steps,
-                StepIndex = stepIndex,
-                StageSteps = stageSteps,
-                StageStepIndex = stageStepIndex,
-                Resources = previous?.Resources ?? MeasureResources(),
-                Operation = operation,
-                OperationStarted = started,
-                Unit = unit,
-                Stage = stage,
-                Phase = checking ? "checking" : "processing",
-                Completed = completed,
-                Total = total,
-                Message = payload.GetValueOrDefault("message") as string ?? (completed.HasValue
-                    ? checking ? $"Reusing saved {stage}: {completed:N0} of {total:N0} {unit} checked."
-                        : $"{completed:N0} / {total:N0} {unit} completed"
-                    : "Processing saved inputs…")
-            };
-            var completedOperation = total.HasValue && completed >= total;
-            SaveProgress(operationChanged || completedOperation || previous == null);
-        }
-
-        long? Count(string key) => payload.GetValueOrDefault(key) switch
-        {
-            int value => value,
-            long value => value,
-            _ => null
-        };
-    }
-
-    private void SaveProgress(bool force)
-    {
-        var now = Environment.TickCount64;
-        if (!force && lastProgressSave != long.MinValue && now - lastProgressSave < 1000)
-        {
-            return;
-        }
-        // The event journal is the incremental history. Polling only needs this
-        // small latest-value snapshot, not another copy of every source photo.
-        var progress = Run.Progress!;
-        fileOperations.AtomicSnapshot(Store.PathFor($"runs/{Run.Id}/progress.bin"), stream => progressCodec.Write(stream, progress));
-        lastProgressSave = now;
     }
 
     public void SaveTrace()
@@ -909,7 +739,6 @@ public sealed class RunContext : IDisposable
         processing.Flush();
         Run.ProcessingMetadataFile = processing.Exists ? RunProcessingJournal.FileName : null;
         Store.SaveRun(Run);
-        File.Delete(Store.PathFor($"runs/{Run.Id}/progress.bin"));
-        lastProgressSave = long.MinValue;
+        journal.ClearProgress();
     }
 }
