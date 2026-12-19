@@ -25,11 +25,23 @@ public sealed class FeatureArtifactStore : IFeatureArtifactStore
         return valid ? header! : throw new InvalidDataException("Unsupported feature artifact. Migrate this project to binary matching storage.");
     }
 
+    public int PointCount(string path)
+    {
+        var header = Header(path);
+        using var payload = files.OpenPayload(path, header.Payload, 1, PayloadBytes(header), bufferSize: 1);
+        return header.PointCount;
+    }
+
+    private static long PayloadBytes(FeatureArtifactHeader header)
+    {
+        return header.PointCount * 32L + header.LineCount * 48L + header.DescriptorCount * 4L;
+    }
+
     public FeatureSet Read(string path, bool descriptors = true)
     {
         var header = Header(path);
         var tableBytes = checked(header.PointCount * 32L + header.LineCount * 48L);
-        using var stream = files.OpenPayload(path, header.Payload, 1, checked(tableBytes + header.DescriptorCount * 4L));
+        using var stream = files.OpenPayload(path, header.Payload, 1, PayloadBytes(header));
         var values = descriptors ? new float[header.DescriptorCount] : [];
         if (descriptors)
         {

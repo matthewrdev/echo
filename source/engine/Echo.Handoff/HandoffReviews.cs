@@ -81,21 +81,7 @@ public sealed class HandoffReviews : IHandoffReviews
         var store = Open(project, projectId);
         using var lease = store.Lock("run");
         var run = Run(store, runId);
-        var hasAlignment = run.Artifacts.ContainsKey("alignment") || run.Artifacts.ContainsKey("alignmentPreview");
-        if (hasAlignment)
-        {
-            var relative = run.Artifacts.TryGetValue("alignment", out var folder)
-                ? folder + "/scene.json"
-                : run.Artifacts["alignmentPreview"] + "/preview.bin";
-            Contained(store, store.PathFor(relative));
-        }
-        var scene = hasAlignment ? previews.Alignment(store, run) : new ReconstructionScene();
-        if (scene.Cameras.Count > ReconstructionReviewBuilder.MaximumCameras || run.Snapshot.Images.Count > ReconstructionReviewBuilder.MaximumPhotos)
-        {
-            throw new EchoException("This run is too large for mobile review. Use a smaller capture set.", 2);
-        }
-
-        var result = builder.Build(store, run, scene, path => Contained(store, path));
+        var result = builder.Build(store, run, path => Contained(store, path), mobile: true);
         result.ProjectId = projectId;
         if (run.Artifacts.ContainsKey("export"))
         {

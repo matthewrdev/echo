@@ -44,6 +44,7 @@ public sealed class MatchingStorageTests
             Check(files.Hash(source) == files.Hash(restored), "Binary storage changed values or ordering");
             var metadata = features.Read(path, descriptors: false);
             Check(metadata.Features[0].X == Math.PI && metadata.Features.All(feature => feature.DescriptorData.IsEmpty), "Location-only reads must omit descriptor allocations");
+            Check(features.PointCount(path) == 3, "Feature summaries count points without lines");
             var payload = Path.Combine(root, features.Header(path).Payload);
             using (var corrupt = new FileStream(payload, FileMode.Open, FileAccess.Write))
             {
@@ -51,6 +52,7 @@ public sealed class MatchingStorageTests
             }
 
             Throws(() => features.Read(path));
+            Throws(() => features.PointCount(path));
         }));
         tests.Run("Binary matches preserve manual ties, verification states, line endpoints and scores", () => Temporary(root =>
         {

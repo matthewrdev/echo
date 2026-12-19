@@ -19,7 +19,41 @@ public sealed class ReconstructionReviewBuilder : IReconstructionReviewBuilder
         this.traces = traces;
     }
 
-    public HandoffReview Build(IProjectStore store, RunData run, ReconstructionScene scene, Func<string, string> validatePath)
+    public HandoffReview Build(IProjectStore store, RunData run, Func<string, string> validatePath, bool mobile)
+    {
+        var completed = run.Artifacts.TryGetValue("alignment", out var folder);
+        if (!completed && !run.Artifacts.TryGetValue("alignmentPreview", out folder))
+        {
+            return BuildScene(new ReconstructionScene());
+        }
+
+        validatePath(store.PathFor(folder + (completed ? "/scene.json" : "/preview.bin")));
+        return previews.ReadAlignment(store, run, BuildScene);
+
+        HandoffReview BuildScene(ReconstructionScene scene)
+        {
+            var tooLarge = scene.Cameras.Count > MaximumCameras || run.Snapshot.Images.Count > MaximumPhotos;
+            if (mobile && tooLarge)
+            {
+                throw new EchoException("This run is too large for mobile review. Use a smaller capture set.", 2);
+            }
+
+            var result = CreateReview(store, run, scene, validatePath);
+            if (completed)
+            {
+                ReconstructionQualityAnalyzer.AddAlignmentWarning(run.Snapshot, scene, result.Warnings);
+            }
+
+            if (scene.Cameras.Count > MaximumCameras)
+            {
+                result.Warnings.Add("Camera diagram is limited to 2,000 cameras; statistics include all cameras.");
+            }
+
+            return result;
+        }
+    }
+
+    private HandoffReview CreateReview(IProjectStore store, RunData run, ReconstructionScene scene, Func<string, string> validatePath)
     {
         var quality = ReadQuality(store, run, scene, validatePath);
         var placed = scene.Cameras.Select(camera => camera.ImageId).ToHashSet();
@@ -73,20 +107,7 @@ public sealed class ReconstructionReviewBuilder : IReconstructionReviewBuilder
             }
         }
 
-        if (run.Artifacts.ContainsKey("features"))
-        {
-            foreach (var photo in quality.Photos)
-            {
-                try
-                {
-                    photo.DetectedFeatures = previews.Features(store, run, photo.Id).Features.Count;
-                }
-                catch (Exception error) when (error is IOException or EchoException)
-                {
-                    photo.DetectedFeatures = null;
-                }
-            }
-        }
+        previews.ReadFeatureCounts(store, run, quality.Photos, validatePath);
         var traceDirectory = store.PathFor($"runs/{run.Id}");
         var trace = traces.List(traceDirectory).FirstOrDefault();
         if (trace != null)

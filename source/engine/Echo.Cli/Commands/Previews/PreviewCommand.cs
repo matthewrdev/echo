@@ -2,6 +2,7 @@ using System.Globalization;
 using Echo.Fusion;
 using Echo.Imaging;
 using Echo.Models;
+using Echo.Pipeline.Alignment;
 using Echo.Pipeline.Previews;
 using Echo.Projects;
 using Echo.Rendering;
@@ -162,7 +163,7 @@ public sealed class PreviewCommand : ICliCommand
     private object DrawCloud(IProjectStore store, RunData run, string stage, Arguments args, SKCanvas canvas,
         int width, int height, ModelCamera? camera)
     {
-        var scene = stage == "alignment" ? artifacts.Alignment(store, run) : null;
+        var scene = stage == "alignment" ? artifacts.ReadAlignment(store, run, value => AlignmentPreviewSampler.Sample(value).Scene) : null;
         var cloud = scene == null ? artifacts.Cloud(store, run) : null;
         var points = scene?.Points ?? cloud!.Preview;
         if (camera != null)

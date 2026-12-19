@@ -5,6 +5,16 @@ namespace Echo.Projects;
 
 public static class ReconstructionQualityAnalyzer
 {
+    public static void AddAlignmentWarning(ProjectData project, ReconstructionScene scene, List<string> warnings)
+    {
+        var enabled = project.Images.Where(photo => photo.Enabled).Select(photo => photo.Id).ToHashSet();
+        var registered = scene.Cameras.Select(camera => camera.ImageId).Distinct().Count(enabled.Contains);
+        if (enabled.Count > 0 && registered < enabled.Count / 2.0)
+        {
+            warnings.Add($"Weak alignment: {registered:N0} of {enabled.Count:N0} enabled photos registered. Depth and Cloud cover only the registered views.");
+        }
+    }
+
     public static QualityStatistics Analyze(ProjectData project, ReconstructionScene scene)
     {
         var photos = project.Images.Where(photo => photo.Enabled && !photo.Discarded).ToDictionary(photo => photo.Id);

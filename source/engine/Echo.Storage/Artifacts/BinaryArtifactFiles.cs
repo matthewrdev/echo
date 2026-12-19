@@ -64,7 +64,7 @@ public sealed class BinaryArtifactFiles : IBinaryArtifactFiles
         }
     }
 
-    public FileStream OpenPayload(string path, string payload, int kind, long bytes)
+    public FileStream OpenPayload(string path, string payload, int kind, long bytes, int bufferSize = 65536)
     {
         var invalidName = string.IsNullOrWhiteSpace(payload) || Path.GetFileName(payload) != payload
             || payload is "." or "..";
@@ -73,7 +73,7 @@ public sealed class BinaryArtifactFiles : IBinaryArtifactFiles
             throw new InvalidDataException("Invalid matching payload path or length.");
         }
 
-        var stream = new FileStream(Path.Combine(Path.GetDirectoryName(path)!, payload), FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.RandomAccess);
+        var stream = new FileStream(Path.Combine(Path.GetDirectoryName(path)!, payload), FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize, FileOptions.RandomAccess);
         try
         {
             Span<byte> header = stackalloc byte[16];

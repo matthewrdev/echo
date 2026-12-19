@@ -33,6 +33,42 @@ public sealed class StagePreviewArtifacts : IStagePreviewArtifacts
         this.glb = glb;
     }
 
+    public void ReadFeatureCounts(IProjectStore store, RunData run, IReadOnlyList<QualityPhotoStatistics> photos, Func<string, string> validatePath)
+    {
+        if (!run.Artifacts.TryGetValue("features", out var folder))
+        {
+            return;
+        }
+
+        Dictionary<string, string> units;
+        try
+        {
+            units = json.Read<Dictionary<string, string>>(validatePath(store.PathFor(folder + "/units.json")));
+        }
+        catch (Exception error) when (error is IOException or JsonException or EchoException)
+        {
+            return;
+        }
+
+        foreach (var photo in photos)
+        {
+            if (!units.TryGetValue(photo.Id, out var unit))
+            {
+                continue;
+            }
+
+            try
+            {
+                var path = validatePath(store.PathFor(unit + "/features.json"));
+                photo.DetectedFeatures = features.PointCount(path);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or JsonException or EchoException)
+            {
+                photo.DetectedFeatures = null;
+            }
+        }
+    }
+
     public FeatureSet Features(IProjectStore store, RunData run, string imageId)
     {
         var path = ImageArtifact(store, run, "features", imageId, "features.json");
@@ -55,35 +91,20 @@ public sealed class StagePreviewArtifacts : IStagePreviewArtifacts
     {
         var folder = StageFolder(run, "matching", allowPreview: true);
         var path = store.PathFor(folder + "/pairs.bin");
-        if (File.Exists(path) || !run.Artifacts.ContainsKey("matching"))
-        {
-            foreach (var entry in indexes.Read(path))
-            {
-                yield return entry;
-            }
-
-            yield break;
-        }
-
-        // Older completed runs may only have the unit list.
-        var units = json.Read<List<string>>(store.PathFor(folder + "/units.json"));
-        for (var index = 0; index < units.Count; index++)
-        {
-            yield return indexes.Describe(store.Root, units[index], index);
-        }
+        return indexes.Read(path);
     }
 
-    public ReconstructionScene Alignment(IProjectStore store, RunData run)
+    public T ReadAlignment<T>(IProjectStore store, RunData run, Func<ReconstructionScene, T> read)
     {
         var folder = StageFolder(run, "alignment", allowPreview: true);
         if (run.Artifacts.ContainsKey("alignment"))
         {
             using var session = bulk.OpenSession(64L * 1024 * 1024, 0);
             var scene = session.Read<ReconstructionScene>(store.PathFor(folder + "/scene.json"));
-            return AlignmentPreviewSampler.Sample(scene).Scene;
+            return read(scene);
         }
 
-        return alignment.Read(store.PathFor(folder + "/preview.bin"), summary: false).Scene;
+        return read(alignment.Read(store.PathFor(folder + "/preview.bin"), summary: false).Scene);
     }
 
     public string DepthPath(IProjectStore store, RunData run, string imageId)

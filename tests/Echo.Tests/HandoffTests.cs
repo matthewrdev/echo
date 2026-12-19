@@ -360,6 +360,7 @@ public sealed class HandoffTests
             var projectId = run.Snapshot.Id;
             var review = reviews.Review(directory.FullName, projectId, run.Id);
             Check(review.PointPhotos?.Count == review.Points.Count, "Photo provenance stays aligned with sampled points");
+            Check(review.Quality?.SparsePoints == 25000, "Quality includes the entire alignment before display sampling");
             Check(review.Points.Count == 20000, "Sparse previews have a bounded point count");
             Check(review.Cameras.Count == 1 && review.Photos.Count == 2, "Camera poses and snapshot photographs survive");
             Check(review.Cameras.Single().FocalPixels == 640, "Mobile reviews retain the desktop camera focal length");
