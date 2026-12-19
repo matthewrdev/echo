@@ -44,6 +44,8 @@ public static class CliServiceCollectionExtensions
         services.AddSingleton<ICliCommand, GeographicProbeCommand>();
         services.AddSingleton<IGeographicRunModelSource, GeographicRunModelSource>();
         services.AddSingleton<ICliCommand, GlbCommand>();
+        services.AddSingleton<ICliCommand, RemeshCommand>();
+        services.AddSingleton<ICliCommand, DefaultCameraCommand>();
         services.AddSingleton<ICliCommand, GpsPolygonsCommand>();
         services.AddSingleton<IHintFactory, HintFactory>();
         services.AddSingleton<ICliCommand, HintsCommand>();

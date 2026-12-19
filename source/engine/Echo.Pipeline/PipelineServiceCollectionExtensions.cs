@@ -56,6 +56,7 @@ public static class PipelineServiceCollectionExtensions
         services.AddSingleton<IProjectInspector, ProjectInspector>();
         services.AddSingleton<IRunContextFactory, RunContextFactory>();
         services.AddSingleton<IRunExchangeService, RunExchangeService>();
+        services.AddSingleton<IGlbRemesher, GlbRemesher>();
         services.AddSingleton<IModelLodExporter, ModelLodExporter>();
         services.AddSingleton<IRunStateRecovery, RunStateRecovery>();
         services.AddSingleton<ISceneSemanticArtifacts, SceneSemanticArtifacts>();

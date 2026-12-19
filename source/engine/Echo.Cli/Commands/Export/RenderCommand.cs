@@ -26,7 +26,7 @@ public sealed class RenderCommand : ICliCommand
     [
         new("render",
             "render FILE.glb --output NEW_FILE.png\n  echo --project PATH render --output NEW_FILE.png [--run RUN_ID]\n    [--width 1600 --height 1000] [--view front|back|left|right|top|oblique | --camera-file POSE.json]\n    [--mode textured|solid|wireframe|normals|density] [--density-scale absolute|auto] [--density-unit m|cm|cm2|unit]",
-            "Render an Echo-exported GLB to a new PNG using macOS and Metal. The project default is the latest run.\nCamera JSON uses centre [x,y,z], row-major world-to-camera rotation [9] (right, down, forward), focalPixels, photoWidth, photoHeight and optional imageId. Density statistics cover the full model.\nMaximum size is 8192 per side and 16,777,216 pixels total."),
+            "Render an Echo-exported GLB to a new PNG using macOS and Metal. The project default is the latest run.\nCamera JSON uses centre [x,y,z], column-major world-to-camera rotation [9] (right, down, forward axes), focalPixels, photoWidth, photoHeight and optional imageId. Density statistics cover the full model.\nMaximum size is 8192 per side and 16,777,216 pixels total."),
     ];
 
     public int Execute(Arguments arguments)

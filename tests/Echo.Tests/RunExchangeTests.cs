@@ -158,6 +158,14 @@ public sealed class RunExchangeTests
                     "The verified Draco export contains both triangles");
                 Check(File.Exists(Path.Combine(compressed, "cliff.geo.json"))
                     && !File.Exists(Path.Combine(compressed, "source.glb")), "Draco packages retain georeference and no temporary GLB");
+                var decoded = Path.Combine(store.Root, "decoded.glb");
+                var packed = Path.Combine(compressed, "cliff.glb");
+                Check(cli.Run(["decode-glb", packed, decoded]) == 0, "Decode an existing Draco mesh");
+                using var unpacked = OpenGlbJson(decoded);
+                Check(!unpacked.RootElement.TryGetProperty("extensionsRequired", out _)
+                    && unpacked.RootElement.GetProperty("accessors")[2].GetProperty("count").GetInt32() == 6,
+                    "Geometry analysis retains both triangles without a Draco dependency");
+                Check(cli.Run(["decode-glb", packed, packed]) != 0, "Never overwrite the original GLB");
                 var recompressed = Path.Combine(store.Root, "recompressed.glb");
                 Check(cli.Run(["compress-glb", Path.Combine(ordinary, "cliff.glb"), recompressed, "--jpeg-quality", "76"]) == 0
                     && File.Exists(recompressed), "An existing Echo GLB can be compressed with optional JPEG quality");

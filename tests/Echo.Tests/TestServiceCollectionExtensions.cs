@@ -120,6 +120,7 @@ public static class TestServiceCollectionExtensions
         Register<TextureCompletionBudgetTests>((test, suite) => test.Run(suite), "--texture", "--texture-charts");
         Register<TextureChartDiagnosticTests>((test, suite) => test.Run(suite), "--texture", "--texture-charts");
         Register<TextureChartSeamTests>((test, suite) => test.Run(suite), "--texture", "--texture-charts");
+        Register<RemeshTests>((test, suite) => test.Run(suite), "--remesh");
         Register<AdaptiveTextureTests>((test, suite) => test.Run(suite), "--texture", "--texture-charts", "--adaptive-texture");
         Register<TextureIslandReuseTests>((test, suite) => test.Run(suite), "--island-reuse", "--texture");
         Register<TexturePriorityPipelineTests>((test, suite) => test.Run(suite), "--photo-restoration", "--texture");

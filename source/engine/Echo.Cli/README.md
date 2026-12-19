@@ -48,6 +48,37 @@ Use Echo → Settings → Host or the CLI bundled in Echo.app. Running `echo mon
 
 The master switch `notifications` preserves the individual preferences for `started`, `completed`, `failed`, `cancelled`, `stalled`, `queue-completed`, `disconnected` and `low-disk`. All categories default to on. The monitor reports an unchanged processing stage, message and progress after ten minutes and warns below 10 GB free on an active project volume. Queue completion means no pending jobs remain, including after a cancellation or failure. Permission reflects the monitor’s last macOS check.
 
+## Convert and inspect static geometry
+
+```bash
+"$ECHO_CLI" combine-glb scan.obj scan.glb --weld-distance 0.001
+"$ECHO_CLI" combine-glb scene.glb merged.glb --atlas-size 1024 --jpeg-quality 90
+"$ECHO_CLI" triangles-glb merged.glb mesh.bin
+```
+
+`combine-glb` flattens static GLB mesh instances, Wavefront OBJ with local diffuse materials, or ASCII and little-endian PLY with indexed faces. Use triangles or convex polygons. It rebuilds normals, preserves UV splits when welding and packs base colours into one atlas. Use non-tiling UVs when combining images. The export drops other material channels, vertex colours, animation and metadata. A weld distance uses source units.
+
+`triangles-glb` writes the active scene as a headerless stream of nine little-endian float32 values per triangle in XYZ vertex order. It accepts plain and Draco geometry without requiring UVs or materials. Pass `--ignore-node-rotations` to use separate scale and translation only.
+
+## Remesh a standalone GLB
+
+Use a static GLB with one mesh instance, embedded geometry and one base colour atlas on `TEXCOORD_0`. No Echo project is required. The CLI reads uncompressed and Draco meshes. On Linux, build the CLI with Bash and a C++17 compiler installed to compile the bundled Draco library. Echo applies node transforms, rebuilds normals and writes an unlit JPEG-textured model. It does not copy model metadata or other material channels.
+
+```bash
+"$ECHO_CLI" remesh boulder.glb --triangles 200000 --texture-size 1024 --compression draco --output smaller.glb
+"$ECHO_CLI" remesh boulder.glb --levels close:300000:4096:exact14,far:25000:512:18 --rebake --output levels
+"$ECHO_CLI" remesh boulder.glb --min-island-ratio 0.05 --output cleaned.glb
+"$ECHO_CLI" default-camera boulder.glb
+```
+
+Island cleanup is optional. It counts triangles connected by shared positions across UV seams and keeps islands with at least the largest face count multiplied by the ratio, rounded down to a minimum of one. Use a ratio above zero through one, alone or with a remesh target. Cleanup alone keeps the retained triangles and re-encodes the atlas as JPEG.
+
+`default-camera` prints Z-up camera and focal coordinates. It uses the area-weighted surface normal and aims at the first surface hit toward the bounding box centre.
+
+Choose a new file for a single model or a new directory for named levels. Use `--levels name:triangles:pixels[:bits],...` with unique names. Position precision defaults to full precision (0). Request up to 24 bits or use `exact14` to accept a 14-bit encoding only when decoded positions are identical. Single outputs default to plain geometry and named levels default to Draco. JPEG quality defaults to 90. The Draco encoder compares each candidate with a full precision decode. The JSON field `positionBits` reports the selected precision, with zero indicating full precision.
+
+Echo preserves UV seams by default. Add `--rebake` to simplify across seams and transfer the original colours to a new square atlas without source photos. With named levels, levels already within the triangle budget keep their original UVs. Use a non-tiling texture with UVs inside the unit square. Check `aboveBudget` in the JSON result before publishing. Mesh boundaries and topology can still limit reduction.
+
 ## Fieldwork and survey tools on Mac
 
 ```bash
