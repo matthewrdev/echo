@@ -163,7 +163,6 @@ public sealed class DepthBackendTests
         });
         tests.Run("Float cost spans retain double interpolation arithmetic exactly", () =>
         {
-            var estimator = new DepthEstimator(images, []);
             double[] hypotheses = [8, 10, 12];
             float[][] cases =
             [
@@ -179,8 +178,8 @@ public sealed class DepthBackendTests
                 var doubles = costs.Select(value => (double)value).ToArray();
                 for (var plane = 0; plane < costs.Length; plane++)
                 {
-                    var expected = estimator.InterpolateDepth(hypotheses, doubles, plane, doubles[plane]);
-                    var actual = estimator.InterpolateDepth(hypotheses, costs, plane, doubles[plane]);
+                    var expected = StereoDepthSearch.InterpolateDepth(hypotheses, new DepthCostValues(doubles), plane, doubles[plane]);
+                    var actual = StereoDepthSearch.InterpolateDepth(hypotheses, new DepthCostValues(costs), plane, doubles[plane]);
                     Check(BitConverter.DoubleToInt64Bits(expected) == BitConverter.DoubleToInt64Bits(actual),
                         "Direct float-span selection rounded intermediate arithmetic");
                 }

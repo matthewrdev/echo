@@ -20,12 +20,10 @@ namespace Echo.Tests;
 public sealed class ComputeBenchmarks
 {
     private readonly IComputeService compute;
-    private readonly IDepthEstimator depthEstimator;
 
-    public ComputeBenchmarks(IComputeService compute, IDepthEstimator depthEstimator)
+    public ComputeBenchmarks(IComputeService compute)
     {
         this.compute = compute;
-        this.depthEstimator = depthEstimator;
     }
 
     internal void Run()
@@ -57,7 +55,7 @@ public sealed class ComputeBenchmarks
             () =>
             {
                 raw.CopyTo(map.Depth, 0);
-                ((DepthEstimator)depthEstimator).FilterUnsupportedSamples(map, default);
+                DepthSampleFilter.Apply(map, default);
             },
             () =>
             {

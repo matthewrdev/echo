@@ -21,12 +21,10 @@ namespace Echo.Tests;
 public sealed class ComputePassTests
 {
     private readonly IComputeService compute;
-    private readonly IDepthEstimator depthEstimator;
 
-    public ComputePassTests(IComputeService compute, IDepthEstimator depthEstimator)
+    public ComputePassTests(IComputeService compute)
     {
         this.compute = compute;
-        this.depthEstimator = depthEstimator;
     }
 
     internal void Run(TestSuite tests)
@@ -178,7 +176,7 @@ public sealed class ComputePassTests
         raw[900] = float.PositiveInfinity;
         var cpu = new DepthMap { Width = 128, Height = 128, Depth = raw.ToArray(), Confidence = Enumerable.Repeat(.8f, raw.Length).ToArray() };
         var gpu = new DepthMap { Width = 128, Height = 128, Depth = raw.ToArray(), Confidence = cpu.Confidence.ToArray() };
-        var expected = ((DepthEstimator)depthEstimator).FilterUnsupportedSamples(cpu, default);
+        var expected = DepthSampleFilter.Apply(cpu, default);
         var actual = DepthFilterCompute.TryFilter(compute, ComputeBackend.Metal, gpu, default);
         Check(actual == expected, "Retained depth count differs");
         Check(cpu.Depth.SequenceEqual(gpu.Depth) && cpu.Confidence.SequenceEqual(gpu.Confidence), "Depth or confidence differs");

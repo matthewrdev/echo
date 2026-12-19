@@ -37,7 +37,6 @@ public sealed class DepthDiagnosticBenchmark
         var camera = scene.Cameras.Single(camera => camera.ImageId == photo.Id);
         var range = DepthRangeEstimator.Estimate(project, scene, photo, camera, default);
         var selected = DepthNeighbourSelector.Select(project, scene, camera, range, project.Settings.DepthNeighbours, default);
-        var estimator = new DepthEstimator(images, []);
         var units = json.Read<Dictionary<string, string>>(store.PathFor(run.Artifacts["depthPreview"] + "/units.json"));
         var verification = selected.Select(other => new DepthView(project.Images.Single(item => item.Id == other.ImageId), other,
             json.Read<DepthMap>(store.PathFor(units[other.ImageId] + "/depth.json")))).ToArray();
@@ -106,7 +105,7 @@ public sealed class DepthDiagnosticBenchmark
                             for (var x = 10; x < reference.Width - 10; x += Math.Max(1, width / 40))
                             {
                                 total++;
-                                var norm = Normalize(referencePixels, reference.Width, x, y, patch, spacing);
+                                var norm = StereoDepthSearch.NormalizePatch(referencePixels, reference.Width, x, y, patch, spacing);
                                 if (norm < .0008)
                                 {
                                     lowTexture++;
@@ -114,7 +113,7 @@ public sealed class DepthDiagnosticBenchmark
                                 }
 
                                 var ray = CameraGeometry.Rotate(camera.Rotation, new V3((x - reference.Width * .5) / focal, (y - reference.Height * .5) / focal, 1));
-                                if (estimator.SearchDepth(sampledViews, new V3(camera.Centre), ray, patch, norm, hypotheses, costs, true, default, out var depth, out var best))
+                                if (StereoDepthSearch.SearchDepth(sampledViews, new V3(camera.Centre), ray, patch, norm, hypotheses, costs, true, default, out var depth, out var best))
                                 {
                                     accepted++;
                                     if (CliffRecoverySearch.Supported(referenceView, verification, referenceView.Point(x, y, depth), x, y))
@@ -230,28 +229,6 @@ public sealed class DepthDiagnosticBenchmark
         return false;
     }
 
-    private double Normalize(float[] values, int width, int x, int y, double[] patch, int spacing)
-    {
-        var index = 0;
-        double sum = 0;
-        for (var dy = -2; dy <= 2; dy++)
-        {
-            for (var dx = -2; dx <= 2; dx++)
-            {
-                patch[index] = values[(y + dy * spacing) * width + x + dx * spacing];
-                sum += patch[index++];
-            }
-        }
-
-        double norm = 0;
-        for (index = 0; index < patch.Length; index++)
-        {
-            patch[index] -= sum / patch.Length;
-            norm += patch[index] * patch[index];
-        }
-
-        return norm;
-    }
     private DepthMap ReadCandidate(string path)
     {
         using var stream = File.OpenRead(path);

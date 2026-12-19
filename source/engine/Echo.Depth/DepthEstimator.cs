@@ -1,5 +1,3 @@
-using System.Buffers;
-using System.Numerics;
 using System.Diagnostics;
 using System.Runtime.Intrinsics;
 using Echo.Models;
@@ -289,7 +287,7 @@ public sealed class DepthEstimator : IDepthEstimator
                     continue;
                 }
 
-                var norm = NormalizePatch(gray, width, x, y, patch, patchSpacing);
+                var norm = StereoDepthSearch.NormalizePatch(gray, width, x, y, patch, patchSpacing);
                 if (norm < .0008)
                 {
                     continue;
@@ -300,7 +298,7 @@ public sealed class DepthEstimator : IDepthEstimator
                 var selectedDepth = 0.0;
                 var best = double.PositiveInfinity;
                 scratch.CpuSearches += hypotheses.Length > 0 ? 1 : 0;
-                var found = hypotheses.Length > 0 && SearchDepth(views, centre, ray,
+                var found = hypotheses.Length > 0 && StereoDepthSearch.SearchDepth(views, centre, ray,
                     patch, norm, hypotheses, costBuffer, false, cancellation, out selectedDepth, out best);
                 if (!found)
                 {
@@ -308,7 +306,7 @@ public sealed class DepthEstimator : IDepthEstimator
                     // surface. Search the full interval again with this level's image detail.
                     scratch.GlobalSearches++;
                     scratch.CpuSearches++;
-                    found = SearchDepth(views, centre, ray, patch, norm,
+                    found = StereoDepthSearch.SearchDepth(views, centre, ray, patch, norm,
                         planeDepths, costBuffer, true, cancellation, out selectedDepth, out best);
                     if (found && prior != null)
                     {
@@ -346,7 +344,7 @@ public sealed class DepthEstimator : IDepthEstimator
         trace?.Operation(new OperationProgress($"Depth filtering {levelWidth}px", "Filtering unsupported depths"));
         var filterStart = Stopwatch.GetTimestamp();
         progress?.Invoke($"{levelLabel}: filtering unsupported depth samples");
-        var retainedSamples = DepthFilterCompute.TryFilter(compute, project.Settings.ComputeBackend, result, cancellation) ?? FilterUnsupportedSamples(result, cancellation);
+        var retainedSamples = DepthFilterCompute.TryFilter(compute, project.Settings.ComputeBackend, result, cancellation) ?? DepthSampleFilter.Apply(result, cancellation);
         if (trace != null)
         {
             // Validation replays accelerated searches on the CPU. Count each logical search once.
@@ -403,135 +401,6 @@ public sealed class DepthEstimator : IDepthEstimator
         return result;
     }
 
-    internal bool SearchDepth(ReadOnlySpan<StereoView> views, V3 centre, V3 ray, ReadOnlySpan<double> patch,
-        double norm, ReadOnlySpan<double> hypotheses, Span<double> costBuffer, bool checkAmbiguity,
-        CancellationToken cancellation, out double selectedDepth, out double best)
-    {
-        selectedDepth = 0;
-        best = double.PositiveInfinity;
-        var costs = costBuffer[..hypotheses.Length];
-        var bestPlane = -1;
-        for (var plane = 0; plane < hypotheses.Length; plane++)
-        {
-            if ((plane & 31) == 0)
-            {
-                cancellation.ThrowIfCancellationRequested();
-            }
-
-            var depth = hypotheses[plane];
-            if (Vector128.IsHardwareAccelerated && plane + 1 < hypotheses.Length)
-            {
-                var pair = StereoCostBatch.Calculate(views, centre, ray, depth, hypotheses[plane + 1], patch, norm);
-                costs[plane] = pair.First;
-                costs[plane + 1] = pair.Second;
-                if (costs[plane] < best)
-                {
-                    best = costs[plane];
-                    bestPlane = plane;
-                }
-
-                plane++;
-            }
-            else
-            {
-                costs[plane] = CalculateCost(views, centre + ray * depth, depth, patch, norm);
-            }
-
-            if (costs[plane] < best)
-            {
-                best = costs[plane];
-                bestPlane = plane;
-            }
-        }
-
-        return AcceptDepth(views, centre, ray, hypotheses, new DepthCostValues(costs), checkAmbiguity, bestPlane, best, out selectedDepth);
-    }
-
-    private bool SelectDepth(ReadOnlySpan<StereoView> views, V3 centre, V3 ray, ReadOnlySpan<double> hypotheses,
-        ReadOnlySpan<float> values, bool checkAmbiguity, out double selectedDepth, out double best)
-    {
-        var costs = new DepthCostValues(values);
-        // Costs are validated before selection. Find the first occurrence to
-        // preserve the original strict tie rule and the sign of the chosen zero.
-        var minimum = new Vector<float>(float.PositiveInfinity);
-        var plane = 0;
-        for (; plane <= values.Length - Vector<float>.Count; plane += Vector<float>.Count)
-        {
-            minimum = Vector.Min(minimum, new Vector<float>(values[plane..]));
-        }
-
-        var lowest = float.PositiveInfinity;
-        for (var lane = 0; lane < Vector<float>.Count; lane++)
-        {
-            lowest = Math.Min(lowest, minimum[lane]);
-        }
-
-        for (; plane < values.Length; plane++)
-        {
-            lowest = Math.Min(lowest, values[plane]);
-        }
-
-        var bestPlane = float.IsPositiveInfinity(lowest) ? -1 : values.IndexOf(lowest);
-        best = bestPlane < 0 ? double.PositiveInfinity : values[bestPlane];
-
-        return AcceptDepth(views, centre, ray, hypotheses, costs, checkAmbiguity, bestPlane, best, out selectedDepth);
-    }
-
-    private bool SelectSummary(ReadOnlySpan<StereoView> views, V3 centre, V3 ray, ReadOnlySpan<double> hypotheses,
-        ReadOnlySpan<float> summary, out double selectedDepth, out double best)
-    {
-        selectedDepth = 0;
-        best = summary[2];
-        if (best >= .18)
-        {
-            return false;
-        }
-
-        var winner = BitConverter.SingleToInt32Bits(summary[0]);
-        for (var index = 4; index < summary.Length; index++)
-        {
-            var mask = BitConverter.SingleToUInt32Bits(summary[index]);
-            while (mask != 0)
-            {
-                var plane = (index - 4) * 32 + BitOperations.TrailingZeroCount(mask);
-                if (DistinctProjection(views, centre, ray, hypotheses[winner], hypotheses[plane]))
-                {
-                    return false;
-                }
-
-                mask &= mask - 1;
-            }
-        }
-
-        selectedDepth = InterpolateNeighbours(hypotheses, winner, best, summary[1], summary[3]);
-        return true;
-    }
-
-    private bool AcceptDepth(ReadOnlySpan<StereoView> views, V3 centre, V3 ray, ReadOnlySpan<double> hypotheses,
-        DepthCostValues costs, bool checkAmbiguity, int bestPlane, double best, out double selectedDepth)
-    {
-        selectedDepth = 0;
-        if (bestPlane < 0 || best >= .18)
-        {
-            return false;
-        }
-
-        if (checkAmbiguity)
-        {
-            for (var plane = 0; plane < costs.Length; plane++)
-            {
-                var competingCost = plane != bestPlane && costs[plane] - best < .015;
-                if (competingCost && DistinctProjection(views, centre, ray, hypotheses[bestPlane], hypotheses[plane]))
-                {
-                    return false;
-                }
-            }
-        }
-
-        selectedDepth = InterpolateDepth(hypotheses, costs, bestPlane, best);
-        return true;
-    }
-
     private DepthAccelerationState OpenAcceleration(string backend, StereoView[] views, CancellationToken cancellation)
     {
         if (backend == "cpu")
@@ -581,7 +450,7 @@ public sealed class DepthEstimator : IDepthEstimator
                     continue;
                 }
 
-                var norm = NormalizePatch(gray, width, x, y, patch, patchSpacing);
+                var norm = StereoDepthSearch.NormalizePatch(gray, width, x, y, patch, patchSpacing);
                 if (norm < .0008)
                 {
                     continue;
@@ -627,19 +496,19 @@ public sealed class DepthEstimator : IDepthEstimator
             if (!accelerated)
             {
                 scratch.CpuSearches++;
-                found = SearchDepth(views, centre, sample.Ray, sample.Patch.Span, sample.Norm, sample.Hypotheses.Span,
+                found = StereoDepthSearch.SearchDepth(views, centre, sample.Ray, sample.Patch.Span, sample.Norm, sample.Hypotheses.Span,
                     scratch.Costs, checkAmbiguity, cancellation, out depth, out cost);
             }
             else
             {
                 var costs = acceleratedCosts.AsSpan(index * stride, stride);
                 found = summarized
-                    ? SelectSummary(views, centre, sample.Ray, sample.Hypotheses.Span, costs, out depth, out cost)
-                    : SelectDepth(views, centre, sample.Ray, sample.Hypotheses.Span, costs, checkAmbiguity, out depth, out cost);
+                    ? StereoDepthSearch.SelectSummary(views, centre, sample.Ray, sample.Hypotheses.Span, costs, out depth, out cost)
+                    : StereoDepthSearch.SelectDepth(views, centre, sample.Ray, sample.Hypotheses.Span, costs, checkAmbiguity, out depth, out cost);
                 scratch.AcceleratedSearches++;
                 if (validate)
                 {
-                    var cpuFound = SearchDepth(views, centre, sample.Ray, sample.Patch.Span, sample.Norm, sample.Hypotheses.Span,
+                    var cpuFound = StereoDepthSearch.SearchDepth(views, centre, sample.Ray, sample.Patch.Span, sample.Norm, sample.Hypotheses.Span,
                         scratch.Costs, checkAmbiguity, cancellation, out var cpuDepth, out var cpuCost);
                     scratch.CpuSearches++;
                     scratch.ValidatedSearches++;
@@ -716,33 +585,6 @@ public sealed class DepthEstimator : IDepthEstimator
         }
     }
 
-    internal bool DistinctProjection(ReadOnlySpan<StereoView> views, V3 centre, V3 ray, double firstDepth, double secondDepth)
-    {
-        var firstPoint = centre + ray * firstDepth;
-        var secondPoint = centre + ray * secondDepth;
-        foreach (var view in views)
-        {
-            var first = CameraGeometry.Rotate(view.WorldToCamera, firstPoint - view.Centre);
-            var second = CameraGeometry.Rotate(view.WorldToCamera, secondPoint - view.Centre);
-            if (first.Z <= 0 || second.Z <= 0)
-            {
-                continue;
-            }
-
-            var dx = view.Focal * (first.X / first.Z - second.X / second.Z);
-            var dy = view.Focal * (first.Y / first.Z - second.Y / second.Z);
-            // Nearby samples of the same photometric minimum are not competing
-            // surfaces. Compare hypotheses separated by at least one image pixel,
-            // rather than by a fixed number of inverse-depth array entries.
-            if (dx * dx + dy * dy >= 1)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private int CreateHypotheses(DepthMap prior, int x, int y, int width, int height,
         double near, double far, Span<double> hypotheses)
     {
@@ -781,199 +623,5 @@ public sealed class DepthEstimator : IDepthEstimator
         }
 
         return hypotheses.Length;
-    }
-
-    /// <summary>Writes a mean-centred 5-by-5 reference patch and returns its squared norm.</summary>
-    internal double NormalizePatch(float[] gray, int width, int x, int y, Span<double> patch, int spacing = 1)
-    {
-        var n = 0;
-        double mean = 0;
-        for (var dy = -2; dy <= 2; dy++)
-        {
-            var row = (y + dy * spacing) * width;
-            for (var dx = -2; dx <= 2; dx++)
-            {
-                patch[n] = gray[row + x + dx * spacing];
-                mean += patch[n++];
-            }
-        }
-
-        mean /= 25;
-        double norm = 0;
-        for (var i = 0; i < 25; i++)
-        {
-            patch[i] -= mean;
-            norm += patch[i] * patch[i];
-        }
-
-        return norm;
-    }
-
-    /// <summary>Scores warped depth patches with one minus zero-mean normalized cross-correlation.</summary>
-    /// <remarks>Combines the two best valid views when available; unsupported hypotheses return positive infinity.</remarks>
-    /// <seealso href="https://scribblethink.org/Work/nvisionInterface/nip.html">Lewis (1995), normalized cross-correlation definition, equation (2)</seealso>
-    private double CalculateCost(ReadOnlySpan<StereoView> views, V3 world, double depth, ReadOnlySpan<double> patch, double norm)
-    {
-        var firstView = double.PositiveInfinity;
-        var secondView = firstView;
-        var count = 0;
-        Span<V3> columns = stackalloc V3[5];
-        foreach (var view in views)
-        {
-            var p = CameraGeometry.Rotate(view.WorldToCamera, world - view.Centre);
-            if (p.Z <= 0)
-            {
-                continue;
-            }
-
-            double sum = 0;
-            double squared = 0;
-            double dot = 0;
-            var n = 0;
-            var valid = true;
-            var focal = view.Focal;
-            var halfWidth = view.Width * .5;
-            var halfHeight = view.Height * .5;
-            var sampler = new GrayscaleSampler(view.Gray, view.Width, view.Height);
-            for (var column = 0; column < columns.Length; column++)
-            {
-                columns[column] = p + view.PatchRight * ((column - 2) * depth);
-            }
-            // Warp a fronto-parallel reference patch into the neighbour at this depth.
-            // This accounts for camera rotation and perspective within the patch.
-            for (var dy = -2; dy <= 2 && valid; dy++)
-            {
-                var down = view.PatchDown * (dy * depth);
-                for (var dx = -2; dx <= 2; dx++)
-                {
-                    var q = columns[dx + 2] + down;
-                    var u = q.X / q.Z * focal + halfWidth;
-                    var v = q.Y / q.Z * focal + halfHeight;
-                    var sample = q.Z > 0 ? sampler.Sample(u, v) : float.NaN;
-                    if (!float.IsFinite(sample))
-                    {
-                        valid = false;
-                        break;
-                    }
-
-                    sum += sample;
-                    squared += sample * sample;
-                    dot += patch[n++] * sample;
-                }
-            }
-
-            var variance = squared - sum * sum / 25;
-            if (!valid || variance < .0002)
-            {
-                continue;
-            }
-
-            var cost = 1 - Math.Clamp(dot / Math.Sqrt(norm * variance), -1, 1);
-            count++;
-            if (cost < firstView)
-            {
-                secondView = firstView;
-                firstView = cost;
-            }
-            else if (cost < secondView)
-            {
-                secondView = cost;
-            }
-        }
-
-        // At least two supporting views where available; tolerate one occluded neighbour.
-        return count < Math.Min(2, views.Length) ? double.PositiveInfinity : count == 1 ? firstView : (firstView + secondView) * .5;
-    }
-
-    internal double InterpolateDepth(ReadOnlySpan<double> hypotheses, ReadOnlySpan<double> costs, int bestPlane, double best)
-        => InterpolateDepth(hypotheses, new DepthCostValues(costs), bestPlane, best);
-
-    internal double InterpolateDepth(ReadOnlySpan<double> hypotheses, ReadOnlySpan<float> costs, int bestPlane, double best)
-        => InterpolateDepth(hypotheses, new DepthCostValues(costs), bestPlane, best);
-
-    private double InterpolateDepth(ReadOnlySpan<double> hypotheses, DepthCostValues costs, int bestPlane, double best)
-    {
-        if (bestPlane == 0 || bestPlane + 1 >= costs.Length)
-        {
-            return hypotheses[bestPlane];
-        }
-
-        return InterpolateNeighbours(hypotheses, bestPlane, best, costs[bestPlane - 1], costs[bestPlane + 1]);
-    }
-
-    private double InterpolateNeighbours(ReadOnlySpan<double> hypotheses, int bestPlane, double best, double left, double right)
-    {
-        var selectedDepth = hypotheses[bestPlane];
-        if (double.IsFinite(left) && double.IsFinite(right))
-        {
-            var curve = left - 2 * best + right;
-            if (curve > 1e-8)
-            {
-                var offset = Math.Clamp(.5 * (left - right) / curve, -.5, .5);
-                var inverseStep = 1 / hypotheses[1] - 1 / hypotheses[0];
-                selectedDepth = 1 / (1 / selectedDepth + offset * inverseStep);
-            }
-        }
-
-        return selectedDepth;
-    }
-
-    internal int FilterUnsupportedSamples(DepthMap result, CancellationToken cancellation)
-    {
-        var width = result.Width;
-        var height = result.Height;
-        // Reject isolated samples and stabilise supported local patches without filling unseen pixels.
-        var rawDepth = ArrayPool<float>.Shared.Rent(result.Depth.Length);
-        var retained = 0;
-        try
-        {
-            result.Depth.AsSpan().CopyTo(rawDepth);
-            Span<float> support = stackalloc float[9];
-            for (var y = 1; y < height - 1; y++)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                for (var x = 1; x < width - 1; x++)
-                {
-                    var index = y * width + x;
-                    var depth = rawDepth[index];
-                    if (depth <= 0)
-                    {
-                        continue;
-                    }
-
-                    var supportCount = 0;
-                    for (var dy = -1; dy <= 1; dy++)
-                    {
-                        for (var dx = -1; dx <= 1; dx++)
-                        {
-                            var other = rawDepth[(y + dy) * width + x + dx];
-                            if (other > 0 && Math.Abs(other - depth) < depth * .05)
-                            {
-                                support[supportCount++] = other;
-                            }
-                        }
-                    }
-
-                    if (supportCount < 4)
-                    {
-                        result.Depth[index] = 0;
-                        result.Confidence[index] = 0;
-                    }
-                    else
-                    {
-                        var neighbours = support[..supportCount];
-                        neighbours.Sort();
-                        result.Depth[index] = neighbours[supportCount / 2];
-                        retained++;
-                    }
-                }
-            }
-        }
-        finally
-        {
-            ArrayPool<float>.Shared.Return(rawDepth);
-        }
-
-        return retained;
     }
 }
