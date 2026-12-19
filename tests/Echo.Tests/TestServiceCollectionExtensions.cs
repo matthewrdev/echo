@@ -68,7 +68,6 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<ImageProjectionTests>();
         services.AddSingleton<JsonDecodingTests>();
         services.AddSingleton<LineFeatureTests>();
-        services.AddSingleton<MatchingMigrationTests>();
         services.AddSingleton<MatchingStorageTests>();
         services.AddSingleton<Matrix3InverterTests>();
         services.AddSingleton<RadialCalibrationTests>();

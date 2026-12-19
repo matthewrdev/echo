@@ -11,7 +11,6 @@ public static class ProjectsServiceCollectionExtensions
         services.AddSingleton<IProjectManagementService, ProjectManagementService>();
         services.AddSingleton<IProjectCloneService, ProjectCloneService>();
         services.AddSingleton<IProjectLocationResolver, ProjectLocationResolver>();
-        services.AddSingleton<IProjectLayoutMigrator, ProjectLayoutMigrator>();
         services.AddSingleton<IProjectStoreFactory, ProjectStoreFactory>();
 
         return services;

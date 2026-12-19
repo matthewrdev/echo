@@ -188,7 +188,7 @@ final class NewProjectTests: XCTestCase {
     @MainActor
     func testExistingProjectDropOpensAndBusyWorkspaceRejectsDrops() async throws {
         let folder = try temporaryFolder()
-        try Data().write(to: folder.appendingPathComponent("project.bin"))
+        try Data().write(to: folder.appendingPathComponent("project.echo"))
         let workspace = workspace(cli: TestNewProjectCLIClient(), defaults: try isolatedDefaults())
         workspace.busy = true
         XCTAssertFalse(workspace.startProjectFromDrop([folder]))

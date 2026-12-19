@@ -30,7 +30,7 @@ final class LivePreviewControl {
         {
             return mode
         }
-        return files.fileExists(atPath: marker(root: root).path) ? .stages : nil
+        return nil
     }
 
     func isEnabled(root: String) -> Bool { mode(root: root) == .full }
@@ -67,15 +67,8 @@ final class LivePreviewControl {
     }
 
     private func publish(_ mode: ProcessingOutputMode, root: String) throws {
-        let path = marker(root: root)
-        try files.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
-        // Maintain compatibility with older processors that only read the pause marker.
-        if mode == .full {
-            if files.fileExists(atPath: path.path) { try files.removeItem(at: path) }
-        } else if !files.fileExists(atPath: path.path) {
-            try Data().write(to: path, options: .atomic)
-        }
-        let output = path.deletingLastPathComponent().appendingPathComponent("output-mode")
+        let output = URL(fileURLWithPath: root).appendingPathComponent("work/output-mode")
+        try files.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
         if (try? String(contentsOf: output, encoding: .utf8)) != mode.rawValue {
             try Data(mode.rawValue.utf8).write(to: output, options: .atomic)
         }
@@ -83,9 +76,5 @@ final class LivePreviewControl {
 
     private func inheritanceMarker(root: String) -> URL {
         URL(fileURLWithPath: root).appendingPathComponent("work/output-mode.inherited")
-    }
-
-    private func marker(root: String) -> URL {
-        URL(fileURLWithPath: root).appendingPathComponent("work/live-previews.paused")
     }
 }

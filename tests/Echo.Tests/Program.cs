@@ -15,7 +15,6 @@ using Echo.Lines;
 using Echo.Matching;
 using Echo.Meshing;
 using Echo.Metadata;
-using Echo.Migrate;
 using Echo.Optimization;
 using Echo.Optimization.Accelerate;
 using Echo.Pipeline;
@@ -65,7 +64,6 @@ services
     .AddMetalTexturing()
     .AddRendering()
     .AddCli<Echo.Handoff.HandoffProcessing>()
-    .AddMigrate()
     .AddValidation()
     .AddTests();
 
@@ -143,7 +141,6 @@ Register(provider.GetRequiredService<LodProcessingTests>().Run, "--lod");
 Register(provider.GetRequiredService<ReconstructionValidationTests>().Run, "--validation");
 Register(provider.GetRequiredService<SurfaceDepthSupportTests>().Run, "--surface-depth-support", "--validation");
 Register(provider.GetRequiredService<MatchingStorageTests>().Run, "--matching-storage");
-Register(provider.GetRequiredService<MatchingMigrationTests>().Run, "--matching-storage");
 Register(provider.GetRequiredService<ExclusionRegionTests>().Run, "--exclusions");
 Register(provider.GetRequiredService<CropPipelineTests>().Run, "--exclusions");
 Register(provider.GetRequiredService<ModelAssetCacheTests>().Run, "--model-cache");

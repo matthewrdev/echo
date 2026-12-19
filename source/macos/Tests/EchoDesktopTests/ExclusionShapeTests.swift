@@ -4,13 +4,10 @@ import XCTest
 @testable import EchoDesktop
 
 final class ExclusionShapeTests: XCTestCase {
-    func testCurrentAndLegacyShapeNamesDecodeAndEncodeCanonicalNames() throws {
+    func testShapeNamesRoundTrip() throws {
         for shape in ExclusionShape.allCases {
-            let legacy = shape.rawValue.prefix(1).uppercased() + shape.rawValue.dropFirst()
-            for name in [shape.rawValue, legacy] {
-                let data = try JSONEncoder().encode(name)
-                XCTAssertEqual(try JSONDecoder().decode(ExclusionShape.self, from: data), shape)
-            }
+            let data = try JSONEncoder().encode(shape.rawValue)
+            XCTAssertEqual(try JSONDecoder().decode(ExclusionShape.self, from: data), shape)
             let encoded = try JSONEncoder().encode(shape)
             XCTAssertEqual(try JSONDecoder().decode(String.self, from: encoded), shape.rawValue)
         }

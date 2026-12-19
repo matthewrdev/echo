@@ -11,7 +11,7 @@ final class WorkspacePollFilesTests: XCTestCase {
         try FileManager.default.createDirectory(at: preview, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
-        try Data("{}".utf8).write(to: root.appendingPathComponent("project.bin"))
+        try Data("{}".utf8).write(to: root.appendingPathComponent("project.echo"))
         try Data("{}".utf8).write(to: runFolder.appendingPathComponent("run.json"))
         let before = try XCTUnwrap(WorkspacePollFiles.read(root: root.path, selectedRun: "sample", activeRun: "sample"))
         XCTAssertEqual(WorkspacePollFiles.read(root: root.path, selectedRun: "sample", activeRun: "sample"), before)

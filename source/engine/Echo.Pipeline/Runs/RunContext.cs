@@ -96,9 +96,9 @@ public sealed class RunContext : IDisposable
             .OrderBy(image => image.CapturedAt)
             .ThenBy(image => image.Name)
             .ToList();
-        if (run.ProcessingMetadataFile == "processing.json")
+        if (run.ProcessingMetadataFile != null && run.ProcessingMetadataFile != RunProcessingJournal.FileName)
         {
-            throw new EchoException($"Run {run.Id} uses legacy provenance. Run Echo.Migrate --run-provenance-only for this project.", 2);
+            throw new EchoException($"Run {run.Id} has unsupported processing metadata.", 2);
         }
 
         processing = new RunProcessingJournal(store.PathFor($"runs/{run.Id}"));
@@ -130,8 +130,7 @@ public sealed class RunContext : IDisposable
                 {
                     "final" => RunOutputMode.Final,
                     "stages" => RunOutputMode.Stages,
-                    "full" => RunOutputMode.Full,
-                    _ => File.Exists(Store.PathFor("work/live-previews.paused")) ? RunOutputMode.Stages : RunOutputMode.Full
+                    _ => RunOutputMode.Full
                 };
                 lastPreviewControlCheck = now;
             }

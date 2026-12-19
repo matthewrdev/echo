@@ -4,15 +4,8 @@ import XCTest
 @testable import EchoDesktop
 
 final class ProjectCatalogTests: XCTestCase {
-    func testLegacyProjectDecodesWithoutCatalogue() throws {
-        let bytes = Data(#"{"id":"legacy","name":"Legacy","revision":1,"images":[],"settings":{},"hints":[]}"#.utf8)
-        let project = try JSONDecoder().decode(ProjectData.self, from: bytes)
-        XCTAssertNil(project.catalog)
-        XCTAssertEqual(ProjectCatalog().artifacts.first?.id, "default")
-    }
-
     func testSelectedArtefactUsesOwnSettingsAndAreaWithoutChangingProject() throws {
-        let bytes = Data(#"{"id":"legacy","name":"Legacy","revision":1,"images":[],"settings":{},"hints":[]}"#.utf8)
+        let bytes = Data(#"{"id":"project","name":"Project","revision":1,"images":[],"settings":{},"hints":[]}"#.utf8)
         var project = try JSONDecoder().decode(ProjectData.self, from: bytes)
         var settings = project.settings
         settings.textureSize = 1024
@@ -32,9 +25,9 @@ final class ProjectCatalogTests: XCTestCase {
         XCTAssertEqual(selected.settings.textureSize, 1024)
         XCTAssertEqual(selected.settings.gpsPolygons.first?.id, "area")
         XCTAssertEqual(selected.settings.gpsPolygons.first?.mode, .include)
-        XCTAssertEqual(project.settings.textureSize, 8192)
+        XCTAssertEqual(project.settings.textureSize, 4096)
         XCTAssertTrue(project.settings.gpsPolygons.isEmpty)
-        XCTAssertEqual(project.selectingArtifact("default").settings.textureSize, 8192)
+        XCTAssertEqual(project.selectingArtifact("default").settings.textureSize, 4096)
         let decoded = try JSONDecoder().decode(ProjectCatalog.self, from: JSONEncoder().encode(project.catalog))
         XCTAssertEqual(decoded.artifacts.count, 2)
     }

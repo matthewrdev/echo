@@ -53,7 +53,7 @@ public sealed class LodProcessingTests
     internal void Run(TestSuite tests)
     {
         tests.Run("Mesh refinement can skip replaced payload copies without modifying the prepared checkpoint", SelectivePayloadCopy);
-        tests.Run("LOD settings preserve legacy snapshots and round-trip enabled and disabled configurations", Snapshot);
+        tests.Run("LOD settings round-trip enabled and disabled configurations", Snapshot);
         tests.Run("LOD levels share scene-wide budgets across subdivisions and mixed viewer cuts", Budgets);
         tests.Run("LOD reduction joins photograph seams while retaining real boundaries", PhotographSeams);
         tests.Run("Large LOD boundary scans preserve perimeter vertices and support cancellation", Boundaries);
@@ -403,12 +403,6 @@ public sealed class LodProcessingTests
 
     private void Snapshot()
     {
-        var legacy = JsonSerializer.Deserialize<Settings>("{\"exportLod\":true,\"exportLodDepth\":3,\"exportLodTextureSize\":4096}", json.Options)!;
-        Check(legacy.ProcessingKind == ProcessingKind.Lod && legacy.LodDepth == 3 && legacy.LodTextureSize == 4096,
-            "Legacy JSON settings must migrate.");
-        var canonical = JsonSerializer.Deserialize<Settings>("{\"processingKind\":\"model\",\"exportLod\":true,\"lodDepth\":2,\"exportLodDepth\":4}", json.Options)!;
-        Check(canonical.ProcessingKind == ProcessingKind.Model && canonical.LodDepth == 2, "Canonical settings must win.");
-        Check(!json.Encode(legacy).Contains("exportLod"), "New JSON must use processing settings only.");
         var path = Path.GetTempFileName();
         var codec = new ProjectSnapshotCodec();
         try
@@ -432,12 +426,9 @@ public sealed class LodProcessingTests
                 Check(restored.ProcessingKind == settings.ProcessingKind && restored.LodDepth == settings.LodDepth
                     && restored.LodTextureSize == settings.LodTextureSize, "Snapshot lost LOD settings.");
                 Check((restored.LodTriangleBudgets ?? []).SequenceEqual(settings.LodTriangleBudgets ?? []), "Snapshot lost level budgets.");
-                var expectedMagic = settings.LodTriangleBudgets != null ? "EPR5" : settings.LodDepth == 2 ? "EPR1" : "EPR4";
-                Check(System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(path), 0, 4) == expectedMagic,
-                    "Automatic-packing snapshots must retain their legacy format.");
                 Check(restored.SemanticMode == SemanticMode.Lightweight && restored.TextureReuseIslands,
-                    "Snapshots predating classification and island settings must preserve their implicit behaviour.");
-                Check(restored.TexturePackingDivisor == 0, "Legacy snapshots must retain automatic packing.");
+                    "Classification and island settings survive the snapshot.");
+                Check(restored.TexturePackingDivisor == 0, "Automatic packing survives the snapshot.");
             }
         }
         finally
@@ -721,7 +712,7 @@ public sealed class LodProcessingTests
             var independentTiles = Directory.GetDirectories(store.PathFor("artifacts/texture-tile")).Where(path => !jointTiles.Contains(path)).ToArray();
             Check(independentTiles.Length > 0 && independentTiles.All(path =>
                 json.Read<Artifact>(Path.Combine(path, "manifest.json")).AlgorithmVersion == "echo-tile-texture16-seam-stitching"),
-                "Disabled joint solving regenerates tiles under the legacy independent-layout identity");
+                "Disabled joint solving regenerates tiles under the independent-layout identity");
             store.Edit(project => project.Settings.TextureJointSolve = true);
             Check(Bake(store).Artifacts["texture"] == tiled.Artifacts["texture"], "Restoring joint solving reuses its original tile cache");
             store.Edit(project => project.Settings.LodTextureSize = 2048);

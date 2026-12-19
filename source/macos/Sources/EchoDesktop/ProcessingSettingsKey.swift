@@ -25,5 +25,5 @@ enum ProcessingSettingsKey: String, CodingKey {
     case featureWidth, bundleIterations, featureLimit, pairWindow, matchAllPairs, gpsPairNeighbours,
         matchRatioThreshold, matchDistanceThreshold, depthWidth, depthPlanes, depthNear, depthFar, cloudNeighbours,
         cloudMinimumSupport, cloudDepthTolerance, fusionDetailMultiplier, textureSize, textureJpegQuality, faceLimit,
-        exportValidate, exportLod, exportLodDepth, exportLodTextureSize
+        exportValidate
 }

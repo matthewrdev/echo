@@ -17,34 +17,32 @@ final class ProjectFileLocationTests: XCTestCase {
         XCTAssertNil(ProjectFileLocation.manifest(in: root))
     }
 
-    func testRecentHistoryMigratesAndDeduplicatesWithoutChangingDates() throws {
+    func testRecentHistoryDeduplicatesWithoutChangingDates() throws {
         let parent = try temporaryFolder()
         let root = parent.appendingPathComponent("Cliff", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         let file = root.appendingPathComponent("Cliff.echo")
         try Data([1]).write(to: file)
-        let legacy = parent.appendingPathComponent("Cliff.echo")
         let date = Date(timeIntervalSince1970: 1_000)
         let suite = "EchoTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let entries = [
-            RecentProject(path: legacy.path, name: "Cliff", lastOpened: date),
+            RecentProject(path: file.path, name: "Cliff", lastOpened: date),
             RecentProject(path: root.path, name: "Older", lastOpened: date.addingTimeInterval(-10)),
             RecentProject(
                 path: parent.appendingPathComponent("Unavailable.echo").path, name: "Unavailable", lastOpened: date),
         ]
         defaults.set(try JSONEncoder().encode(entries), forKey: "recentProjectsV1")
         let store = UserDefaultsRecentProjectStore(defaults: defaults)
-        let migrated = store.load()
-        XCTAssertEqual(migrated.count, 2)
-        let project = try XCTUnwrap(migrated.first { $0.name == "Cliff" })
+        let recent = store.load()
+        XCTAssertEqual(recent.count, 2)
+        let project = try XCTUnwrap(recent.first { $0.name == "Cliff" })
         XCTAssertEqual(project.path, file.resolvingSymlinksInPath().path)
         XCTAssertEqual(project.lastOpened, date)
-        XCTAssertEqual(ProjectFileLocation.root(legacy), root)
         let saved = try JSONDecoder().decode(
             [RecentProject].self, from: XCTUnwrap(defaults.data(forKey: "recentProjectsV1")))
-        XCTAssertEqual(saved.map(\.path), migrated.map(\.path))
+        XCTAssertEqual(saved.map(\.path), recent.map(\.path))
         XCTAssertEqual(store.remove(path: root.path).count, 1)
     }
 

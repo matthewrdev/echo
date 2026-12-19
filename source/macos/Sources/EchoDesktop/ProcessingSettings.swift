@@ -43,7 +43,7 @@ struct ProcessingSettings: Codable {
     var vegetationTextureScale: Double = 0.25
     var recoverCliffDepth: Bool = false
     var depthSuppressSky: Bool = true
-    /// Photo segmentation scale as 1:N of each photograph; 0 keeps the legacy fixed 1,280 px long edge.
+    /// Photo segmentation scale as 1:N of each photograph; 0 selects a fixed 1,280 px long edge.
     var semanticMode: SemanticMode = .lightweight
     var semanticResolutionDivisor = 2
 
@@ -143,7 +143,6 @@ struct ProcessingSettings: Codable {
     var textureReuseVariationTolerance = 6
     var exportValidate: Bool = true
 
-    // Balanced starts from these new-project values. Decoding preserves legacy defaults.
     init() {}
 
     init(from decoder: Decoder) throws {
@@ -151,109 +150,130 @@ struct ProcessingSettings: Codable {
         colourGrade = try values.decodeIfPresent(ColourGrade.self, forKey: .colourGrade)
         texturePriority = try values.decodeIfPresent(TexturePriorityPainting.self, forKey: .texturePriority)
         textureRestoration = try values.decodeIfPresent(TextureRestorationPainting.self, forKey: .textureRestoration)
-        textureCorrectLensFlare = try values.decodeIfPresent(Bool.self, forKey: .textureCorrectLensFlare) ?? false
-        gpsPolygons = try values.decodeIfPresent([GpsPolygon].self, forKey: .gpsPolygons) ?? []
-        exclusionRegions = try values.decodeIfPresent([ExclusionRegion].self, forKey: .exclusionRegions) ?? []
+        textureCorrectLensFlare =
+            try values.decodeIfPresent(Bool.self, forKey: .textureCorrectLensFlare) ?? textureCorrectLensFlare
+        gpsPolygons = try values.decodeIfPresent([GpsPolygon].self, forKey: .gpsPolygons) ?? gpsPolygons
+        exclusionRegions =
+            try values.decodeIfPresent([ExclusionRegion].self, forKey: .exclusionRegions) ?? exclusionRegions
         processingMemoryMode =
-            try values.decodeIfPresent(ProcessingMemoryMode.self, forKey: .processingMemoryMode) ?? .paged
-        processingMemoryBudgetMb = try values.decodeIfPresent(Int.self, forKey: .processingMemoryBudgetMb) ?? 0
-        processingDiskBudgetMb = try values.decodeIfPresent(Int.self, forKey: .processingDiskBudgetMb) ?? 0
-        optimiseVegetation = try values.decodeIfPresent(Bool.self, forKey: .optimiseVegetation) ?? true
+            try values.decodeIfPresent(ProcessingMemoryMode.self, forKey: .processingMemoryMode) ?? processingMemoryMode
+        processingMemoryBudgetMb =
+            try values.decodeIfPresent(Int.self, forKey: .processingMemoryBudgetMb) ?? processingMemoryBudgetMb
+        processingDiskBudgetMb =
+            try values.decodeIfPresent(Int.self, forKey: .processingDiskBudgetMb) ?? processingDiskBudgetMb
+        optimiseVegetation = try values.decodeIfPresent(Bool.self, forKey: .optimiseVegetation) ?? optimiseVegetation
         vegetationMeshToleranceMultiplier =
-            try values.decodeIfPresent(Double.self, forKey: .vegetationMeshToleranceMultiplier) ?? 2.5
-        vegetationTextureScale = try values.decodeIfPresent(Double.self, forKey: .vegetationTextureScale) ?? 1
-        recoverCliffDepth = try values.decodeIfPresent(Bool.self, forKey: .recoverCliffDepth) ?? false
-        depthSuppressSky = try values.decodeIfPresent(Bool.self, forKey: .depthSuppressSky) ?? true
-        // Settings saved before the ratio existed keep their fixed-size photo classification.
-        semanticMode = try values.decodeIfPresent(SemanticMode.self, forKey: .semanticMode) ?? .lightweight
-        semanticResolutionDivisor = try values.decodeIfPresent(Int.self, forKey: .semanticResolutionDivisor) ?? 0
-        scaleInvariantFeatures = try values.decodeIfPresent(Bool.self, forKey: .scaleInvariantFeatures) ?? true
-        guidedAlignmentPass = try values.decodeIfPresent(Bool.self, forKey: .guidedAlignmentPass) ?? true
-        detectLines = try values.decodeIfPresent(Bool.self, forKey: .detectLines) ?? true
-        lineLimit = try values.decodeIfPresent(Int.self, forKey: .lineLimit) ?? 500
-        lineMinimumLength = try values.decodeIfPresent(Int.self, forKey: .lineMinimumLength) ?? 24
-        lineGradientThreshold = try values.decodeIfPresent(Double.self, forKey: .lineGradientThreshold) ?? 0.015
-        lineSplitRegions = try values.decodeIfPresent(Bool.self, forKey: .lineSplitRegions) ?? true
-        featureWidth = try values.decodeIfPresent(Int.self, forKey: .featureWidth) ?? 2000
-        bundleIterations = try values.decodeIfPresent(Int.self, forKey: .bundleIterations) ?? 50
-        featureLimit = try values.decodeIfPresent(Int.self, forKey: .featureLimit) ?? 6000
-        pairWindow = try values.decodeIfPresent(Int.self, forKey: .pairWindow) ?? 5
-        matchAllPairs = try values.decodeIfPresent(Bool.self, forKey: .matchAllPairs) ?? false
+            try values.decodeIfPresent(Double.self, forKey: .vegetationMeshToleranceMultiplier)
+            ?? vegetationMeshToleranceMultiplier
+        vegetationTextureScale =
+            try values.decodeIfPresent(Double.self, forKey: .vegetationTextureScale) ?? vegetationTextureScale
+        recoverCliffDepth = try values.decodeIfPresent(Bool.self, forKey: .recoverCliffDepth) ?? recoverCliffDepth
+        depthSuppressSky = try values.decodeIfPresent(Bool.self, forKey: .depthSuppressSky) ?? depthSuppressSky
+        semanticMode = try values.decodeIfPresent(SemanticMode.self, forKey: .semanticMode) ?? semanticMode
+        semanticResolutionDivisor =
+            try values.decodeIfPresent(Int.self, forKey: .semanticResolutionDivisor) ?? semanticResolutionDivisor
+        scaleInvariantFeatures =
+            try values.decodeIfPresent(Bool.self, forKey: .scaleInvariantFeatures) ?? scaleInvariantFeatures
+        guidedAlignmentPass = try values.decodeIfPresent(Bool.self, forKey: .guidedAlignmentPass) ?? guidedAlignmentPass
+        detectLines = try values.decodeIfPresent(Bool.self, forKey: .detectLines) ?? detectLines
+        lineLimit = try values.decodeIfPresent(Int.self, forKey: .lineLimit) ?? lineLimit
+        lineMinimumLength = try values.decodeIfPresent(Int.self, forKey: .lineMinimumLength) ?? lineMinimumLength
+        lineGradientThreshold =
+            try values.decodeIfPresent(Double.self, forKey: .lineGradientThreshold) ?? lineGradientThreshold
+        lineSplitRegions = try values.decodeIfPresent(Bool.self, forKey: .lineSplitRegions) ?? lineSplitRegions
+        featureWidth = try values.decodeIfPresent(Int.self, forKey: .featureWidth) ?? featureWidth
+        bundleIterations = try values.decodeIfPresent(Int.self, forKey: .bundleIterations) ?? bundleIterations
+        featureLimit = try values.decodeIfPresent(Int.self, forKey: .featureLimit) ?? featureLimit
+        pairWindow = try values.decodeIfPresent(Int.self, forKey: .pairWindow) ?? pairWindow
+        matchAllPairs = try values.decodeIfPresent(Bool.self, forKey: .matchAllPairs) ?? matchAllPairs
         excludeVegetationFromMatching =
-            try values.decodeIfPresent(Bool.self, forKey: .excludeVegetationFromMatching) ?? false
-        gpsPairNeighbours = try values.decodeIfPresent(Int.self, forKey: .gpsPairNeighbours) ?? 12
-        frustumPairNeighbours = try values.decodeIfPresent(Int.self, forKey: .frustumPairNeighbours) ?? 32
-        pairSearchDistance = try values.decodeIfPresent(Double.self, forKey: .pairSearchDistance) ?? 0
-        matchRatioThreshold = try values.decodeIfPresent(Double.self, forKey: .matchRatioThreshold) ?? 0.72
-        matchDistanceThreshold = try values.decodeIfPresent(Double.self, forKey: .matchDistanceThreshold) ?? 0.65
-        depthConcurrency = try values.decodeIfPresent(Int.self, forKey: .depthConcurrency) ?? 0
-        computeBackend = try values.decodeIfPresent(ComputeBackend.self, forKey: .computeBackend) ?? .auto
-        depthBackend = try values.decodeIfPresent(String.self, forKey: .depthBackend) ?? "auto"
-        depthWorkerThreads = try values.decodeIfPresent(Int.self, forKey: .depthWorkerThreads) ?? 0
-        depthMemoryBudgetMb = try values.decodeIfPresent(Int.self, forKey: .depthMemoryBudgetMb) ?? 0
-        depthWidth = try values.decodeIfPresent(Int.self, forKey: .depthWidth) ?? 2048
-        depthPlanes = try values.decodeIfPresent(Int.self, forKey: .depthPlanes) ?? 96
-        depthRefinementSamples = try values.decodeIfPresent(Int.self, forKey: .depthRefinementSamples) ?? 9
-        depthNeighbours = try values.decodeIfPresent(Int.self, forKey: .depthNeighbours) ?? 3
-        depthRangeAutomatic = try values.decodeIfPresent(Bool.self, forKey: .depthRangeAutomatic) ?? true
-        depthNear = try values.decodeIfPresent(Double.self, forKey: .depthNear) ?? 2
-        depthFar = try values.decodeIfPresent(Double.self, forKey: .depthFar) ?? 100
+            try values.decodeIfPresent(Bool.self, forKey: .excludeVegetationFromMatching)
+            ?? excludeVegetationFromMatching
+        gpsPairNeighbours = try values.decodeIfPresent(Int.self, forKey: .gpsPairNeighbours) ?? gpsPairNeighbours
+        frustumPairNeighbours =
+            try values.decodeIfPresent(Int.self, forKey: .frustumPairNeighbours) ?? frustumPairNeighbours
+        pairSearchDistance = try values.decodeIfPresent(Double.self, forKey: .pairSearchDistance) ?? pairSearchDistance
+        matchRatioThreshold =
+            try values.decodeIfPresent(Double.self, forKey: .matchRatioThreshold) ?? matchRatioThreshold
+        matchDistanceThreshold =
+            try values.decodeIfPresent(Double.self, forKey: .matchDistanceThreshold) ?? matchDistanceThreshold
+        depthConcurrency = try values.decodeIfPresent(Int.self, forKey: .depthConcurrency) ?? depthConcurrency
+        computeBackend = try values.decodeIfPresent(ComputeBackend.self, forKey: .computeBackend) ?? computeBackend
+        depthBackend = try values.decodeIfPresent(String.self, forKey: .depthBackend) ?? depthBackend
+        depthWorkerThreads = try values.decodeIfPresent(Int.self, forKey: .depthWorkerThreads) ?? depthWorkerThreads
+        depthMemoryBudgetMb = try values.decodeIfPresent(Int.self, forKey: .depthMemoryBudgetMb) ?? depthMemoryBudgetMb
+        depthWidth = try values.decodeIfPresent(Int.self, forKey: .depthWidth) ?? depthWidth
+        depthPlanes = try values.decodeIfPresent(Int.self, forKey: .depthPlanes) ?? depthPlanes
+        depthRefinementSamples =
+            try values.decodeIfPresent(Int.self, forKey: .depthRefinementSamples) ?? depthRefinementSamples
+        depthNeighbours = try values.decodeIfPresent(Int.self, forKey: .depthNeighbours) ?? depthNeighbours
+        depthRangeAutomatic = try values.decodeIfPresent(Bool.self, forKey: .depthRangeAutomatic) ?? depthRangeAutomatic
+        depthNear = try values.decodeIfPresent(Double.self, forKey: .depthNear) ?? depthNear
+        depthFar = try values.decodeIfPresent(Double.self, forKey: .depthFar) ?? depthFar
         subjectDistanceMode =
-            try values.decodeIfPresent(SubjectDistanceMode.self, forKey: .subjectDistanceMode) ?? .auto
-        subjectDistanceLimit = try values.decodeIfPresent(Double.self, forKey: .subjectDistanceLimit) ?? 200
-        cloudWorkerThreads = try values.decodeIfPresent(Int.self, forKey: .cloudWorkerThreads) ?? 0
-        cloudBatchRows = try values.decodeIfPresent(Int.self, forKey: .cloudBatchRows) ?? 8
-        cloudNeighbours = try values.decodeIfPresent(Int.self, forKey: .cloudNeighbours) ?? 16
-        cloudMinimumSupport = try values.decodeIfPresent(Int.self, forKey: .cloudMinimumSupport) ?? 2
-        cloudDepthTolerance = try values.decodeIfPresent(Double.self, forKey: .cloudDepthTolerance) ?? 0.01
+            try values.decodeIfPresent(SubjectDistanceMode.self, forKey: .subjectDistanceMode) ?? subjectDistanceMode
+        subjectDistanceLimit =
+            try values.decodeIfPresent(Double.self, forKey: .subjectDistanceLimit) ?? subjectDistanceLimit
+        cloudWorkerThreads = try values.decodeIfPresent(Int.self, forKey: .cloudWorkerThreads) ?? cloudWorkerThreads
+        cloudBatchRows = try values.decodeIfPresent(Int.self, forKey: .cloudBatchRows) ?? cloudBatchRows
+        cloudNeighbours = try values.decodeIfPresent(Int.self, forKey: .cloudNeighbours) ?? cloudNeighbours
+        cloudMinimumSupport = try values.decodeIfPresent(Int.self, forKey: .cloudMinimumSupport) ?? cloudMinimumSupport
+        cloudDepthTolerance =
+            try values.decodeIfPresent(Double.self, forKey: .cloudDepthTolerance) ?? cloudDepthTolerance
         cloudReprojectionTolerancePixels =
-            try values.decodeIfPresent(Double.self, forKey: .cloudReprojectionTolerancePixels) ?? 1.5
+            try values.decodeIfPresent(Double.self, forKey: .cloudReprojectionTolerancePixels)
+            ?? cloudReprojectionTolerancePixels
         cloudMinimumParallaxDegrees =
-            try values.decodeIfPresent(Double.self, forKey: .cloudMinimumParallaxDegrees) ?? 0.5
-        fusionDetailMultiplier = try values.decodeIfPresent(Double.self, forKey: .fusionDetailMultiplier) ?? 1
-        fusionMemoryBudgetMb = try values.decodeIfPresent(Int.self, forKey: .fusionMemoryBudgetMb) ?? 0
-        fusionVoxelSize = try values.decodeIfPresent(Double.self, forKey: .fusionVoxelSize) ?? 0
+            try values.decodeIfPresent(Double.self, forKey: .cloudMinimumParallaxDegrees) ?? cloudMinimumParallaxDegrees
+        fusionDetailMultiplier =
+            try values.decodeIfPresent(Double.self, forKey: .fusionDetailMultiplier) ?? fusionDetailMultiplier
+        fusionMemoryBudgetMb =
+            try values.decodeIfPresent(Int.self, forKey: .fusionMemoryBudgetMb) ?? fusionMemoryBudgetMb
+        fusionVoxelSize = try values.decodeIfPresent(Double.self, forKey: .fusionVoxelSize) ?? fusionVoxelSize
         fusionAllowCoarserResolution =
-            try values.decodeIfPresent(Bool.self, forKey: .fusionAllowCoarserResolution) ?? false
-        fusionIslandMode = try values.decodeIfPresent(IslandTrimMode.self, forKey: .fusionIslandMode) ?? .main
+            try values.decodeIfPresent(Bool.self, forKey: .fusionAllowCoarserResolution) ?? fusionAllowCoarserResolution
+        fusionIslandMode =
+            try values.decodeIfPresent(IslandTrimMode.self, forKey: .fusionIslandMode) ?? fusionIslandMode
         fusionIslandMinimumSizePercent =
-            try values.decodeIfPresent(Double.self, forKey: .fusionIslandMinimumSizePercent) ?? 0.1
-        textureSuppressSky = try values.decodeIfPresent(Bool.self, forKey: .textureSuppressSky) ?? true
-        textureSkyMarginPixels = try values.decodeIfPresent(Int.self, forKey: .textureSkyMarginPixels) ?? 8
-        textureSize = try values.decodeIfPresent(Int.self, forKey: .textureSize) ?? 8192
-        textureSeamBlendPixels = try values.decodeIfPresent(Int.self, forKey: .textureSeamBlendPixels) ?? 4
-        textureColourEnhancement = try values.decodeIfPresent(Double.self, forKey: .textureColourEnhancement) ?? 0.5
-        textureJpegQuality = try values.decodeIfPresent(Int.self, forKey: .textureJpegQuality) ?? 92
-        faceLimit = try values.decodeIfPresent(Int.self, forKey: .faceLimit) ?? 2_000_000
-        meshCompleteSurface = try values.decodeIfPresent(Bool.self, forKey: .meshCompleteSurface) ?? true
-        meshCloseInteriorHoles = try values.decodeIfPresent(Bool.self, forKey: .meshCloseInteriorHoles) ?? true
-        meshMaximumHoleRadius = try values.decodeIfPresent(Double.self, forKey: .meshMaximumHoleRadius) ?? 0
-        meshCloseHull = try values.decodeIfPresent(Bool.self, forKey: .meshCloseHull) ?? false
-        meshIslandMode = try values.decodeIfPresent(IslandTrimMode.self, forKey: .meshIslandMode) ?? .main
+            try values.decodeIfPresent(Double.self, forKey: .fusionIslandMinimumSizePercent)
+            ?? fusionIslandMinimumSizePercent
+        textureSuppressSky = try values.decodeIfPresent(Bool.self, forKey: .textureSuppressSky) ?? textureSuppressSky
+        textureSkyMarginPixels =
+            try values.decodeIfPresent(Int.self, forKey: .textureSkyMarginPixels) ?? textureSkyMarginPixels
+        textureSize = try values.decodeIfPresent(Int.self, forKey: .textureSize) ?? textureSize
+        textureSeamBlendPixels =
+            try values.decodeIfPresent(Int.self, forKey: .textureSeamBlendPixels) ?? textureSeamBlendPixels
+        textureColourEnhancement =
+            try values.decodeIfPresent(Double.self, forKey: .textureColourEnhancement) ?? textureColourEnhancement
+        textureJpegQuality = try values.decodeIfPresent(Int.self, forKey: .textureJpegQuality) ?? textureJpegQuality
+        faceLimit = try values.decodeIfPresent(Int.self, forKey: .faceLimit) ?? faceLimit
+        meshCompleteSurface = try values.decodeIfPresent(Bool.self, forKey: .meshCompleteSurface) ?? meshCompleteSurface
+        meshCloseInteriorHoles =
+            try values.decodeIfPresent(Bool.self, forKey: .meshCloseInteriorHoles) ?? meshCloseInteriorHoles
+        meshMaximumHoleRadius =
+            try values.decodeIfPresent(Double.self, forKey: .meshMaximumHoleRadius) ?? meshMaximumHoleRadius
+        meshCloseHull = try values.decodeIfPresent(Bool.self, forKey: .meshCloseHull) ?? meshCloseHull
+        meshIslandMode = try values.decodeIfPresent(IslandTrimMode.self, forKey: .meshIslandMode) ?? meshIslandMode
         meshIslandMinimumAreaPercent =
-            try values.decodeIfPresent(Double.self, forKey: .meshIslandMinimumAreaPercent) ?? 0.1
-        textureChartFaces = try values.decodeIfPresent(Int.self, forKey: .textureChartFaces) ?? 512
-        textureChartAngle = try values.decodeIfPresent(Double.self, forKey: .textureChartAngle) ?? 60
-        // Saved runs without this field retain their original unwrapping behavior.
-        textureJointSolve = try values.decodeIfPresent(Bool.self, forKey: .textureJointSolve) ?? false
-        texturePackingDivisor = try values.decodeIfPresent(Int.self, forKey: .texturePackingDivisor) ?? 2
-        textureReuseIslands = try values.decodeIfPresent(Bool.self, forKey: .textureReuseIslands) ?? true
-        textureReuseColourTolerance = try values.decodeIfPresent(Int.self, forKey: .textureReuseColourTolerance) ?? 3
+            try values.decodeIfPresent(Double.self, forKey: .meshIslandMinimumAreaPercent)
+            ?? meshIslandMinimumAreaPercent
+        textureChartFaces = try values.decodeIfPresent(Int.self, forKey: .textureChartFaces) ?? textureChartFaces
+        textureChartAngle = try values.decodeIfPresent(Double.self, forKey: .textureChartAngle) ?? textureChartAngle
+        textureJointSolve = try values.decodeIfPresent(Bool.self, forKey: .textureJointSolve) ?? textureJointSolve
+        texturePackingDivisor =
+            try values.decodeIfPresent(Int.self, forKey: .texturePackingDivisor) ?? texturePackingDivisor
+        textureReuseIslands = try values.decodeIfPresent(Bool.self, forKey: .textureReuseIslands) ?? textureReuseIslands
+        textureReuseColourTolerance =
+            try values.decodeIfPresent(Int.self, forKey: .textureReuseColourTolerance) ?? textureReuseColourTolerance
         textureReuseVariationTolerance =
-            try values.decodeIfPresent(Int.self, forKey: .textureReuseVariationTolerance) ?? 6
-        textureGutter = try values.decodeIfPresent(Int.self, forKey: .textureGutter) ?? 4
+            try values.decodeIfPresent(Int.self, forKey: .textureReuseVariationTolerance)
+            ?? textureReuseVariationTolerance
+        textureGutter = try values.decodeIfPresent(Int.self, forKey: .textureGutter) ?? textureGutter
         lodTriangleBudgets = try values.decodeIfPresent([Int].self, forKey: .lodTriangleBudgets)
-        let legacyLod = try values.decodeIfPresent(Bool.self, forKey: .exportLod) ?? false
-        processingKind =
-            try values.decodeIfPresent(ProcessingKind.self, forKey: .processingKind)
-            ?? (legacyLod ? .lod : .model)
-        lodDepth =
-            try values.decodeIfPresent(Int.self, forKey: .lodDepth)
-            ?? values.decodeIfPresent(Int.self, forKey: .exportLodDepth) ?? 2
-        lodTextureSize =
-            try values.decodeIfPresent(Int.self, forKey: .lodTextureSize)
-            ?? values.decodeIfPresent(Int.self, forKey: .exportLodTextureSize) ?? 2048
-        exportValidate = try values.decodeIfPresent(Bool.self, forKey: .exportValidate) ?? true
+        processingKind = try values.decodeIfPresent(ProcessingKind.self, forKey: .processingKind) ?? processingKind
+        lodDepth = try values.decodeIfPresent(Int.self, forKey: .lodDepth) ?? lodDepth
+        lodTextureSize = try values.decodeIfPresent(Int.self, forKey: .lodTextureSize) ?? lodTextureSize
+        exportValidate = try values.decodeIfPresent(Bool.self, forKey: .exportValidate) ?? exportValidate
     }
 
     func encode(to encoder: Encoder) throws {

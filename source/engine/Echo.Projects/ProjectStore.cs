@@ -54,11 +54,6 @@ public sealed class ProjectStore : IProjectStore
     {
         if (!File.Exists(ProjectFile))
         {
-            if (File.Exists(PathFor("project.json")))
-            {
-                throw new EchoException("This project needs the packed storage migration. Run Echo.Migrate on the project folder.", 2);
-            }
-
             throw new EchoException("Not an Echo project. Run project init first.");
         }
 

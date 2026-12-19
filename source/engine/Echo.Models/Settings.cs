@@ -32,57 +32,14 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
         get; set;
     }
 
-    private ProcessingKind? processingKind;
-    private int? lodDepth;
-    private int? lodTextureSize;
-
-    public ProcessingKind ProcessingKind
-    {
-        get => processingKind ?? ProcessingKind.Model;
-        set => processingKind = value;
-    }
-
-    public int LodDepth
-    {
-        get => lodDepth ?? 2;
-        set => lodDepth = value;
-    }
-
-    public int LodTextureSize
-    {
-        get => lodTextureSize ?? 2048;
-        set => lodTextureSize = value;
-    }
+    public ProcessingKind ProcessingKind { get; set; } = ProcessingKind.Model;
+    public int LodDepth { get; set; } = 2;
+    public int LodTextureSize { get; set; } = 2048;
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<int>? LodTriangleBudgets
     {
         get; set;
-    }
-
-    // Read the earlier export-only settings without writing them into new configurations.
-    [System.Text.Json.Serialization.JsonPropertyName("exportLod")]
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public bool? LegacyExportLod
-    {
-        get => null;
-        set => processingKind ??= value.HasValue ? value.Value ? ProcessingKind.Lod : ProcessingKind.Model : null;
-    }
-
-    [System.Text.Json.Serialization.JsonPropertyName("exportLodDepth")]
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public int? LegacyExportLodDepth
-    {
-        get => null;
-        set => lodDepth ??= value;
-    }
-
-    [System.Text.Json.Serialization.JsonPropertyName("exportLodTextureSize")]
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public int? LegacyExportLodTextureSize
-    {
-        get => null;
-        set => lodTextureSize ??= value;
     }
 
     public ProcessingMemoryMode ProcessingMemoryMode { get; set; } = ProcessingMemoryMode.Paged;
@@ -96,7 +53,7 @@ public sealed class Settings : System.Text.Json.Serialization.IJsonOnDeserializi
 
     /// <summary>
     /// Photo segmentation scale as a 1:N ratio of each photograph: 1 full, 2 half, 4 quarter.
-    /// 0 keeps the legacy fixed 1,280 px long edge used before the ratio existed.
+    /// 0 selects a fixed 1,280 px long edge.
     /// </summary>
     public int SemanticResolutionDivisor { get; set; } = 2;
 

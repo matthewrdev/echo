@@ -45,7 +45,6 @@
   </Folder>
   <Folder Name="/source/tools/">
     <Project Path="source/tools/Echo.Validation/Echo.Validation.csproj" />
-    <Project Path="source/tools/Echo.Migrate/Echo.Migrate.csproj" />
     <Project Path="source/tools/Echo.Benchmarks/Echo.Benchmarks.csproj" />
     <Project Path="source/tools/Echo.CodeStyle/Echo.CodeStyle.csproj" />
   </Folder>

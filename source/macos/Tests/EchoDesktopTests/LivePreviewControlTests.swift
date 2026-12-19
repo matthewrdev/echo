@@ -26,8 +26,6 @@ final class LivePreviewControlTests: XCTestCase {
         XCTAssertTrue(control.isEnabled(root: root.path))
         try control.setEnabled(false, root: root.path)
         XCTAssertTrue(!control.isEnabled(root: root.path))
-        XCTAssertTrue(
-            FileManager.default.fileExists(atPath: root.appendingPathComponent("work/live-previews.paused").path))
         try control.setEnabled(false, root: root.path)
         try control.setEnabled(true, root: root.path)
         XCTAssertTrue(control.isEnabled(root: root.path))
@@ -57,8 +55,6 @@ final class LivePreviewControlTests: XCTestCase {
         try reopened.synchronize(root: root.path)
         XCTAssertNil(reopened.overrideMode(root: root.path))
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("work/output-mode")), "full")
-        XCTAssertFalse(
-            FileManager.default.fileExists(atPath: root.appendingPathComponent("work/live-previews.paused").path))
     }
 
     func testExistingProjectChoiceIsPreservedUntilUserReturnsToGlobalDefault() throws {
@@ -82,18 +78,6 @@ final class LivePreviewControlTests: XCTestCase {
         try control.synchronize(root: root.path)
         XCTAssertEqual(control.overrideMode(root: root.path), .full)
         XCTAssertEqual(try String(contentsOf: work.appendingPathComponent("output-mode")), "full")
-    }
-
-    func testLegacyPauseMarkerRemainsAnOverride() throws {
-        let root = try projectRoot()
-        let work = root.appendingPathComponent("work")
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        try Data().write(to: work.appendingPathComponent("live-previews.paused"))
-        let control = LivePreviewControl(files: .default, defaults: try isolatedDefaults())
-        control.defaultMode = .final
-        try control.synchronize(root: root.path)
-        XCTAssertEqual(control.overrideMode(root: root.path), .stages)
-        XCTAssertEqual(try String(contentsOf: work.appendingPathComponent("output-mode")), "stages")
     }
 
     @MainActor

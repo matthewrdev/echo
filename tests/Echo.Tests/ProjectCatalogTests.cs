@@ -30,7 +30,7 @@ public sealed class ProjectCatalogTests
     internal void Run(TestSuite tests)
     {
         tests.Run("Hole closure settings survive project and run snapshots", HoleClosurePersistence);
-        tests.Run("Legacy projects gain a default artefact without changing their snapshot format", LegacyDefault);
+        tests.Run("Default artefacts and classification modes round-trip", ClassificationModes);
         tests.Run("Project catalogue round trips named artefacts, polygons, terrain and settings", RoundTrip);
         tests.Run("Invalid catalogue imports preserve the saved project", RejectInvalid);
         tests.Run("Named artefact runs freeze settings and share image checkpoints", ArtifactRun);
@@ -38,9 +38,9 @@ public sealed class ProjectCatalogTests
         tests.Run("Default artefact input selections survive binary snapshots", DefaultSelectionsRoundTrip);
         tests.Run("Map crop polygons become reusable project areas without dropping saved regions", MapPolygons);
         tests.Run("Map crop imports preserve exclusions and replace the default artefact boundary", MapPolygonModes);
-        tests.Run("Balanced settings disable joint solving and preserve immutable legacy snapshots", JointSolvePersistence);
-        tests.Run("Missing joint texture JSON fields preserve legacy project and artefact settings", JointSolveJson);
-        tests.Run("Disabling joint texture solving preserves legacy cache inputs and algorithm identities", JointSolveFingerprints);
+        tests.Run("Balanced settings disable joint solving and preserve immutable snapshots", JointSolvePersistence);
+        tests.Run("Missing joint texture JSON fields preserve default project and artefact settings", JointSolveJson);
+        tests.Run("Disabling joint texture solving preserves cache inputs and algorithm identities", JointSolveFingerprints);
     }
 
     private void HoleClosurePersistence()
@@ -69,7 +69,7 @@ public sealed class ProjectCatalogTests
         });
     }
 
-    private void LegacyDefault()
+    private void ClassificationModes()
     {
         InProject(store =>
         {
@@ -80,26 +80,7 @@ public sealed class ProjectCatalogTests
                 project.Settings.SemanticMode = SemanticMode.Lightweight;
                 project.Settings.SemanticResolutionDivisor = 0;
             });
-            var original = File.ReadAllBytes(store.ProjectFile);
-            Check(BitConverter.ToUInt32(original) == 0x38525045, "Default catalogue should retain EPR8 compatibility");
-            var loaded = store.Load();
-            Check(loaded.Settings.SemanticMode == SemanticMode.Lightweight, "Legacy snapshots use adaptive classification");
-            Check(loaded.Catalog.Artifacts.Single().Id == "default", "Old projects need a default artefact");
-            using var stream = new MemoryStream();
-            new ProjectSnapshotCodec().Write(stream, loaded);
-            Check(original.SequenceEqual(stream.ToArray()), "Reading an old project must not change its serialized settings");
-            // EPRC had the same scaled settings as EPRD, without its trailing mode byte.
-            loaded.Settings.SemanticResolutionDivisor = 2;
-            using var scaled = new MemoryStream();
-            new ProjectSnapshotCodec().Write(scaled, loaded);
-            var legacy = scaled.ToArray()[..^1];
-            legacy[3] = (byte)'C';
-            var path = store.PathFor("legacy-scaled.bin");
-            File.WriteAllBytes(path, legacy);
-            var settings = new ProjectSnapshotCodec().Read(path).Settings;
-            Check(settings.SemanticMode == SemanticMode.Lightweight && settings.SemanticResolutionDivisor == 2,
-                "Legacy scaled classification preserves resolution and uses Lightweight");
-
+            Check(store.Load().Catalog.Artifacts.Single().Id == "default", "Projects have a default artefact");
             foreach (var mode in Enum.GetValues<SemanticMode>())
             {
                 store.Edit(project => project.Settings.SemanticMode = mode);
@@ -130,16 +111,16 @@ public sealed class ProjectCatalogTests
                 project.Settings.SemanticMode = SemanticMode.Lightweight;
                 project.Settings.SemanticResolutionDivisor = 0;
             });
-            var legacy = store.Load();
-            Check(!legacy.Settings.TextureJointSolve, "Old-format project settings preserve disabled joint solving");
-            var run = new RunData { Id = Guid.NewGuid().ToString("N"), Snapshot = legacy, Target = "texture", Status = "completed" };
+            var saved = store.Load();
+            Check(!saved.Settings.TextureJointSolve, "Project settings preserve disabled joint solving");
+            var run = new RunData { Id = Guid.NewGuid().ToString("N"), Snapshot = saved, Target = "texture", Status = "completed" };
             store.SaveRun(run);
             var original = File.ReadAllBytes(store.PathFor($"runs/{run.Id}/snapshot.bin"));
             store.Edit(project => project.Settings.TextureJointSolve = true);
             store.SaveRun(run);
             Check(!store.GetRun(run.Id).Snapshot.Settings.TextureJointSolve, "Saved runs keep the old solver after project opt-in");
             Check(original.SequenceEqual(File.ReadAllBytes(store.PathFor($"runs/{run.Id}/snapshot.bin"))),
-                "Updating a run never rewrites its immutable legacy snapshot");
+                "Updating a run never rewrites its immutable snapshot");
 
             store.Edit(project =>
             {
@@ -154,8 +135,6 @@ public sealed class ProjectCatalogTests
             var selected = store.Load();
             Check(!selected.Settings.TextureJointSolve && selected.Catalog.Artifacts[1].Settings!.TextureJointSolve,
                 "Project opt-out and artefact opt-in survive the same snapshot");
-            Check(BitConverter.ToUInt32(File.ReadAllBytes(store.ProjectFile)) == 0x41525045,
-                "An enabled artefact also requires the versioned extension");
         });
     }
 

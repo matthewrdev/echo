@@ -112,9 +112,9 @@ public sealed class ProgressivePreviewTests
             {
                 var store = stores.Open(path);
                 store.Init();
-                var marker = store.PathFor("work/live-previews.paused");
+                var marker = store.PathFor("work/output-mode");
                 Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
-                File.WriteAllText(marker, "");
+                File.WriteAllText(marker, "stages");
                 var run = new RunData { Id = Guid.NewGuid().ToString("N"), Snapshot = store.Load() };
                 using (var context = contexts.Create(store, run, default, null))
                 {

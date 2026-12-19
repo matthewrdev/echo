@@ -374,9 +374,9 @@ public sealed class ArtifactStorageService : IArtifactStorageService
         }
         // Completed child checkpoints can be resumable before their parent
         // stage has published an output, especially after cancellation.
-        if (run.ProcessingMetadataFile == "processing.json")
+        if (run.ProcessingMetadataFile != null && run.ProcessingMetadataFile != RunProcessingJournal.FileName)
         {
-            throw new EchoException($"Run {run.Id} uses legacy provenance. Run Echo.Migrate --run-provenance-only for this project.", 2);
+            throw new EchoException($"Run {run.Id} has unsupported processing metadata.", 2);
         }
 
         var journal = store.PathFor($"runs/{run.Id}/{RunProcessingJournal.FileName}");

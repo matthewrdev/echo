@@ -70,9 +70,8 @@ final class ProcessingSettingsTests: XCTestCase {
 
     func testPackingResolutionRoundTripAndTextureInvalidation() throws {
         let original = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
-        XCTAssertEqual(original.texturePackingDivisor, 2)
-        XCTAssertEqual(ProcessingSettings().texturePackingDivisor, 0)
-        for divisor in [0, 1, 4] {
+        XCTAssertEqual(original.texturePackingDivisor, 0)
+        for divisor in [1, 2, 4] {
             var changed = original
             changed.texturePackingDivisor = divisor
             let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(changed))
@@ -84,9 +83,8 @@ final class ProcessingSettingsTests: XCTestCase {
 
     func testSemanticResolutionRoundTripAndInvalidatesClassification() throws {
         let saved = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
-        XCTAssertEqual(saved.semanticResolutionDivisor, 0)
-        XCTAssertEqual(ProcessingSettings().semanticResolutionDivisor, 2)
-        for divisor in [1, 2, 4] {
+        XCTAssertEqual(saved.semanticResolutionDivisor, 2)
+        for divisor in [0, 1, 4] {
             var changed = saved
             changed.semanticResolutionDivisor = divisor
             let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(changed))
@@ -103,9 +101,8 @@ final class ProcessingSettingsTests: XCTestCase {
     func testNewProjectsBudgetVegetationTextureAndPreserveSavedSettings() throws {
         let decoder = JSONDecoder()
         let defaults = try decoder.decode(ProcessingSettings.self, from: Data("{}".utf8))
-        XCTAssertEqual(defaults.vegetationTextureScale, 1)
-        XCTAssertEqual(ProcessingSettings().vegetationTextureScale, 0.25)
-        XCTAssertTrue(defaults.optimiseVegetation)
+        XCTAssertEqual(defaults.vegetationTextureScale, 0.25)
+        XCTAssertFalse(defaults.optimiseVegetation)
         let saved = try decoder.decode(
             ProcessingSettings.self,
             from: Data(
@@ -120,15 +117,15 @@ final class ProcessingSettingsTests: XCTestCase {
 
     func testIslandReuseDefaultsRoundTripAndInvalidateOnlyTexture() throws {
         let original = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
-        XCTAssertTrue(original.textureReuseIslands)
+        XCTAssertFalse(original.textureReuseIslands)
         XCTAssertEqual(original.textureReuseColourTolerance, 3)
         XCTAssertEqual(original.textureReuseVariationTolerance, 6)
         var changed = original
-        changed.textureReuseIslands = false
+        changed.textureReuseIslands = true
         changed.textureReuseColourTolerance = 8
         changed.textureReuseVariationTolerance = 12
         let restored = try JSONDecoder().decode(ProcessingSettings.self, from: JSONEncoder().encode(changed))
-        XCTAssertFalse(restored.textureReuseIslands)
+        XCTAssertTrue(restored.textureReuseIslands)
         XCTAssertEqual(restored.textureReuseColourTolerance, 8)
         XCTAssertEqual(restored.textureReuseVariationTolerance, 12)
         XCTAssertEqual(ProcessingImpact().firstChangedStage(from: original, to: restored), .texture)
@@ -154,20 +151,6 @@ final class ProcessingSettingsTests: XCTestCase {
         resolution.lodTextureSize = 1024
         XCTAssertEqual(ProcessingImpact().firstChangedStage(from: enabled, to: resolution), .texture)
         XCTAssertEqual(ProcessingImpact().firstChangedStage(from: enabled, to: original), .mesh)
-    }
-
-    func testLegacyLodSettingsMigrateToProcessingKind() throws {
-        let legacy = Data(#"{"exportLod":true,"exportLodDepth":4,"exportLodTextureSize":4096}"#.utf8)
-        let settings = try JSONDecoder().decode(ProcessingSettings.self, from: legacy)
-        XCTAssertEqual(settings.processingKind, .lod)
-        XCTAssertEqual(settings.lodDepth, 4)
-        XCTAssertEqual(settings.lodTextureSize, 4096)
-        let encoded = try XCTUnwrap(String(data: JSONEncoder().encode(settings), encoding: .utf8))
-        XCTAssertFalse(encoded.contains("exportLod"))
-        let both = Data(#"{"processingKind":"model","exportLod":true,"lodDepth":2,"exportLodDepth":4}"#.utf8)
-        let canonical = try JSONDecoder().decode(ProcessingSettings.self, from: both)
-        XCTAssertEqual(canonical.processingKind, .model)
-        XCTAssertEqual(canonical.lodDepth, 2)
     }
 
     func testLodLevelBudgetsRoundTripAndInvalidateMesh() throws {
@@ -234,6 +217,7 @@ final class ProcessingSettingsTests: XCTestCase {
         let decoded = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
         let missing = try XCTUnwrap(
             JSONSerialization.jsonObject(with: JSONEncoder().encode(decoded)) as? [String: Any])
+        XCTAssertEqual(missing as NSDictionary, defaults as NSDictionary)
         let fields = [
             "depthSuppressSky", "textureSuppressSky", "optimiseVegetation", "recoverCliffDepth",
             "bundleIterations", "gpsPairNeighbours", "frustumPairNeighbours",
@@ -251,7 +235,6 @@ final class ProcessingSettingsTests: XCTestCase {
                 if !["optimiseVegetation", "faceLimit", "textureSize"].contains(field) {
                     XCTAssertEqual(defaults[field] as? NSObject, reviewed[field] as? NSObject, "\(name): \(field)")
                 }
-                XCTAssertEqual(missing[field] as? NSObject, reviewed[field] as? NSObject, "Missing \(field)")
             }
         }
     }
@@ -456,7 +439,7 @@ final class ProcessingSettingsTests: XCTestCase {
         XCTAssertEqual(settings.meshIslandMode, .main)
         XCTAssertEqual(ProcessingSettings().meshIslandMode, .main)
         XCTAssertEqual(settings.meshIslandMinimumAreaPercent, 0.1)
-        XCTAssertTrue(settings.optimiseVegetation)
+        XCTAssertFalse(settings.optimiseVegetation)
         XCTAssertFalse(settings.recoverCliffDepth)
         settings.optimiseVegetation = true
         settings.recoverCliffDepth = true

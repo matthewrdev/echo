@@ -4,7 +4,6 @@
     <Using Include="Echo.Tests.TestAssertions" Static="True" />
     <ProjectReference Include="../../source/engine/Echo.Mobile/Echo.Mobile.csproj" />
     <ProjectReference Include="../../source/tools/Echo.Validation/Echo.Validation.csproj" />
-    <ProjectReference Include="../../source/tools/Echo.Migrate/Echo.Migrate.csproj" />
     <None Update="Fixtures/reference-datasets.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/oriented-photo.heic" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/reconstruction/*.json" CopyToOutputDirectory="PreserveNewest" />
