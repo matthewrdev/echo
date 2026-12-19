@@ -11,18 +11,30 @@ struct ReviewInformationView: View {
     let startRecording: () -> Void
     @Environment(\.dismiss) private var dismiss
 
+    private func statistic(_ label: String, value: String, id: String) -> some View {
+        LabeledContent(label, value: value)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityValue(value)
+            .accessibilityIdentifier(id)
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 Section("Run") {
                     LabeledContent("Result", value: saved.title)
                     LabeledContent("Saved", value: saved.savedDate.formatted(date: .abbreviated, time: .shortened))
-                    LabeledContent(
+                    statistic(
                         "Photos",
-                        value: "\(saved.review.photos.filter(\.placed).count) / \(saved.review.photos.count) registered"
-                    )
+                        value:
+                            "\(saved.review.photos.filter(\.placed).count) / \(saved.review.photos.count) registered",
+                        id: "registered-photos")
                     if let triangles = saved.review.triangleCount {
-                        LabeledContent("Triangles", value: triangles.formatted())
+                        statistic("Triangles", value: triangles.formatted(), id: "model-triangles")
+                    }
+                    if let stages = saved.review.completedStages {
+                        statistic("Completed stages", value: stages.count.formatted(), id: "completed-stages")
                     }
                     LabeledContent(
                         "Coordinates", value: saved.review.georeferenced ? "Georeferenced · metres" : "Local")
@@ -39,12 +51,13 @@ struct ReviewInformationView: View {
                             LabeledContent("Texture size", value: "\(settings.textureSize) px")
                         }
                         if let operations = saved.review.gpuOperations, !operations.isEmpty {
-                            LabeledContent("GPU stages", value: operations.joined(separator: ", "))
+                            statistic("GPU stages", value: operations.joined(separator: ", "), id: "gpu-stages")
                         }
                         if let reuse = saved.review.reuse {
-                            LabeledContent("Reused features", value: reuse.featurePhotos.formatted())
+                            statistic("Alignment", value: reuse.alignment.capitalized, id: "alignment-reuse")
+                            statistic("Reused features", value: reuse.featurePhotos.formatted(), id: "reused-features")
                             LabeledContent("Reused pairs", value: reuse.matchedPairs.formatted())
-                            LabeledContent("Reused depth maps", value: reuse.depthMaps.formatted())
+                            statistic("Reused depth maps", value: reuse.depthMaps.formatted(), id: "reused-depth-maps")
                         }
                     }
                     if let warnings = saved.review.warnings, !warnings.isEmpty {

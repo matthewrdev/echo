@@ -20,12 +20,7 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Process through Depth"].exists)
         toggle("Output", in: app)
         toggle("Quality", in: app)
-        let recommended = app.buttons["Use recommended starting settings"]
-        for _ in 0..<4 {
-            if recommended.isHittable { break }
-            app.swipeUp()
-        }
-        recommended.tap()
+        reveal(app.buttons["Use recommended starting settings"], in: app).tap()
         XCTAssertTrue(app.buttons["Process through Depth"].exists)
         app.swipeDown()
         toggle("Quality", in: app)
@@ -37,29 +32,11 @@ final class CaptureFlowTests: XCTestCase {
     func testReconstructionPerformanceTracePersistsWhenFixtureInstalled() throws {
         let app = XCUIApplication()
         app.launch()
-        let fixture = findRow(app, named: "Native alignment validation")
-        guard fixture.exists else { throw XCTSkip("Install the overlapping photo fixture") }
-        fixture.tap()
-        app.buttons["Process"].tap()
-        toggle("Reconstruction", in: app)
-        app.buttons["Local"].tap()
-        toggle("Quality", in: app)
-        app.buttons["quick-model-preset"].tap()
-        app.buttons["Reconstruct model"].tap()
-        XCTAssertTrue(app.buttons["Run information"].waitForExistence(timeout: 330))
-        app.buttons["Run information"].tap()
-        for _ in 0..<8 {
-            if app.descendants(matching: .any)["reconstruction-elapsed"].exists { break }
-            app.swipeUp()
-        }
-        XCTAssertTrue(app.descendants(matching: .any)["reconstruction-elapsed"].waitForExistence(timeout: 10))
+        try startQuickModel(in: app)
+        try openRunInformation(in: app)
+        reveal(app.descendants(matching: .any)["reconstruction-elapsed"], in: app)
         for stage in ["features", "matching", "alignment", "depth", "cloud", "fusion", "mesh", "texture", "export"] {
-            let row = app.buttons["trace-stage-" + stage]
-            for _ in 0..<5 {
-                if row.exists { break }
-                app.swipeUp()
-            }
-            XCTAssertTrue(row.exists, stage)
+            reveal(app.buttons["trace-stage-" + stage], in: app)
         }
         app.buttons["trace-stage-texture"].tap()
         XCTAssertTrue(app.staticTexts["Total work"].firstMatch.waitForExistence(timeout: 5))
@@ -74,12 +51,8 @@ final class CaptureFlowTests: XCTestCase {
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "saved-result-")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.tap()
-        app.buttons["Run information"].tap()
-        for _ in 0..<8 {
-            if app.descendants(matching: .any)["reconstruction-elapsed"].exists { break }
-            app.swipeUp()
-        }
-        XCTAssertTrue(app.buttons["trace-stage-features"].waitForExistence(timeout: 10))
+        try openRunInformation(in: app, timeout: 10)
+        reveal(app.buttons["trace-stage-features"], in: app)
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "Persisted reconstruction performance trace after relaunch"
         capture.lifetime = .keepAlways
@@ -89,15 +62,10 @@ final class CaptureFlowTests: XCTestCase {
     func testModelRenderingTraceWhenFixtureInstalled() throws {
         let app = XCUIApplication()
         app.launch()
-        app.buttons["Saved results"].tap()
-        let fixture = findRow(app, named: "Mobile review fixture")
-        guard fixture.exists else { throw XCTSkip("Install the saved review fixture") }
-        fixture.tap()
-        XCTAssertTrue(app.buttons["Run information"].waitForExistence(timeout: 10))
-        app.buttons["Run information"].tap()
-        app.swipeUp()
-        app.buttons["Viewer diagnostics"].tap()
-        app.buttons["Record rendering trace"].tap()
+        try openSavedReview(in: app)
+        try openRunInformation(in: app, timeout: 10)
+        reveal(app.buttons["Viewer diagnostics"], in: app).tap()
+        reveal(app.buttons["Record rendering trace"], in: app).tap()
         let stop = app.buttons["Stop rendering trace"]
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         let viewport = app.descendants(matching: .any).matching(identifier: "reconstruction-viewport").firstMatch
@@ -107,8 +75,8 @@ final class CaptureFlowTests: XCTestCase {
                     forDuration: 0.1, thenDragTo: viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)))
         }
         stop.tap()
-        let summary = app.staticTexts["rendering-trace-summary"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        reveal(app.buttons["Viewer diagnostics"], in: app).tap()
+        let summary = reveal(app.staticTexts["rendering-trace-summary"], in: app)
         XCTAssertTrue(summary.label.contains("FPS average"))
         XCTAssertTrue(app.buttons["Export rendering trace"].exists)
         let capture = XCTAttachment(screenshot: app.screenshot())
@@ -175,7 +143,7 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertGreaterThan(viewport.frame.height, app.frame.height * 0.7)
         XCTAssertFalse(app.buttons["View textured model"].exists)
         app.buttons["Run information"].tap()
-        XCTAssertTrue(app.staticTexts["review-summary"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["registered-photos"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Reconstruction stages"].exists)
         app.buttons["close-run-information"].tap()
         app.buttons["close-saved-result"].tap()
@@ -255,31 +223,16 @@ final class CaptureFlowTests: XCTestCase {
         app.buttons["Final refinement"].tap()
         let started = Date()
         app.buttons["Reconstruct model"].tap()
-        let result = app.staticTexts["model-summary"]
-        let finished = NSPredicate { _, _ in
-            let status = app.staticTexts["engine-status"]
-            let state = app.staticTexts["processing-state"]
-            if status.exists { print("Room GPU status: \(status.label)") }
-            return app.buttons["Run information"].exists
-                || (status.exists && !state.exists)
-                || (app.staticTexts["processing-state"].exists
-                    && app.staticTexts["processing-state"].value as? String == "stopped")
-        }
-        expectation(for: finished, evaluatedWith: app)
-        waitForExpectations(timeout: 330)
-        if app.buttons["Run information"].exists { app.buttons["Run information"].tap() }
-        XCTAssertTrue(result.exists, app.staticTexts["engine-status"].label)
-        guard result.exists else { return }
-        XCTAssertTrue(result.label.contains("9 completed stages"))
-        let backends = app.staticTexts["processing-backends"]
-        XCTAssertTrue(backends.exists)
-        XCTAssertTrue(backends.label.contains("Metal GPU"), backends.label)
-        XCTAssertTrue(backends.label.contains("Depth"), backends.label)
+        let triangles = try modelInformation(in: app)
+        app.buttons["Processing metadata"].tap()
+        let backends = try informationValue("gpu-stages", in: app)
+        XCTAssertTrue(backends.contains("Depth"), backends)
+        app.buttons["Processing notes"].tap()
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Surface gaps were completed")).firstMatch
                 .exists)
         let report = XCTAttachment(
-            string: "\(result.label). \(backends.label). Elapsed \(Date().timeIntervalSince(started)) seconds.")
+            string: "\(triangles) triangles. \(backends). Elapsed \(Date().timeIntervalSince(started)) seconds.")
         report.name = "Room reconstruction on Metal"
         report.lifetime = .keepAlways
         add(report)
@@ -300,18 +253,14 @@ final class CaptureFlowTests: XCTestCase {
         app.buttons["Incremental"].tap()
         let started = Date()
         app.buttons["Reconstruct model"].tap()
-        let result = app.staticTexts["model-summary"]
-        XCTAssertTrue(app.buttons["Run information"].waitForExistence(timeout: 330))
-        if app.buttons["Run information"].exists { app.buttons["Run information"].tap() }
-        XCTAssertTrue(result.waitForExistence(timeout: 5), app.staticTexts["engine-status"].label)
-        guard result.exists else { return }
-        let reuse = app.staticTexts["processing-reuse-summary"]
-        XCTAssertTrue(reuse.exists)
-        XCTAssertTrue(reuse.label.contains("Alignment reused"), reuse.label)
-        XCTAssertTrue(reuse.label.contains("14 feature sets"), reuse.label)
-        let cameras = app.staticTexts["review-summary"].label.components(separatedBy: " ").first ?? "unknown"
-        XCTAssertTrue(reuse.label.contains("\(cameras) depth maps"), reuse.label)
-        let report = XCTAttachment(string: "\(reuse.label). Elapsed \(Date().timeIntervalSince(started)) seconds.")
+        _ = try modelInformation(in: app)
+        let photos = try informationValue("registered-photos", in: app)
+        let cameras = try XCTUnwrap(photos.split(separator: " ").first)
+        app.buttons["Processing metadata"].tap()
+        XCTAssertEqual(try informationValue("alignment-reuse", in: app), "Reused")
+        XCTAssertEqual(try informationValue("reused-features", in: app), "14")
+        XCTAssertEqual(try informationValue("reused-depth-maps", in: app), String(cameras))
+        let report = XCTAttachment(string: "\(photos). Elapsed \(Date().timeIntervalSince(started)) seconds.")
         report.name = "Incremental room reconstruction"
         report.lifetime = .keepAlways
         add(report)
@@ -391,23 +340,13 @@ final class CaptureFlowTests: XCTestCase {
         configure(app)
         let started = Date()
         app.buttons["Reconstruct model"].tap()
-        let finished = NSPredicate { _, _ in
-            app.buttons["Run information"].exists
-                || (app.staticTexts["processing-state"].exists
-                    && app.staticTexts["processing-state"].value as? String == "stopped")
+        let triangles = try modelInformation(in: app, timeout: timeout)
+        if verifySharing {
+            app.buttons["Reconstruction stages"].tap()
+            XCTAssertTrue(app.buttons["Share GLB model"].waitForExistence(timeout: 5))
         }
-        expectation(for: finished, evaluatedWith: app)
-        waitForExpectations(timeout: timeout)
-        if app.buttons["Run information"].exists { app.buttons["Run information"].tap() }
-        let summary = app.staticTexts["model-summary"]
-        guard summary.waitForExistence(timeout: 30) else {
-            XCTFail(app.staticTexts["engine-status"].label)
-            return
-        }
-        XCTAssertTrue(summary.label.contains("9 completed stages"), summary.label)
-        if verifySharing { XCTAssertTrue(app.buttons["Share GLB model"].exists) }
         let elapsed = Date().timeIntervalSince(started)
-        let report = XCTAttachment(string: "\(name). \(summary.label). Elapsed \(elapsed) seconds.")
+        let report = XCTAttachment(string: "\(name). \(triangles) triangles. Elapsed \(elapsed) seconds.")
         report.name = "\(name) processing result"
         report.lifetime = .keepAlways
         add(report)
@@ -424,13 +363,10 @@ final class CaptureFlowTests: XCTestCase {
         branding.name = "Echo mobile branding on iPhone"
         branding.lifetime = .keepAlways
         add(branding)
-        app.buttons["Saved results"].tap()
-        let result = findRow(app, named: "Blue Lake · Northern Buttress · 30 photos · on-device")
-        guard result.exists else { throw XCTSkip("Run the Blue Lake phone reconstruction first.") }
-        result.tap()
-        XCTAssertTrue(app.buttons["Run information"].waitForExistence(timeout: 10))
-        app.buttons["Run information"].tap()
-        XCTAssertTrue(app.staticTexts["review-summary"].waitForExistence(timeout: 10))
+        try openSavedReview(in: app, named: "Blue Lake · Northern Buttress · 30 photos · on-device")
+        try openRunInformation(in: app, timeout: 10)
+        XCTAssertTrue(try informationValue("registered-photos", in: app).hasSuffix("/ 30 registered"))
+        app.buttons["close-run-information"].tap()
         let rendered = XCTAttachment(screenshot: app.screenshot())
         rendered.name = "Blue Lake saved preview framing on iPhone"
         rendered.lifetime = .keepAlways
@@ -453,17 +389,12 @@ final class CaptureFlowTests: XCTestCase {
         toggle("Output", in: app)
         app.buttons["Sparse preview (Alignment)"].tap()
         app.buttons["Process through Alignment"].tap()
-        XCTAssertTrue(app.buttons["Run information"].waitForExistence(timeout: 330))
-        if app.buttons["Run information"].exists { app.buttons["Run information"].tap() }
-        let summary = app.staticTexts["review-summary"]
-        guard summary.waitForExistence(timeout: 10) else {
-            XCTFail(app.staticTexts["engine-status"].label)
-            return
-        }
+        try openRunInformation(in: app)
+        let summary = try informationValue("registered-photos", in: app)
         let elapsed = Date().timeIntervalSince(started)
-        XCTAssertFalse(summary.label.hasPrefix("0 cameras"))
+        XCTAssertFalse(summary.hasPrefix("0 /"))
         let report = XCTAttachment(
-            string: "Northern Buttress, 30 original photographs. \(summary.label). Wall time: \(elapsed) seconds.")
+            string: "Northern Buttress, 30 original photographs. \(summary). Wall time: \(elapsed) seconds.")
         report.name = "Blue Lake on-device reconstruction result"
         report.lifetime = .keepAlways
         add(report)
@@ -476,38 +407,26 @@ final class CaptureFlowTests: XCTestCase {
     func testFullRunStageViewsWhenFixtureInstalled() throws {
         let app = XCUIApplication()
         app.launch()
-        let fixture = findRow(app, named: "Native alignment validation")
-        guard fixture.exists else { throw XCTSkip("Install the overlapping photo fixture") }
-        fixture.tap()
-        app.buttons["Process"].tap()
-        toggle("Reconstruction", in: app)
-        app.buttons["Local"].tap()
-        toggle("Quality", in: app)
-        app.buttons["quick-model-preset"].tap()
-        XCTAssertTrue(app.buttons["Local"].isSelected)
-        app.buttons["Reconstruct model"].tap()
-        let result = app.staticTexts["model-summary"]
-        XCTAssertTrue(app.buttons["Run information"].waitForExistence(timeout: 330))
-        if app.buttons["Run information"].exists { app.buttons["Run information"].tap() }
-        XCTAssertTrue(result.waitForExistence(timeout: 5))
-        guard result.exists else { return }
-        app.buttons["Done"].tap()
-        app.buttons["Done"].tap()
+        try startQuickModel(in: app)
+        _ = try modelInformation(in: app)
+        app.buttons["Reconstruction stages"].tap()
         for title in [
             "Image features", "Matched images", "Sparse cloud & cameras", "Depth maps", "Dense point cloud",
             "Fused volume", "Surface mesh", "Texture atlas", "Exported GLB",
         ] {
-            let row = findRow(app, named: title)
-            XCTAssertTrue(row.exists, title)
-            row.tap()
+            reveal(app.buttons[title].firstMatch, in: app).tap()
             let rendered = XCTAttachment(screenshot: app.screenshot())
             rendered.name = "Saved stage · " + title
             rendered.lifetime = .keepAlways
             add(rendered)
             app.navigationBars.buttons.element(boundBy: 0).tap()
         }
+        app.terminate()
+        app.launch()
+        findRow(app, named: "Native alignment validation").tap()
         app.tabBars.buttons["Results"].tap()
-        XCTAssertTrue(app.staticTexts["Textured model"].firstMatch.waitForExistence(timeout: 5))
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Textured model")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
     }
 
     func testEmbeddedEchoPreviewWhenFixtureInstalled() throws {
@@ -522,21 +441,22 @@ final class CaptureFlowTests: XCTestCase {
         toggle("Output", in: app)
         app.buttons["Sparse preview (Alignment)"].tap()
         app.buttons["Process through Alignment"].tap()
-        let result = app.staticTexts["review-summary"]
-        XCTAssertTrue(result.waitForExistence(timeout: 310), app.staticTexts["engine-status"].label)
-        guard result.exists else { return }
-        let summary = app.staticTexts["review-summary"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 10))
-        XCTAssertFalse(summary.label.hasPrefix("0 cameras"))
+        try openRunInformation(in: app)
+        let summary = try informationValue("registered-photos", in: app)
+        let registered = try XCTUnwrap(Int(summary.prefix(while: \.isNumber)), summary)
+        XCTAssertGreaterThan(registered, 0)
+        XCTAssertTrue(summary.hasSuffix("/ 5 registered"), summary)
+        app.buttons["close-run-information"].tap()
         let rendered = XCTAttachment(screenshot: app.screenshot())
         rendered.name = "Embedded Echo reconstructed cameras and sparse points"
         rendered.lifetime = .keepAlways
         add(rendered)
         app.terminate()
         app.launch()
-        app.buttons["Saved results"].tap()
-        XCTAssertTrue(
-            app.staticTexts["Native alignment validation · on-device"].firstMatch.waitForExistence(timeout: 5))
+        findRow(app, named: "Native alignment validation").tap()
+        app.tabBars.buttons["Results"].tap()
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Sparse reconstruction")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
     }
 
     func testEmbeddedPreviewCancellationWhenFixtureInstalled() throws {
@@ -825,15 +745,12 @@ final class CaptureFlowTests: XCTestCase {
     func testSavedDesktopReviewWhenFixtureInstalled() throws {
         let app = XCUIApplication()
         app.launch()
-        app.buttons["Saved results"].tap()
-        let fixture = findRow(app, named: "Mobile review fixture")
-        guard fixture.waitForExistence(timeout: 3) else { throw XCTSkip("Install the saved review fixture") }
-        fixture.tap()
+        try openSavedReview(in: app)
         let viewport = app.descendants(matching: .any).matching(identifier: "reconstruction-viewport").firstMatch
         XCTAssertTrue(viewport.waitForExistence(timeout: 10))
         XCTAssertGreaterThan(viewport.frame.height, app.frame.height * 0.7)
         XCTAssertFalse(app.segmentedControls["Drag mode"].exists)
-        XCTAssertFalse(app.staticTexts["review-summary"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["registered-photos"].exists)
         for _ in 0..<3 {
             viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4))
                 .press(
@@ -844,20 +761,28 @@ final class CaptureFlowTests: XCTestCase {
         rendered.name = "Full-screen model after repeated turntable drags"
         rendered.lifetime = .keepAlways
         add(rendered)
-        app.buttons["Fit reconstruction"].tap()
-        app.buttons["Visible layers"].tap()
+        app.buttons["View angle"].tap()
+        app.buttons["Reset view"].tap()
+        app.buttons["Display options"].tap()
         app.buttons["Model"].tap()
-        app.buttons["Run information"].tap()
-        XCTAssertTrue(app.staticTexts["review-summary"].waitForExistence(timeout: 5))
-        app.swipeUp()
-        app.switches["Only unregistered photos (1)"].tap()
-        let unregistered = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Unregistered photograph"))
-            .firstMatch
-        XCTAssertTrue(unregistered.waitForExistence(timeout: 5))
-        unregistered.tap()
-        XCTAssertTrue(app.staticTexts["No camera pose in this reconstruction"].waitForExistence(timeout: 5))
-        app.buttons["close-review-photo"].tap()
+        try openRunInformation(in: app, timeout: 10)
+        XCTAssertEqual(try informationValue("registered-photos", in: app), "1 / 2 registered")
         app.buttons["close-run-information"].tap()
+        app.buttons["Quality report"].tap()
+        reveal(app.buttons["quality-unregistered"], in: app).tap()
+        XCTAssertTrue(app.navigationBars["Unregistered photos"].waitForExistence(timeout: 5))
+        let photo = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Unregistered photograph")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "fixture.jpg")).firstMatch.exists)
+        photo.tap()
+        XCTAssertTrue(app.navigationBars["Unregistered photograph"].waitForExistence(timeout: 5))
+        app.navigationBars["Unregistered photograph"].buttons.element(boundBy: 0).tap()
+        let gallery = app.navigationBars["Unregistered photos"]
+        XCTAssertTrue(gallery.waitForExistence(timeout: 5))
+        gallery.buttons["Done"].tap()
+        let report = app.navigationBars["Quality report"]
+        XCTAssertTrue(report.waitForExistence(timeout: 5))
+        report.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(viewport.waitForExistence(timeout: 5))
     }
 
@@ -880,6 +805,66 @@ final class CaptureFlowTests: XCTestCase {
         map.name = "Capture map with saved GPS photographs"
         map.lifetime = .keepAlways
         add(map)
+    }
+
+    private func openSavedReview(in app: XCUIApplication, named name: String = "Mobile review fixture") throws {
+        app.buttons["Saved results"].tap()
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        guard card.waitForExistence(timeout: 5) else { throw XCTSkip("Install the saved review for \(name)") }
+        card.tap()
+    }
+
+    @discardableResult
+    private func reveal(
+        _ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) -> XCUIElement {
+        for _ in 0..<6 {
+            if element.exists && element.isHittable { return element }
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.isHittable, element.description, file: file, line: line)
+        return element
+    }
+
+    private func startQuickModel(in app: XCUIApplication) throws {
+        let fixture = findRow(app, named: "Native alignment validation")
+        guard fixture.exists else { throw XCTSkip("Install the overlapping photo fixture") }
+        fixture.tap()
+        app.buttons["Process"].tap()
+        toggle("Reconstruction", in: app)
+        app.buttons["Local"].tap()
+        toggle("Quality", in: app)
+        app.buttons["quick-model-preset"].tap()
+        toggle("Quality", in: app)
+        XCTAssertTrue(reveal(app.buttons["Local"], in: app).isSelected)
+        app.buttons["Reconstruct model"].tap()
+    }
+
+    private func openRunInformation(in app: XCUIApplication, timeout: TimeInterval = 330) throws {
+        let info = app.buttons["Run information"]
+        let state = app.staticTexts["processing-state"]
+        let finished = NSPredicate { _, _ in
+            info.exists || (state.exists && state.value as? String == "stopped")
+        }
+        expectation(for: finished, evaluatedWith: app)
+        waitForExpectations(timeout: timeout)
+        let status = app.staticTexts["engine-status"]
+        _ = try XCTUnwrap(info.exists ? info : nil, status.exists ? status.label : "Missing run information")
+        info.tap()
+    }
+
+    private func informationValue(_ key: String, in app: XCUIApplication) throws -> String {
+        let row = app.descendants(matching: .any)[key].firstMatch
+        _ = try XCTUnwrap(row.waitForExistence(timeout: 5) ? row : nil, key)
+        return try XCTUnwrap(row.value as? String, row.label)
+    }
+
+    private func modelInformation(in app: XCUIApplication, timeout: TimeInterval = 330) throws -> String {
+        try openRunInformation(in: app, timeout: timeout)
+        XCTAssertEqual(try informationValue("completed-stages", in: app), "9")
+        let triangles = try informationValue("model-triangles", in: app)
+        XCTAssertGreaterThan(Int(triangles.filter(\.isNumber)) ?? 0, 0)
+        return triangles
     }
 
     private func toggle(_ section: String, in app: XCUIApplication) {
