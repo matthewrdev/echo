@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Echo.Storage.Artifacts;
 using Echo.Compute;
 using Echo.DenseCloud;
@@ -24,7 +23,6 @@ namespace Echo.Pipeline.Meshes;
 public sealed class MeshStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;
-    private readonly IJsonCodec jsonCodec;
     private readonly IMeshBuilder meshBuilder;
     private readonly IEdgeCollapse edgeCollapse;
     private readonly IPlyWriter plyWriter;
@@ -38,7 +36,6 @@ public sealed class MeshStage : IPipelineStage
     private readonly ICloudSemanticGridStore cloudSemantics;
 
     public MeshStage(IFileOperations fileOperations,
-        IJsonCodec jsonCodec,
         IMeshBuilder meshBuilder,
         IEdgeCollapse edgeCollapse,
         IPlyWriter plyWriter,
@@ -52,7 +49,6 @@ public sealed class MeshStage : IPipelineStage
         IComputeService? compute = null)
     {
         this.fileOperations = fileOperations;
-        this.jsonCodec = jsonCodec;
         this.meshBuilder = meshBuilder;
         this.edgeCollapse = edgeCollapse;
         this.plyWriter = plyWriter;
@@ -75,7 +71,6 @@ public sealed class MeshStage : IPipelineStage
         var store = context.Store;
         var cancellation = context.Cancellation;
         var alignment = context.Artifact("alignment");
-        var scene = context.Scene();
         var depthUnits = context.DepthUnits();
         var fusionPath = context.Artifact("fusion");
         var semanticsPath = project.Settings.OptimiseVegetation ? context.Artifact("semantics") : null;
@@ -107,21 +102,16 @@ public sealed class MeshStage : IPipelineStage
         };
         var tiled = project.Settings.ProcessingKind == ProcessingKind.Lod;
         var faceLimit = project.Settings.FaceLimit;
-        var preparedInputs = new Dictionary<string, object?>(meshInputs)
-        {
-            ["processingKind"] = project.Settings.ProcessingKind
-        };
+        var preparation = new Dictionary<string, object?>(meshInputs);
         if (tiled)
         {
+            preparation["processingKind"] = ProcessingKind.Lod;
             meshInputs["processingKind"] = ProcessingKind.Lod;
             meshInputs["tileGeometryVersion"] = 4;
             meshInputs["lodTriangleBudgets"] = LodTriangleBudgets.Resolve(project.Settings.LodDepth, faceLimit, project.Settings.LodTriangleBudgets);
             meshInputs["lodDepth"] = project.Settings.LodDepth;
         }
 
-        // Model checkpoints from before the prepared-mesh cache contain the same
-        // completed surface. Keep their identity available for photo-only refinement.
-        var originalInputs = new Dictionary<string, object?>(meshInputs);
         meshInputs["photographRefinementVersion"] = 1;
 
         var meshVersion = project.Settings.MeshCompleteSurface
@@ -129,10 +119,11 @@ public sealed class MeshStage : IPipelineStage
             : "echo-0.1.0-surface27-regional-recovery";
         var meshPath = context.Build("mesh", GpsCropFingerprint.Apply(meshInputs, project.Settings.GpsPolygons), dir =>
         {
+            var inputs = new MeshStageInputs(context, depthUnits);
             var progress = new MeshProgress(project.Settings, update => context.ReportOperation(Name, update));
             var prepared = context.Build(tiled ? "mesh-prepared" : "mesh",
-                GpsCropFingerprint.Apply(tiled ? preparedInputs : originalInputs, project.Settings.GpsPolygons),
-                folder => Prepare(context, folder, progress), algorithmVersion: meshVersion,
+                GpsCropFingerprint.Apply(preparation, project.Settings.GpsPolygons),
+                folder => Prepare(context, inputs, folder, progress), algorithmVersion: meshVersion,
                 sources: [fusionPath, .. depthUnits, alignment, semanticsPath]);
             var preparedDirectory = store.PathFor(prepared);
             // Sharpness refinement reads the immutable prepared geometry and writes
@@ -145,21 +136,18 @@ public sealed class MeshStage : IPipelineStage
 
             payloads.Copy(preparedDirectory, dir, cancellation, replaced);
             progress.Begin(MeshPhase.SelectPhotographs);
-            var focus = photographs.Refine(context, dir, progress.Report, preparedDirectory);
+            var focus = photographs.Measure(context, inputs.Scene, progress.Report);
+            using var depth = new MeshDepthContext(project, inputs.Scene, inputs.Maps, context.Work, cancellation)
+            {
+                Sharpness = focus
+            };
+            photographs.Refine(context, inputs, depth, preparedDirectory, dir, progress.Report);
             if (tiled)
             {
+                // Refinement's scratch scope is released before the tiles open the new mesh.
                 var mesh = context.ReadData<Surface>(Path.Combine(dir, "mesh.json"));
-                var maps = context.DepthMaps();
-                var inferredPath = Path.Combine(dir, "inferred-surface.json");
-                var report = jsonCodec.Read<JsonElement>(Path.Combine(dir, "mesh.report.json"));
-                using var depthContext = new MeshDepthContext(project, scene, maps, context.Work, cancellation)
-                {
-                    Sharpness = focus,
-                    InferredSurface = File.Exists(inferredPath) ? context.ReadData<Surface>(inferredPath) : null,
-                    InferredTolerance = Math.Max(1e-6, report.GetProperty("voxelSize").GetDouble() * .5)
-                };
                 progress.Begin(MeshPhase.BuildLodTiles);
-                tiles.Write(context, dir, mesh, maps, depthContext, progress.Report, prepared);
+                tiles.Write(context, dir, mesh, inputs, depth, progress.Report, prepared);
             }
 
             progress.Begin(MeshPhase.SaveMesh);
@@ -269,23 +257,19 @@ public sealed class MeshStage : IPipelineStage
         return new CloudSemanticSource(new Echo.Geometry.CameraProjector(photo!, camera!), photo!.Width, photo.Height, map!);
     }
 
-    private void Prepare(RunContext context, string dir, MeshProgress progress)
+    private void Prepare(RunContext context, MeshStageInputs inputs, string dir, MeshProgress progress)
     {
         using var preparedWork = context.Work?.CreateScope();
         var project = context.ProcessingProject;
         var store = context.Store;
         var cancellation = context.Cancellation;
-        var scene = context.Scene();
+        var scene = inputs.Scene;
         var fusionPath = context.Artifact("fusion");
-        var semanticUnits = project.Settings.OptimiseVegetation
-            ? context.ReadArtifact<Dictionary<string, string>>("semantics", "units.json") : [];
         var tiled = project.Settings.ProcessingKind == ProcessingKind.Lod;
         var faceLimit = project.Settings.FaceLimit;
         progress.Begin(MeshPhase.LoadInputs);
         context.ReportProgress(Name, $"Processing RAM budget: {context.Resources.MemoryBytes / 1073741824.0:G4} GiB; shared page cache {context.Resources.CacheBytes / 1048576:N0} MiB. Storage mode: {context.Resources.Mode}.");
-        var sourceMaps = semanticUnits.ToDictionary(pair => pair.Key,
-            pair => context.ReadData<SemanticMap>(store.PathFor(pair.Value + "/semantics.json")));
-        using var planes = new SemanticPlaneLease(sourceMaps, context.Work, context.Cancellation,
+        using var planes = new SemanticPlaneLease(inputs.Semantics, context.Work, context.Cancellation,
             vegetation: true, rock: true, includeSky: true);
         var semantics = planes.Maps;
         var crop = new Echo.Geometry.RegionCropFilter(project.Settings.ExclusionRegions, project.Settings.GpsPolygons, scene.Origin);
@@ -309,7 +293,7 @@ public sealed class MeshStage : IPipelineStage
         progress.Begin(MeshPhase.RepairObservedHoles);
         // Leave the shared memory budget available to regional collapse until
         // the first depth-dependent operation needs resident camera samples.
-        var maps = context.DepthMaps();
+        var maps = inputs.Maps;
         using var depthContext = new MeshDepthContext(project, scene, maps, preparedWork, cancellation);
         meshBuilder.FillHoles(project, scene, maps, reduced, volume.VoxelSize, cancellation, preparedWork, progress.Report, depthContext);
         reduced = geometryBuffers.Replace(work => SurfaceExclusionFilter.Filter(reduced, depthContext.Crop, cancellation, work));

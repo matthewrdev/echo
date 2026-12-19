@@ -34,20 +34,26 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
         this.workExecutor = workExecutor;
     }
 
-    public IReadOnlyDictionary<string, PhotographSharpnessMap> Refine(RunContext context, string directory, Action<OperationProgress> progress, string? geometryDirectory = null)
+    public IReadOnlyDictionary<string, PhotographSharpnessMap> Measure(RunContext context, ReconstructionScene scene, Action<OperationProgress> progress)
     {
         var project = context.ProcessingProject;
         var cancellation = context.Cancellation;
-        var scene = context.Scene();
         var photos = project.Images.ToDictionary(photo => photo.Id);
         var cameraPhotos = scene.Cameras.Select(camera => photos[camera.ImageId]).ToArray();
         var focus = ReadSharpness(context.Store, project.Settings, cameraPhotos, progress, cancellation, context.DepthSharpness);
         context.DepthSharpness = null;
         progress(new OperationProgress("Prepare photograph selection", "Loading geometry and visibility evidence…"));
 
-        var maps = context.DepthMaps();
+        return focus;
+    }
+
+    public void Refine(RunContext context, MeshStageInputs inputs, MeshDepthContext depth, string geometryDirectory,
+        string directory, Action<OperationProgress> progress)
+    {
+        var project = context.ProcessingProject;
+        var cancellation = context.Cancellation;
         using var work = context.Work?.CreateScope();
-        var inferredPath = Path.Combine(geometryDirectory ?? directory, "inferred-surface.json");
+        var inferredPath = Path.Combine(geometryDirectory, "inferred-surface.json");
         var reportPath = Path.Combine(directory, "mesh.report.json");
         JsonObject report;
         using (var stream = File.OpenRead(reportPath))
@@ -55,35 +61,21 @@ public sealed class MeshPhotographRefiner : IMeshPhotographRefiner
             report = JsonNode.Parse(stream)!.AsObject();
         }
 
-        using var depth = new MeshDepthContext(project, scene, maps, work, cancellation)
-        {
-            Sharpness = focus,
-            InferredSurface = File.Exists(inferredPath) ? context.ReadData<Surface>(inferredPath) : null,
-            InferredTolerance = Math.Max(1e-6, (report["voxelSize"]?.GetValue<double>() ?? 0) * .5)
-        };
-        var geometry = context.ReadData<Surface>(Path.Combine(geometryDirectory ?? directory, "mesh.json"));
-        var refined = meshes.AssignCameras(project, scene, maps, geometry, cancellation,
+        depth.InferredSurface = File.Exists(inferredPath) ? context.ReadData<Surface>(inferredPath) : null;
+        var voxelSize = report["voxelSize"]?.GetValue<double>() ?? throw new InvalidDataException("Mesh report is missing its voxel size.");
+        depth.InferredTolerance = Math.Max(1e-6, voxelSize * .5);
+        var geometry = context.ReadData<Surface>(Path.Combine(geometryDirectory, "mesh.json"));
+        var refined = meshes.AssignCameras(project, inputs.Scene, inputs.Maps, geometry, cancellation,
             retainUnobserved: true, operationProgress: progress, work: work, depthContext: depth);
         var changed = Enumerable.Range(0, geometry.Faces.Count).Count(face => geometry.SourceImages[face] != refined.SourceImages[face]);
         var coverage = SurfacePhotographCoverage.Measure(refined, cancellation);
-        // Bulk headers are immutable once written. Replace only this run's copied
-        // header; the verified prepared checkpoint remains untouched.
-        var meshPath = Path.Combine(directory, "mesh.json");
-        var previousBuffers = Directory.GetFiles(directory, "mesh-*.bin");
-        File.Delete(meshPath);
-        files.AtomicData(meshPath, refined, cancellation);
-        foreach (var buffer in previousBuffers)
-        {
-            File.Delete(buffer);
-        }
-
+        files.AtomicData(Path.Combine(directory, "mesh.json"), refined, cancellation);
         ply.Write(Path.Combine(directory, "mesh.ply"), refined.Vertices, refined.Faces);
         report["photographCoverage"] = JsonNode.Parse(json.Encode(coverage));
         report["inferredColourFaces"] = coverage.InferredFaces;
         report["sharpnessRefinedFaces"] = changed;
         files.AtomicJson(reportPath, report);
         context.ReportProgress("mesh", $"Local sharpness refined {changed:N0} face photographs; geometry and visibility constraints are unchanged.");
-        return focus;
     }
 
     internal IReadOnlyDictionary<string, PhotographSharpnessMap> ReadSharpness(IProjectPaths paths, Settings settings,

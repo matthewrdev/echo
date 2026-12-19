@@ -90,7 +90,7 @@ public sealed class FusionStage : IPipelineStage
         var fusionPath = context.Build("fusion", GpsCropFingerprint.Apply(inputs, project.Settings.GpsPolygons), dir =>
                 {
                     var previews = context.Headless ? null : new RunPreviewPublisher(context, fileOperations, RunPreviewStage.Fusion);
-                    var maps = context.DepthMaps();
+                    var maps = context.DepthMaps(depthUnits);
                     var cloud = cloudBuilder.Read(store.PathFor(cloudPath + "/cloud.ply"), new DenseCloudReportCodec().Read(store.PathFor(cloudPath + "/cloud.bin"), includePreview: false), context.Paged ? context.Data : null);
                     context.ReportProgress(Name, $"Processing RAM budget: {context.Resources.MemoryBytes / 1073741824.0:G4} GiB; shared page cache {context.Resources.CacheBytes / 1048576:N0} MiB. Storage mode: {context.Resources.Mode}.");
                     var volume = depthFusion.Fuse(project, scene, maps, cloud, resources, cancellation,

@@ -14,13 +14,11 @@ namespace Echo.Pipeline.Cloud;
 public sealed class DenseCloudStage : IPipelineStage
 {
     private readonly IFileOperations fileOperations;
-    private readonly IJsonCodec jsonCodec;
     private readonly ICloudBuilder cloudBuilder;
 
-    public DenseCloudStage(IFileOperations fileOperations, IJsonCodec jsonCodec, ICloudBuilder cloudBuilder)
+    public DenseCloudStage(IFileOperations fileOperations, ICloudBuilder cloudBuilder)
     {
         this.fileOperations = fileOperations;
-        this.jsonCodec = jsonCodec;
         this.cloudBuilder = cloudBuilder;
     }
 
@@ -37,7 +35,8 @@ public sealed class DenseCloudStage : IPipelineStage
         var previews = context.Headless ? null : new RunPreviewPublisher(context, fileOperations, RunPreviewStage.Cloud);
         var cloudPath = context.Build(Name, inputs, directory =>
         {
-            var maps = LoadDepthMaps(context, depthUnits);
+            var maps = context.DepthMaps(depthUnits, index =>
+                context.ReportProgress(Name, $"Loading depth map {index + 1:N0} of {depthUnits.Count:N0}…", index, depthUnits.Count));
             var names = context.Run.Snapshot.Images.ToDictionary(image => image.Id, image => image.Name);
             var cloud = cloudBuilder.Build(
                 context.Store, context.ProcessingProject, context.Scene(), maps, context.Cancellation,
@@ -57,18 +56,5 @@ public sealed class DenseCloudStage : IPipelineStage
             context.ReportProgress(Name, $"Saved {cloud.Samples.Count:N0} points from {maps.Count:N0} images.", maps.Count, maps.Count);
         }, sources: [alignment, .. depthUnits]);
         context.Publish(Name, cloudPath);
-    }
-
-    private List<DepthMap> LoadDepthMaps(RunContext context, IReadOnlyList<string> units)
-    {
-        var maps = new List<DepthMap>();
-        foreach (var unit in units)
-        {
-            context.Cancellation.ThrowIfCancellationRequested();
-            context.ReportProgress(Name, $"Loading depth map {maps.Count + 1:N0} of {units.Count:N0}…", maps.Count, units.Count);
-            maps.Add(context.ReadData<DepthMap>(context.Store.PathFor(unit + "/depth.json")));
-        }
-
-        return maps;
     }
 }

@@ -401,7 +401,18 @@ public sealed class RunContext : IDisposable
 
     public List<string> DepthUnits() => ReadArtifact<List<string>>("depth", "units.json");
 
-    public List<DepthMap> DepthMaps() => DepthUnits().Select(path => ReadData<DepthMap>(Store.PathFor(path + "/depth.json"))).ToList();
+    public List<DepthMap> DepthMaps(IReadOnlyList<string> units, Action<int>? loading = null)
+    {
+        var maps = new List<DepthMap>(units.Count);
+        foreach (var unit in units)
+        {
+            Cancellation.ThrowIfCancellationRequested();
+            loading?.Invoke(maps.Count);
+            maps.Add(ReadData<DepthMap>(Store.PathFor(unit + "/depth.json")));
+        }
+
+        return maps;
+    }
 
     private ProcessingExecution DescribeCompute(string component, ComputeScope? scope)
     {

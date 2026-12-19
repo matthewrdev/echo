@@ -2,6 +2,7 @@ using Echo.Infrastructure;
 using Echo.Meshing;
 using Echo.Meshing.Visibility;
 using Echo.Models;
+using Echo.Pipeline.Meshes;
 using Echo.Pipeline.Runs;
 using Echo.Pipeline.Semantics;
 using Echo.Tiling;
@@ -28,18 +29,15 @@ public sealed class TileMeshProcessing : ITileMeshProcessing
         this.payloads = payloads;
     }
 
-    public void Write(RunContext context, string directory, Surface surface, IReadOnlyList<DepthMap> maps,
+    public void Write(RunContext context, string directory, Surface surface, MeshStageInputs inputs,
         MeshDepthContext depthContext, Action<OperationProgress>? progress = null, string? preparedMesh = null)
     {
         var project = context.ProcessingProject;
         var report = progress ?? (update => context.ReportOperation("mesh", update));
         var settings = project.Settings;
-        var scene = context.Scene();
-        var semanticUnits = settings.OptimiseVegetation
-            ? context.ReadArtifact<Dictionary<string, string>>("semantics", "units.json") : [];
-        var sourceMaps = semanticUnits.ToDictionary(pair => pair.Key,
-            pair => context.ReadData<SemanticMap>(context.Store.PathFor(pair.Value + "/semantics.json")));
-        using var planes = new SemanticPlaneLease(sourceMaps, context.Work, context.Cancellation,
+        var scene = inputs.Scene;
+        var maps = inputs.Maps;
+        using var planes = new SemanticPlaneLease(inputs.Semantics, context.Work, context.Cancellation,
             vegetation: true, rock: true, includeSky: false);
         var semantics = planes.Maps;
         context.ReportProgress("mesh", "Building tile geometry and levels before UV generation…");
