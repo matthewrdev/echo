@@ -3,7 +3,7 @@ import Foundation
 
 public enum TextureAtlasCoverageRaster {
     public static func render(
-        surface: MobileAtlasGeometry, artifact: MobileAtlasArtifact, image: CGImage, gutter: Int, metricScale: Bool
+        surface: some AtlasGeometry, artifact: some AtlasArtifact, image: CGImage, gutter: Int, metricScale: Bool
     ) throws -> TextureAtlasCoverage {
         try render(
             surface: surface, artifact: artifact, image: image, width: artifact.size, height: artifact.size,
@@ -11,24 +11,24 @@ public enum TextureAtlasCoverageRaster {
     }
 
     public static func render(
-        surface: MobileAtlasGeometry, artifact: MobileAtlasArtifact, image: CGImage, width: Int, height: Int,
+        surface: some AtlasGeometry, artifact: some AtlasArtifact, image: CGImage, width: Int, height: Int,
         gutter: Int?, metricScale: Bool
     ) throws -> TextureAtlasCoverage {
         let validDimensions = width > 0 && height > 0 && width <= 16_384 && height <= 16_384
         guard validDimensions, artifact.uvs.count == surface.vertexCount else {
-            throw MobileError("Atlas dimensions or UV coordinates are invalid.")
+            throw AtlasError("Atlas dimensions or UV coordinates are invalid.")
         }
         let mask = try coverage(surface: surface, uvs: artifact.uvs, width: width, height: height)
         let radius = max(0, min(64, gutter ?? 0))
         let padded = try dilate(mask, width: width, height: height, radius: radius)
-        guard let original = Optional(image),
+        guard
             let canvas = CGContext(
                 data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
             let bytes = canvas.data?.assumingMemoryBound(to: UInt8.self)
-        else { throw MobileError("Could not allocate atlas coverage preview.") }
-        canvas.draw(original, in: CGRect(x: 0, y: 0, width: width, height: height))
+        else { throw AtlasError("Could not allocate atlas coverage preview.") }
+        canvas.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         var covered = 0
         var padding = 0
         for index in mask.indices {
@@ -44,7 +44,7 @@ public enum TextureAtlasCoverageRaster {
             bytes[offset + 1] = UInt8((Int(bytes[offset + 1]) + (isPadding ? 180 : 0)) / 2)
             bytes[offset + 2] = UInt8((Int(bytes[offset + 2]) + 220) / 2)
         }
-        guard let output = canvas.makeImage() else { throw MobileError("Could not render atlas coverage.") }
+        guard let output = canvas.makeImage() else { throw AtlasError("Could not render atlas coverage.") }
         return TextureAtlasCoverage(
             image: output,
             statistics: TextureAtlasStatistics(
@@ -55,18 +55,18 @@ public enum TextureAtlasCoverageRaster {
                 metricScale: metricScale))
     }
 
-    private static func coverage(surface: MobileAtlasGeometry, uvs: [[Double]], width: Int, height: Int) throws
+    private static func coverage(surface: some AtlasGeometry, uvs: [[Double]], width: Int, height: Int) throws
         -> [UInt8]
     {
         var mask = [UInt8](repeating: 0, count: width * height)
         for (index, face) in surface.faces.enumerated() {
             if index % 1024 == 0 { try Task.checkCancellation() }
             guard face.count == 3, face.allSatisfy({ $0 >= 0 && $0 < uvs.count }) else {
-                throw MobileError("Atlas contains an invalid triangle.")
+                throw AtlasError("Atlas contains an invalid triangle.")
             }
             let points = face.map { uvs[$0] }
             guard points.allSatisfy({ $0.count >= 2 && $0[0].isFinite && $0[1].isFinite }) else {
-                throw MobileError("Atlas contains invalid UV coordinates.")
+                throw AtlasError("Atlas contains invalid UV coordinates.")
             }
             let a = CGPoint(x: points[0][0] * Double(width), y: points[0][1] * Double(height))
             let b = CGPoint(x: points[1][0] * Double(width), y: points[1][1] * Double(height))

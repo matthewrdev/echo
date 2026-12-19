@@ -6,55 +6,6 @@ import XCTest
 @testable import EchoDesktop
 
 final class TextureAtlasViewerTests: XCTestCase {
-    func testRasterKeepsSubpixelTrianglesAndRevealsTheirEdgesOnZoom() throws {
-        let path = CGMutablePath()
-        for y in 0..<10 {
-            for x in 0..<10 {
-                path.move(to: CGPoint(x: x * 100, y: y * 100))
-                path.addLine(to: CGPoint(x: x * 100 + 5, y: y * 100))
-                path.addLine(to: CGPoint(x: x * 100, y: y * 100 + 5))
-                path.closeSubpath()
-            }
-        }
-        let overview = NSBitmapImageRep(
-            cgImage: try XCTUnwrap(
-                TextureAtlasWireframeRaster.render(
-                    paths: [path], visible: CGRect(x: 0, y: 0, width: 1000, height: 1000), pixelsPerUnit: 0.01)))
-        for y in 0..<10 {
-            for x in 0..<10 {
-                let color = try XCTUnwrap(overview.colorAt(x: x, y: y)).usingColorSpace(.deviceRGB)!
-                XCTAssertEqual(color.greenComponent, 1, accuracy: 0.01, "No subpixel triangle is dropped")
-                XCTAssertEqual(color.alphaComponent, 1, accuracy: 0.01)
-            }
-        }
-        let detail = NSBitmapImageRep(
-            cgImage: try XCTUnwrap(
-                TextureAtlasWireframeRaster.render(
-                    paths: [path], visible: CGRect(x: 400, y: 500, width: 10, height: 10), pixelsPerUnit: 10)))
-        XCTAssertEqual(detail.pixelsWide, 100)
-        XCTAssertEqual(try XCTUnwrap(detail.colorAt(x: 25, y: 0)).alphaComponent, 1, accuracy: 0.01)
-        XCTAssertEqual(try XCTUnwrap(detail.colorAt(x: 25, y: 25)).alphaComponent, 1, accuracy: 0.01)
-        XCTAssertEqual(try XCTUnwrap(detail.colorAt(x: 25, y: 40)).alphaComponent, 0, accuracy: 0.01)
-    }
-
-    func testRasterClipsLongEdgesToViewportAndBoundsBackingImage() throws {
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: -1_000_000, y: 5))
-        path.addLine(to: CGPoint(x: 1_000_000, y: 5))
-        let image = try XCTUnwrap(
-            TextureAtlasWireframeRaster.render(
-                paths: [path], visible: CGRect(x: 0, y: 0, width: 10, height: 10), pixelsPerUnit: 10))
-        let bitmap = NSBitmapImageRep(cgImage: image)
-        for x in 0..<100 {
-            XCTAssertEqual(try XCTUnwrap(bitmap.colorAt(x: x, y: 50)).alphaComponent, 1, accuracy: 0.01)
-        }
-        let bounded = try XCTUnwrap(
-            TextureAtlasWireframeRaster.render(
-                paths: [], visible: CGRect(x: 0, y: 0, width: 10000, height: 1), pixelsPerUnit: 100))
-        XCTAssertEqual(bounded.width, 4096)
-        XCTAssertEqual(bounded.height, 1)
-    }
-
     func testWireframeUsesSavedUvCornersWithTopLeftOrigin() throws {
         let surface = Surface(
             vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0]],

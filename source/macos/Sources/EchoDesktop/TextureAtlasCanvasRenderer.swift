@@ -1,4 +1,5 @@
 import AppKit
+import EchoAtlas
 
 final class TextureAtlasCanvasRenderer: CanvasRenderer {
     private let data: TextureAtlasPresentation

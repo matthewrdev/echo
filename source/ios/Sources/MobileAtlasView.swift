@@ -1,3 +1,4 @@
+import EchoAtlas
 import EchoMobile
 import SwiftUI
 
@@ -12,18 +13,16 @@ struct MobileAtlasView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Picker("Atlas display", selection: $mode) {
-                    ForEach(TextureAtlasViewMode.allCases, id: \.self) { mode in
+                    ForEach(
+                        TextureAtlasViewMode.available(semanticsAvailable: presentation?.semantics != nil), id: \.self
+                    ) { mode in
                         Label(mode.rawValue, systemImage: mode.symbol).tag(mode)
                     }
                 }
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("texture.atlasMode")
                 if let presentation {
-                    if mode == .semantics, presentation.semantics == nil {
-                        ContentUnavailableView(
-                            "Semantic labels unavailable", systemImage: "tag",
-                            description: Text("This saved mobile model does not contain per-triangle semantic labels."))
-                    } else if let displayedImage {
+                    if let displayedImage {
                         AtlasZoomView(image: displayedImage)
                             .frame(height: 360)
                             .background(.black)
@@ -52,6 +51,7 @@ struct MobileAtlasView: View {
                     task.cancel()
                 }
                 try Task.checkCancellation()
+                if mode == .semantics && result.semantics == nil { mode = .atlas }
                 presentation = result
                 displayedImage = result.image(for: mode)
             } catch is CancellationError {

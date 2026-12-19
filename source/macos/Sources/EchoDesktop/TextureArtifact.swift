@@ -1,6 +1,7 @@
+import EchoAtlas
 import Foundation
 
-struct TextureArtifact: Decodable {
+struct TextureArtifact: Decodable, AtlasArtifact {
     var uvsFile: String? = nil
     var uvs: [[Double]]
     let size: Int

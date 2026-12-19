@@ -1,6 +1,7 @@
+import EchoAtlas
 import Foundation
 
-public struct MobileAtlasGeometry {
+public struct MobileAtlasGeometry: AtlasGeometry {
     public let vertexCount: Int
     public let faces: [[Int]]
 

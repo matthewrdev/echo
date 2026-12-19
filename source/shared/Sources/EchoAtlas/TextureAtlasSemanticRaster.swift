@@ -5,14 +5,14 @@ import Foundation
 /// at the coverage raster's resolution.
 public enum TextureAtlasSemanticRaster {
     public static func render(
-        surface: MobileAtlasGeometry, uvs: [[Double]], labels: [SemanticLabel], width: Int, height: Int
+        surface: some AtlasGeometry, uvs: [[Double]], labels: [SemanticLabel], width: Int, height: Int
     ) throws -> TextureAtlasSemantics {
         guard width > 0, height > 0, uvs.count == surface.vertexCount, labels.count == surface.faces.count,
             let context = CGContext(
                 data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else {
-            throw MobileError("Cannot draw atlas semantics.")
+            throw AtlasError("Cannot draw atlas semantics.")
         }
         // Saved UVs start at the top left; CoreGraphics starts at the bottom left.
         context.translateBy(x: 0, y: CGFloat(height))
@@ -32,7 +32,7 @@ public enum TextureAtlasSemanticRaster {
                     alpha: 0.7))
             counts[label] = try fill(context, surface: surface, uvs: uvs) { labels[$0] == label }
         }
-        guard let image = context.makeImage() else { throw MobileError("Cannot draw atlas semantics.") }
+        guard let image = context.makeImage() else { throw AtlasError("Cannot draw atlas semantics.") }
         let total = max(1, counts.values.reduce(0, +))
         return TextureAtlasSemantics(
             overlay: image,
@@ -42,7 +42,7 @@ public enum TextureAtlasSemanticRaster {
     /// Fills the selected triangles in small batches; one path holding every
     /// triangle makes Quartz's fill dramatically slower.
     private static func fill(
-        _ context: CGContext, surface: MobileAtlasGeometry, uvs: [[Double]], include: (Int) -> Bool
+        _ context: CGContext, surface: some AtlasGeometry, uvs: [[Double]], include: (Int) -> Bool
     ) throws -> Int {
         var count = 0
         var path = CGMutablePath()

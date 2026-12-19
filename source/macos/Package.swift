@@ -39,6 +39,7 @@ let package = Package(
                 "EchoJobs", "EchoDrone", "EchoRendering", .product(name: "EchoDensity", package: "shared"),
                 .product(name: "EchoMaps", package: "shared"),
                 .product(name: "EchoMobile", package: "shared"),
+                .product(name: "EchoAtlas", package: "shared"),
                 .product(name: "EchoQuickTransfer", package: "shared"),
                 .product(name: "EchoDiagnostics", package: "shared"),
             ] + ansightProducts,

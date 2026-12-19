@@ -1,7 +1,8 @@
+import EchoAtlas
 import Foundation
 
 /// Optional packing metadata accompanies the final textured model, whose UVs are authoritative.
-public struct MobileAtlasArtifact: Decodable {
+public struct MobileAtlasArtifact: Decodable, AtlasArtifact {
     public var uvs: [[Double]] = []
     public let size: Int
     public let chartCount: Int?

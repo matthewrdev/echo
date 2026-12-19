@@ -1,4 +1,5 @@
 import AppKit
+import EchoAtlas
 import XCTest
 
 @testable import EchoMobile

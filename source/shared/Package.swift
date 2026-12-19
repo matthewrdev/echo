@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .executable(name: "EchoField", targets: ["EchoField"]),
         .library(name: "EchoTestSupport", targets: ["EchoTestSupport"]),
+        .library(name: "EchoAtlas", targets: ["EchoAtlas"]),
         .library(name: "EchoDensity", targets: ["EchoDensity"]),
         .library(name: "EchoMaps", targets: ["EchoMaps"]),
         .library(name: "EchoDiagnostics", targets: ["EchoDiagnostics"]),
@@ -16,14 +17,15 @@ let package = Package(
     targets: [
         .executableTarget(name: "EchoField", dependencies: ["EchoMobile"]),
         .target(name: "EchoTestSupport"),
+        .target(name: "EchoAtlas"),
         .target(name: "EchoDensity"),
         .target(name: "EchoMaps", resources: [.process("Resources")]),
         .target(name: "EchoDiagnostics"),
-        .target(name: "EchoMobile", dependencies: ["EchoDiagnostics", "EchoMaps"]),
+        .target(name: "EchoMobile", dependencies: ["EchoAtlas", "EchoDiagnostics", "EchoMaps"]),
         .target(name: "EchoQuickTransfer", dependencies: ["EchoDiagnostics"]),
         .testTarget(name: "EchoDiagnosticsTests", dependencies: ["EchoDiagnostics"]),
         .testTarget(
             name: "EchoQuickTransferTests", dependencies: ["EchoQuickTransfer"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "EchoMobileTests", dependencies: ["EchoMobile", "EchoTestSupport"]),
+        .testTarget(name: "EchoMobileTests", dependencies: ["EchoMobile", "EchoAtlas", "EchoTestSupport"]),
     ]
 )
