@@ -29,7 +29,7 @@ final class TestPipelineGroupCLIClient: CLIClient {
                 "projectRoot": arguments[1],
                 "project": [
                     "id": "group-test", "name": "Group test", "revision": 1, "images": photos,
-                    "settings": [:], "hints": [],
+                    "settings": [:], "hints": [], "catalog": ProjectFixture.catalog,
                 ],
             ])
         }

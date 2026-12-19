@@ -68,13 +68,9 @@ final class TestArtifactHistoryCLIClient: CLIClient {
             catalog["activeArtifactId"] = "cliff"
             snapshot["catalog"] = catalog
             artifacts["texture"] = "artifacts/texture/cliff"
-        } else {
-            // Old snapshots have no catalogue and belong to the default artefact.
-            snapshot.removeValue(forKey: "catalog")
-            if id == "default-old" {
-                artifacts["cloud"] = "artifacts/cloud/default"
-                artifacts["mesh"] = "artifacts/mesh/default"
-            }
+        } else if id == "default-old" {
+            artifacts["cloud"] = "artifacts/cloud/default"
+            artifacts["mesh"] = "artifacts/mesh/default"
         }
         return [
             "id": id, "status": id == "cliff-latest" ? latestStatus : "completed",

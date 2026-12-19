@@ -135,7 +135,7 @@ final class ProjectPolygonGeometryTests: XCTestCase {
         try JSONDecoder().decode(
             ProjectData.self,
             from: Data(
-                #"{"id":"project","name":"Project","revision":1,"images":[{"id":"image","name":"image.jpg","source":"source.jpg","preview":"","width":320,"height":180,"camera":"DJI","focalPixels":200,"enabled":true,"gps":{"latitude":-33.8,"longitude":151.2,"altitude":100},"sets":[],"metadata":{}}],"settings":{},"hints":[]}"#
+                #"{"id":"project","name":"Project","revision":1,"images":[{"id":"image","name":"image.jpg","source":"source.jpg","preview":"","width":320,"height":180,"camera":"DJI","focalPixels":200,"enabled":true,"gps":{"latitude":-33.8,"longitude":151.2,"altitude":100},"sets":[],"metadata":{}}],"settings":{},"hints":[],"catalog":\#(ProjectFixture.catalogJSON)}"#
                     .utf8))
     }
 }

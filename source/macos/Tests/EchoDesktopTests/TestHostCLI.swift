@@ -20,7 +20,9 @@ final class TestHostCLI: CLIClient {
             return try JSONSerialization.data(withJSONObject: record(id))
         }
         if arguments.suffix(2) == ["project", "info"] {
-            return Data(#"{"id":"p","name":"Project","revision":1,"images":[],"settings":{},"hints":[]}"#.utf8)
+            return Data(
+                #"{"id":"p","name":"Project","revision":1,"images":[],"settings":{},"hints":[],"catalog":\#(ProjectFixture.catalogJSON)}"#
+                    .utf8)
         }
         if arguments.starts(with: ["jobs", "cancel"]), let id = arguments.last {
             states[id] = "cancelled"

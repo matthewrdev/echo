@@ -41,7 +41,7 @@ actor TestPhotoFolderCLIClient: CLIClient {
         }
         return [
             "id": "folders", "name": "Folder project", "revision": 1,
-            "images": photos, "settings": [:], "hints": [],
+            "images": photos, "settings": [:], "hints": [], "catalog": ProjectFixture.catalog,
         ]
     }
 }

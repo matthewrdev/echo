@@ -4,8 +4,15 @@ import XCTest
 @testable import EchoDesktop
 
 final class ProjectCatalogTests: XCTestCase {
-    func testSelectedArtefactUsesOwnSettingsAndAreaWithoutChangingProject() throws {
+    func testProjectRequiresCatalog() throws {
         let bytes = Data(#"{"id":"project","name":"Project","revision":1,"images":[],"settings":{},"hints":[]}"#.utf8)
+        XCTAssertThrowsError(try JSONDecoder().decode(ProjectData.self, from: bytes))
+    }
+
+    func testSelectedArtefactUsesOwnSettingsAndAreaWithoutChangingProject() throws {
+        let bytes = Data(
+            #"{"id":"project","name":"Project","revision":1,"images":[],"settings":{},"hints":[],"catalog":\#(ProjectFixture.catalogJSON)}"#
+                .utf8)
         var project = try JSONDecoder().decode(ProjectData.self, from: bytes)
         var settings = project.settings
         settings.textureSize = 1024
@@ -41,6 +48,7 @@ final class ProjectCatalogTests: XCTestCase {
         }
         let bytes = try JSONSerialization.data(withJSONObject: [
             "id": "project", "name": "Project", "revision": 1, "images": photos, "settings": [:], "hints": [],
+            "catalog": ProjectFixture.catalog,
         ])
         var project = try JSONDecoder().decode(ProjectData.self, from: bytes)
         let areas = ["first", "second"].map { ProjectGeoPolygon(id: $0, name: $0) }
@@ -48,8 +56,8 @@ final class ProjectCatalogTests: XCTestCase {
         let all = project.selectingArtifact("default")
         XCTAssertEqual(all.images.filter(\.enabled).map(\.id), ["a", "b"])
         XCTAssertEqual(all.settings.gpsPolygons.map(\.id), ["first", "second"])
-        project.catalog?.artifacts[0].imageIds = ["b", "disabled"]
-        project.catalog?.artifacts[0].geoPolygonIds = ["second"]
+        project.catalog.artifacts[0].imageIds = ["b", "disabled"]
+        project.catalog.artifacts[0].geoPolygonIds = ["second"]
         let selected = project.selectingArtifact("default")
         XCTAssertEqual(selected.images.filter(\.enabled).map(\.id), ["b"])
         XCTAssertEqual(selected.settings.gpsPolygons.map(\.id), ["second"])
@@ -58,25 +66,27 @@ final class ProjectCatalogTests: XCTestCase {
         let decoded = try JSONDecoder().decode(ProjectCatalog.self, from: JSONEncoder().encode(project.catalog))
         XCTAssertEqual(decoded.artifacts[0].imageIds, ["b", "disabled"])
         XCTAssertEqual(decoded.artifacts[0].geoPolygonIds, ["second"])
-        project.catalog?.artifacts[0].imageIds = []
-        project.catalog?.artifacts[0].geoPolygonIds = []
+        project.catalog.artifacts[0].imageIds = []
+        project.catalog.artifacts[0].geoPolygonIds = []
         let none = project.selectingArtifact("default")
         XCTAssertTrue(none.images.filter(\.enabled).isEmpty)
         XCTAssertTrue(none.settings.gpsPolygons.isEmpty)
     }
 
     func testClearedMapSelectionPreservesExclusionsWithoutActivatingCatalogueAreas() throws {
-        let bytes = Data(#"{"id":"project","name":"Project","revision":1,"images":[],"settings":{},"hints":[]}"#.utf8)
+        let bytes = Data(
+            #"{"id":"project","name":"Project","revision":1,"images":[],"settings":{},"hints":[],"catalog":\#(ProjectFixture.catalogJSON)}"#
+                .utf8)
         var project = try JSONDecoder().decode(ProjectData.self, from: bytes)
         project.catalog = ProjectCatalog(geoPolygons: [ProjectGeoPolygon(id: "saved-area", name: "Saved area")])
-        project.catalog?.artifacts[0].geoPolygonIds = []
+        project.catalog.artifacts[0].geoPolygonIds = []
         project.settings.gpsPolygons = [GpsPolygon(id: "cutout", mode: .exclude, vertices: [])]
         let excluded = project.selectingArtifact("default")
         XCTAssertEqual(excluded.settings.gpsPolygons.map(\.id), ["cutout"])
         XCTAssertEqual(excluded.settings.gpsPolygons.first?.mode, .exclude)
         project.settings.gpsPolygons = []
         XCTAssertTrue(project.selectingArtifact("default").settings.gpsPolygons.isEmpty)
-        XCTAssertEqual(project.catalog?.geoPolygons.map(\.id), ["saved-area"])
+        XCTAssertEqual(project.catalog.geoPolygons.map(\.id), ["saved-area"])
     }
 
     @MainActor

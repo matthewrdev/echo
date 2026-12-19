@@ -7,14 +7,18 @@ import simd
 @testable import EchoDesktop
 
 final class CropSelectionTests: XCTestCase {
-    func testOldSettingsDefaultToExcludeAndCropEditsInvalidateFusion() throws {
-        let legacy = """
-            {"id":"legacy","enabled":true,"shape":"box","centreX":0,"centreY":0,"centreZ":0,
-             "width":1,"height":1,"depth":1,"radius":0.5}
-            """
-        let region = try JSONDecoder().decode(ExclusionRegion.self, from: Data(legacy.utf8))
-        XCTAssertEqual(region.mode, .exclude)
-        XCTAssertEqual(region.rotationY, 0)
+    func testCropModeAndRotationAreRequired() throws {
+        let bytes = try JSONEncoder().encode(ExclusionRegion())
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        for key in ["mode", "rotationY"] {
+            let partial = try JSONSerialization.data(withJSONObject: fields.filter { $0.key != key })
+            XCTAssertThrowsError(try JSONDecoder().decode(ExclusionRegion.self, from: partial))
+        }
+    }
+
+    func testCropEditsInvalidateFusion() throws {
+        var region = ExclusionRegion()
+        region.mode = .exclude
         var original = ProcessingSettings()
         original.exclusionRegions = [region]
         var changed = original

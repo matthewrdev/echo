@@ -9,7 +9,7 @@ struct RegionLayers {
     init(project: ProjectData, artifact: ProjectArtifact) {
         output = project.selectingArtifact(artifact.id).settings.gpsPolygons
         let filters = (artifact.filters ?? []).filter(\.enabled)
-        let polygons = project.catalog?.geoPolygons ?? []
+        let polygons = project.catalog.geoPolygons
         let ids = Set(filters.filter { $0.kind == "geographic" || $0.kind == "dem" }.flatMap(\.polygonIds))
         focal = polygons.filter { ids.contains($0.id) }
         exclusions = filters.filter { $0.kind == "excludeArea" }.flatMap { filter in

@@ -111,11 +111,11 @@ final class PipelineGroupTests: XCTestCase {
             ])
         workspace.inspection = Inspection(
             projectRoot: workspace.root, project: project, run: nil, reconstruction: nil, cloud: nil)
-        project.catalog?.terrainLayers = [ProjectTerrainLayer(name: "Regional terrain", elevationSource: "terrain.tif")]
-        project.catalog?.demSources = [
+        project.catalog.terrainLayers = [ProjectTerrainLayer(name: "Regional terrain", elevationSource: "terrain.tif")]
+        project.catalog.demSources = [
             ProjectDemSource(id: "survey", name: "Survey DEM", source: "dem.tif", verticalDatum: "AHD")
         ]
-        project.catalog?.artifacts[0].filters = [
+        project.catalog.artifacts[0].filters = [
             ProjectArtifactFilter(kind: "geographic", polygonIds: ["north"]),
             ProjectArtifactFilter(kind: "dem", polygonIds: ["north"], demSourceId: "survey"),
             ProjectArtifactFilter(kind: "imageSet", imageSets: ["Flight 1"]),
@@ -128,7 +128,7 @@ final class PipelineGroupTests: XCTestCase {
             width: 680, height: 500, path: path + "-dem.png")
         try await capture(
             ArtifactFilterEditor(
-                workspace: workspace, artifactID: "default", filter: project.catalog!.artifacts[0].filters![1]),
+                workspace: workspace, artifactID: "default", filter: project.catalog.artifacts[0].filters![1]),
             width: 560, height: 620, path: path + "-filter.png")
         try await capture(
             ProjectArtifactEditor(

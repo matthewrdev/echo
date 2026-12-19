@@ -36,7 +36,10 @@ final class TestSavedArtifactCLIClient: CLIClient {
     }
 
     private var project: [String: Any] {
-        ["id": "project", "name": "Project", "revision": 1, "images": [], "settings": [:], "hints": []]
+        [
+            "id": "project", "name": "Project", "revision": 1, "images": [], "settings": [:], "hints": [],
+            "catalog": ProjectFixture.catalog,
+        ]
     }
 
     private func run(_ id: String) -> [String: Any] {

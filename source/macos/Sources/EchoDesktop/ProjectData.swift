@@ -8,15 +8,14 @@ struct ProjectData: Decodable {
     var settings: ProcessingSettings
     let hints: [ImageHint]
     var stageRevisions: [String: String]? = nil
-    var catalog: ProjectCatalog? = nil
+    var catalog = ProjectCatalog()
 
     func selectingArtifact(_ id: String) -> ProjectData {
         var project = self
-        guard let artifact = catalog?.artifacts.first(where: { $0.id == id }) else { return project }
-        project.catalog?.activeArtifactId = id
-        if let index = project.catalog?.artifacts.firstIndex(where: { $0.id == id }) {
-            project.catalog?.artifacts[index].filterInputImageIds = nil
-        }
+        guard let index = catalog.artifacts.firstIndex(where: { $0.id == id }) else { return project }
+        let artifact = catalog.artifacts[index]
+        project.catalog.activeArtifactId = id
+        project.catalog.artifacts[index].filterInputImageIds = nil
         project.settings = artifact.settings ?? settings
         if let imageIDs = artifact.imageIds {
             let selected = Set(imageIDs)
@@ -26,7 +25,7 @@ struct ProjectData: Decodable {
             }
         }
         let selectedIDs = artifact.geoPolygonIds
-        let polygons = (catalog?.geoPolygons ?? []).filter { selectedIDs?.contains($0.id) ?? true }
+        let polygons = catalog.geoPolygons.filter { selectedIDs?.contains($0.id) ?? true }
         if selectedIDs != nil || !polygons.isEmpty {
             let cropIDs = Set(polygons.map(\.id))
             project.settings.gpsPolygons.removeAll { $0.mode == .include || cropIDs.contains($0.id) }

@@ -29,6 +29,7 @@ final class TestPerformanceCLIClient: CLIClient, PerformanceTraceReading {
                 "id": command[2], "status": "completed", "target": "features", "artifacts": saved,
                 "snapshot": [
                     "id": "project", "name": "Project", "revision": 1, "images": [], "settings": [:], "hints": [],
+                    "catalog": ProjectFixture.catalog,
                 ],
             ])
         }

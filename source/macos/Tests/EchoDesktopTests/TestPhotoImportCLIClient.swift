@@ -17,7 +17,7 @@ actor TestPhotoImportCLIClient: CLIClient {
         if command == ["run", "list"] { return Data("[]".utf8) }
         if command.first == "inspect" {
             return Data(
-                #"{"projectRoot":"/tmp/import-test.echo","project":{"id":"import-test","name":"Import test","revision":1,"images":[],"settings":{},"hints":[]}}"#
+                #"{"projectRoot":"/tmp/import-test.echo","project":{"id":"import-test","name":"Import test","revision":1,"images":[],"settings":{},"hints":[],"catalog":\#(ProjectFixture.catalogJSON)}}"#
                     .utf8)
         }
         throw CLIError(message: "Unexpected test command: \(command)")

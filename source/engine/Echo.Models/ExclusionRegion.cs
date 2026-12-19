@@ -7,7 +7,9 @@ public sealed class ExclusionRegion
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public bool Enabled { get; set; } = true;
     public ExclusionShape Shape { get; set; } = ExclusionShape.Box;
+    [JsonRequired]
     public CropRegionMode Mode { get; set; } = CropRegionMode.Exclude;
+    [JsonRequired]
     public double RotationY
     {
         get; set;

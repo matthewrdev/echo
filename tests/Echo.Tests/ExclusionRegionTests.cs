@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Echo.Compute;
 using Echo.Fusion;
 using Echo.Geometry;
@@ -105,7 +106,7 @@ public sealed class ExclusionRegionTests
         filter = new RegionCropFilter([region]);
         Check(filter.ExcludesTriangle(new V3(-5, -5, 0), new V3(5, -5, 0), new V3(0, 5, 0)), "Spanning triangles must intersect the painted volume");
         Check(!filter.ExcludesTriangle(new V3(-5, -5, 4), new V3(5, -5, 4), new V3(0, 5, 4)), "Triangles beyond the depth cap must survive");
-        Check(!json.Encode(new ExclusionRegion()).Contains("hull", StringComparison.OrdinalIgnoreCase), "Legacy region payloads must retain their fingerprints");
+        Check(!json.Encode(new ExclusionRegion()).Contains("hull", StringComparison.OrdinalIgnoreCase), "Box regions must omit hull geometry");
         restored.ExclusionRegions[0].Hull!.Planes[0].NormalX = double.NaN;
         Reject(restored);
         var native = Environment.GetEnvironmentVariable("ECHO_TEST_PAINT_SETTINGS");
@@ -188,8 +189,18 @@ public sealed class ExclusionRegionTests
         var region = restored.ExclusionRegions[1];
         Check(region.Mode == CropRegionMode.Include && region.RotationY == 34,
             "Mode and rotation did not survive the snapshot");
-        var legacy = System.Text.Json.JsonSerializer.Deserialize<ExclusionRegion>("{}");
-        Check(legacy?.Mode == CropRegionMode.Exclude && legacy.RotationY == 0, "Old regions must remain unrotated exclusions");
+        foreach (var incomplete in new[] { """{"Mode":0}""", """{"RotationY":0}""" })
+        {
+            try
+            {
+                JsonSerializer.Deserialize<ExclusionRegion>(incomplete);
+                throw new InvalidOperationException("Incomplete crop geometry was accepted.");
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
         Check(json.Clone(new Settings()).ExclusionRegions.Count == 0, "No regions must remain the default");
         foreach (var invalid in new[] { 0, -1, double.NaN, double.PositiveInfinity })
         {

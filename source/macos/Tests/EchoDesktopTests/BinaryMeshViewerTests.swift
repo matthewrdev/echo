@@ -34,7 +34,7 @@ final class BinaryMeshViewerTests: XCTestCase {
         let snapshot = try JSONDecoder().decode(
             ProjectData.self,
             from: Data(
-                #"{"id":"test","name":"Test","revision":1,"images":[{"id":"photo","name":"photo.jpg","source":"photo.jpg","preview":"preview.jpg","width":100,"height":80,"camera":"test","focalPixels":50,"enabled":true,"sets":[],"metadata":{}}],"settings":{},"hints":[]}"#
+                #"{"id":"test","name":"Test","revision":1,"images":[{"id":"photo","name":"photo.jpg","source":"photo.jpg","preview":"preview.jpg","width":100,"height":80,"camera":"test","focalPixels":50,"enabled":true,"sets":[],"metadata":{}}],"settings":{},"hints":[],"catalog":\#(ProjectFixture.catalogJSON)}"#
                     .utf8))
         for textured in [false, true] {
             var artifacts = ["mesh": "mesh", "alignment": "alignment"]

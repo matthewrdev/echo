@@ -229,14 +229,6 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                 artifactID: selectedArtifactID, target: target.rawValue, settings: settings))
     }
 
-    func setLivePreviewsEnabled(_ enabled: Bool) {
-        setOutputMode(enabled ? .full : .stages)
-    }
-
-    func setOutputMode(_ mode: ProcessingOutputMode) {
-        setOutputModeOverride(mode)
-    }
-
     func setDefaultOutputMode(_ mode: ProcessingOutputMode) {
         previewControl.defaultMode = mode
         defaultOutputMode = mode
@@ -1163,7 +1155,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     func canRunArtifact(_ artifactID: String) -> Bool {
         guard canEdit, let project = inspection?.project else { return false }
-        let selectedIDs = project.catalog?.artifacts.first { $0.id == artifactID }?.imageIds.map { Set($0) }
+        let selectedIDs = project.catalog.artifacts.first { $0.id == artifactID }?.imageIds.map { Set($0) }
         return project.images.lazy.filter { $0.enabled && (selectedIDs?.contains($0.id) ?? true) }.prefix(2).count == 2
     }
 

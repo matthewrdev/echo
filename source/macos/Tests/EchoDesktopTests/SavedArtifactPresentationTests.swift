@@ -40,7 +40,7 @@ final class SavedArtifactPresentationTests: XCTestCase {
             settings: [
                 "exclusionRegions": [
                     [
-                        "id": "crop", "enabled": true, "shape": "box", "mode": "include",
+                        "id": "crop", "enabled": true, "shape": "box", "mode": "include", "rotationY": 0,
                         "centreX": 0, "centreY": 0, "centreZ": 0, "width": 1, "height": 1, "depth": 1, "radius": 0.5,
                     ]
                 ]
@@ -101,7 +101,7 @@ final class SavedArtifactPresentationTests: XCTestCase {
             "id": id, "status": status, "target": "cloud", "artifacts": artifacts,
             "snapshot": [
                 "id": "project", "name": "Project", "revision": 1, "images": [],
-                "settings": settings, "hints": [], "stageRevisions": revisions,
+                "settings": settings, "hints": [], "catalog": ProjectFixture.catalog, "stageRevisions": revisions,
             ],
         ]
         return try JSONDecoder().decode(RunData.self, from: JSONSerialization.data(withJSONObject: object))

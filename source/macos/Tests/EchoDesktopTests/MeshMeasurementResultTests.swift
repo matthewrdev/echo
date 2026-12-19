@@ -4,17 +4,17 @@ import XCTest
 @testable import EchoDesktop
 
 final class MeshMeasurementResultTests: XCTestCase {
-    func testLegacyMeasurementsDecodeWithoutInventingAnInferredHull() throws {
+    func testOpenModelRetainsSourceAndReportsNoVolume() throws {
         let result = try JSONDecoder().decode(
             MeshMeasurementResult.self,
             from: Data(
                 """
-                {"lengthUnit":"model units","faces":3,"components":1,"boundaryEdges":3,
+                {"runId":"open","surfaceKind":"model","sourceArtifact":"mesh.json","lengthUnit":"model units","faces":3,"components":1,"boundaryEdges":3,
                 "nonManifoldEdges":0,"windingConflicts":0,"degenerateFaces":0,
                 "surfaceArea":1,"enclosedVolume":null,"closed":false,"volumeDefinition":"Open model"}
                 """.utf8))
-        XCTAssertNil(result.surfaceKind)
-        XCTAssertNil(result.sourceArtifact)
+        XCTAssertEqual(result.surfaceKind, .model)
+        XCTAssertEqual(result.sourceArtifact, "mesh.json")
         XCTAssertEqual(result.surfaceTitle, "Model")
         XCTAssertNil(result.enclosedVolume)
         XCTAssertEqual(result.areaUnit, "model units²")

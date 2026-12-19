@@ -1,10 +1,10 @@
 import Foundation
 
 struct MeshMeasurementResult: Decodable {
-    let runId: String?
+    let runId: String
     let lengthUnit: String
-    let surfaceKind: String?
-    let sourceArtifact: String?
+    let surfaceKind: MeshMeasurementSurface
+    let sourceArtifact: String
     let faces: Int
     let components: Int
     let boundaryEdges: Int
@@ -18,5 +18,5 @@ struct MeshMeasurementResult: Decodable {
 
     var areaUnit: String { lengthUnit == "metres" ? "m²" : "model units²" }
     var volumeUnit: String { lengthUnit == "metres" ? "m³" : "model units³" }
-    var surfaceTitle: String { surfaceKind == "inferredHull" ? "Inferred hull" : "Model" }
+    var surfaceTitle: String { surfaceKind.title }
 }

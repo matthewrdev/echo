@@ -29,17 +29,17 @@ final class ArtifactFilterTests: XCTestCase {
 
     func testSavedFilteredRunComparesOriginalInputsAndDetectsFilterChanges() throws {
         let bytes = Data(
-            #"{"id":"project","name":"Project","revision":1,"images":[{"id":"image","name":"image.jpg","source":"source.jpg","preview":"","width":320,"height":180,"camera":"DJI","focalPixels":200,"enabled":true,"sets":["flight"],"metadata":{}}],"settings":{},"hints":[]}"#
+            #"{"id":"project","name":"Project","revision":1,"images":[{"id":"image","name":"image.jpg","source":"source.jpg","preview":"","width":320,"height":180,"camera":"DJI","focalPixels":200,"enabled":true,"sets":["flight"],"metadata":{}}],"settings":{},"hints":[],"catalog":\#(ProjectFixture.catalogJSON)}"#
                 .utf8)
         var project = try JSONDecoder().decode(ProjectData.self, from: bytes)
         project.catalog = ProjectCatalog(artifacts: [
             ProjectArtifact(id: "default", filters: [ProjectArtifactFilter(kind: "imageSet", imageSets: ["flight"])])
         ])
         var saved = project.selectingArtifact("default")
-        saved.catalog?.artifacts[0].filterInputImageIds = ["image"]
+        saved.catalog.artifacts[0].filterInputImageIds = ["image"]
         saved.images[0].enabled = false
         XCTAssertNil(ProcessingImpact().firstChangedStage(from: saved, to: project.selectingArtifact("default")))
-        project.catalog?.artifacts[0].filters?[0].imageSets = ["other"]
+        project.catalog.artifacts[0].filters?[0].imageSets = ["other"]
         XCTAssertEqual(
             ProcessingImpact().firstChangedStage(from: saved, to: project.selectingArtifact("default")), .features)
         project.catalog = saved.catalog

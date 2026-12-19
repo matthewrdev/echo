@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Echo.Models;
 
 public sealed class ProjectData
@@ -13,5 +15,6 @@ public sealed class ProjectData
     public List<Hint> Hints { get; set; } = [];
     public Dictionary<string, string> StageRevisions { get; set; } = [];
     public Settings Settings { get; set; } = new();
+    [JsonRequired]
     public ProjectCatalog Catalog { get; set; } = new();
 }

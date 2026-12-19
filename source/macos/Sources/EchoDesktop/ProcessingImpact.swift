@@ -100,8 +100,8 @@ struct ProcessingImpact {
     func firstChangedStage(from old: ProjectData, to new: ProjectData) -> PipelineStage? {
         var old = old
         var new = new
-        let oldArtifact = old.catalog?.artifacts.first { $0.id == (old.catalog?.activeArtifactId ?? "default") }
-        let newArtifact = new.catalog?.artifacts.first { $0.id == (new.catalog?.activeArtifactId ?? "default") }
+        let oldArtifact = old.catalog.artifacts.first { $0.id == (old.catalog.activeArtifactId ?? "default") }
+        let newArtifact = new.catalog.artifacts.first { $0.id == (new.catalog.activeArtifactId ?? "default") }
         // Compare original input enablement, before run-only visibility filtering.
         if let ids = oldArtifact?.filterInputImageIds {
             let selected = Set(ids)
@@ -121,11 +121,11 @@ struct ProcessingImpact {
         }
         if !oldFilters.isEmpty || !newFilters.isEmpty {
             let changedAreas =
-                (try? filterEncoder.encode(old.catalog?.geoPolygons))
-                != (try? filterEncoder.encode(new.catalog?.geoPolygons))
+                (try? filterEncoder.encode(old.catalog.geoPolygons))
+                != (try? filterEncoder.encode(new.catalog.geoPolygons))
             let changedDems =
-                (try? filterEncoder.encode(old.catalog?.demSources ?? []))
-                != (try? filterEncoder.encode(new.catalog?.demSources ?? []))
+                (try? filterEncoder.encode(old.catalog.demSources ?? []))
+                != (try? filterEncoder.encode(new.catalog.demSources ?? []))
             if changedAreas || changedDems { changes.append(.features) }
             let oldSets = old.images.map { $0.sets.sorted() }
             let newSets = new.images.map { $0.sets.sorted() }

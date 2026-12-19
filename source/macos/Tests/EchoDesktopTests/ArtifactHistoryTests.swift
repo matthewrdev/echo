@@ -20,7 +20,7 @@ final class ArtifactHistoryTests: XCTestCase {
         let hull = try await workspace.measureVolume(surface: .hull)
         XCTAssertEqual(cli.measuredRun, "default-old", "Hull selection keeps the retained mesh's producing run")
         XCTAssertEqual(cli.measuredSurface, "hull")
-        XCTAssertEqual(hull.surfaceKind, "inferredHull")
+        XCTAssertEqual(hull.surfaceKind, .hull)
         XCTAssertEqual(hull.sourceArtifact, "artifacts/mesh/default/hull.json")
         cli.hullAvailable = false
         do {

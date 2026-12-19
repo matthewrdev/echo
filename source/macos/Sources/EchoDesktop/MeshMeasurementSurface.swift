@@ -1,6 +1,8 @@
-enum MeshMeasurementSurface: String, CaseIterable, Identifiable {
+enum MeshMeasurementSurface: String, Decodable, CaseIterable, Identifiable {
     case model
-    case hull
+    case hull = "inferredHull"
+
+    var commandValue: String { self == .hull ? "hull" : "model" }
 
     var id: String { rawValue }
 

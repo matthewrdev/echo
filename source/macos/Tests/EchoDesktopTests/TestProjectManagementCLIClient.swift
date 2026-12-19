@@ -7,7 +7,8 @@ final class TestProjectManagementCLIClient: CLIClient {
     var renameDestination: String?
     var renameFailure: String?
     let response = Data(
-        #"{"id":"saved-project","name":"Saved project","revision":1,"images":[],"settings":{},"hints":[]}"#.utf8)
+        #"{"id":"saved-project","name":"Saved project","revision":1,"images":[],"settings":{},"hints":[],"catalog":\#(ProjectFixture.catalogJSON)}"#
+            .utf8)
 
     func execute(_ arguments: [String], progress: @escaping @Sendable (String) -> Void) async throws -> Data {
         requests.append(arguments)

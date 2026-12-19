@@ -66,7 +66,8 @@ final class CLIProjectClient: ProjectClient {
         -> MeshMeasurementResult
     {
         let bytes = try await cli.execute(
-            ["--project", root, "measure", "volume", "--run", run, "--surface", surface.rawValue], progress: { _ in })
+            ["--project", root, "measure", "volume", "--run", run, "--surface", surface.commandValue],
+            progress: { _ in })
         return try JSONDecoder().decode(MeshMeasurementResult.self, from: bytes)
     }
 

@@ -39,7 +39,10 @@ final class TextureLodViewerTests: XCTestCase {
             RunData.self,
             from: JSONSerialization.data(withJSONObject: [
                 "id": "texture-only", "status": "completed", "target": "texture", "artifacts": ["texture": "texture"],
-                "snapshot": ["id": "test", "name": "Test", "revision": 1, "images": [], "settings": [:], "hints": []],
+                "snapshot": [
+                    "id": "test", "name": "Test", "revision": 1, "images": [], "settings": [:], "hints": [],
+                    "catalog": ProjectFixture.catalog,
+                ],
             ]))
         let json = ArtifactJSONReader()
         let reader = SavedArtifactReader(
