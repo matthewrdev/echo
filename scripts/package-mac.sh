@@ -144,12 +144,8 @@ cp "$native_bin/EchoMonitor" "$monitor_app/Contents/MacOS/EchoMonitor"
 cp scripts/Monitor-Info.plist "$monitor_app/Contents/Info.plist"
 cp assets/Echo.icns "$monitor_app/Contents/Resources/Echo.icns"
 cp "$native_bin/EchoDesktop" "$staged_app/Contents/MacOS/EchoDesktop"
-# SwiftPM resource bundles must travel with the executable (including local Ansight builds).
-for resource_bundle in "$native_bin"/*.bundle; do
-    if [[ -d "$resource_bundle" ]]; then
-        cp -R "$resource_bundle" "$staged_app/Contents/Resources/"
-    fi
-done
+# Copy only current resources. SwiftPM can leave obsolete bundles in the build directory.
+cp -R "$native_bin/EchoMobile_EchoMaps.bundle" "$staged_app/Contents/Resources/"
 cp "$field_bin/EchoField" "$staged_app/Contents/MacOS/EchoField"
 ln -s "../../MacOS/EchoField" "$processor_dir/EchoField"
 cp "$native_bin/EchoRender" "$staged_app/Contents/MacOS/EchoRender"

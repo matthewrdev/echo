@@ -664,9 +664,6 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Capture here"].exists)
         app.buttons["about-echo"].tap()
         XCTAssertTrue(app.navigationBars["About Echo"].waitForExistence(timeout: 5))
-        let connect = app.buttons["connect-ansight"]
-        if !connect.exists || !connect.isHittable { app.swipeUp() }
-        XCTAssertTrue(connect.isHittable)
         app.buttons["Done"].tap()
         let name = "Controls \(UUID().uuidString.prefix(6))"
         app.buttons["New capture"].tap()

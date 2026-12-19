@@ -3,15 +3,9 @@ import EchoMobile
 import EchoMobileEngine
 import SwiftUI
 
-#if DEBUG
-    import Ansight
-#endif
-
 struct EchoAboutView: View {
     @ObservedObject var model: CaptureViewModel
     @Environment(\.dismiss) private var dismiss
-    @State private var connecting = false
-    @State private var connectionMessage: String?
     @State private var runs = 0
     @State private var freeSpace: String?
 
@@ -62,20 +56,6 @@ struct EchoAboutView: View {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
                 }
-                #if DEBUG
-                    Section("Developer tools") {
-                        Button("Connect Ansight", systemImage: "qrcode.viewfinder") {
-                            connecting = true
-                            Task {
-                                let result = await AnsightRuntime.shared.connect(
-                                    .qrCode(title: "Scan Ansight Enrollment QR"))
-                                connectionMessage = result.success ? "Connected to Ansight." : result.message
-                                connecting = false
-                            }
-                        }.disabled(connecting).accessibilityIdentifier("connect-ansight")
-                        if let connectionMessage { Text(connectionMessage) }
-                    }
-                #endif
                 Section("Licenses") {
                     NavigationLink("Osmosis font") {
                         ScrollView {

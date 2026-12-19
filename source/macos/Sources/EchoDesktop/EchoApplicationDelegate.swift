@@ -8,7 +8,6 @@ final class EchoApplicationDelegate: NSObject, NSApplicationDelegate {
     var openProject: ((URL) -> Void)?
     var showProjects: (() -> Void)?
     var launchModel: URL?
-    var startDiagnostics: (() -> Void)?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Direct executable launches must also receive normal keyboard focus.
@@ -25,7 +24,6 @@ final class EchoApplicationDelegate: NSObject, NSApplicationDelegate {
                 if let error { NSLog("Echo monitor launch failed: %@", error.localizedDescription) }
             }
         }
-        startDiagnostics?()
         if let launchModel { openModel?(launchModel) }
     }
 

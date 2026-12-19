@@ -9,10 +9,6 @@ import EchoQuickTransfer
 import EchoRendering
 import SwiftUI
 
-#if ECHO_ANSIGHT
-    import Ansight
-#endif
-
 @main
 struct EchoApplication: App {
     @Environment(\.openWindow) private var openWindow
@@ -97,13 +93,6 @@ struct EchoApplication: App {
         appDelegate.openModel = { [weak modelWindows] in modelWindows?.open($0) }
         appDelegate.openProject = { [weak workspace] in workspace?.openProject(at: $0) }
         appDelegate.launchModel = options.model
-        #if ECHO_ANSIGHT
-            let ansight = EchoAnsightIntegration(
-                runtime: AnsightRuntime.shared,
-                diagnostics: EchoViewerDiagnostics(application: .shared, workspace: workspace, defaults: defaults),
-                screenCapture: EchoAnsightScreenCapture(runtime: AnsightRuntime.shared, application: .shared))
-            appDelegate.startDiagnostics = { ansight.start() }
-        #endif
         appDelegate.isImportingDrone = { [weak droneImport, weak wirelessDroneImport] in
             droneImport?.busy == true || wirelessDroneImport?.busy == true
         }

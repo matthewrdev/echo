@@ -4,17 +4,12 @@ import EchoMobile
 import ImageIO
 import UIKit
 
-#if DEBUG
-    import Ansight
-#endif
-
 final class CameraCaptureController: UIViewController {
     private let logger: any EchoLogging
     private let session = AVCaptureSession()
     private let output = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
-    private let previewSurface = CameraPreviewSurface()
-    private(set) var latestGuidance: CaptureGuidanceResult?
+    private let previewSurface = UIView()
     private let guidanceToggle = UIButton(type: .system)
     private let guidanceMessage = UILabel()
     private let features = CaptureFeatureOverlay()
@@ -60,9 +55,6 @@ final class CameraCaptureController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .black
         view.insertSubview(previewSurface, at: 0)
-        #if DEBUG
-            try? AnsightRuntime.shared.registerTool(EchoCameraDiagnosticsTool(controller: self), replaceExisting: true)
-        #endif
         NotificationCenter.default.addObserver(
             self, selector: #selector(backgrounded), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(
@@ -138,13 +130,8 @@ final class CameraCaptureController: UIViewController {
         view.addSubview(guidanceToggle)
         view.addSubview(matchQuality)
         guidance = CameraGuidanceAnalyzer(
-            onPreview: { [weak self] image in
-                guard let self, self.visible else { return }
-                self.previewSurface.snapshot = image
-            },
             onResult: { [weak self] result, aspect, version in
                 guard let self, self.visible, self.guidanceEnabled, self.referenceVersion == version else { return }
-                self.latestGuidance = result
                 self.considerAutomaticCapture(result)
                 let prompt = result?.prompt ?? "Checking overlap…"
                 self.guidanceMessage.text = self.automatic ? "Auto · " + prompt : prompt
@@ -444,7 +431,6 @@ final class CameraCaptureController: UIViewController {
         guidanceToggle.configuration?.baseForegroundColor = guidanceEnabled ? .systemGray : .white
         guidanceToggle.accessibilityLabel = "Capture guidance"
         guidanceToggle.accessibilityValue = mode.rawValue
-        latestGuidance = nil
         guidanceMessage.isHidden = !guidanceEnabled
         features.isHidden = !guidanceEnabled
         matchQuality.isHidden = !guidanceEnabled

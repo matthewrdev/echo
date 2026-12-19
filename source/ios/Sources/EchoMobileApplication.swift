@@ -9,10 +9,6 @@ import NetworkExtension
 import SwiftUI
 import UserNotifications
 
-#if DEBUG
-    import Ansight
-#endif
-
 @main
 struct EchoMobileApplication: App {
     @Environment(\.scenePhase) private var scenePhase
@@ -23,24 +19,7 @@ struct EchoMobileApplication: App {
     @StateObject private var offlineMaps: OfflineFieldMapModel
 
     init() {
-        #if DEBUG
-            setenv("ANSIGHT_ALLOW_REMOTE_TOOLS", "true", 1)
-            do {
-                try AnsightRuntime.shared.initializeAndActivateAnsightSdk(configureOptions: { options in
-                    options.withToolGuard(.readOnly)
-                    options.withCellularHostConnections()
-                    options.withSessionJpegCapture(captureGpuBackedSurfaces: true)
-                })
-            } catch {
-                print("Ansight initialization failed: \(error.localizedDescription)")
-            }
-        #endif
-        let logger = ConsoleEchoLogger(subsystem: "com.alphaoutdoors.echo.mobile") { event, level, details in
-            #if DEBUG
-                try? AnsightRuntime.shared.event(
-                    event, type: AnsightEventType(rawValue: level.rawValue) ?? .info, details: details)
-            #endif
-        }
+        let logger = ConsoleEchoLogger(subsystem: "com.alphaoutdoors.echo.mobile")
         logger.info(
             "app.started",
             fields: [

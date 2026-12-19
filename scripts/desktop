@@ -16,13 +16,8 @@ cp "$repo_dir/scripts/Monitor-Info.plist" "$monitor_app/Contents/Info.plist"
 cp "$repo_dir/assets/Echo.icns" "$monitor_app/Contents/Resources/Echo.icns"
 codesign --force --sign - "$monitor_app" >&2
 cp "$native_bin/EchoDesktop" "$app_dir/Contents/MacOS/EchoDesktop"
-# SwiftPM resource bundles must travel with the executable (including local Ansight builds).
-for resource_bundle in "$native_bin"/*.bundle; do
-    if [[ -d "$resource_bundle" ]]; then
-        # SwiftPM can supply read-only resources; replace them on subsequent launches.
-        cp -Rf "$resource_bundle" "$app_dir/Contents/Resources/"
-    fi
-done
+# Copy only current resources. SwiftPM can leave obsolete bundles in the build directory.
+cp -Rf "$native_bin/EchoMobile_EchoMaps.bundle" "$app_dir/Contents/Resources/"
 cp "$repo_dir/scripts/Info.plist" "$app_dir/Contents/Info.plist"
 cp "$repo_dir/assets/Echo.icns" "$app_dir/Contents/Resources/Echo.icns"
 printf '#!/bin/bash\nexport DOTNET_ROOT=%q\nexport ECHO_RENDERER=%q\nexec %q "$@"\n' "$DOTNET_ROOT" "$native_bin/EchoRender" "$repo_dir/source/engine/Echo.Cli/bin/Release/net11.0/echo" > "$app_dir/Contents/MacOS/echo"

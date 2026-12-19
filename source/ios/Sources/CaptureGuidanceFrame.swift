@@ -7,7 +7,6 @@ struct CaptureGuidanceFrame {
     let width: Int
     let height: Int
     let pixels: [UInt8]
-    let preview: CGImage?
 
     init?(buffer: CVPixelBuffer) {
         guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { return nil }
@@ -72,18 +71,5 @@ struct CaptureGuidanceFrame {
             let red = 77 * Int(color[offset + 2])
             return UInt8((blue + green + red) >> 8)
         }
-        #if DEBUG
-            preview = CGDataProvider(data: Data(color) as CFData).flatMap { provider in
-                CGImage(
-                    width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                    space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGBitmapInfo(
-                        rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
-                    ),
-                    provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-            }
-        #else
-            preview = nil
-        #endif
     }
 }

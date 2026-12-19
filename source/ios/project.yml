@@ -8,9 +8,6 @@ packages:
   MapboxMaps:
     url: https://github.com/mapbox/mapbox-maps-ios.git
     exactVersion: 11.17.0
-  AnsightSDK:
-    url: https://github.com/ansight-ai/ansight-sdk.git
-    from: 1.11.0
   EchoMobile:
     path: ../shared
 settings:
@@ -44,8 +41,6 @@ targets:
         product: EchoDiagnostics
       - package: EchoMobile
         product: EchoMaps
-      - package: AnsightSDK
-        product: Ansight
       - framework: Frameworks/EchoMobileEngine.xcframework
         embed: true
       - framework: Frameworks/libSkiaSharp.xcframework

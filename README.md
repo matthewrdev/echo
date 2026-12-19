@@ -77,7 +77,7 @@ Use `./scripts/echo doctor` to check dependencies and `./scripts/echo --help` to
 
 ## iPhone and iPad
 
-Echo mobile captures photos, runs smaller reconstructions on-device, and transfers originals and results over the local network. Install XcodeGen, run `bash scripts/build-ios.sh`, then open `source/ios/EchoMobile.xcodeproj` and select your signing team. [Ansight development setup](source/ios/ANSIGHT.md).
+Echo mobile captures photos, runs smaller reconstructions on-device, and transfers originals and results over the local network. Install XcodeGen, run `bash scripts/build-ios.sh`, then open `source/ios/EchoMobile.xcodeproj` and select your signing team.
 
 Use **Workflow → Before you leave** to check capture quality or resume from a reference photo. In the camera guidance menu, choose a subject and enable **Automatic shutter** to capture subsequent overlapping views. **Send to Mac** also offers live transfer for new shots.
 

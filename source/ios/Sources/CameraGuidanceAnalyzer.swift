@@ -5,7 +5,6 @@ import Foundation
 /// Native handles and references live exclusively on this camera's serial analysis queue.
 final class CameraGuidanceAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     let queue = DispatchQueue(label: "echo.camera.guidance", qos: .utility)
-    private let onPreview: (CGImage) -> Void
     private let onResult: (CaptureGuidanceResult?, Double, Int) -> Void
     private var handle = 0
     private var referenceData: Data?
@@ -14,8 +13,7 @@ final class CameraGuidanceAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBuff
     private var enabled = false
     private var lastAnalysis = 0.0
 
-    init(onPreview: @escaping (CGImage) -> Void, onResult: @escaping (CaptureGuidanceResult?, Double, Int) -> Void) {
-        self.onPreview = onPreview
+    init(onResult: @escaping (CaptureGuidanceResult?, Double, Int) -> Void) {
         self.onResult = onResult
     }
 
@@ -52,20 +50,12 @@ final class CameraGuidanceAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBuff
     func captureOutput(
         _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
     ) {
-        #if !DEBUG
-            guard enabled, referenceVersion > 0 else { return }
-        #endif
+        guard enabled, referenceVersion > 0 else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastAnalysis >= 0.3 else { return }
         lastAnalysis = now
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer), let frame = CaptureGuidanceFrame(buffer: buffer)
         else { return }
-        #if DEBUG
-            if let preview = frame.preview {
-                DispatchQueue.main.async { [onPreview] in onPreview(preview) }
-            }
-        #endif
-        guard enabled, referenceVersion > 0 else { return }
         guard referenceReady else {
             let result = CaptureGuidanceResult(
                 state: "unavailable", prompt: "Last photo could not be compared.",
