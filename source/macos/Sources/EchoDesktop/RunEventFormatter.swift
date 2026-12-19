@@ -17,11 +17,13 @@ struct RunEventFormatter {
         case "stageStarted":
             guard PipelineStage(rawValue: stage) != nil else { return nil }
             message = "Starting \(title.lowercased())…"
-        case "imageCheckpoint", "pairCheckpoint":
-            let unit = record.type == "pairCheckpoint" ? "image pairs" : "images"
+        case "imageCheckpoint":
+            guard let summary = payload["message"]?.description else { return nil }
+            message = summary
+        case "pairCheckpoint":
             let completed = number(payload["completed"])
             let total = number(payload["total"])
-            message = payload["message"]?.description ?? "\(completed) of \(total) \(unit) processed."
+            message = "\(completed) of \(total) image pairs processed."
         case "checkpoint":
             if rawStage == "cloudPreview" {
                 message = "Live dense-cloud preview updated."

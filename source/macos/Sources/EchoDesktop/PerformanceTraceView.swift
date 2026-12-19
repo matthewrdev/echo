@@ -61,11 +61,6 @@ struct PerformanceTraceView: View {
                         PerformanceTimeline(spans: spans, duration: document.summary.durationMilliseconds)
                         Text("Completed intervals · faded timeline bars are reused checkpoints").font(.caption)
                             .foregroundStyle(.secondary)
-                        if !PerformanceGanttModel(document: document).legacyWrapperIDs.isEmpty {
-                            Text(
-                                "Some input-loading rows in this older trace include nested processing. The Stage timeline excludes these misleading wrappers."
-                            ).font(.caption).foregroundStyle(.orange)
-                        }
                         timingTable
                         Text(
                             "Elapsed intervals include child work and can overlap; do not add rows to obtain run time. GPU time is measured for completed command buffers and belongs to the call that drained them, which can include earlier dispatches. CPU time covers the processor process, not external workers."

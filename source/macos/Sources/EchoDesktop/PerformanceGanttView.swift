@@ -89,7 +89,7 @@ struct PerformanceGanttView: View {
                         row: row,
                         stageDuration: row.kind == .stage
                             ? timeline.document.summary.durationMilliseconds : selectedStage?.totalMilliseconds ?? 0,
-                        original: originalTimings[row.stage], legacyWrapper: timeline.hasLegacyWrapper(in: row.stage))
+                        original: originalTimings[row.stage])
                 }
             }
         }

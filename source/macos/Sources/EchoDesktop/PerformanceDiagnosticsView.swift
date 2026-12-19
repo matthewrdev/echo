@@ -1,3 +1,4 @@
+import EchoMobile
 import SwiftUI
 
 struct PerformanceDiagnosticsView: View {
@@ -55,7 +56,7 @@ struct PerformanceDiagnosticsView: View {
                 }
             }.font(.caption.monospacedDigit()).frame(minHeight: 170)
             Text(
-                "Covered time counts overlapping calls once; Sum includes overlap and child work. P95 is a power-of-two histogram upper bound. Stage allocations, CPU and GC are process-wide; other allocation samples cover only the calling thread and include children. These are allocated bytes, not retained memory. Older traces show —."
+                "Covered time counts overlapping calls once; Sum includes overlap and child work. P95 is a power-of-two histogram upper bound. Stage allocations, CPU and GC are process-wide; other allocation samples cover only the calling thread and include children. These are allocated bytes, not retained memory."
             ).font(.caption).foregroundStyle(.secondary)
             Text("Workload and scheduling measurements").font(.headline)
             Table(measurements) {

@@ -23,18 +23,13 @@ final class ProjectFileLocationTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         let file = root.appendingPathComponent("Cliff.echo")
         try Data([1]).write(to: file)
-        let date = Date(timeIntervalSince1970: 1_000)
         let suite = "EchoTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let entries = [
-            RecentProject(path: file.path, name: "Cliff", lastOpened: date),
-            RecentProject(path: root.path, name: "Older", lastOpened: date.addingTimeInterval(-10)),
-            RecentProject(
-                path: parent.appendingPathComponent("Unavailable.echo").path, name: "Unavailable", lastOpened: date),
-        ]
-        defaults.set(try JSONEncoder().encode(entries), forKey: "recentProjectsV1")
         let store = UserDefaultsRecentProjectStore(defaults: defaults)
+        _ = store.record(path: parent.appendingPathComponent("Unavailable.echo").path, name: "Unavailable")
+        _ = store.record(path: root.path, name: "Older")
+        let date = try XCTUnwrap(store.record(path: file.path, name: "Cliff").first?.lastOpened)
         let recent = store.load()
         XCTAssertEqual(recent.count, 2)
         let project = try XCTUnwrap(recent.first { $0.name == "Cliff" })

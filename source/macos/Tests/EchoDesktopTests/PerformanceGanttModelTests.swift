@@ -19,24 +19,11 @@ final class PerformanceGanttModelTests: XCTestCase {
             row.intervals, [PerformanceInterval(start: 10, end: 50), PerformanceInterval(start: 70, end: 80)])
     }
 
-    func testLegacyLoadingWrapperIsExcludedButItsChildrenRemain() throws {
-        let model = try model([
-            span(1, "mesh", .stage, 0, 1000),
-            span(2, "Load inputs", .operation, 10, 900, parent: 1),
-            span(3, "mesh", .checkpoint, 11, 899, parent: 2),
-            span(4, "Extract surface", .operation, 20, 400, parent: 3),
-            span(5, "Collapse edges", .operation, 420, 450, parent: 3),
-        ])
-        XCTAssertTrue(model.hasLegacyWrapper(in: "mesh"))
-        XCTAssertEqual(model.steps(in: model.stages[0]).map(\.title), ["Extract surface", "Collapse edges"])
-    }
-
     func testRealLoadingIntervalsAndZeroDurationsArePreserved() throws {
         let model = try model([
             span(1, "mesh", .stage, 0, 1000),
             span(2, "Load inputs", .operation, 10, 0, parent: 1),
         ])
-        XCTAssertFalse(model.hasLegacyWrapper(in: "mesh"))
         let row = try XCTUnwrap(model.steps(in: model.stages[0]).first)
         XCTAssertEqual(row.coveredMilliseconds, 0)
         XCTAssertEqual(row.intervals.count, 1)

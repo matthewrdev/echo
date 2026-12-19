@@ -32,7 +32,7 @@ final class RunLogReaderTests: XCTestCase {
         XCTAssertEqual(truncated[0].message, "Message 1")
     }
 
-    func testFeatureCheckpointUsesPhotoAndCountsWhileOldEventsRemainReadable() throws {
+    func testFeatureAndPairCheckpointMessages() throws {
         let formatter = RunEventFormatter()
         let current = Data(
             #"{"sequence":1,"timestamp":"2026-11-14T07:49:34.006+11:00","type":"imageCheckpoint","payload":{"stage":"features","completed":54,"total":193,"message":"cliff.jpg · Found 800 points and 38 line segments · 54/193 images ready"}}"#
@@ -40,10 +40,10 @@ final class RunLogReaderTests: XCTestCase {
         let entry = try XCTUnwrap(formatter.entry(from: current))
         XCTAssertEqual(entry.stage, "features")
         XCTAssertEqual(entry.message, "cliff.jpg · Found 800 points and 38 line segments · 54/193 images ready")
-        let legacy = Data(
-            #"{"sequence":2,"timestamp":"2026-11-14T07:49:34.006+11:00","type":"imageCheckpoint","payload":{"stage":"features","completed":54,"total":193}}"#
+        let pair = Data(
+            #"{"sequence":2,"timestamp":"2026-11-14T07:49:34.006+11:00","type":"pairCheckpoint","payload":{"stage":"matching","completed":54,"total":193}}"#
                 .utf8)
-        XCTAssertEqual(formatter.entry(from: legacy)?.message, "54 of 193 images processed.")
+        XCTAssertEqual(formatter.entry(from: pair)?.message, "54 of 193 image pairs processed.")
     }
 
     func testAppendedEventsBecomeReadableMessagesWithoutDuplicates() async throws {

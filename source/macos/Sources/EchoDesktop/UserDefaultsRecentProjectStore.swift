@@ -10,13 +10,7 @@ final class UserDefaultsRecentProjectStore: RecentProjectStore {
         guard let data = defaults.data(forKey: key),
             let projects = try? JSONDecoder().decode([RecentProject].self, from: data)
         else { return [] }
-        var seen: Set<String> = []
-        let migrated = projects.sorted { $0.lastOpened > $1.lastOpened }.compactMap { project -> RecentProject? in
-            let path = ProjectFileLocation.canonical(project.path)
-            guard seen.insert(path).inserted else { return nil }
-            return RecentProject(path: path, name: project.name, lastOpened: project.lastOpened)
-        }
-        return save(migrated)
+        return projects
     }
 
     func record(path: String, name: String) -> [RecentProject] {

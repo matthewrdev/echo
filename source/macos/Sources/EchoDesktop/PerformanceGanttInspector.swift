@@ -4,7 +4,6 @@ struct PerformanceGanttInspector: View {
     let row: PerformanceGanttRow
     let stageDuration: Double
     let original: PerformanceStageTiming?
-    let legacyWrapper: Bool
     @State private var selectedCall: Int64?
     @State private var callLimit = 30
 
@@ -59,13 +58,6 @@ struct PerformanceGanttInspector: View {
                     if let original {
                         metric("Original processing", PerformanceDuration.format(original.milliseconds))
                     }
-                }
-                if legacyWrapper {
-                    Label(
-                        "This older trace wrapped processing inside an input-loading timer. That misleading wrapper is excluded from the operation chart; its child operations remain visible.",
-                        systemImage: "info.circle"
-                    )
-                    .font(.caption).foregroundStyle(.secondary)
                 }
                 if row.incomplete {
                     Label(
