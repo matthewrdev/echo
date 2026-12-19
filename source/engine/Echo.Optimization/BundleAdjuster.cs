@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Echo.Models;
 using Echo.Compute;
 using Echo.Telemetry;
@@ -121,10 +120,10 @@ public sealed class BundleAdjuster : IBundleAdjuster
 
         var residuals = GC.AllocateUninitializedArray<double>(offsets[^1]);
         var control = BuildControlObservations(project, scene, groundControlIds);
-        MeasureErrors(tracks, photos, cameras, lens, residuals, cancellation);
+        BundleResiduals.MeasureErrors(tracks, photos, cameras, lens, residuals, cancellation);
         var report = new BundleReport
         {
-            InitialMedianError = Median(residuals)
+            InitialMedianError = BundleResiduals.Median(residuals)
         };
         scene.Bundle = report;
         var hasPreciseReference = precisePositions.Count(position => position != null) >= 3;
@@ -183,7 +182,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
         double Cost()
         {
             // Compute independent losses in parallel. The reduction order governs step acceptance.
-            EvaluateLosses(tracks, photos, cameras, lens, offsets, residuals, options);
+            BundleResiduals.EvaluateLosses(tracks, photos, cameras, lens, offsets, residuals, options);
             double cost = 0;
             foreach (var contribution in residuals)
             {
@@ -459,7 +458,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
         }
 
         reporting.Report(new OperationProgress("Finalize bundle tracks", "Removing inconsistent observations"));
-        MeasureErrors(tracks, photos, cameras, lens, residuals, cancellation);
+        BundleResiduals.MeasureErrors(tracks, photos, cameras, lens, residuals, cancellation);
         // Keep residuals in observation order for trimming and scene output.
         var sorted = eliminator.Scratch(residuals.Length);
         if (sorted.Length < residuals.Length)
@@ -468,8 +467,8 @@ public sealed class BundleAdjuster : IBundleAdjuster
         }
 
         residuals.AsSpan().CopyTo(sorted);
-        report.FinalUntrimmedMedianError = Median(sorted);
-        var retained = TrimTracks(tracks, residuals);
+        report.FinalUntrimmedMedianError = BundleResiduals.Median(sorted);
+        var retained = BundleResiduals.TrimTracks(tracks, residuals);
         if (tracks.Count < 20)
         {
             throw new EchoException("Joint refinement left too few consistent tracks. Inspect matching and supply stronger overlap.", 5);
@@ -478,7 +477,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
         report.Tracks = tracks.Count;
         report.Observations = tracks.Sum(t => t.Observations.Count);
         residuals.AsSpan(0, retained).CopyTo(sorted);
-        report.FinalMedianError = Median(sorted[..retained]);
+        report.FinalMedianError = BundleResiduals.Median(sorted[..retained]);
         report.MaximumCameraMovementMetres = cameras.Select((c, i) => (new V3(c.Centre) - new V3(initial[i].Centre)).Length).Max();
         foreach (var camera in cameras)
         {
@@ -553,147 +552,11 @@ public sealed class BundleAdjuster : IBundleAdjuster
         var topology = cache?.Find(photos, verified);
         if (topology == null)
         {
-            topology = ConnectTracks(pairs, cameraLookup, verified, cancellation);
+            topology = BundleTrackTopology.Connect(pairs, cameraLookup, verified, cancellation);
             cache?.Store(photos, verified, topology);
         }
 
         return TriangulateTracks(photos, cameras, topology, cancellation);
-    }
-
-    private List<Observation[]> ConnectTracks(IReadOnlyList<ImagePair> pairs, Dictionary<string, int> cameraLookup,
-        List<Match>?[] verified, CancellationToken cancellation)
-    {
-        var links = new List<Link>(verified.Sum(matches => matches?.Count ?? 0));
-        for (var index = 0; index < pairs.Count; index++)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            if (verified[index] is not { } matches)
-            {
-                continue;
-            }
-
-            var a = cameraLookup[pairs[index].A];
-            var b = cameraLookup[pairs[index].B];
-            foreach (var match in matches)
-            {
-                links.Add(new Link
-                {
-                    A = new Observation
-                    {
-                        Camera = a,
-                        Pixel = match.A
-                    },
-                    B = new Observation
-                    {
-                        Camera = b,
-                        Pixel = match.B
-                    },
-                    Score = match.Manual ? -1 : match.Score,
-                    Ordinal = links.Count
-                });
-            }
-        }
-
-        var nodes = new List<Observation>();
-        var parents = new List<int>();
-        var sets = new List<TrackCameraSet?>();
-        var lookup = new Dictionary<ObservationKey, int>();
-        int Add(Observation observation)
-        {
-            var key = new ObservationKey(observation.Camera, (long)Math.Round(observation.Pixel[0] * 10), (long)Math.Round(observation.Pixel[1] * 10));
-            ref var index = ref CollectionsMarshal.GetValueRefOrAddDefault(lookup, key, out var exists);
-            if (exists)
-            {
-                return index;
-            }
-
-            index = nodes.Count;
-            nodes.Add(observation);
-            parents.Add(index);
-            sets.Add(null);
-            return index;
-        }
-
-        int Root(int i)
-        {
-            while (parents[i] != i)
-            {
-                parents[i] = parents[parents[i]];
-                i = parents[i];
-            }
-
-            return i;
-        }
-
-        // The ordinal preserves the original stable OrderBy tie behavior.
-        links.Sort((left, right) =>
-        {
-            var score = left.Score.CompareTo(right.Score);
-            return score != 0 ? score : left.Ordinal.CompareTo(right.Ordinal);
-        });
-        foreach (var link in links)
-        {
-            var a = Root(Add(link.A));
-            var b = Root(Add(link.B));
-            var firstSet = sets[a];
-            var secondSet = sets[b];
-            var overlaps = firstSet == null
-                ? secondSet?.Contains(nodes[a].Camera) ?? nodes[a].Camera == nodes[b].Camera
-                : secondSet == null ? firstSet.Contains(nodes[b].Camera) : firstSet.Overlaps(secondSet);
-            if (a == b || overlaps)
-            {
-                continue;
-            }
-
-            if ((sets[a]?.Count ?? 1) < (sets[b]?.Count ?? 1))
-            {
-                var swap = a;
-                a = b;
-                b = swap;
-            }
-
-            parents[b] = a;
-            var combined = sets[a] ??= new TrackCameraSet(cameraLookup.Count, nodes[a].Camera);
-            if (sets[b] is { } merged)
-            {
-                combined.MergeDisjoint(merged);
-            }
-            else
-            {
-                combined.AddDisjoint(nodes[b].Camera);
-            }
-
-            sets[b] = null;
-        }
-
-        // Assign groups on first encounter to preserve GroupBy order even when the root comes later.
-        var counts = new int[nodes.Count];
-        for (var i = 0; i < nodes.Count; i++)
-        {
-            counts[Root(i)]++;
-        }
-
-        var topology = new List<Observation[]>();
-        var groups = new int[nodes.Count];
-        for (var i = 0; i < nodes.Count; i++)
-        {
-            var root = Root(i);
-            if (groups[root] == 0)
-            {
-                if (counts[root] < 3)
-                {
-                    continue;
-                }
-
-                topology.Add(new Observation[counts[root]]);
-                groups[root] = topology.Count;
-                counts[root] = 0;
-            }
-
-            topology[groups[root] - 1][counts[root]++] = nodes[i];
-        }
-
-        return topology;
     }
 
     private List<Track> TriangulateTracks(Photo[] photos, List<CameraPose> cameras, List<Observation[]> topology, CancellationToken cancellation)
@@ -756,7 +619,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
         V3 point;
         try
         {
-            Inverse3(h, inverse);
+            Matrix3Inverter.Invert(h, inverse);
             Multiply(inverse, rhs, position);
             point = new V3(position[0], position[1], position[2]);
         }
@@ -774,132 +637,13 @@ public sealed class BundleAdjuster : IBundleAdjuster
         var valid = new List<Observation>(observations.Length);
         foreach (var observation in observations)
         {
-            if (Error(point, observation, photos, cameras) < 30)
+            if (BundleResiduals.Error(point, observation, photos, cameras) < 30)
             {
                 valid.Add(observation);
             }
         }
 
         return valid.Count < 3 ? null : new Track { Point = point, Observations = valid };
-    }
-
-    private V3? Project(Photo photo, CameraPose camera, V3 point, RadialLens lens)
-    {
-        var pinhole = CameraGeometry.ProjectPoint(photo, camera, point);
-        if (pinhole is not { } projected || lens == default)
-        {
-            return pinhole;
-        }
-
-        var x = projected.X - photo.Width * .5;
-        var y = projected.Y - photo.Height * .5;
-        var factor = lens.Scale((x * x + y * y) / CameraGeometry.Square(camera.FocalPixels));
-        return new V3(photo.Width * .5 + factor * x, photo.Height * .5 + factor * y, projected.Z);
-    }
-
-    private double Error(V3 point, Observation observation, Photo[] photos, List<CameraPose> cameras, RadialLens lens = default)
-    {
-        var p = Project(photos[observation.Camera], cameras[observation.Camera], point, lens);
-        if (p == null)
-        {
-            return double.PositiveInfinity;
-        }
-
-        return Math.Sqrt(Math.Pow(p.Value.X - observation.Pixel[0], 2) + Math.Pow(p.Value.Y - observation.Pixel[1], 2)) * 1000 / photos[observation.Camera].Width;
-    }
-
-    private void EvaluateLosses(List<Track> tracks, Photo[] photos, List<CameraPose> cameras, RadialLens lens,
-        int[] offsets, double[] losses, ParallelOptions options)
-    {
-        const int batch = 512;
-        void EvaluateBatch(int partition)
-        {
-            options.CancellationToken.ThrowIfCancellationRequested();
-            var first = partition * batch;
-            var end = Math.Min(tracks.Count, first + batch);
-            var index = offsets[first];
-            for (var i = first; i < end; i++)
-            {
-                var track = tracks[i];
-                foreach (var observation in track.Observations)
-                {
-                    var photo = photos[observation.Camera];
-                    var p = Project(photo, cameras[observation.Camera], track.Point, lens);
-                    if (p == null)
-                    {
-                        losses[index++] = 100000;
-                        continue;
-                    }
-
-                    var scale = 1000.0 / photo.Width;
-                    var error = Math.Sqrt(Math.Pow(p.Value.X - observation.Pixel[0], 2) + Math.Pow(p.Value.Y - observation.Pixel[1], 2)) * scale;
-                    losses[index++] = error < 3 ? error * error : 6 * error - 9;
-                }
-            }
-        }
-
-        var batches = (tracks.Count + batch - 1) / batch;
-        if (options.MaxDegreeOfParallelism == 1 || batches < 4)
-        {
-            for (var i = 0; i < batches; i++)
-            {
-                EvaluateBatch(i);
-            }
-
-            return;
-        }
-
-        Parallel.For(0, batches, options, EvaluateBatch);
-    }
-
-    private void MeasureErrors(List<Track> tracks, Photo[] photos, List<CameraPose> cameras, RadialLens lens,
-        double[] errors, CancellationToken cancellation)
-    {
-        var index = 0;
-        foreach (var track in tracks)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            foreach (var observation in track.Observations)
-            {
-                errors[index++] = Error(track.Point, observation, photos, cameras, lens);
-            }
-        }
-    }
-
-    private double Median(Span<double> values)
-    {
-        values.Sort();
-        return values.Length == 0 ? 0 : values[values.Length / 2];
-    }
-
-    private int TrimTracks(List<Track> tracks, double[] errors)
-    {
-        var read = 0;
-        var write = 0;
-        foreach (var track in tracks)
-        {
-            var start = write;
-            var observations = track.Observations;
-            var kept = 0;
-            for (var i = 0; i < observations.Count; i++)
-            {
-                var error = errors[read++];
-                if (error < 4)
-                {
-                    observations[kept++] = observations[i];
-                    errors[write++] = error;
-                }
-            }
-
-            observations.RemoveRange(kept, observations.Count - kept);
-            if (kept < 3)
-            {
-                write = start;
-            }
-        }
-
-        tracks.RemoveAll(track => track.Observations.Count < 3);
-        return write;
     }
 
     private void UpdateScene(ReconstructionScene scene, List<Track> tracks, Photo[] photos, RadialLens lens, double[]? errors = null)
@@ -914,7 +658,7 @@ public sealed class BundleAdjuster : IBundleAdjuster
             visibleErrors.Clear();
             foreach (var observation in track.Observations)
             {
-                var error = errors == null ? Error(track.Point, observation, photos, scene.Cameras, lens) : errors[offset++];
+                var error = errors == null ? BundleResiduals.Error(track.Point, observation, photos, scene.Cameras, lens) : errors[offset++];
                 if (error < 4)
                 {
                     visible.Add(observation);
@@ -950,11 +694,6 @@ public sealed class BundleAdjuster : IBundleAdjuster
         {
             result[row] = matrix[row * 3] * vector[0] + matrix[row * 3 + 1] * vector[1] + matrix[row * 3 + 2] * vector[2];
         }
-    }
-
-    private void Inverse3(ReadOnlySpan<double> matrix, Span<double> inverse)
-    {
-        Matrix3Inverter.Invert(matrix, inverse);
     }
 
     private double[] Exponential(V3 rotationVector)
