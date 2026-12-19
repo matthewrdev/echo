@@ -1,3 +1,4 @@
+import EchoTestSupport
 import EchoMobile
 import XCTest
 

@@ -1,3 +1,4 @@
+import EchoTestSupport
 import EchoRendering
 import SceneKit
 import XCTest

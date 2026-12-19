@@ -1,8 +1,10 @@
 import AppKit
 import XCTest
 
-struct GlbAssetFixture {
-    func make(textureSource: Int) throws -> URL {
+public struct GlbAssetFixture {
+    public init() {}
+
+    public func make(textureSource: Int) throws -> URL {
         var binary = Data()
         for value: Float in [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1] {
             append(value.bitPattern, to: &binary)

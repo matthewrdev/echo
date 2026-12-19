@@ -53,6 +53,7 @@ let package = Package(
             name: "EchoDesktopTests",
             dependencies: [
                 "EchoDesktop", "EchoJobs", "EchoDrone", "EchoRendering",
+                .product(name: "EchoTestSupport", package: "shared"),
                 .product(name: "EchoDensity", package: "shared"),
             ]),
     ]

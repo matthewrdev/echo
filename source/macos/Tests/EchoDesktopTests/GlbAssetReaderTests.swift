@@ -1,3 +1,4 @@
+import EchoTestSupport
 import AppKit
 import EchoRendering
 import XCTest
