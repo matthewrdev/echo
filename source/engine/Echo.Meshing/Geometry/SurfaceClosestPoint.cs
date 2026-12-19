@@ -2,7 +2,8 @@ using Echo.Geometry;
 
 namespace Echo.Meshing.Geometry;
 
-internal readonly record struct SurfaceClosestPoint(
+public readonly record struct SurfaceClosestPoint(
     V3 Position,
     V3 Normal,
-    double DistanceSquared);
+    double DistanceSquared,
+    int Face = -1);

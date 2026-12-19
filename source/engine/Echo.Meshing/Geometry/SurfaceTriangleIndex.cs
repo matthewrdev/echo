@@ -174,19 +174,19 @@ internal sealed class SurfaceTriangleIndex : IMeshRaycaster
         return near <= far + 1e-8;
     }
 
-    public SurfaceClosestPoint Nearest(V3 point, double maximumDistance)
+    public SurfaceClosestPoint Nearest(V3 point, double maximumDistance, V3 facing = default)
     {
         var result = new SurfaceClosestPoint(default, default, maximumDistance * maximumDistance);
         if (nodes.Count > 0)
         {
             var root = Node(0);
-            Nearest(root, DistanceSquared(point, root.Minimum, root.Maximum), point, ref result);
+            Nearest(root, DistanceSquared(point, root.Minimum, root.Maximum), point, facing, ref result);
         }
 
         return result;
     }
 
-    private void Nearest(SurfaceSearchNode node, double bound, V3 point, ref SurfaceClosestPoint result)
+    private void Nearest(SurfaceSearchNode node, double bound, V3 point, V3 facing, ref SurfaceClosestPoint result)
     {
         if (bound >= result.DistanceSquared)
         {
@@ -201,13 +201,13 @@ internal sealed class SurfaceTriangleIndex : IMeshRaycaster
             var rightBound = DistanceSquared(point, right.Minimum, right.Maximum);
             if (leftBound <= rightBound)
             {
-                Nearest(left, leftBound, point, ref result);
-                Nearest(right, rightBound, point, ref result);
+                Nearest(left, leftBound, point, facing, ref result);
+                Nearest(right, rightBound, point, facing, ref result);
             }
             else
             {
-                Nearest(right, rightBound, point, ref result);
-                Nearest(left, leftBound, point, ref result);
+                Nearest(right, rightBound, point, facing, ref result);
+                Nearest(left, leftBound, point, facing, ref result);
             }
 
             return;
@@ -221,7 +221,13 @@ internal sealed class SurfaceTriangleIndex : IMeshRaycaster
             var distance = delta.Dot(delta);
             if (distance < result.DistanceSquared)
             {
-                result = new SurfaceClosestPoint(position, (triangle.B - triangle.A).Cross(triangle.C - triangle.A).Unit, distance);
+                var normal = (triangle.B - triangle.A).Cross(triangle.C - triangle.A).Unit;
+                if (facing != default && normal.Dot(facing) <= 0)
+                {
+                    continue;
+                }
+
+                result = new SurfaceClosestPoint(position, normal, distance, Face(offset));
             }
         }
     }

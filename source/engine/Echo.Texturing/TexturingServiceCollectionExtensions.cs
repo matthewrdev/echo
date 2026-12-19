@@ -13,6 +13,7 @@ public static class TexturingServiceCollectionExtensions
 {
     public static IServiceCollection AddTexturing(this IServiceCollection services)
     {
+        services.AddSingleton<IMeshTextureTransfer, MeshTextureTransfer>();
         services.AddSingleton<ITextureBaker, TextureBaker>();
         services.AddSingleton<ITextureIslandReuser, TextureIslandReuser>();
         services.AddSingleton<ITextureChartOrienter, TextureChartOrienter>();
