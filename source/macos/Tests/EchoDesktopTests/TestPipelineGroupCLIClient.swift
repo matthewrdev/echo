@@ -8,9 +8,11 @@ final class TestPipelineGroupCLIClient: CLIClient {
 
     func execute(_ arguments: [String], progress: @escaping @Sendable (String) -> Void) async throws -> Data {
         let command = Array(arguments.dropFirst(2))
-        if command.prefix(2) == ["run", "start"] {
-            starts.append(command)
-            return Data()
+        if arguments.starts(with: ["jobs", "submit"]), let target = arguments.firstIndex(of: "--target") {
+            starts.append(Array(arguments[target...]))
+            return try JSONSerialization.data(withJSONObject: [
+                "id": arguments[3], "project": arguments[5], "state": "completed", "submittedAt": "2026-12-20",
+            ])
         }
         if command == ["run", "list"] {
             return Data("[]".utf8)

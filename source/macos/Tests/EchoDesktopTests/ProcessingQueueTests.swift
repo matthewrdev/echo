@@ -8,8 +8,8 @@ final class ProcessingQueueTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = FileProcessingQueueStore(root: root, files: .default)
-        let cli = TestProcessingQueueCLIClient()
-        let queue = ProcessingQueue(client: CLIProjectClient(cli: cli), store: store, processInfo: .processInfo)
+        let cli = TestHostCLI()
+        let queue = ProcessingQueue(client: CLIProjectClient(cli: cli), store: store, processInfo: .processInfo, host: DesktopProcessingHost(cli: cli, readJobs: cli.readJobs))
         for target in ["alignment", "export"] {
             queue.enqueue(
                 QueuedProcessingJob(
@@ -19,8 +19,10 @@ final class ProcessingQueueTests: XCTestCase {
         queue.start()
         for _ in 0..<100 where queue.running { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertFalse(queue.running)
-        XCTAssertEqual(cli.starts.count, 2)
-        XCTAssertTrue(queue.jobs.allSatisfy { $0.status == "completed" && $0.runID != nil })
+        XCTAssertEqual(cli.submissions.count, 2)
+        XCTAssertEqual(queue.jobs.compactMap(\.hostID), cli.submissions.map { $0[3] })
+        queue.pause()
+        XCTAssertTrue(queue.jobs.allSatisfy { $0.status == "queued" })
         XCTAssertEqual(try store.load().count, 2)
         queue.enqueue(
             QueuedProcessingJob(
@@ -28,38 +30,13 @@ final class ProcessingQueueTests: XCTestCase {
                 revision: 0, artifactID: "default", target: "export", settings: ProcessingSettings()))
         queue.start()
         for _ in 0..<100 where queue.running { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(cli.starts.count, 2)
+        XCTAssertEqual(cli.submissions.count, 2)
         XCTAssertEqual(queue.jobs.last?.status, "failed")
         XCTAssertTrue(queue.paused)
     }
 
     @MainActor
-    func testStopCancelsCurrentRunAndLeavesLaterJobsPending() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let cli = TestProcessingQueueCLIClient()
-        cli.waitsForCancellation = true
-        let queue = ProcessingQueue(
-            client: CLIProjectClient(cli: cli),
-            store: FileProcessingQueueStore(root: root, files: .default), processInfo: .processInfo)
-        for target in ["alignment", "export"] {
-            queue.enqueue(
-                QueuedProcessingJob(
-                    root: "/project", projectID: "p", projectName: "Project",
-                    revision: 1, artifactID: "default", target: target, settings: ProcessingSettings()))
-        }
-        queue.start()
-        for _ in 0..<100 where cli.activeRunID == nil { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertNotNil(cli.activeRunID)
-        try await queue.stop()
-        XCTAssertFalse(queue.running)
-        XCTAssertTrue(cli.cancelled)
-        XCTAssertEqual(cli.starts.count, 1)
-        XCTAssertEqual(queue.jobs.map(\.status), ["interrupted", "pending"])
-    }
-
-    @MainActor
-    func testReopenNeverAutomaticallyRestartsInterruptedJob() throws {
+    func testMissingHostJobIsInterruptedWithoutResubmission() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = FileProcessingQueueStore(root: root, files: .default)
@@ -67,9 +44,13 @@ final class ProcessingQueueTests: XCTestCase {
             root: "/project", projectID: "p", projectName: "Project",
             revision: 1, artifactID: "default", target: "export", settings: ProcessingSettings())
         job.status = "running"
+        job.hostID = UUID().uuidString
         try store.save([job])
+        let cli = TestHostCLI()
         let queue = ProcessingQueue(
-            client: CLIProjectClient(cli: TestProcessingQueueCLIClient()), store: store, processInfo: .processInfo)
+            client: CLIProjectClient(cli: cli), store: store, processInfo: .processInfo, host: DesktopProcessingHost(cli: cli, readJobs: cli.readJobs))
+        await queue.refreshHost()
+        XCTAssertTrue(cli.submissions.isEmpty)
         XCTAssertFalse(queue.running)
         XCTAssertTrue(queue.paused)
         XCTAssertEqual(queue.jobs.first?.status, "interrupted")

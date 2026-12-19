@@ -37,7 +37,7 @@ final class PipelineGroupTests: XCTestCase {
             XCTAssertFalse(workspace.busy)
             XCTAssertNil(workspace.errorMessage)
             XCTAssertEqual(cli.starts.count, previousCount + 1)
-            XCTAssertEqual(cli.starts.last, ["run", "start", "--target", group.target.rawValue, "--events", "none"])
+            XCTAssertEqual(cli.starts.last, ["--target", group.target.rawValue, "--events", "ndjson"])
         }
         workspace.runs = [RunSummary(id: "active", status: "running", target: "export", created: "")]
         XCTAssertFalse(workspace.canRunGroups)
@@ -166,6 +166,6 @@ final class PipelineGroupTests: XCTestCase {
             client: CLIProjectClient(cli: cli), project: project,
             logReader: RunLogReader(formatter: RunEventFormatter()), eventFormatter: RunEventFormatter(),
             recentProjectStore: UserDefaultsRecentProjectStore(defaults: defaults),
-            clipboard: SystemTextClipboard())
+            clipboard: SystemTextClipboard(), processingQueue: TestWorkspaceQueue.make(cli: cli))
     }
 }

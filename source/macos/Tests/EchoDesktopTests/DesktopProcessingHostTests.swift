@@ -10,9 +10,9 @@ final class DesktopProcessingHostTests: XCTestCase {
         let cli = TestHostCLI()
         cli.states = ["phone": "running", "cli": "paused", "later": "queued", "old": "completed"]
         let queue = ProcessingQueue(
-            client: CLIProjectClient(cli: TestProcessingQueueCLIClient()),
+            client: CLIProjectClient(cli: cli),
             store: FileProcessingQueueStore(root: root, files: .default), processInfo: .processInfo,
-            host: DesktopProcessingHost(cli: cli))
+            host: DesktopProcessingHost(cli: cli, readJobs: cli.readJobs))
         await queue.refreshHost()
         XCTAssertTrue(queue.jobs.isEmpty)
         XCTAssertEqual(Set(queue.activeJobs.map(\.id)), ["phone", "cli", "later"])
@@ -24,7 +24,7 @@ final class DesktopProcessingHostTests: XCTestCase {
     @MainActor
     func testResumeUsesSavedInputsAndDoesNotSendStartOnlyFlags() async throws {
         let cli = TestHostCLI()
-        let host = DesktopProcessingHost(cli: cli)
+        let host = DesktopProcessingHost(cli: cli, readJobs: cli.readJobs)
         try await host.submit(
             id: UUID().uuidString, root: "/project", projectID: "p", revision: 3, arguments: ["--run", "saved"])
         let command = try XCTUnwrap(cli.submissions.first)
@@ -38,9 +38,9 @@ final class DesktopProcessingHostTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = FileProcessingQueueStore(root: root, files: .default)
-        let client = CLIProjectClient(cli: TestProcessingQueueCLIClient())
         let cli = TestHostCLI()
-        let host = DesktopProcessingHost(cli: cli)
+        let client = CLIProjectClient(cli: cli)
+        let host = DesktopProcessingHost(cli: cli, readJobs: cli.readJobs)
         let queue = ProcessingQueue(client: client, store: store, processInfo: .processInfo, host: host)
         for target in ["alignment", "export"] {
             queue.enqueue(
@@ -54,7 +54,7 @@ final class DesktopProcessingHostTests: XCTestCase {
         XCTAssertTrue(cli.submissions.allSatisfy { $0.contains("--revision") && !$0.contains("--follow") })
         let first = try XCTUnwrap(queue.jobs.first?.hostID)
         cli.states[first] = "running"
-        let reopenedHost = DesktopProcessingHost(cli: cli)
+        let reopenedHost = DesktopProcessingHost(cli: cli, readJobs: cli.readJobs)
         let reopened = ProcessingQueue(client: client, store: store, processInfo: .processInfo, host: reopenedHost)
         await reopened.refreshHost()
         XCTAssertEqual(reopenedHost.active(root: "/project", run: nil)?.id, first)

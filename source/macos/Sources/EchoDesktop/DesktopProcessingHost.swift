@@ -4,18 +4,20 @@ import Foundation
 @MainActor
 final class DesktopProcessingHost {
     private let cli: CLIClient
+    private let readJobs: () async throws -> [EchoHostJob]
     private(set) var jobs: [EchoHostJob] = []
     private var revision = 0
 
-    init(cli: CLIClient) {
+    init(cli: CLIClient, readJobs: @escaping () async throws -> [EchoHostJob]) {
+        self.readJobs = readJobs
         self.cli = cli
     }
 
     func refresh() async throws {
         let requested = revision
-        let data = try await cli.executeUnlogged(["jobs", "list"])
+        let latest = try await readJobs()
         guard requested == revision else { return }
-        jobs = try JSONDecoder().decode([EchoHostJob].self, from: data)
+        jobs = latest
         revision += 1
     }
 

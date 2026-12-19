@@ -110,6 +110,6 @@ final class CancelledWorkspaceTests: XCTestCase {
         WorkspaceViewModel(
             client: CLIProjectClient(cli: cli), project: root,
             logReader: RunLogReader(formatter: RunEventFormatter()), eventFormatter: RunEventFormatter(),
-            recentProjectStore: store, clipboard: SystemTextClipboard())
+            recentProjectStore: store, clipboard: SystemTextClipboard(), processingQueue: TestWorkspaceQueue.make(cli: cli))
     }
 }

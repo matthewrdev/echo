@@ -36,7 +36,8 @@ struct EchoApplication: App {
         _mobileReceiver = StateObject(wrappedValue: MobileReceiverModel(executable: options.cli))
         let commandLog = CLICommandLog()
         let cli = ProcessCLIClient(executable: options.cli, commandLog: commandLog)
-        let host = DesktopProcessingHost(cli: cli)
+        let registry = HostJobRegistry(environment: ProcessInfo.processInfo.environment, home: .homeDirectory)
+        let host = DesktopProcessingHost(cli: cli, readJobs: { try await registry.read() })
         let projects = CLIProjectClient(cli: cli, traces: PackedTraceReader())
         let droneImport = DroneImportViewModel(
             service: DroneImportService(cli: cli, reader: DroneSourceReader(), grouping: DroneImportGrouping()))

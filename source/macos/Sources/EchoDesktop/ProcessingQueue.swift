@@ -5,34 +5,26 @@ import SwiftUI
 @MainActor
 final class ProcessingQueue: ObservableObject {
     @Published private(set) var activeJobs: [EchoHostJob] = []
-    let host: DesktopProcessingHost?
+    let host: DesktopProcessingHost
     @Published private(set) var connectionError: String?
     private let client: ProjectClient
     private let store: ProcessingQueueStore
     private let processInfo: ProcessInfo
     private var worker: Task<Void, Never>?
-    private var previousRunIDs: Set<String> = []
     @Published private(set) var jobs: [QueuedProcessingJob] = []
     @Published private(set) var running = false
     @Published private(set) var paused = true
     @Published private(set) var error: String?
 
     init(
-        client: ProjectClient, store: ProcessingQueueStore, processInfo: ProcessInfo, host: DesktopProcessingHost? = nil
+        client: ProjectClient, store: ProcessingQueueStore, processInfo: ProcessInfo, host: DesktopProcessingHost
     ) {
         self.host = host
         self.processInfo = processInfo
         self.client = client
         self.store = store
         do {
-            jobs = try store.load().map { job in
-                var job = job
-                if job.status == "running" && job.hostID == nil {
-                    job.status = "interrupted"
-                    job.message = "Echo closed during this job. Inspect its saved run before retrying."
-                }
-                return job
-            }
+            jobs = try store.load()
         } catch { self.error = error.localizedDescription }
     }
 
@@ -77,51 +69,29 @@ final class ProcessingQueue: ObservableObject {
                 worker = nil
             }
             while !paused, let job = jobs.first(where: { $0.status == "pending" }) {
-                if let host { await submit(job, to: host) } else { await execute(job) }
+                await submit(job)
             }
         }
     }
 
     func pause() { paused = true }
 
-    func stop() async throws {
-        paused = true
-        if host != nil { return }
-        while running {
-            if let job = jobs.first(where: { $0.status == "running" }) {
-                let candidates = try await client.runs(root: job.root).filter {
-                    $0.status == "running" && !previousRunIDs.contains($0.id)
-                }
-                guard candidates.count <= 1 else {
-                    throw CLIError(
-                        message: "Multiple new runs found. Stop the queued run from its project before quitting.")
-                }
-                if let run = candidates.first {
-                    try await client.command(root: job.root, arguments: ["run", "cancel", run.id], progress: { _ in })
-                }
-            }
-            try await Task.sleep(for: .milliseconds(300))
-        }
-    }
-
     func refreshHost() async {
-        guard let host else { return }
         do {
             try await host.refresh()
             if connectionError != nil { connectionError = nil }
-            reconcile(host)
+            reconcile()
         } catch {
             connectionError = error.localizedDescription
         }
     }
 
     func control(_ action: String, id: String) async throws {
-        guard let host else { return }
         try await host.control(action, id: id)
-        reconcile(host)
+        reconcile()
     }
 
-    private func reconcile(_ host: DesktopProcessingHost) {
+    private func reconcile() {
         let active = host.jobs.filter { !$0.isFinished }.sorted { $0.submittedAt < $1.submittedAt }
         if active != activeJobs { activeJobs = active }
         var updated = jobs
@@ -145,7 +115,7 @@ final class ProcessingQueue: ObservableObject {
         if changed { persist(updated) }
     }
 
-    private func submit(_ job: QueuedProcessingJob, to host: DesktopProcessingHost) async {
+    private func submit(_ job: QueuedProcessingJob) async {
         do {
             let project = try await client.project(root: job.root)
             guard project.id == job.projectID, project.revision == job.revision else {
@@ -168,7 +138,7 @@ final class ProcessingQueue: ObservableObject {
             }
             try await host.submit(
                 id: hostID, root: job.root, projectID: project.id, revision: project.revision, arguments: arguments)
-            reconcile(host)
+            reconcile()
         } catch {
             paused = true
             if jobs.first(where: { $0.id == job.id })?.hostID != nil {
@@ -180,50 +150,6 @@ final class ProcessingQueue: ObservableObject {
         }
     }
 
-    private func execute(_ job: QueuedProcessingJob) async {
-        do {
-            let project = try await client.project(root: job.root)
-            guard project.id == job.projectID, project.revision == job.revision else {
-                throw CLIError(
-                    message:
-                        "Project inputs or settings changed after queueing. Remove this job and queue the updated project."
-                )
-            }
-            let runs = try await client.runs(root: job.root)
-            guard !runs.contains(where: { $0.status == "running" }) else {
-                throw CLIError(message: "This project already has a running job. Retry after it finishes.")
-            }
-            previousRunIDs = Set(runs.map(\.id))
-            guard !paused else { return }
-            let settings = try store.settingsURL(for: job)
-            guard update(job.id, status: "running", message: "Processing…") else {
-                paused = true
-                return
-            }
-            var arguments = [
-                "run", "start", "--artifact", job.artifactID, "--target", job.target,
-                "--settings", settings.path, "--outputs", "stages", "--events", "none",
-            ]
-            if job.settings.processingKind == .lod { arguments.append("--alpha-scene-graph") }
-            try await client.command(root: job.root, arguments: arguments, progress: { _ in })
-            let finished = try await client.runs(root: job.root).filter { !previousRunIDs.contains($0.id) }
-            guard finished.count == 1, let run = finished.first else {
-                throw CLIError(
-                    message: "Could not uniquely identify the saved result. Inspect the project’s run history.")
-            }
-            if let index = jobs.firstIndex(where: { $0.id == job.id }) { jobs[index].runID = run.id }
-            let completed = run.status == "completed"
-            _ = update(
-                job.id, status: completed ? "completed" : "interrupted",
-                message: "Run \(run.id.prefix(8)): \(run.status)")
-            if !completed { paused = true }
-        } catch {
-            _ = update(job.id, status: "failed", message: error.localizedDescription)
-            paused = true
-        }
-    }
-
-    @discardableResult
     private func update(_ id: UUID, status: String, message: String) -> Bool {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return false }
         var updated = jobs

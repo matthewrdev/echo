@@ -309,12 +309,12 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
 
     @Published private(set) var hostJob: EchoHostJob?
     var needsTerminationReview: Bool {
-        processingQueue?.host == nil ? isWorking : busy || processingQueue?.running == true
+        busy || processingQueue?.running == true
     }
 
     private func updateHostJob() {
         let previous = hostJob
-        let current = processingQueue?.host?.active(root: root, run: activeRun?.id)
+        let current = processingQueue?.host.active(root: root, run: activeRun?.id)
         if previous?.id != current?.id || previous?.state != current?.state || previous?.message != current?.message
             || previous?.progress != current?.progress
         {
@@ -1177,8 +1177,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         guard synchronizeOutputMode() else { return }
         selectedRun = "latest"
         var arguments = [
-            "run", "start", "--target", (stage ?? selectedStage).rawValue,
-            "--events", processingQueue?.host == nil ? "none" : "ndjson",
+            "--target", (stage ?? selectedStage).rawValue, "--events", "ndjson",
         ]
         if selectedArtifactID != "default" {
             arguments += ["--artifact", selectedArtifactID]
@@ -1186,25 +1185,20 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         if UserDefaults.standard.bool(forKey: "echo.alpha.sceneGraph") {
             arguments.append("--alpha-scene-graph")
         }
-        if processingQueue?.host != nil {
-            submitToHost(Array(arguments.dropFirst(2)))
-        } else {
-            execute("Processing saved inputs…", arguments)
-        }
+        submitToHost(arguments)
     }
 
     func resume() {
         guard canResume, let run = inspection?.run else { return }
         guard synchronizeOutputMode() else { return }
-        if processingQueue?.host != nil {
-            submitToHost(["--run", run.id, "--events", "ndjson"])
-        } else {
-            execute("Resuming saved run…", ["run", "resume", run.id, "--events", "none"])
-        }
+        submitToHost(["--run", run.id, "--events", "ndjson"])
     }
 
     private func submitToHost(_ arguments: [String]) {
-        guard let host = processingQueue?.host, let project = inspection?.project else { return }
+        guard let host = processingQueue?.host, let project = inspection?.project else {
+            errorMessage = "Echo Host is unavailable."
+            return
+        }
         let path = root
         perform("Submitting to Echo Host…") {
             try await host.submit(
@@ -1254,32 +1248,9 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     func stopForTermination() async throws {
         quitting = true
         defer { quitting = false }
-        if processingQueue?.host != nil {
-            status = "Waiting for local operations to finish…"
-            while busy || processingQueue?.running == true { try await Task.sleep(for: .milliseconds(150)) }
-            return
-        }
-        status = "Stopping processing before quitting…"
-        try await processingQueue?.stop()
-        var requested = Set<String>()
-        while true {
-            let active = root.isEmpty ? [] : try await client.runs(root: root).filter { $0.status == "running" }
-            for run in active where !requested.contains(run.id) {
-                do {
-                    try await client.command(root: root, arguments: ["run", "cancel", run.id], progress: { _ in })
-                    requested.insert(run.id)
-                    cancelRequested = true
-                    cancellationRequestedAt = Date()
-                } catch {
-                    // The job can finish between listing it and requesting cancellation.
-                    let current = try await client.runs(root: root)
-                    if current.contains(where: { $0.id == run.id && $0.status == "running" }) { throw error }
-                }
-            }
-            // busy covers startup before a run is saved, and waiting for our CLI process to exit.
-            if !busy && active.isEmpty { return }
-            try await Task.sleep(for: .milliseconds(250))
-        }
+        processingQueue?.pause()
+        status = "Waiting for local operations to finish…"
+        while busy || processingQueue?.running == true { try await Task.sleep(for: .milliseconds(150)) }
     }
 
     var canApplyPhotoTrimming: Bool {

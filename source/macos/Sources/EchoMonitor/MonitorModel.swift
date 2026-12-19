@@ -16,12 +16,14 @@ final class MonitorModel: ObservableObject {
         host?.running == true && error == nil && jobs.contains { $0.state == "running" }
     }
 
+    private let registry: HostJobRegistry
     private let client: HostCommandClient
     private let desktop: URL
     private var polling: Task<Void, Never>?
     private let notifications: MonitorNotifications
 
-    init(client: HostCommandClient, desktop: URL, notifications: MonitorNotifications) {
+    init(client: HostCommandClient, registry: HostJobRegistry, desktop: URL, notifications: MonitorNotifications) {
+        self.registry = registry
         self.notifications = notifications
         self.client = client
         self.desktop = desktop
@@ -76,8 +78,7 @@ final class MonitorModel: ObservableObject {
             if !arguments.isEmpty { _ = try await client.execute(arguments) }
             let decoder = JSONDecoder()
             host = try decoder.decode(EchoHostStatus.self, from: await client.execute(["host", "status"]))
-            let data = try await client.execute(["jobs", "list"])
-            let latest = try decoder.decode([EchoHostJob].self, from: data)
+            let latest = try await registry.read()
             notifications.observe(
                 jobs: latest, running: host?.running == true, intentionalStop: arguments == ["host", "stop"])
             if host?.running == false && latest.contains(where: { !$0.isFinished }) {
