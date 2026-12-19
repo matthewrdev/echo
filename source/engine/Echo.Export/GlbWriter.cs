@@ -130,35 +130,6 @@ public sealed class GlbWriter : IGlbWriter
         return builder.Build();
     }
 
-    public bool HasCurrentProfile(string path)
-    {
-        using var stream = File.OpenRead(path);
-        using var reader = new BinaryReader(stream);
-        var validHeader = stream.Length >= 20 && reader.ReadUInt32() == 0x46546c67 && reader.ReadUInt32() == 2
-            && reader.ReadUInt32() == stream.Length;
-        if (!validHeader)
-        {
-            return false;
-        }
-
-        var jsonLength = reader.ReadInt32();
-        if (reader.ReadUInt32() != 0x4e4f534a || jsonLength < 2 || jsonLength > stream.Length - stream.Position)
-        {
-            return false;
-        }
-
-        using var document = JsonDocument.Parse(reader.ReadBytes(jsonLength));
-        var root = document.RootElement;
-        var hasNormals = root.TryGetProperty("meshes", out var meshes) && meshes.GetArrayLength() > 0
-            && meshes[0].TryGetProperty("primitives", out var primitives) && primitives.GetArrayLength() > 0
-            && primitives[0].TryGetProperty("attributes", out var attributes)
-            && attributes.TryGetProperty("NORMAL", out _);
-        var unlit = root.TryGetProperty("materials", out var materials) && materials.GetArrayLength() > 0
-            && materials[0].TryGetProperty("extensions", out var extensions)
-            && extensions.TryGetProperty("KHR_materials_unlit", out _);
-        return hasNormals && unlit;
-    }
-
     private Dimensions ImageDimensions(byte[] data)
     {
         if (data.Length > 24 && data[0] == 137 && data[1] == 80 && data[2] == 78 && data[3] == 71)

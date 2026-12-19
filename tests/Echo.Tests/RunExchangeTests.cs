@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Echo.Cli;
 using Echo.DenseCloud;
@@ -164,7 +163,7 @@ public sealed class RunExchangeTests
                     && File.Exists(recompressed), "An existing Echo GLB can be compressed with optional JPEG quality");
             }));
 
-            tests.Run("GLB exports carry normals and an unlit material, and bring older exports up to date", () => WithRun((store, run) =>
+            tests.Run("GLB exports carry normals and an unlit material", () => WithRun((store, run) =>
             {
                 var plain = Path.Combine(Export(store, run, "mesh", "glb"), "cliff.glb");
                 var compressed = Path.Combine(Export(store, run, "mesh", "glb-draco"), "cliff.glb");
@@ -179,25 +178,6 @@ public sealed class RunExchangeTests
                 var expected = new[] { 0f, -12 / MathF.Sqrt(208), 8 / MathF.Sqrt(208) };
                 Check(normals.Length == 9 && normals.Select((value, index) => Math.Abs(value - expected[index % 3])).Max() < 1e-6,
                     "Normals follow the triangle winding at unit length");
-
-                var legacy = Path.Combine(store.Root, "legacy.glb");
-                WriteLegacyGlb(plain, legacy);
-                var upgraded = Path.Combine(store.Root, "upgraded.glb");
-                Check(cli.Run(["compress-glb", legacy, upgraded]) == 0, "An export saved without normals still compresses");
-                using (var restored = OpenGlbJson(upgraded))
-                {
-                    Check(HasCurrentProfile(restored.RootElement), "Compression adds the normals and unlit material an older export lacks");
-                }
-
-                Directory.CreateDirectory(store.PathFor("artifacts/export/legacy"));
-                File.Copy(legacy, store.PathFor("artifacts/export/legacy/cliff.glb"));
-                run.Artifacts["export"] = "artifacts/export/legacy";
-                store.SaveRun(run);
-                var rebuilt = Path.Combine(store.Root, "rebuilt");
-                Check(cli.Run(["project", store.Root, "export", "mesh", "--format", "glb", "--run", run.Id, "--output", rebuilt]) == 0,
-                    "A run with an older saved export still exports");
-                using var current = OpenGlbJson(Path.Combine(rebuilt, "cliff.glb"));
-                Check(HasCurrentProfile(current.RootElement), "Plain GLB rebuilds an older saved export from its textured mesh");
             }));
         }
 
@@ -658,30 +638,5 @@ public sealed class RunExchangeTests
         var values = new float[accessor.GetProperty("count").GetInt32() * 3];
         Buffer.BlockCopy(bytes, binary + view.GetProperty("byteOffset").GetInt32(), values, 0, values.Length * sizeof(float));
         return values;
-    }
-
-    // Rewrites a current export as Echo saved it before it wrote normals and the unlit material.
-    private void WriteLegacyGlb(string source, string destination)
-    {
-        var bytes = File.ReadAllBytes(source);
-        var jsonLength = BitConverter.ToInt32(bytes, 12);
-        var root = JsonNode.Parse(bytes.AsSpan(20, jsonLength))!.AsObject();
-        root.Remove("extensionsUsed");
-        root["materials"]![0]!.AsObject().Remove("extensions");
-        root["meshes"]![0]!["primitives"]![0]!["attributes"]!.AsObject().Remove("NORMAL");
-        root["accessors"]!.AsArray().RemoveAt(3);
-        root["bufferViews"]!.AsArray().RemoveAt(3);
-        root["images"]![0]!["bufferView"] = 3;
-        var json = Encoding.UTF8.GetBytes(root.ToJsonString());
-        var padding = (4 - json.Length % 4) % 4;
-        using var writer = new BinaryWriter(File.Create(destination));
-        writer.Write(0x46546c67u);
-        writer.Write(2u);
-        writer.Write((uint)(json.Length + padding + bytes.Length - jsonLength));
-        writer.Write((uint)(json.Length + padding));
-        writer.Write(0x4e4f534au);
-        writer.Write(json);
-        writer.Write(Enumerable.Repeat((byte)32, padding).ToArray());
-        writer.Write(bytes.AsSpan(20 + jsonLength));
     }
 }

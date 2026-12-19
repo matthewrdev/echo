@@ -25,25 +25,32 @@ internal sealed class DracoGlbSource
 
         Primitive = primitives[0]!.AsObject();
         var attributes = Primitive["attributes"]!.AsObject();
-        // Exports saved before Echo wrote normals have one fewer attribute, accessor and view.
-        var normals = attributes.ContainsKey("NORMAL") ? 1 : 0;
-        var supportsMesh = attributes.Count == 2 + normals && (Primitive["mode"]?.GetValue<int>() ?? 4) == 4;
+        var supportsMesh = attributes.Count == 3 && (Primitive["mode"]?.GetValue<int>() ?? 4) == 4;
+        var supportsMaterial = root["materials"]?[0]?["extensions"]?["KHR_materials_unlit"] != null
+            && root["extensionsUsed"] is JsonArray used && used.Any(value => value?.GetValue<string>() == "KHR_materials_unlit");
+        if (!supportsMaterial || !attributes.ContainsKey("NORMAL"))
+        {
+            throw new EchoException("Draco compression requires a textured Echo GLB with normals and an unlit material.", 2);
+        }
+
         var supportsImage = root["images"]!.AsArray().Count == 1 && root["buffers"]!.AsArray().Count == 1;
-        var supportsAccessors = accessors.Count == 3 + normals && views.Count == 4 + normals;
+        var supportsAccessors = accessors.Count == 4 && views.Count == 5;
         if (!supportsMesh || !supportsImage || !supportsAccessors || root.ContainsKey("extensionsRequired"))
         {
             throw new EchoException("Draco compression expects an uncompressed, textured Echo GLB.", 2);
         }
 
         Position = accessors[attributes["POSITION"]!.GetValue<int>()]!.AsObject();
+        Normal = accessors[attributes["NORMAL"]!.GetValue<int>()]!.AsObject();
         Uv = accessors[attributes["TEXCOORD_0"]!.GetValue<int>()]!.AsObject();
         Index = accessors[Primitive["indices"]!.GetValue<int>()]!.AsObject();
         Image = root["images"]![0]!.AsObject();
         Positions = ReadFloats(Position, "VEC3", 3);
+        Normals = ReadFloats(Normal, "VEC3", 3);
         Uvs = ReadFloats(Uv, "VEC2", 2);
         Indices = ReadIndices(Index);
         var validCounts = Positions.Length / 3 == Uvs.Length / 2 && Indices.Length % 3 == 0;
-        if (!validCounts || Indices.Length == 0)
+        if (!validCounts || Indices.Length == 0 || Normals.Length != Positions.Length)
         {
             throw new EchoException("The GLB has inconsistent mesh accessor counts.", 2);
         }
@@ -60,6 +67,14 @@ internal sealed class DracoGlbSource
         get;
     }
     internal JsonObject Position
+    {
+        get;
+    }
+    internal JsonObject Normal
+    {
+        get;
+    }
+    internal float[] Normals
     {
         get;
     }
@@ -94,21 +109,6 @@ internal sealed class DracoGlbSource
 
     internal ReadOnlySpan<byte> ImageBytes() => View(Image["bufferView"]!.GetValue<int>());
 
-    /// <summary>Returns the normal accessor, declaring one for an export saved without normals.</summary>
-    internal JsonObject RequireNormal()
-    {
-        var attributes = Primitive["attributes"]!.AsObject();
-        if (attributes["NORMAL"] is JsonNode index)
-        {
-            return accessors[index.GetValue<int>()]!.AsObject();
-        }
-
-        var accessor = new JsonObject();
-        attributes["NORMAL"] = accessors.Count;
-        accessors.Add(accessor);
-        return accessor;
-    }
-
     private ReadOnlySpan<byte> View(int index)
     {
         var view = views[index]!;
@@ -122,7 +122,7 @@ internal sealed class DracoGlbSource
         var supported = accessor["componentType"]!.GetValue<int>() == 5126 && accessor["type"]!.GetValue<string>() == type;
         if (!packed || !supported)
         {
-            throw new EchoException("Draco compression expects packed floating-point positions and UVs.", 2);
+            throw new EchoException("Draco compression expects packed floating-point positions, normals and UVs.", 2);
         }
 
         var count = checked(accessor["count"]!.GetValue<int>() * components);

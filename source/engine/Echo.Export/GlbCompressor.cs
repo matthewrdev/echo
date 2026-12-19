@@ -11,7 +11,6 @@ namespace Echo.Export;
 public sealed class GlbCompressor : IGlbCompressor
 {
     private const string DracoExtension = "KHR_draco_mesh_compression";
-    private const string UnlitExtension = "KHR_materials_unlit";
     private readonly IFileOperations files;
 
     public GlbCompressor(IFileOperations files)
@@ -28,9 +27,8 @@ public sealed class GlbCompressor : IGlbCompressor
 
         var asset = Read(source);
         var triangles = asset.Indices.Length / 3;
-        var normalValues = Normals(asset);
         int[] precisions = asset.DegenerateUvs > 0 ? [0] : [12, 16, 22, 0];
-        fixed (float* positions = asset.Positions, normals = normalValues, uvs = asset.Uvs)
+        fixed (float* positions = asset.Positions, normals = asset.Normals, uvs = asset.Uvs)
         fixed (uint* indices = asset.Indices)
         {
             foreach (var precision in precisions)
@@ -89,19 +87,6 @@ public sealed class GlbCompressor : IGlbCompressor
         return reader.ReadBytes(size);
     }
 
-    // Normals follow from positions and winding alone, so they are rebuilt rather than read:
-    // older exports have none, and Draco merges repeated vertices only when they match exactly.
-    private float[] Normals(DracoGlbSource asset)
-    {
-        var builder = new VertexNormalBuilder(asset.Positions);
-        for (var index = 0; index < asset.Indices.Length; index += 3)
-        {
-            builder.Add((int)asset.Indices[index], (int)asset.Indices[index + 1], (int)asset.Indices[index + 2]);
-        }
-
-        return builder.Build();
-    }
-
     private unsafe DracoMeshInfo Encode(float* positions, float* normals, float* uvs, uint* indices, int vertices, int triangles, int precision)
     {
         try
@@ -138,14 +123,8 @@ public sealed class GlbCompressor : IGlbCompressor
         var imageOffset = Align(geometry.Length);
         var binaryLength = Align(checked(imageOffset + image.Length));
         var root = asset.Root;
-        if (root["extensionsUsed"] is not JsonArray used)
-        {
-            used = [];
-            root["extensionsUsed"] = used;
-        }
-
+        var used = root["extensionsUsed"]!.AsArray();
         used.Add(DracoExtension);
-        MarkUnlit(root, used);
         root["extensionsRequired"] = new JsonArray(JsonValue.Create(DracoExtension));
         root["buffers"]![0]!["byteLength"] = binaryLength;
         root["bufferViews"] = JsonSerializer.SerializeToNode(new[]
@@ -171,11 +150,8 @@ public sealed class GlbCompressor : IGlbCompressor
                 ["TEXCOORD_0"] = info.uvId
             }
         });
-        var normal = asset.RequireNormal();
-        normal["componentType"] = 5126;
-        normal["type"] = "VEC3";
         DescribeAccessor(asset.Position, info.vertices);
-        DescribeAccessor(normal, info.vertices);
+        DescribeAccessor(asset.Normal, info.vertices);
         DescribeAccessor(asset.Uv, info.vertices);
         DescribeAccessor(asset.Index, info.triangles * 3);
         asset.Index["componentType"] = info.maximumIndex <= ushort.MaxValue ? 5123 : 5125;
@@ -202,30 +178,6 @@ public sealed class GlbCompressor : IGlbCompressor
             writer.Write(image);
             WritePadding(writer, binaryLength - imageOffset - image.Length, 0);
         });
-    }
-
-    // An export saved before Echo wrote unlit materials is brought up to the current profile.
-    private void MarkUnlit(JsonObject root, JsonArray used)
-    {
-        foreach (var material in root["materials"]!.AsArray())
-        {
-            var extensions = material!["extensions"] as JsonObject;
-            if (extensions == null)
-            {
-                extensions = [];
-                material["extensions"] = extensions;
-            }
-
-            if (!extensions.ContainsKey(UnlitExtension))
-            {
-                extensions[UnlitExtension] = new JsonObject();
-            }
-        }
-
-        if (!used.Any(name => name?.GetValue<string>() == UnlitExtension))
-        {
-            used.Add(UnlitExtension);
-        }
     }
 
     private void DescribeAccessor(JsonObject accessor, int count)
