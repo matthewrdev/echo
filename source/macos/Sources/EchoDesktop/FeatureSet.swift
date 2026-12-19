@@ -1,7 +1,7 @@
 import Foundation
 
-struct FeatureSet: Decodable {
+struct FeatureSet {
     let imageId: String
-    let lines: [LineFeature]?
+    let lines: [LineFeature]
     let features: [ImageFeature]
 }

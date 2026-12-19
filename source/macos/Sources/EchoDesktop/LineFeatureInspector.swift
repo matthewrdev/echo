@@ -34,7 +34,8 @@ struct LineFeatureInspector: View {
             }
             DisclosureGroup("Descriptor values") {
                 Text(
-                    line.descriptor.map { $0.formatted(.number.precision(.fractionLength(3))) }.joined(separator: ", ")
+                    line.descriptor.values.map { $0.formatted(.number.precision(.fractionLength(3))) }.joined(
+                        separator: ", ")
                 )
                 .font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
             }

@@ -1,6 +1,6 @@
 import Foundation
 
-struct ImageMatch: Decodable {
+struct ImageMatch {
     let a: [Double]
     let b: [Double]
     let score: Double?

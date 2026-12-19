@@ -19,27 +19,22 @@ final class ArtifactJSONReaderTests: XCTestCase {
         XCTAssertThrowsError(try reader.read(file) as TextureArtifact)
     }
 
-    func testSummarySkipsPayloadAndCacheInvalidatesChangedFiles() throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
-        defer { try? FileManager.default.removeItem(at: file) }
-        let json = ArtifactJSONReader()
-        try Data(
-            #"{"storage":"echo-matches-v1","a":"p","b":"q","payload":"missing.bin","pointCount":2,"lineCount":0,"kinds":[]}"#
-                .utf8
-        ).write(to: file)
-        let first: ImagePairSummary = try json.read(file)
+    func testPairCacheInvalidatesReplacedAndRemovedCheckpoints() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = MatchingArtifactFixture()
+        let reader = ArtifactJSONReader()
+        let file = root.appendingPathComponent("test/pair.json")
+        try fixture.writePair(root: root, artifact: "test", a: "p", b: "q")
+        let first = try reader.pair(file)
         XCTAssertEqual(first.a, "p")
-        XCTAssertEqual(first.count, 2)
-        XCTAssertThrowsError(try json.read(file) as ImagePair)
-        try Data(
-            #"{"storage":"echo-matches-v1","a":"replacement","b":"q","payload":"missing.bin","pointCount":0,"lineCount":0,"kinds":[]}"#
-                .utf8
-        ).write(to: file, options: .atomic)
-        let second: ImagePairSummary = try json.read(file)
-        XCTAssertEqual(second.a, "replacement")
-        XCTAssertEqual(second.count, 0)
+        XCTAssertEqual(first.matches.first?.geometricInlier, true)
+        try fixture.writePair(root: root, artifact: "test", a: "replacement", b: "q")
+        XCTAssertEqual(try reader.pair(file).a, "replacement")
+        try FileManager.default.removeItem(at: root.appendingPathComponent("test/pair.bin"))
+        XCTAssertThrowsError(try ArtifactJSONReader().pair(file))
         try FileManager.default.removeItem(at: file)
-        XCTAssertThrowsError(try json.read(file) as ImagePairSummary)
+        XCTAssertThrowsError(try reader.pair(file))
     }
 
     func testSavedProjectBulkDecoderParityAndTimings() async throws {
@@ -68,11 +63,10 @@ final class ArtifactJSONReaderTests: XCTestCase {
         let file = root.appendingPathComponent(try XCTUnwrap(units.sorted { $0.key < $1.key }.first?.value))
             .appendingPathComponent("features.json")
         let beforeFast = Date()
-        let features: FeatureSet = try json.read(file)
+        let features = try json.features(file)
         print("FEATURE DECODE binary \(Date().timeIntervalSince(beforeFast)) s")
         XCTAssertFalse(features.features.isEmpty)
-        XCTAssertTrue(features.features.allSatisfy { $0.descriptorSource != nil })
-        XCTAssertEqual(features.features.first?.descriptorCount, features.features.first?.descriptor.count)
+        XCTAssertEqual(features.features.first?.descriptor.count, features.features.first?.descriptor.values.count)
         let indexer = FeatureMatchIndexer(json: json)
         let firstStart = Date()
         let first = try indexer.read(root: root, run: run, features: features)

@@ -1,6 +1,6 @@
 import Foundation
 
-struct LineMatch: Decodable {
+struct LineMatch {
     let indexA: Int
     let indexB: Int
     let startA: [Double]

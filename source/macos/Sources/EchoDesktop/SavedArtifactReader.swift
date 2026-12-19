@@ -136,7 +136,7 @@ final class SavedArtifactReader: ArtifactReader {
         }
         switch stage {
         case .features:
-            let features: FeatureSet = try read(unitFile())
+            let features = try json.features(unitFile())
             let photograph = try photo(features.imageId)
             guard let image = NSImage(contentsOf: root.appendingPathComponent(photograph.source)) else {
                 throw CLIError(message: "Cannot load the feature photograph.")
@@ -144,13 +144,13 @@ final class SavedArtifactReader: ArtifactReader {
             let matches = try featureMatches.read(root: root, run: run, features: features)
             return ArtifactPresentation(
                 title: stage.title,
-                detail: "\(features.features.count) points · \((features.lines ?? []).count) line segments",
+                detail: "\(features.features.count) points · \(features.lines.count) line segments",
                 features: FeaturePresentation(
                     photo: photograph, image: image, features: features.features,
                     matches: matches, matchingAvailable: run.artifacts["matching"] != nil,
-                    lines: features.lines ?? [], hasLineData: features.lines != nil))
+                    lines: features.lines))
         case .matching:
-            let pair: ImagePair = try read(unitFile())
+            let pair = try json.pair(unitFile())
             let first = try photo(pair.a)
             let second = try photo(pair.b)
             guard let left = NSImage(contentsOf: root.appendingPathComponent(first.source)),
@@ -160,7 +160,7 @@ final class SavedArtifactReader: ArtifactReader {
             }
             return ArtifactPresentation(
                 title: stage.title,
-                detail: "\(pair.matches.count) point candidates · \((pair.lineMatches ?? []).count) line candidates",
+                detail: "\(pair.matches.count) point candidates · \(pair.lineMatches.count) line candidates",
                 matches: MatchPresentation(
                     first: first, second: second, firstImage: left, secondImage: right, matches: pair.displayMatches,
                     diagnostics: pair.diagnostics))

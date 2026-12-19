@@ -7,5 +7,4 @@ struct FeaturePresentation {
     let matches: [FeatureMatchLink]
     let matchingAvailable: Bool
     var lines: [LineFeature] = []
-    var hasLineData: Bool = true
 }

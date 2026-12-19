@@ -21,12 +21,6 @@ struct FeatureViewer: View {
                 "\(data.photo.name) · Yellow: points · Cyan: lines · Squares: junctions · Mint: matched · Orange: selected"
             )
             .font(.caption).foregroundStyle(.secondary)
-            if !data.hasLineData {
-                Text(
-                    "This saved artifact predates line detection. Enable lines in Stage settings, then process Features."
-                )
-                .font(.caption).foregroundStyle(.orange)
-            }
             CanvasControls(controller: controller)
             FeatureOverlayControls(
                 opacity: $overlayOpacity, showsPoints: $showsPoints, showsLines: $showsLines,
@@ -52,12 +46,12 @@ struct FeatureViewer: View {
                                 Text("Full-resolution pixel: \(feature.x.formatted()), \(feature.y.formatted())").font(
                                     .caption)
                                 Text(
-                                    "\(feature.kind == "junction" ? "Line junction" : feature.kind == "scale-space" ? "Scale-space point" : "Harris corner") · \(feature.descriptorCount)-value normalized descriptor"
+                                    "\(feature.kind == "junction" ? "Line junction" : feature.kind == "scale-space" ? "Scale-space point" : "Harris corner") · \(feature.descriptor.count)-value normalized descriptor"
                                 )
                                 .font(.caption).foregroundStyle(.secondary)
                                 MatchPatchView(
                                     title: "Local image patch", image: data.image, photo: data.photo,
-                                    pixel: [feature.x, feature.y], overlay: .point(kind: feature.kind ?? "corner")
+                                    pixel: [feature.x, feature.y], overlay: .point(kind: feature.kind)
                                 )
                                 .frame(height: 200)
                                 Text("\(matches.count) candidate correspondences").font(.subheadline.bold())
@@ -84,8 +78,10 @@ struct FeatureViewer: View {
                                 }
                                 DisclosureGroup("Descriptor values") {
                                     Text(
-                                        feature.descriptor.map { $0.formatted(.number.precision(.fractionLength(3))) }
-                                            .joined(separator: ", ")
+                                        feature.descriptor.values.map {
+                                            $0.formatted(.number.precision(.fractionLength(3)))
+                                        }
+                                        .joined(separator: ", ")
                                     )
                                     .font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
                                 }

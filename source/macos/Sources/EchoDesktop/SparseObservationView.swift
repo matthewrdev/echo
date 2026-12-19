@@ -19,7 +19,7 @@ struct SparseObservationView: View {
                         .font(.caption).textSelection(.enabled)
                 }
                 if let feature {
-                    Text("\(feature.kind ?? "point") feature · \(feature.descriptorCount)-value descriptor")
+                    Text("\(feature.kind) feature · \(feature.descriptor.count)-value descriptor")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if let image {
@@ -66,7 +66,7 @@ struct SparseObservationView: View {
                 let json = data.json
                 let found = await Task.detached(priority: .userInitiated) {
                     guard
-                        let set: FeatureSet = try? json.read(
+                        let set = try? json.features(
                             root.appendingPathComponent(path).appendingPathComponent("features.json"))
                     else { return Optional<ImageFeature>.none }
                     return set.features.first { abs($0.x - pixel[0]) < 0.1 && abs($0.y - pixel[1]) < 0.1 }

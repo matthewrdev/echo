@@ -1,16 +1,10 @@
 import Foundation
 
 struct MatchingArtifactReader {
-    func read<T>(_ file: URL, metadata: Data) throws -> T {
-        if T.self == FeatureSet.self {
-            return try features(file, metadata: metadata) as! T
-        }
+    func pair(_ file: URL, metadata: Data) throws -> ImagePair {
         let header = try JSONDecoder().decode(MatchArtifactHeader.self, from: metadata)
         guard header.storage == "echo-matches-v1", header.pointCount >= 0, header.lineCount >= 0 else {
             throw CLIError(message: "Unsupported matching artifact. Rebuild the matching checkpoints.")
-        }
-        if T.self == ImagePairSummary.self {
-            return ImagePairSummary(a: header.a, b: header.b, count: header.pointCount) as! T
         }
         let bytes = try length(header.pointCount, 48, header.lineCount, 80)
         let buffer = try MatchingBinaryBuffer(header: file, payload: header.payload, kind: 2, bytes: bytes)
@@ -40,10 +34,10 @@ struct MatchingArtifactReader {
                     endB: buffer.pixel(row + 56), score: buffer.double(row + 72)))
         }
         return ImagePair(
-            a: header.a, b: header.b, matches: matches, lineMatches: lines, diagnostics: header.diagnostics) as! T
+            a: header.a, b: header.b, matches: matches, lineMatches: lines, diagnostics: header.diagnostics)
     }
 
-    private func features(_ file: URL, metadata: Data) throws -> FeatureSet {
+    func features(_ file: URL, metadata: Data) throws -> FeatureSet {
         let header = try JSONDecoder().decode(FeatureArtifactHeader.self, from: metadata)
         guard header.storage == "echo-features-v1", header.descriptorCount >= 0 else {
             throw CLIError(message: "Unsupported feature artifact. Rebuild the matching checkpoints.")
@@ -70,14 +64,14 @@ struct MatchingArtifactReader {
             points.append(
                 ImageFeature(
                     x: buffer.double(row), y: buffer.double(row + 8), kind: header.kinds[kind],
-                    descriptor: [], descriptorSource: try descriptor(row + 16)))
+                    descriptor: try descriptor(row + 16)))
         }
         for index in 0..<header.lineCount {
             let row = 16 + header.pointCount * 32 + index * 48
             lines.append(
                 LineFeature(
-                    start: buffer.pixel(row), end: buffer.pixel(row + 16), descriptor: [],
-                    strength: buffer.double(row + 32), descriptorSource: try descriptor(row + 40)))
+                    start: buffer.pixel(row), end: buffer.pixel(row + 16), strength: buffer.double(row + 32),
+                    descriptor: try descriptor(row + 40)))
         }
         return FeatureSet(imageId: header.imageId, lines: lines, features: points)
     }

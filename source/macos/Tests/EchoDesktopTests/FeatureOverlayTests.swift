@@ -88,6 +88,7 @@ final class FeatureOverlayTests: XCTestCase {
         NSColor.white.setFill()
         NSRect(x: 0, y: 0, width: 100, height: 100).fill()
         image.unlockFocus()
+        let empty = FeatureDescriptorSlice(data: Data(), offset: 0, count: 0)
         return FeaturePresentation(
             photo: Photo(
                 id: "photo", name: "photo", source: "", preview: "", width: 100, height: 100,
@@ -95,11 +96,11 @@ final class FeatureOverlayTests: XCTestCase {
                 attitude: nil, metadata: [:]),
             image: image,
             features: [
-                ImageFeature(x: 20, y: 20, descriptor: []),
-                ImageFeature(x: 50, y: 20, kind: "junction", descriptor: []),
+                ImageFeature(x: 20, y: 20, kind: "corner", descriptor: empty),
+                ImageFeature(x: 50, y: 20, kind: "junction", descriptor: empty),
             ],
             matches: [], matchingAvailable: false,
-            lines: [LineFeature(start: [60, 70], end: [90, 70], descriptor: [], strength: 1)])
+            lines: [LineFeature(start: [60, 70], end: [90, 70], strength: 1, descriptor: empty)])
     }
 
     @MainActor

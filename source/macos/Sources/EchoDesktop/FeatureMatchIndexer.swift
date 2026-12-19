@@ -20,9 +20,9 @@ final class FeatureMatchIndexer {
             let unit = entry.artifact
             let path = root.appendingPathComponent(unit).appendingPathComponent("pair.json")
             try Task.checkCancellation()
-            let pair: ImagePair = try json.read(path)
+            let pair = try json.pair(path)
             let isFirst = pair.a == features.imageId
-            for (index, match) in (pair.lineMatches ?? []).enumerated() {
+            for (index, match) in pair.lineMatches.enumerated() {
                 let otherID = isFirst ? pair.b : pair.a
                 let displayed = match.displayMatch
                 links.append(
