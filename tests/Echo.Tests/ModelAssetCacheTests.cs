@@ -19,7 +19,7 @@ public sealed class ModelAssetCacheTests
             using var download = new TestModelDownloadHandler(content);
             var cache = new ModelAssetCache(root, download);
             Check(cache.FindVerified(asset, default) == null && download.Requests == 0, "No speculative model download");
-            var path = cache.EnsureAvailable(asset, root, default);
+            var path = cache.EnsureAvailable(asset, default);
             Check(cache.FindVerified(asset, default) == path, "Recognise the verified model");
             File.WriteAllBytes(path, [0, 2, 3]);
             Check(cache.FindVerified(asset, default) == null, "Reject corrupt weights with matching length");
@@ -42,36 +42,24 @@ public sealed class ModelAssetCacheTests
             using var download = new TestModelDownloadHandler(content);
             var cache = new ModelAssetCache(root, download);
             var messages = new List<string>();
-            var path = cache.EnsureAvailable(asset, Path.Combine(root, "project-a"), default, messages.Add);
+            var path = cache.EnsureAvailable(asset, default, messages.Add);
             download.Status = System.Net.HttpStatusCode.ServiceUnavailable;
             var other = new ModelAssetCache(root, download);
-            Check(other.EnsureAvailable(asset, Path.Combine(root, "project-b"), default, messages.Add) == path, "Projects share one path");
+            Check(other.EnsureAvailable(asset, default, messages.Add) == path, "Projects share one path");
             Check(download.Requests == 1 && File.ReadAllBytes(path).SequenceEqual(content), "Reuse requires no network request");
             Check(messages.Any(message => message.Contains("no download needed")), "Explain cached model reuse");
-        }));
-        tests.Run("Existing project model seeds shared cache and repairs corrupt cache offline", () => WithDirectory(root =>
-        {
-            var content = new byte[] { 4, 5, 6 };
-            var asset = Asset(content);
-            var legacy = Path.Combine(root, "legacy");
-            Directory.CreateDirectory(legacy);
-            File.WriteAllBytes(Path.Combine(legacy, asset.FileName), content);
-            using var download = new TestModelDownloadHandler([]) { Status = System.Net.HttpStatusCode.ServiceUnavailable };
-            var cache = new ModelAssetCache(root, download);
-            var path = cache.EnsureAvailable(asset, legacy, default);
             File.WriteAllBytes(path, [0]);
-            cache.EnsureAvailable(asset, legacy, default);
-            Check(download.Requests == 0 && File.ReadAllBytes(path).SequenceEqual(content), "Verified legacy models are reused without downloading");
-            Check(File.Exists(Path.Combine(legacy, asset.FileName)), "Retain original project model");
+            other.EnsureAvailable(asset, default);
+            Check(download.Requests == 2 && File.ReadAllBytes(path).SequenceEqual(content), "A corrupt entry is replaced after verification");
         }));
         tests.Run("Failed, oversized and cancelled model downloads never become cached models", () => WithDirectory(root =>
         {
             var content = new byte[] { 7, 8, 9 };
             var asset = Asset(content);
             using var bad = new TestModelDownloadHandler([0]);
-            ExpectFailure(() => new ModelAssetCache(root, bad).EnsureAvailable(asset, root, default));
+            ExpectFailure(() => new ModelAssetCache(root, bad).EnsureAvailable(asset, default));
             using var oversized = new TestModelDownloadHandler(new byte[20]);
-            ExpectFailure(() => new ModelAssetCache(root, oversized).EnsureAvailable(asset with { MaximumBytes = 10 }, root, default));
+            ExpectFailure(() => new ModelAssetCache(root, oversized).EnsureAvailable(asset with { MaximumBytes = 10 }, default));
             using var cancellation = new CancellationTokenSource();
             using var cancelled = new TestModelDownloadHandler(content)
             {
@@ -84,7 +72,7 @@ public sealed class ModelAssetCacheTests
             };
             try
             {
-                new ModelAssetCache(root, cancelled).EnsureAvailable(asset, root, cancellation.Token);
+                new ModelAssetCache(root, cancelled).EnsureAvailable(asset, cancellation.Token);
                 throw new InvalidOperationException("Cancellation was ignored");
             }
             catch (OperationCanceledException)
@@ -94,7 +82,7 @@ public sealed class ModelAssetCacheTests
             Check(!Directory.EnumerateFiles(root, "*.onnx", SearchOption.AllDirectories).Any(), "No invalid cached model");
             Check(!Directory.EnumerateFiles(root, "*.download", SearchOption.AllDirectories).Any(), "Temporary downloads are cleaned up");
             using var valid = new TestModelDownloadHandler(content);
-            Check(File.Exists(new ModelAssetCache(root, valid).EnsureAvailable(asset, root, default)), "Retry succeeds after failure");
+            Check(File.Exists(new ModelAssetCache(root, valid).EnsureAvailable(asset, default)), "Retry succeeds after failure");
         }));
         tests.Run("Concurrent projects share a single model download and lock waiting is cancellable", () => WithDirectory(root =>
         {
@@ -112,9 +100,9 @@ public sealed class ModelAssetCacheTests
                     await release.Task.WaitAsync(token);
                 }
             };
-            var first = Task.Run(() => new ModelAssetCache(root, download).EnsureAvailable(asset, root, cancellation.Token));
+            var first = Task.Run(() => new ModelAssetCache(root, download).EnsureAvailable(asset, cancellation.Token));
             Check(started.Wait(TimeSpan.FromSeconds(3)), "First download starts");
-            var second = Task.Run(() => new ModelAssetCache(root, download).EnsureAvailable(asset, root, cancellation.Token,
+            var second = Task.Run(() => new ModelAssetCache(root, download).EnsureAvailable(asset, cancellation.Token,
                 message =>
                 {
                     if (message.StartsWith("Waiting", StringComparison.Ordinal))
@@ -128,7 +116,7 @@ public sealed class ModelAssetCacheTests
                 using var stopped = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
                 try
                 {
-                    new ModelAssetCache(root, download).EnsureAvailable(asset, root, stopped.Token);
+                    new ModelAssetCache(root, download).EnsureAvailable(asset, stopped.Token);
                     throw new InvalidOperationException("Cache lock ignored cancellation");
                 }
                 catch (OperationCanceledException)

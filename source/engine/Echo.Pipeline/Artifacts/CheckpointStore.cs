@@ -30,7 +30,6 @@ public sealed class CheckpointStore : ICheckpointStore
         Action<string> action,
         CancellationToken cancellation,
         Action<string, Dictionary<string, object?>> progress,
-        out bool recordedProcessing,
         Func<ProcessingMetadata>? processing = null,
         string? algorithmVersion = null,
         IReadOnlyList<object>? compatibleInputs = null, PendingCheckpoint? pending = null)
@@ -56,18 +55,18 @@ public sealed class CheckpointStore : ICheckpointStore
         var key = fingerprint.Hash(stage, version, inputs);
         var relative = $"artifacts/{stage}/{key}";
         var final = store.PathFor(relative);
-        var reused = TryReuse(store, stage, key, progress, out recordedProcessing);
+        var reused = TryReuse(store, stage, key, progress);
         if (reused != null)
         {
             return reused;
         }
-        // Only the owning algorithm can declare older inputs equivalent. Validate
+        // Only the owning algorithm can declare alternative inputs equivalent. Validate
         // those artifacts exactly like a current checkpoint, without rewriting them.
         foreach (var compatible in compatibleInputs ?? [])
         {
             cancellation.ThrowIfCancellationRequested();
             var compatibleKey = fingerprint.Hash(stage, version, compatible);
-            reused = TryReuse(store, stage, compatibleKey, progress, out recordedProcessing);
+            reused = TryReuse(store, stage, compatibleKey, progress);
             if (reused != null)
             {
                 return reused;
@@ -128,7 +127,6 @@ public sealed class CheckpointStore : ICheckpointStore
                 });
             }
 
-            recordedProcessing = true;
             return relative;
         }
         finally
@@ -140,11 +138,10 @@ public sealed class CheckpointStore : ICheckpointStore
         }
     }
 
-    private string? TryReuse(IProjectStore store, string stage, string key, Action<string, Dictionary<string, object?>> progress, out bool recordedProcessing)
+    private string? TryReuse(IProjectStore store, string stage, string key, Action<string, Dictionary<string, object?>> progress)
     {
         var relative = $"artifacts/{stage}/{key}";
         var final = store.PathFor(relative);
-        recordedProcessing = false;
         var manifestPath = Path.Combine(final, "manifest.json");
         if (File.Exists(manifestPath))
         {
@@ -155,7 +152,10 @@ public sealed class CheckpointStore : ICheckpointStore
                 throw new EchoException($"Corrupt checkpoint: {relative}. Preserve it for diagnosis and remove this artifact directory before retrying.");
             }
 
-            recordedProcessing = manifest.Files.ContainsKey("processing.json");
+            if (!manifest.Files.ContainsKey("processing.json"))
+            {
+                throw new EchoException($"Missing processing metadata for checkpoint: {relative}.");
+            }
             progress("artifactReused", new Dictionary<string, object?>
             {
                 ["stage"] = stage,

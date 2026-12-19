@@ -20,7 +20,7 @@ public sealed class TestSceneClassifier : ISemanticModelProvider, ISceneSegmente
 
     public string? FindVerified(CancellationToken cancellation) => null;
 
-    public string EnsureAvailable(string directory, CancellationToken cancellation, Action<string>? progress = null)
+    public string EnsureAvailable(CancellationToken cancellation, Action<string>? progress = null)
     {
         ModelRequests++;
         if (!AllowProcessing)

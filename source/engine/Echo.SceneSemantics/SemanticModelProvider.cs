@@ -23,8 +23,8 @@ public sealed class SemanticModelProvider : ISemanticModelProvider
 
     public string? FindVerified(CancellationToken cancellation) => cache.FindVerified(model, cancellation);
 
-    public string EnsureAvailable(string directory, CancellationToken cancellation, Action<string>? progress = null)
+    public string EnsureAvailable(CancellationToken cancellation, Action<string>? progress = null)
     {
-        return cache.EnsureAvailable(model, directory, cancellation, progress);
+        return cache.EnsureAvailable(model, cancellation, progress);
     }
 }

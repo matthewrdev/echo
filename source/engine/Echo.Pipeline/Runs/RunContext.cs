@@ -511,14 +511,13 @@ public sealed class RunContext : IDisposable
         }
 
         string artifact;
-        bool recorded;
         try
         {
             artifact = checkpoints.Build(Store, stage, inputs, directory =>
             {
                 reused = false;
                 action(directory);
-            }, Cancellation, Report, out recorded, metadata, algorithmVersion, compatibleInputs, pending);
+            }, Cancellation, Report, metadata, algorithmVersion, compatibleInputs, pending);
             performance?.Complete(reused ? PerformanceStatus.Reused : PerformanceStatus.Completed);
         }
         catch (OperationCanceledException)
@@ -534,24 +533,24 @@ public sealed class RunContext : IDisposable
 
         if (pending == null)
         {
-            RecordArtifact(stage, artifact, reused, recorded);
+            RecordArtifact(stage, artifact, reused);
         }
         else
         {
-            pending.OnReport(() => RecordArtifact(stage, artifact, reused, recorded));
+            pending.OnReport(() => RecordArtifact(stage, artifact, reused));
         }
 
         return artifact;
     }
 
-    private void RecordArtifact(string stage, string artifact, bool reused, bool recorded)
+    private void RecordArtifact(string stage, string artifact, bool reused)
     {
         var reference = new ArtifactProcessingReference
         {
             Stage = stage,
             Reused = reused,
-            MetadataPath = recorded ? artifact + "/processing.json" : null,
-            ProvenanceStatus = recorded ? "recorded" : "unknown-legacy"
+            MetadataPath = artifact + "/processing.json",
+            ProvenanceStatus = "recorded"
         };
         var payload = new Dictionary<string, object?>
         {

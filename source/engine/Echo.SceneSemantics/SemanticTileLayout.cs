@@ -6,7 +6,7 @@ public static class SemanticTileLayout
     /// <summary>
     /// Returns the segmentation size for a photograph. The aspect ratio is kept and both edges fit
     /// at least one whole tile. A divisor of N segments at 1:N of the photograph; 0 targets the
-    /// legacy <see cref="SemanticTileConstants.TargetLongEdge"/>.
+    /// fixed <see cref="SemanticTileConstants.TargetLongEdge"/>.
     /// </summary>
     public static SemanticImageSize Resolve(int width, int height, int divisor = 0)
     {

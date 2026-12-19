@@ -197,13 +197,13 @@ public sealed class ProcessingMetadataTests
 
             context.Complete();
         }));
-        tests.Run("New CPU checkpoints always record provenance; older checkpoints remain explicitly unknown", () => WithProject(store =>
+        tests.Run("CPU checkpoints require recorded provenance for reuse", () => WithProject(store =>
         {
             var context = Context(store, "cpu");
             context.Start();
             var path = context.Build("feature-image", new Dictionary<string, object?>
             {
-                ["image"] = "legacy"
+                ["image"] = "photo"
             }, SaveData);
             var metadata = json.Read<ProcessingMetadata>(store.PathFor(path + "/processing.json"));
             Check(metadata.Executions.Single().ActualBackend == "cpu", "CPU processing is recorded too");
@@ -211,15 +211,16 @@ public sealed class ProcessingMetadataTests
             manifest.Files.Remove("processing.json");
             File.Delete(store.PathFor(path + "/processing.json"));
             files.AtomicJson(store.PathFor(path + "/manifest.json"), manifest);
-            context.Build("feature-image", new Dictionary<string, object?>
+            try
             {
-                ["image"] = "legacy"
-            }, _ => throw new InvalidOperationException("Legacy checkpoint should reuse"));
+                context.Build("feature-image", new Dictionary<string, object?> { ["image"] = "photo" }, SaveData);
+                throw new InvalidOperationException("Missing processing metadata was accepted");
+            }
+            catch (EchoException error) when (error.Message.Contains("Missing processing metadata"))
+            {
+                Check(!File.Exists(store.PathFor(path + "/processing.json")), "Failed validation leaves the checkpoint untouched");
+            }
             context.Complete();
-            var saved = new ArtifactProcessingRecordCodec().ReadRecords(store.PathFor($"runs/{context.Run.Id}/processing.bin"))
-                .Last(record => record.Artifact == path).Reference;
-            Check(saved.ProvenanceStatus == "unknown-legacy" && saved.MetadataPath == null, "Never invent provenance for legacy artifacts");
-            Check(!File.Exists(store.PathFor(path + "/processing.json")), "Do not mutate immutable old checkpoints");
         }));
     }
 

@@ -3,13 +3,11 @@ using Echo.Storage.Journals;
 
 namespace Echo.Projects;
 
-// The field order below belongs to the EPR1 project snapshot format.
+// The field order below belongs to the EPRD project snapshot format.
 internal static class ProjectModelCodec
 {
     internal static Settings ReadSettings(BinaryReader reader) => new()
     {
-        // Later snapshot extensions override these implicit legacy values.
-        TextureReuseIslands = true,
         ExclusionRegions = reader.ReadArray(() => ReadExclusionRegion(reader)).ToList(),
         ColourGrade = reader.ReadBoolean() ? ReadColourGrade(reader) : null,
         TexturePriority = reader.ReadBoolean() ? ReadTexturePriorityPainting(reader) : null,

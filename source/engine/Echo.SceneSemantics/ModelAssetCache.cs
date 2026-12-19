@@ -31,7 +31,7 @@ public sealed class ModelAssetCache : IModelAssetCache
         return Matches(path, asset, cancellation) ? path : null;
     }
 
-    public string EnsureAvailable(ModelAsset asset, string legacyDirectory, CancellationToken cancellation, Action<string>? progress = null)
+    public string EnsureAvailable(ModelAsset asset, CancellationToken cancellation, Action<string>? progress = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var folder = Path.Combine(directory, asset.Fingerprint);
@@ -52,16 +52,7 @@ public sealed class ModelAssetCache : IModelAssetCache
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".download";
         try
         {
-            var legacy = Path.Combine(legacyDirectory, asset.FileName);
-            if (Matches(legacy, asset, cancellation))
-            {
-                progress?.Invoke($"Reusing this project's {asset.Name}; copying it to Echo's shared cache for other projects. No download needed.");
-                File.Copy(legacy, temporary);
-            }
-            else
-            {
-                Download(asset, temporary, cancellation, progress);
-            }
+            Download(asset, temporary, cancellation, progress);
 
             if (!Matches(temporary, asset, cancellation))
             {

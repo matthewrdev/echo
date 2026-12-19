@@ -125,7 +125,6 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
                 };
                 if (resolutionDivisor != 0)
                 {
-                    // Legacy fixed-size results keep their original fingerprint and stay reusable.
                     inputs["resolutionDivisor"] = resolutionDivisor;
                 }
 
@@ -207,7 +206,7 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
                 session ??= context.SemanticPreparation.Take();
                 if (session == null)
                 {
-                    var model = modelProvider.EnsureAvailable(context.Store.PathFor("models"), context.Cancellation,
+                    var model = modelProvider.EnsureAvailable(context.Cancellation,
                         message => context.ReportProgress(progressStage, message));
                     session = segmenter.Open(model, backend);
                 }

@@ -53,7 +53,7 @@ public sealed class ArtifactStorageTests
                         {
                             commits++;
                         }
-                    }, out _, pending: pending);
+                    }, pending: pending);
             }
 
             using (var interrupted = new PendingCheckpoint())
