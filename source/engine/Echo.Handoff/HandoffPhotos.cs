@@ -99,7 +99,7 @@ public sealed class HandoffPhotos : IHandoffPhotos
         }
 
         var sources = store.PathFor("sources");
-        var path = Path.Combine(sources, photo.Id + ".original" + extension);
+        var path = store.PathFor(PhotoSourcePaths.Original(photo));
         if (!File.Exists(path))
         {
             throw new EchoException("Original unavailable. Reimport this photo on your Mac.", 2);

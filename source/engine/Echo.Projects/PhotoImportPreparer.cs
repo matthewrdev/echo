@@ -163,7 +163,7 @@ internal sealed class PhotoImportPreparer : IPhotoImportPreparer
         using var thumb = rasterImageService.Resize(bitmap, 480);
         rasterImageService.Save(thumb, Path.Combine(folder, image.Preview), SKEncodedImageFormat.Jpeg);
         // Each imported photo is a complete, restartable unit. Original bytes are retained separately.
-        var original = Path.Combine(folder, PreparedPhotoImport.OriginalPath(image.Id, path));
+        var original = Path.Combine(folder, PhotoSourcePaths.Original(image));
         File.Copy(path, original, true);
         return image;
     }

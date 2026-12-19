@@ -241,7 +241,7 @@ public sealed class ProjectStore : IProjectStore
                 }
 
                 var image = prepared.Image!;
-                foreach (var file in new[] { image.Source, image.Preview, PreparedPhotoImport.OriginalPath(image.Id, path) })
+                foreach (var file in new[] { image.Source, image.Preview, PhotoSourcePaths.Original(image) })
                 {
                     var destination = PathFor(file);
                     Directory.CreateDirectory(Path.GetDirectoryName(destination)!);

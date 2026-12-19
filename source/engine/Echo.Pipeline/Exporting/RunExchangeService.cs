@@ -175,7 +175,7 @@ public sealed class RunExchangeService : IRunExchangeService
         {
             var originalName = Path.GetFileName(photo.Name);
             var extension = Path.GetExtension(originalName);
-            var source = store.PathFor($"sources/{photo.Id}.original{extension.ToLowerInvariant()}");
+            var source = store.PathFor(PhotoSourcePaths.Original(photo));
             var original = File.Exists(source);
             if (!original)
             {
