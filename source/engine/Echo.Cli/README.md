@@ -1,4 +1,4 @@
-# Echo CLI
+# Echo CLI reference
 
 Use the executable path because shells usually provide a built-in `echo`.
 
@@ -12,11 +12,235 @@ ECHO_CLI=/Applications/Echo.app/Contents/MacOS/echo
 
 Project commands accept both `--project PATH images list` and `project PATH images list`. Give each flag and value as a separate argument when calling from Python or Node. Keep stdout and stderr separate. On Mac, Echo Host queues reconstructions across projects. Inside a project, pass the run ID to queries and exports so a newer run cannot change the selection.
 
+## Command index
+
+- [Projects and storage](#projects-and-storage) — `project`, `project-catalog`, `storage`
+- [Photos and capture](#photos-and-capture) — `images`, `sets`, `mobile`, `drone`, `field`
+- [Settings and input selection](#settings-and-input-selection) — `config`, `gps-polygons`, `hints`, `artifact-preview`, `preflight`
+- [Processing and recovery](#processing-and-recovery) — `pipeline`, `run`
+- [Runtime and job queue](#runtime-and-job-queue) — `doctor`, `runtime-info`, `host`, `jobs`, `monitor`
+- [Inspection and measurements](#inspection-and-measurements) — `inspect`, `geo`, `quality-report`, `depth-range`, `measure`, `geo-probe`, `point-photos`, `project-image-geometry`, `trace`
+- [Previews and rendering](#previews-and-rendering) — `preview`, `render`
+- [Exports and terrain](#exports-and-terrain) — `export`, `export-gis`, `export-map`, `merge-maps`, `stitch-terrain`
+- [Standalone models](#standalone-models) — `inspect-glb`, `compare-glb`, `combine-glb`, `compress-glb`, `decode-glb`, `triangles-glb`, `default-camera`, `remesh`, `survey`
+
+Prefix each form with `"$ECHO_CLI"`. Replace uppercase placeholders, omit square brackets around optional arguments and choose one alternative separated by `|`. Supply each option once, with a space before its value. Use `-p` for `--project` and `-h` for `--help`.
+
+For scripting, see [output and run control](#output-and-run-control). For worked examples, see [reproducible runs](#reproducible-runs), [remeshing](#remesh-a-standalone-glb) and [drone mapping](#drone-mapping).
+
+### Projects and storage
+
+- `project init PATH [--name NAME]` — Create an Echo project.
+- `--project PATH project info` — Read the project and its current revision.
+- `--project PATH project rename --name NAME [--rename-folder]` — Change the project display name and optionally rename its folder in place.
+- `--project PATH project delete --confirm PROJECT_ID` — Delete the project after confirming its ID.
+- `--project PATH project archive --name NAME [--run RUN_ID]` — Copy originals, settings, exports and their dependencies into a sibling project. The source is unchanged.
+- `--project PATH project clone --name NAME [--artifacts PATH,PATH]` — Copy photos and settings into a new sibling project, including selected artifacts and their dependencies.
+
+- `--project PATH project-catalog list` — List named artefacts, geographic polygons, terrain layers and DEM sources. All artefacts share the project's top-level images and image sets.
+- `--project PATH project-catalog import FILE` — Replace the catalogue from JSON.
+
+Import replaces the catalogue. Keep the `default` artefact. Use `project-catalog import --help` for the JSON fields and filter rules.
+
+- `--project PATH storage list` — List saved processing artifacts.
+- `--project PATH storage plan [--artifact artifacts/STAGE/KEY | --unused [--keep-runs IDS]]` — Preview a deletion and obtain its confirmation token.
+- `--project PATH storage delete --confirm TOKEN [--artifact artifacts/STAGE/KEY | --unused [--keep-runs IDS]]` — Apply the matching deletion plan. Separate retained run IDs with commas.
+
+Review `storage plan` first. Repeat the same selection with its token to delete. For project or photo deletion, get the project ID from `project info`.
+
+### Photos and capture
+
+- `--project PATH images import DIRECTORY [--set NAME] [--limit N] [--events ndjson|none]` — Import supported photos and retain their original metadata.
+- `--project PATH images import --manifest FILE [--events ndjson|none]` — Import an explicit JSON list of photo paths and set names.
+- `--project PATH images derive-iphone-poses` — Derive camera pose hints from supported iPhone photos.
+- `--project PATH images deduplicate [--settings FILE] [--apply --revision N]` — Preview trimming. Add `--apply --revision N` to discard the selected photos.
+- `--project PATH images list [--set NAME] [--query TEXT]` — List photos with optional set and text filters.
+- `--project PATH images restore IMAGE_ID` — Restore a discarded photo.
+- `--project PATH images delete IMAGE_ID [IMAGE_ID ...] --confirm PROJECT_ID` — Delete photos after confirming the project ID.
+- `--project PATH images enable IMAGE_ID [IMAGE_ID ...] --value true|false` — Select which photos can be used for processing.
+- `--project PATH images metadata IMAGE_ID` — Read a photo’s original metadata tags.
+- `--project PATH images payload IMAGE_ID GROUP:TAG` — Read the original binary value of a metadata tag.
+
+- `--project PATH sets list` — List image sets.
+- `--project PATH sets assign IMAGE_ID --set NAME` — Assign a photo to an image set.
+- `--project PATH sets rename OLD_NAME --name NEW_NAME` — Rename an image set and preserve its photo membership and artefact filters.
+- `--project PATH sets remove NAME` — Remove an image set, keeping photos and saved runs. Filters retain the name and no longer match that set.
+
+- `--project PATH mobile receive [--stdio] [--events ndjson]` — Receive photos from Echo iOS into this project over paired HTTPS. Prints a temporary pairing record. Stop with Ctrl-C. `--stdio` also stops when stdin closes or receives a line.
+
+- `drone scan --source CARD_ROOT` — Scan a drone card or copied card directory on macOS. Return site groups with photo import manifests.
+
+- `field check PHOTOS_DIRECTORY [REVIEW_JSON]` — Review capture quality and suggested viewpoints.
+- `field video MOVIE OUTPUT_DIRECTORY` — Extract sharp, distinct frames for import.
+- `field scan FILE.echoscan OUTPUT_DIRECTORY` — Export a saved LiDAR mesh, photos and camera metadata.
+- `field path CAPTURE_DIRECTORY` — Read the recorded camera path.
+- `field notes CAPTURE_DIRECTORY` — List capture notes.
+- `field note CAPTURE_DIRECTORY TEXT [PHOTO]` — Append a field note.
+
+### Settings and input selection
+
+- `--project PATH config show` — Read the project settings.
+- `--project PATH config import FILE` — Replace project settings with validated JSON from a file.
+- `--project PATH config reset` — Restore new-project processing defaults and clear every artefact's settings override.
+
+- `--project PATH gps-polygons list` — List the project's GPS crop polygons.
+- `--project PATH gps-polygons import FILE` — Replace the polygons with a JSON array of objects with id, mode (include or exclude) and vertices (latitude and longitude in degrees). Use `[]` to clear all polygons.
+
+- `--project PATH hints list` — List saved reconstruction hints.
+- `--project PATH hints import FILE` — Add hints from a JSON file.
+- `--project PATH hints camera IMAGE_ID [--lat N --lon N --alt N --alt-datum TEXT] [--yaw N --pitch N --roll N] [--uncertainty N --vertical-uncertainty N]` — Add a camera position or attitude hint.
+- `--project PATH hints overlap IMAGE_ID OTHER_ID` — Tell image matching that two photos overlap.
+- `--project PATH hints tie IMAGE_ID OTHER_ID --ax X --ay Y --bx X --by Y` — Identify the same point in two photos.
+- `--project PATH hints disable HINT_ID` — Disable a saved hint.
+
+- `--project PATH artifact-preview --artifact ID [--source DEM_ID]` — Preview enabled inputs and filter counts for a new run, or read a DEM grid over the artefact.
+
+- `--project PATH preflight objects --image-id ID [--run RUN_ID]` — Return a single-photo mask using cached ADE20K weights. Labels are base64 row-major bytes, 0 background, 1 people, 2 vehicles. Supply a run for editable sparse-point exclusions.
+- `--project PATH preflight vegetation [--run RUN_ID]` — Suggest up to 16 editable vegetation exclusion boxes from a saved run’s cloud labels. Review before adding to exclusionRegions.
+- `--project PATH preflight [--artifact ID]` — Check selected photographs and resource budgets. Estimate full export time from matching complete traces and explain the latest failure.
+
+### Processing and recovery
+
+- `--project PATH pipeline plan [--target STAGE]` — Show which stages are needed for a target.
+- `--project PATH pipeline reset --from STAGE` — Invalidate saved processing work starting at the given stage.
+
+Planning defaults to `export`. Starting a run defaults to `alignment`. Choose a target from `features`, `matching`, `alignment`, `depth`, `cloud`, `fusion`, `mesh`, `texture` or `export`.
+
+- `--project PATH run start [--target STAGE] [--settings FILE] [--artifact ID] [--alpha-scene-graph] [--events human|ndjson|none] [--json] [--headless] [--outputs full|stages|final] [--trace summary|detailed] [--colour-tuning on|off|0..1] [--edge-softening on|off|0..16] [--lens-flare-correction on|off] [--subject-distance auto|off|METRES] [--packing-ratio auto|1:1|1:2|1:4] [--reuse-islands on|off] [--reuse-colour-tolerance 0..32] [--reuse-variation-tolerance 0..64]` — Start a reconstruction with optional settings overrides.
+- `--project PATH run resume RUN_ID [--events human|ndjson|none] [--json] [--headless] [--outputs full|stages|final] [--trace summary|detailed]` — Continue from checkpoints using the original inputs.
+- `--project PATH run list` — List saved runs.
+- `--project PATH run status [RUN_ID] [--events human] [--json]` — Read the run status. The default is latest.
+- `--project PATH run cancel [RUN_ID]` — Request cancellation. The default is latest.
+- `--project PATH run events [RUN_ID] [--events human] [--json]` — Read saved run events. The default is latest.
+
+Use `--artifact ID` to select a named artefact. Scene graph runs require `--alpha-scene-graph`. To reject an unexpected project or revision, add `--project-id ID` and `--revision N` to `run start`. Status, cancellation and event queries default to the latest run.
+
+| Run option | Effect |
+| --- | --- |
+| `--outputs` | `full` includes live previews, `stages` publishes completed stages and `final` publishes them together at completion. Omit to use the project preference. All modes keep checkpoints. |
+| `--headless` | Suppress live previews. |
+| `--trace` | `summary` aggregates batch timings by default. Use `detailed` for individual spans and overlap measurements. |
+| `--colour-tuning`, `--edge-softening` | Defaults are 0.5 and 4 pixels respectively. |
+| `--packing-ratio` | Automatic packing uses a grid up to 2048 pixels. Explicit ratios set grid resolution relative to the atlas. |
+| `--reuse-islands` | Off for new projects. Colour and variation tolerances default to 3 and 6 RGB levels. |
+
+### Runtime and job queue
+
+- `doctor` — Check processing dependencies and capabilities.
+
+- `runtime-info` — Read runtime, system and build information.
+
+- `host start` — Start the local host.
+- `host serve` — Run the host in the foreground.
+- `host status` — Check host state.
+- `host pause` — Hold queued jobs while the active worker continues.
+- `host resume` — Release the queue.
+- `host stop` — Stop the host when the queue is empty.
+
+- `jobs submit --project PATH [--follow] [--run RUN_ID] [run start options]` — Queue an isolated worker. Follow streams NDJSON.
+- `jobs preview ID` — Sample up to 4096 points from the latest committed 3D stage of an active job.
+- `jobs list` — Show the durable job registry.
+- `jobs watch` — Stream registry changes.
+- `jobs inspect ID` — Read job details.
+- `jobs follow ID` — Replay and stream job events as NDJSON.
+- `jobs pause ID` — Suspend the worker in memory.
+- `jobs resume ID` — Continue a paused job.
+- `jobs cancel ID` — Request cancellation.
+
+Supply `--job-id UUID` on submission to choose a job ID. Use a job UUID for queue controls and a run ID for saved results. See [Local processing on Mac](#local-processing-on-mac) for queue behavior.
+
+- `monitor settings [SETTING on|off]` — Read or change a [menu bar preference](#menu-bar-preferences).
+
+### Inspection and measurements
+
+- `--project PATH inspect [--run RUN_ID] [--summary] [--known-project TOKEN] [--known-snapshot TOKEN]` — Inspect project reconstruction and georeference data.
+
+- `--project PATH geo [--run RUN_ID] [--summary]` — Alias for inspect.
+
+- `--project PATH quality-report [--run RUN_ID]` — Read quality statistics for one saved reconstruction.
+
+- `--project PATH depth-range [--run RUN_ID] [--settings FILE]` — Estimate per-photo depth search bounds from a saved alignment without processing images or changing the project.
+
+- `--project PATH measure volume [--run RUN_ID] [--surface model|hull]` — Measure a closed model or its inferred hull. Open or inconsistent meshes have no volume.
+
+- `--project PATH geo-probe --lat DEGREES --lon DEGREES [--alt METRES] [--accuracy METRES] [--run RUN_ID]` — Test a GPS coordinate against the saved model on macOS. Omit altitude to query the topmost surface intersection.
+
+- `--project PATH point-photos --x X --y Y --z Z [--tolerance DISTANCE] [--run RUN_ID]` — Find calibrated source pixels and distances to the first mesh hit. A tolerance filters occluded or missed points.
+
+- `--project PATH project-image-geometry (--image FILE | --image-id ID) --geometry FILE.json --output NEW_FILE.json [--run RUN_ID] [--sample-step PIXELS] [--max-jump MODEL_UNITS] [--reference-image-ids ID,ID] [--focal-pixels PIXELS] [--review-image-ids ID,ID]` — Project image-space points, polylines and polygon outlines onto a saved mesh. External images can use overlapping capture matches or controlPoints in the geometry file.
+
+- `--project PATH trace list [--all] [--run RUN_ID]` — List performance trace attempts.
+- `--project PATH trace show ATTEMPT_ID [--run RUN_ID] [--summary]` — Read a performance trace or its summary.
+- `--project PATH trace export ATTEMPT_ID --output NEW_FILE [--format html|json] [--run RUN_ID]` — Write a performance trace to a new file.
+
+### Previews and rendering
+
+- `--project PATH preview cameras STAGE [--run RUN_ID] [--camera IMAGE_ID]` — List stage photos, saved poses and match pairs. Save a calibration object as JSON for `--camera-file`.
+- `--project PATH preview features IMAGE_ID --output NEW_FILE.png [--run RUN_ID] [--width PIXELS] [--height PIXELS]` — Draw point, line and junction features over the source photograph.
+- `--project PATH preview matching IMAGE_ID IMAGE_ID --output NEW_FILE.png [--run RUN_ID] [--width PIXELS] [--height PIXELS] [--limit 250]` — Draw point and line correspondences across two photographs. The order controls the left and right panels.
+- `--project PATH preview alignment --output NEW_FILE.png [--run RUN_ID] [--width PIXELS] [--height PIXELS] [--view front|back|left|right|top|oblique --cameras all|none|ID,ID | --camera IMAGE_ID]` — Draw sampled sparse points with camera frustums, or render from an aligned photo's pose.
+- `--project PATH preview depth IMAGE_ID --output NEW_FILE.png [--run RUN_ID] [--width PIXELS] [--height PIXELS] [--mode depth|confidence]` — Colour a saved per-photo depth or confidence map. Dark pixels mark missing depth. Default mode is depth.
+- `--project PATH preview cloud --output NEW_FILE.png [--run RUN_ID] [--width PIXELS] [--height PIXELS] [--view front|back|left|right|top|oblique --cameras all|none|ID,ID | --camera IMAGE_ID]` — Draw sampled dense points, optionally with camera frustums, or render from an aligned photo's pose.
+- `--project PATH preview fusion --output NEW_FILE.png [--run RUN_ID] [--width PIXELS] [--height PIXELS] [--view x|y|z --slice VOXEL_INDEX | --camera IMAGE_ID]` — Draw a signed-distance slice or project sampled near-surface voxels from an aligned photo's pose.
+- `--project PATH preview mesh --output NEW_FILE.png [--run RUN_ID] [--width PIXELS] [--height PIXELS] [--view front|back|left|right|top|oblique | --camera IMAGE_ID | --camera-file POSE.json] [--mode solid|wireframe|normals]` — Render the completed untextured mesh using macOS and Metal. Defaults to an oblique solid view.
+- `--project PATH preview texture --output NEW_FILE.png [--run RUN_ID] [--width PIXELS] [--height PIXELS] [--view front|back|left|right|top|oblique | --camera IMAGE_ID | --camera-file POSE.json] [--mode textured|solid|wireframe|normals|density] [--density-scale absolute|auto] [--density-unit m|cm|cm2|unit]` — Render the textured surface using macOS and Metal.
+- `--project PATH preview export --output NEW_FILE.png [--run RUN_ID] [--width PIXELS] [--height PIXELS] [--view front|back|left|right|top|oblique | --camera IMAGE_ID | --camera-file POSE.json] [--mode textured|solid|wireframe|normals|density] [--density-scale absolute|auto] [--density-unit m|cm|cm2|unit]` — Render the saved GLB using macOS and Metal.
+
+- `render FILE.glb --output NEW_FILE.png` — Render a standalone Echo GLB on macOS.
+- `--project PATH render --output NEW_FILE.png [--run RUN_ID] [--width PIXELS] [--height PIXELS] [--view front|back|left|right|top|oblique | --camera-file POSE.json] [--mode textured|solid|wireframe|normals|density] [--density-scale absolute|auto] [--density-unit m|cm|cm2|unit]` — Render an Echo-exported GLB to a new PNG using macOS and Metal.
+
+Both forms accept the rendering options shown on the project form. Camera JSON contains `centre`, a column-major world-to-camera `rotation` (right, down, forward), `focalPixels`, `photoWidth`, `photoHeight` and optional `imageId`. Maximum dimensions are 8192 pixels per side and 16,777,216 pixels total.
+
+### Exports and terrain
+
+- `--project PATH export mesh --format glb|glb-draco|gltf|obj|stl|dae|fbx|usdz|ply|3mf --output NEW_DIRECTORY [--run RUN_ID] [--size-mm MILLIMETRES] [--include-metadata]` — Export a saved mesh to a new directory.
+- `--project PATH export cloud --format ply|splat|pts|xyz|dxf|las|geo-las|laz|copc|e57 --output NEW_DIRECTORY [--run RUN_ID] [--crs EPSG:CODE]` — Export the saved dense cloud.
+- `--project PATH export guide-tiles --output NEW_DIRECTORY [--run RUN_ID] [--tile-depth 1..4] [--detail-tile TILE_ID] [--leaf-texture-size PIXELS]` — Package saved Scene graph tiles using the run’s processing settings.
+- `--project PATH export model-lods --triangle-budgets 10000,50000,200000 --output NEW_DIRECTORY [--run RUN_ID]` — Export up to eight textured GLB model resolutions from one saved mesh.
+- `--project PATH export scene-graph --format osg --output NEW_DIRECTORY [--run RUN_ID]` — Export a saved alpha Scene graph hierarchy for OpenSceneGraph as scene.osg with native textured .osg tile assets.
+- `--project PATH export images --output NEW_DIRECTORY [--run RUN_ID]` — Export the saved run's enabled photos.
+
+For GLB and GLB Draco, `--include-metadata` embeds location, provenance and quality. For 3MF, `--size-mm` scales the longest axis of a closed hull. LAZ, COPC, E57 and projected cloud exports use PDAL. Supply up to eight increasing triangle budgets for model LODs.
+
+- `--project PATH export-gis --output NEW_DIRECTORY [--run RUN_ID]` — Export geographic artifacts to a new directory. On macOS, include a GeoTIFF model projection when a saved mesh is available.
+
+- `--project PATH export-map --output NEW_DIRECTORY --crs EPSG:CODE --resolution METRES [--run RUN_ID] [--relative-heights]` — Export a mesh-derived orthophoto, DSM, DTM and classified LAZ from a saved textured run on macOS. Requires PDAL and GDAL. Use `--relative-heights` to explicitly export elevations relative to the run origin.
+
+- `merge-maps MAP_DIRECTORY MAP_DIRECTORY […] --output NEW_DIRECTORY --max-seam-error METRES` — Merge overlapping absolute-height mapping exports on the same grid after checking elevation agreement.
+
+- `stitch-terrain MANIFEST --output NEW_DIRECTORY` — Build terrain from elevation and imagery, with optional registered photo overlays, a footprint and textured Echo wall runs.
+
+### Standalone models
+
+- `inspect-glb FILE` — Read mesh and texture properties from a GLB.
+
+- `compare-glb FILE REFERENCE` — Compare exported model properties against a reference GLB.
+
+- `combine-glb INPUT OUTPUT.glb [--weld-distance D] [--atlas-size N] [--jpeg-quality 1..100]` — Flatten static GLB, OBJ or PLY geometry into a single base colour atlas. Rebuild normals and discard other material channels.
+
+- `compress-glb ECHO_GLB OUTPUT [--jpeg-quality QUALITY]` — Write a Draco GLB from an Echo export after verifying decoded UV triangle counts.
+
+- `decode-glb ECHO_GLB NEW_OUTPUT` — Write a plain GLB for geometry analysis. Applies node transforms and rebuilds normals without simplifying.
+
+- `triangles-glb FILE NEW_OUTPUT [--ignore-node-rotations]` — Write world-space triangles as nine little-endian float32 values per face, without a header.
+
+- `default-camera FILE` — Compute a camera location and visible focal point for a static GLB in Z-up coordinates.
+
+- `remesh FILE [(--triangles N --texture-size PIXELS | --levels NAME:TRIANGLES:PIXELS[:BITS],...)] --output NEW_PATH [--min-island-ratio R] [--rebake] [--compression none|draco] [--jpeg-quality 1..100]` — Choose a target or supply `--min-island-ratio` alone for cleanup. See [remesh examples](#remesh-a-standalone-glb).
+
+- `survey splat MODEL.splat --output FILE.png [--view VIEW]` — Render a Gaussian splat cloud.
+- `survey section MODEL.glb --level VALUE [--angle DEGREES] --output FILE.csv` — Export horizontal or vertical section segments.
+- `survey contours MODEL.glb --level VALUE --interval VALUE --output FILE.csv` — Export contour segments in model coordinates.
+- `survey inclination MODEL.glb --output FILE.png [--view VIEW]` — Render surface inclination.
+- `survey orthographic MODEL.glb --output FILE.png [--view VIEW]` — Render an orthographic image.
+- `survey sun MODEL.glb --lat LAT --lon LON --date ISO8601 --output FILE.png [--view VIEW]` — Estimate sunlight and occlusion.
+- `survey change MODEL.glb --reference OTHER.glb --tolerance VALUE --output FILE.png [--view VIEW]` — Compare co-registered models.
+
 ## Output and run control
 
 - Data commands write one JSON value to stdout. Help writes text. With default settings, import and run progress goes to stderr. Use `--events none` to suppress live progress. For a silent start or resume, add `--json` if you want the final JSON result.
 - With `--events ndjson`, import, start, and resume write one JSON object per stdout line. Dispatch on `type` and allow unknown fields and event types. A successful import ends with `imageImportCompleted` and an `imported` array. Run records include `runId` and `sequence`. A run that starts ends with `runCompleted`, `runCancelled`, or `runFailed` when the process shuts down normally.
-- Check the process exit code. `0` indicates success, `2` invalid arguments or input, `3` an operation error, `4` an unexpected error, `5` a missing requirement, `6` a busy project, and `130` cancellation. The CLI writes a JSON error with `schemaVersion`, `error`, and `exitCode` to stderr. Other diagnostics can precede the error.
+- Check the process exit code. `0` indicates success, `2` invalid arguments or input, `3` an operation error, `4` an unexpected error, `5` a missing requirement, `6` a busy project, and `130` cancellation. In machine-readable modes the CLI writes a JSON error with `schemaVersion`, `error`, and `exitCode` to stderr. Other diagnostics can precede the error.
 - Start and resume wait for completion. On Mac, the client follows a worker owned by Echo Host. Use a separate invocation of `run cancel RUN_ID` to request a checkpoint-aware stop, and `run status RUN_ID` to read the resulting state. Read retained events with `run events RUN_ID` as NDJSON.
 
 ## Local processing on Mac

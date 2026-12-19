@@ -105,7 +105,7 @@ From a source checkout:
 
 Projects are normal folders containing a named `.echo` file, imported photos, and saved results. Open the `.echo` file in Echo; copy the whole folder when moving or sharing a project.
 
-Use `./scripts/echo doctor` to check dependencies and `./scripts/echo --help` to explore commands. The installed app also includes the CLI at `/Applications/Echo.app/Contents/MacOS/echo`. See the [CLI reference](source/engine/Echo.Cli/README.md) for settings, resumable runs, exports and scripting.
+Use `./scripts/echo doctor` to check dependencies and `./scripts/echo --help` to explore commands. The installed app also includes the CLI at `/Applications/Echo.app/Contents/MacOS/echo`. See the [complete CLI reference](source/engine/Echo.Cli/README.md#command-index) for command syntax, options and scripting examples.
 
 ## iPhone and iPad
 

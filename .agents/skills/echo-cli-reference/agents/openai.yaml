@@ -1,0 +1,4 @@
+interface:
+  display_name: "Echo CLI Reference"
+  short_description: "Keep the Echo command reference in sync with CLI changes"
+  default_prompt: "Use $echo-cli-reference to update the Echo CLI reference for this change."
