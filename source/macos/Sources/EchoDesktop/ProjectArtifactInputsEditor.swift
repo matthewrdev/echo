@@ -3,10 +3,8 @@ import SwiftUI
 struct ProjectArtifactInputsEditor: View {
     @Binding var artifact: ProjectArtifact
     let photos: [Photo]
-    let polygons: [ProjectGeoPolygon]
     var addPhotoSet: (() -> Void)? = nil
     var importPhotoSet: (() -> Void)? = nil
-    var addPolygon: (() -> Void)? = nil
     var canEdit = true
     @State private var imageQuery = ""
 
@@ -58,47 +56,6 @@ struct ProjectArtifactInputsEditor: View {
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }.frame(height: min(160, CGFloat(max(1, filteredPhotos.count) * 26)))
-                    }
-                }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            GroupBox("Geographic polygons") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(
-                        "Include all geographic polygons",
-                        isOn: Binding(
-                            get: { artifact.geoPolygonIds == nil },
-                            set: {
-                                artifact.geoPolygonIds = $0 ? nil : polygons.map(\.id)
-                            }))
-                    Text(
-                        "Included polygons define the combined processing area. Include all also covers future polygons."
-                    )
-                    .font(.caption).foregroundStyle(.secondary)
-                    if let addPolygon {
-                        Button("New geographic polygon…", action: addPolygon).disabled(!canEdit)
-                    }
-                    if artifact.geoPolygonIds != nil {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ForEach(polygons) { polygon in
-                                    Toggle(
-                                        polygon.name,
-                                        isOn: Binding(
-                                            get: { artifact.geoPolygonIds?.contains(polygon.id) ?? true },
-                                            set: { included in
-                                                var selected = artifact.geoPolygonIds ?? polygons.map(\.id)
-                                                selected.removeAll { $0 == polygon.id }
-                                                if included { selected.append(polygon.id) }
-                                                artifact.geoPolygonIds = selected
-                                            }))
-                                }
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                        }.frame(height: min(120, CGFloat(polygons.count * 26)))
-                        Text("Selecting none applies no named polygon boundary.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if polygons.isEmpty {
-                        Text("No geographic polygons in this project.").font(.caption).foregroundStyle(.secondary)
                     }
                 }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
             }

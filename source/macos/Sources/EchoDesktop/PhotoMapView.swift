@@ -13,7 +13,6 @@ struct PhotoMapView: View {
     @State private var showPolygons = true
     @State private var distance = 20.0
     @State private var boxed: Set<String> = []
-    @State private var draft: GpsPolygon?
     @State private var plannedTrack: PlannedTrack?
     @State private var trackError: String?
     @State private var trackIdentity = UUID()
@@ -25,7 +24,12 @@ struct PhotoMapView: View {
             reconstruction: nil, aligned: false, distance: distance)
     }
 
-    private var polygons: [GpsPolygon] { workspace.inspection?.project.settings.gpsPolygons ?? [] }
+    private var polygons: [GpsPolygon] {
+        guard let project = workspace.inspection?.project else { return [] }
+        let artifact = workspace.selectedProjectArtifact
+        return artifact.outputPolygons(
+            in: workspace.projectCatalog.geoPolygons, inherited: project.settings.gpsPolygons)
+    }
 
     var body: some View {
         let cameras = cameras
@@ -44,9 +48,6 @@ struct PhotoMapView: View {
             PlannedTrackControls(directory: URL(fileURLWithPath: workspace.root), track: $plannedTrack)
                 .disabled(!workspace.canEdit)
             if let trackError { Text(trackError).foregroundStyle(.red) }
-            GpsPolygonEditor(polygons: polygons, canEdit: workspace.canEdit, draft: $draft) { updated in
-                workspace.save(gpsPolygons: updated) { draft = nil }
-            }
             mapSurface(cameras)
             let selected = cameras.map(\.photo).filter { boxed.contains($0.id) }
             if !selected.isEmpty {
@@ -85,13 +86,6 @@ struct PhotoMapView: View {
         .onChange(of: workspace.root) { _, _ in
             loadTrack()
             boxed.removeAll()
-            draft = nil
-        }
-        .onChange(of: draft?.id) { _, id in
-            if id != nil {
-                if layer == .offline { layer = .satellite }
-                selectOne(nil)
-            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -112,7 +106,7 @@ struct PhotoMapView: View {
     private func mapSurface(_ cameras: [MapCamera]) -> some View {
         Group {
             let empty = cameras.isEmpty && polygons.isEmpty
-            if empty && draft == nil && plannedTrack == nil {
+            if empty && plannedTrack == nil {
                 ContentUnavailableView(
                     "No located photos", systemImage: "location.slash",
                     description: Text(
@@ -121,10 +115,8 @@ struct PhotoMapView: View {
                 NativePhotoMap(
                     cameras: cameras, identity: mapIdentity,
                     satellite: layer == .satellite, selected: $workspace.selectedPhotoID,
-                    boxed: boxed, boxSelection: draft == nil ? addToSelection : nil,
-                    singleSelection: { id in if draft == nil { selectOne(id) } },
-                    pickLocation: draft != nil && workspace.canEdit ? addVertex : nil,
-                    gpsPolygons: showPolygons ? polygons.filter { $0.id != draft?.id } : [], gpsDraft: draft,
+                    boxed: boxed, boxSelection: addToSelection, singleSelection: selectOne,
+                    gpsPolygons: showPolygons ? polygons : [],
                     plannedTrack: showTrack ? plannedTrack : nil, showCameras: showCameras, showFrustums: showFrustums)
             } else {
                 VStack(spacing: 8) {
@@ -152,7 +144,7 @@ struct PhotoMapView: View {
                         ForEach(PhotoMapLayer.allCases) { option in
                             Text(option.rawValue).tag(option)
                         }
-                    }.pickerStyle(.segmented).disabled(draft != nil)
+                    }.pickerStyle(.segmented)
                     MapCameraLayers(
                         count: cameras.count, cameras: $showCameras, frustums: $showFrustums, distance: $distance)
                     if let plannedTrack {
@@ -161,18 +153,11 @@ struct PhotoMapView: View {
                             detail: plannedTrack.name, isOn: $showTrack)
                     }
                     if !polygons.isEmpty {
-                        MapLayerToggle("Processing boundaries", symbol: "pentagon", color: .green, isOn: $showPolygons)
+                        MapLayerToggle("Output clipping", symbol: "pentagon", color: .green, isOn: $showPolygons)
                     }
                 }
             }.labelStyle(ViewerIconLabelStyle()).buttonStyle(.plain).padding(12)
         }
-    }
-
-    private func addVertex(_ coordinate: CLLocationCoordinate2D) {
-        guard abs(coordinate.latitude) <= 85 else { return }
-        let vertex = GpsPolygonVertex(latitude: coordinate.latitude, longitude: coordinate.longitude)
-        guard draft?.vertices.contains(vertex) == false else { return }
-        draft?.vertices.append(vertex)
     }
 
     private func selectOne(_ id: String?) {

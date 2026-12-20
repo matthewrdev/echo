@@ -4,6 +4,47 @@ import XCTest
 @testable import EchoDesktop
 
 final class ProjectCatalogTests: XCTestCase {
+    func testLegacyClipsBecomeSharedFiltersWithoutClaimingNewPolygons() throws {
+        let bytes = Data(
+            #"{"id":"project","name":"Project","revision":1,"images":[],"settings":{},"hints":[],"catalog":\#(ProjectFixture.catalogJSON)}"#
+                .utf8)
+        var project = try JSONDecoder().decode(ProjectData.self, from: bytes)
+        project.catalog.geoPolygons = [ProjectGeoPolygon(id: "area", name: "Cliff")]
+        project.settings.gpsPolygons = [GpsPolygon(id: "hole", mode: .exclude)]
+        project.catalog = project.editableCatalog
+        XCTAssertEqual(project.catalog.geoPolygons.map(\.id), ["area", "hole"])
+        XCTAssertEqual(project.editableCatalog.artifacts[0].filters?.count, 2)
+        project.catalog.geoPolygons.append(ProjectGeoPolygon(id: "other", name: "Other"))
+        let selected = project.selectingArtifact("default")
+        XCTAssertEqual(selected.settings.gpsPolygons.map(\.id), ["area", "hole"])
+        XCTAssertEqual(selected.settings.gpsPolygons.map(\.mode), [.include, .exclude])
+        project.catalog.artifacts[0].filters = []
+        XCTAssertTrue(project.selectingArtifact("default").settings.gpsPolygons.isEmpty)
+    }
+
+    func testClipChangesOnlyInvalidateFusionWhenCameraSelectionIsUnchanged() throws {
+        let bytes = Data(
+            #"{"id":"project","name":"Project","revision":1,"images":[],"settings":{},"hints":[],"catalog":\#(ProjectFixture.catalogJSON)}"#
+                .utf8)
+        var project = try JSONDecoder().decode(ProjectData.self, from: bytes)
+        project.catalog = project.editableCatalog
+        project.catalog.geoPolygons = [ProjectGeoPolygon(id: "area"), ProjectGeoPolygon(id: "target")]
+        let camera = ProjectArtifactFilter(kind: "geographic", polygonIds: ["target"])
+        var clip = ProjectArtifactFilter(kind: "clip", polygonIds: ["area"], polygonMode: "include")
+        project.catalog.artifacts[0].filters = [camera]
+        let before = project.selectingArtifact("default")
+        XCTAssertTrue(before.settings.gpsPolygons.isEmpty)
+        project.catalog.artifacts[0].filters = [camera, clip]
+        let clipped = project.selectingArtifact("default")
+        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: before, to: clipped), .fusion)
+        project.catalog.geoPolygons[0].vertices = [GpsPolygonVertex(latitude: -33, longitude: 150)]
+        XCTAssertEqual(
+            ProcessingImpact().firstChangedStage(from: clipped, to: project.selectingArtifact("default")), .fusion)
+        clip.enabled = false
+        project.catalog.artifacts[0].filters = [camera, clip]
+        XCTAssertTrue(project.selectingArtifact("default").settings.gpsPolygons.isEmpty)
+    }
+
     func testProjectRequiresCatalog() throws {
         let bytes = Data(#"{"id":"project","name":"Project","revision":1,"images":[],"settings":{},"hints":[]}"#.utf8)
         XCTAssertThrowsError(try JSONDecoder().decode(ProjectData.self, from: bytes))

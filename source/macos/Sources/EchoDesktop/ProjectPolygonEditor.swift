@@ -26,7 +26,6 @@ struct ProjectPolygonEditor: View {
                     selectedPolygonID = polygon.id
                 }
                 Menu {
-                    Button("Copy map crops") { copyMapPolygons() }
                     if let id = selectedPolygonID {
                         let inUse = draft.artifacts.contains { artifact in
                             (artifact.filters ?? []).contains { $0.polygonIds.contains(id) }
@@ -37,7 +36,7 @@ struct ProjectPolygonEditor: View {
                     }
                 } label: {
                     Label("Polygon actions", systemImage: "ellipsis.circle")
-                }.labelStyle(.iconOnly).fixedSize()
+                }.labelStyle(.iconOnly).fixedSize().disabled(selectedPolygonID == nil)
             }
             if let index = draft.geoPolygons.firstIndex(where: { $0.id == selectedPolygonID }) {
                 ProjectPolygonMapEditor(
@@ -54,7 +53,7 @@ struct ProjectPolygonEditor: View {
                 }
                 NativePhotoMap(
                     cameras: polygonContext.cameras, identity: workspace.root, satellite: true,
-                    selected: .constant(nil), singleSelection: { _ in }, gpsPolygons: polygonContext.areas,
+                    selected: .constant(nil), singleSelection: { _ in }, gpsPolygons: polygonContext.allAreas,
                     focusVertices: ProjectPolygonGeometry().focus(
                         polygon: nil, areas: polygonContext.areas, cameras: polygonContext.cameras),
                     focusIdentity: workspace.root + ":polygon-overview", cameraOpacity: cameraOpacity)
@@ -62,23 +61,8 @@ struct ProjectPolygonEditor: View {
         }
     }
 
-    private func copyMapPolygons() {
-        for polygon in workspace.inspection?.project.settings.gpsPolygons ?? []
-        where polygon.mode == .include && ProjectPolygonGeometry().isValid(polygon.vertices) {
-            if !draft.geoPolygons.contains(where: { $0.id == polygon.id }) {
-                draft.geoPolygons.append(
-                    ProjectGeoPolygon(
-                        id: polygon.id, name: "Map area \(draft.geoPolygons.count + 1)", vertices: polygon.vertices))
-                selectedPolygonID = polygon.id
-            }
-        }
-    }
-
     private func removePolygon(_ id: String) {
         draft.geoPolygons.removeAll { $0.id == id }
         selectedPolygonID = draft.geoPolygons.first?.id
-        for index in draft.artifacts.indices {
-            draft.artifacts[index].geoPolygonIds?.removeAll { $0 == id }
-        }
     }
 }

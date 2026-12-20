@@ -10,6 +10,30 @@ struct ProjectData: Decodable {
     var stageRevisions: [String: String]? = nil
     var catalog = ProjectCatalog()
 
+    // Freeze legacy selections before the user adds any new shared polygons.
+    var editableCatalog: ProjectCatalog {
+        var result = catalog
+        for index in catalog.artifacts.indices {
+            let artifact = catalog.artifacts[index]
+            result.artifacts[index].usesClipFilters = true
+            result.artifacts[index].geoPolygonIds = []
+            guard !artifact.hasExplicitClipping else { continue }
+            let crops = artifact.outputPolygons(
+                in: catalog.geoPolygons,
+                inherited: (artifact.settings ?? settings).gpsPolygons)
+            for mode in CropRegionMode.allCases {
+                let ids = crops.filter { $0.mode == mode }.map { result.registerCrop($0) }
+                guard !ids.isEmpty else { continue }
+                var filters = result.artifacts[index].filters ?? []
+                var id = "legacy-clip-" + mode.rawValue
+                while filters.contains(where: { $0.id == id }) { id += "-" }
+                filters.append(ProjectArtifactFilter(id: id, kind: "clip", polygonIds: ids, polygonMode: mode.rawValue))
+                result.artifacts[index].filters = filters
+            }
+        }
+        return result
+    }
+
     func selectingArtifact(_ id: String) -> ProjectData {
         var project = self
         guard let index = catalog.artifacts.firstIndex(where: { $0.id == id }) else { return project }
@@ -24,15 +48,8 @@ struct ProjectData: Decodable {
                     project.images[index].enabled && selected.contains(project.images[index].id)
             }
         }
-        let selectedIDs = artifact.geoPolygonIds
-        let polygons = catalog.geoPolygons.filter { selectedIDs?.contains($0.id) ?? true }
-        if selectedIDs != nil || !polygons.isEmpty {
-            let cropIDs = Set(polygons.map(\.id))
-            project.settings.gpsPolygons.removeAll { $0.mode == .include || cropIDs.contains($0.id) }
-            project.settings.gpsPolygons += polygons.map {
-                GpsPolygon(id: $0.id, mode: .include, vertices: $0.vertices)
-            }
-        }
+        project.settings.gpsPolygons = artifact.outputPolygons(
+            in: catalog.geoPolygons, inherited: project.settings.gpsPolygons)
         return project
     }
 }

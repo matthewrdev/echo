@@ -119,6 +119,7 @@ final class PipelineGroupTests: XCTestCase {
             ProjectArtifactFilter(kind: "geographic", polygonIds: ["north"]),
             ProjectArtifactFilter(kind: "dem", polygonIds: ["north"], demSourceId: "survey"),
             ProjectArtifactFilter(kind: "imageSet", imageSets: ["Flight 1"]),
+            ProjectArtifactFilter(kind: "clip", polygonIds: ["north"], polygonMode: "include"),
         ]
         workspace.inspection = Inspection(
             projectRoot: workspace.root, project: project, run: nil, reconstruction: nil, cloud: nil)
@@ -131,9 +132,13 @@ final class PipelineGroupTests: XCTestCase {
                 workspace: workspace, artifactID: "default", filter: project.catalog.artifacts[0].filters![1]),
             width: 560, height: 620, path: path + "-filter.png")
         try await capture(
+            ArtifactFilterEditor(
+                workspace: workspace, artifactID: "default", filter: project.catalog.artifacts[0].filters![3]),
+            width: 560, height: 620, path: path + "-clip.png")
+        try await capture(
             ProjectArtifactEditor(
                 workspace: workspace,
-                artifact: ProjectArtifact(name: "New artefact", imageIds: ["photo-0"], geoPolygonIds: ["north"])),
+                artifact: ProjectArtifact(name: "New artefact", imageIds: ["photo-0"], usesClipFilters: true)),
             width: 580, height: 640, path: path + "-editor.png")
     }
 

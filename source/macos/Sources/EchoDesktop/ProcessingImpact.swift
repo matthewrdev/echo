@@ -114,15 +114,16 @@ struct ProcessingImpact {
         var changes: [PipelineStage] = []
         let filterEncoder = JSONEncoder()
         filterEncoder.outputFormatting = .sortedKeys
-        let oldFilters = oldArtifact?.filters?.filter(\.enabled) ?? []
-        let newFilters = newArtifact?.filters?.filter(\.enabled) ?? []
+        let oldFilters = oldArtifact?.filters?.filter { $0.enabled && $0.kind != "clip" } ?? []
+        let newFilters = newArtifact?.filters?.filter { $0.enabled && $0.kind != "clip" } ?? []
         if (try? filterEncoder.encode(oldFilters)) != (try? filterEncoder.encode(newFilters)) {
             changes.append(.features)
         }
         if !oldFilters.isEmpty || !newFilters.isEmpty {
+            let areaIDs = Set((oldFilters + newFilters).flatMap(\.polygonIds))
             let changedAreas =
-                (try? filterEncoder.encode(old.catalog.geoPolygons))
-                != (try? filterEncoder.encode(new.catalog.geoPolygons))
+                (try? filterEncoder.encode(old.catalog.geoPolygons.filter { areaIDs.contains($0.id) }))
+                != (try? filterEncoder.encode(new.catalog.geoPolygons.filter { areaIDs.contains($0.id) }))
             let changedDems =
                 (try? filterEncoder.encode(old.catalog.demSources ?? []))
                 != (try? filterEncoder.encode(new.catalog.demSources ?? []))

@@ -22,8 +22,9 @@ struct ArtifactFiltersTree: View {
                 }.buttonStyle(.plain)
                 Spacer(minLength: 0)
                 Menu {
-                    Button("Geographic polygons…") { add("geographic") }
-                    Button("Exclude from area…") { add("excludeArea") }
+                    Button("Clip output…") { add("clip") }
+                    Button("Filter cameras by polygon…") { add("geographic") }
+                    Button("Exclude cameras from area…") { add("excludeArea") }
                     Button("DEM visibility…") { add("dem") }
                     Button("Image sets…") { add("imageSet") }
                 } label: {
@@ -38,26 +39,23 @@ struct ArtifactFiltersTree: View {
                     if artifact.imageIds != nil {
                         Text("Image selection · \(artifact.imageIds?.count ?? 0)").foregroundStyle(.secondary)
                     }
-                    if let ids = artifact.geoPolygonIds, !ids.isEmpty {
-                        Button(
-                            ids.count == 1 ? "Output boundary · 1 polygon" : "Output boundary · \(ids.count) polygons"
-                        ) {
-                            workspace.selectedArtifactID = artifact.id
-                            workspace.destination = .overview
-                        }.buttonStyle(.plain).foregroundStyle(.secondary)
-                    }
                     ForEach(artifact.filters ?? []) { filter in
                         Button {
                             editing = filter
                         } label: {
-                            Label(filter.title + (filter.enabled ? "" : " (off)"), systemImage: filter.symbol)
-                                .labelStyle(WorkspaceTreeLabelStyle()).lineLimit(1)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label(filter.title + (filter.enabled ? "" : " (off)"), systemImage: filter.symbol)
+                                    .labelStyle(WorkspaceTreeLabelStyle()).lineLimit(1)
+                                if filter.kind == "clip" || filter.kind == "geographic" {
+                                    Text(details(filter)).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 26)
+                                }
+                            }
                         }
                         .buttonStyle(.plain).disabled(!workspace.canEdit)
                         .help(details(filter))
                     }
                     if (artifact.filters ?? []).isEmpty {
-                        Text("Add a filter to narrow input images.").foregroundStyle(.secondary)
+                        Text("Add a filter to select cameras or clip the output.").foregroundStyle(.secondary)
                     }
                 }.font(.caption).padding(.leading, 24).padding(.bottom, 6)
             }
@@ -71,6 +69,7 @@ struct ArtifactFiltersTree: View {
     private func add(_ kind: String) {
         expanded = true
         var filter = ProjectArtifactFilter(kind: kind)
+        if kind == "clip" { filter.polygonMode = "include" }
         if kind == "excludeArea" { filter.polygonMode = "cameraLocation" }
         editing = filter
     }

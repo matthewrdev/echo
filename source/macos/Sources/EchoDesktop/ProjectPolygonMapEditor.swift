@@ -35,7 +35,7 @@ struct ProjectPolygonMapEditor: View {
                 selected: .constant(nil),
                 singleSelection: { _ in }, pickLocation: drawing ? addCorner : nil,
                 gpsPolygons: showOtherPolygons
-                    ? context.areas.filter { $0.id != polygon.id && geometry.isValid($0.vertices) } : [],
+                    ? context.allAreas.filter { $0.id != polygon.id && geometry.isValid($0.vertices) } : [],
                 gpsDraft: GpsPolygon(id: polygon.id, mode: .include, vertices: polygon.vertices),
                 focusVertices: geometry.focus(polygon: polygon, areas: context.areas, cameras: context.cameras),
                 focusIdentity: "\(polygon.id):\(focusRevision)", cameraOpacity: cameraOpacity, controlBottomInset: 16

@@ -265,7 +265,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     var projectCatalog: ProjectCatalog {
-        inspection?.project.catalog ?? ProjectCatalog()
+        inspection?.project.editableCatalog ?? ProjectCatalog()
     }
 
     var selectedProjectArtifact: ProjectArtifact {
@@ -1171,13 +1171,6 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                     if let selected = self.selectedPhotoID, ids.contains(selected) { self.selectedPhotoID = nil }
                 }
             }, actionTitle: "Delete", destructive: true)
-    }
-
-    func save(gpsPolygons: [GpsPolygon], completion: @escaping @MainActor () -> Void) {
-        perform("Saving GPS crop polygons…") {
-            try await self.client.importValue(root: self.root, command: "gps-polygons", value: gpsPolygons)
-            completion()
-        }
     }
 
     func save(settings: ProcessingSettings) {

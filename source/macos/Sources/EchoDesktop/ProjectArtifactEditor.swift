@@ -7,7 +7,6 @@ struct ProjectArtifactEditor: View {
     var refining = false
     @State private var photoImportRequest: PhotoFolderImportRequest?
     @State private var creatingSet = false
-    @State private var creatingPolygon = false
 
     private var isNew: Bool { !workspace.projectCatalog.artifacts.contains { $0.id == artifact.id } }
 
@@ -16,7 +15,7 @@ struct ProjectArtifactEditor: View {
             Text(refining ? "Refine a region" : isNew ? "New artefact" : "Edit artefact").font(.title2.bold())
             if refining {
                 Text(
-                    "Create a separate output using selected photos and a geographic crop. Add overlapping photographs if needed, select the region below, then process the new artifact. Compatible checkpoints can be reused; changed camera poses can require rebuilding depth. Existing runs and edited copies remain intact."
+                    "Create a separate output using selected photos and a geographic crop. Add overlapping photographs if needed. After saving, choose the region under Filters → Clip output. Compatible checkpoints can be reused; changed camera poses can require rebuilding depth. Existing runs and edited copies remain intact."
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -24,10 +23,13 @@ struct ProjectArtifactEditor: View {
             ScrollView {
                 ProjectArtifactInputsEditor(
                     artifact: $artifact, photos: workspace.inspection?.project.images ?? [],
-                    polygons: workspace.projectCatalog.geoPolygons,
                     addPhotoSet: { creatingSet = true },
                     importPhotoSet: { photoImportRequest = workspace.choosePhotoFolders() },
-                    addPolygon: { creatingPolygon = true }, canEdit: workspace.canEdit)
+                    canEdit: workspace.canEdit)
+                if !refining {
+                    Text("Choose shared polygons under Filters in the sidebar to select cameras or clip this output.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             if workspace.importingPhotos {
                 ProgressView(workspace.photoImportProgress?.summary ?? "Importing photo set…")
@@ -49,14 +51,6 @@ struct ProjectArtifactEditor: View {
             )
             .sheet(isPresented: $creatingSet) {
                 ProjectPhotoSetEditor(workspace: workspace, completion: includeImages)
-            }
-            .sheet(isPresented: $creatingPolygon) {
-                ProjectGeoPolygonEditor(workspace: workspace) { id in
-                    if var selected = artifact.geoPolygonIds {
-                        selected.append(id)
-                        artifact.geoPolygonIds = selected
-                    }
-                }
             }
             .interactiveDismissDisabled(workspace.busy)
     }

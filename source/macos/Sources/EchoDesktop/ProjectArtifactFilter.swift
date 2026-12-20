@@ -17,7 +17,8 @@ struct ProjectArtifactFilter: Codable, Identifiable {
 
     var title: String {
         switch kind {
-        case "excludeArea": return "Exclude from area"
+        case "clip": return polygonMode == "exclude" ? "Clip output · Cut out" : "Clip output · Keep inside"
+        case "excludeArea": return "Exclude cameras"
         case "dem": return "DEM visibility"
         case "imageSet": return "Image sets"
         default: return polygonMode == "cameraLocation" ? "Camera location" : "Frustum intersection"
@@ -26,6 +27,7 @@ struct ProjectArtifactFilter: Codable, Identifiable {
 
     var symbol: String {
         switch kind {
+        case "clip": return "crop"
         case "excludeArea": return "minus.circle"
         case "dem": return "mountain.2"
         case "imageSet": return "photo.stack"

@@ -25,7 +25,7 @@ struct ProjectArtifactsView: View {
                 Spacer()
                 Button {
                     expanded = true
-                    newArtifact = ProjectArtifact(name: "New artefact")
+                    newArtifact = ProjectArtifact(name: "New artefact", geoPolygonIds: [], usesClipFilters: true)
                 } label: {
                     Image(systemName: "plus").frame(width: 24, height: 24).contentShape(Rectangle())
                 }

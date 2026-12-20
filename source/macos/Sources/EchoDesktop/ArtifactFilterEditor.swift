@@ -19,15 +19,23 @@ struct ArtifactFilterEditor: View {
             return (allImages || !filter.imageSets.isEmpty) && !syncing
                 && (filter.boundary != nil || !filter.polygonIds.isEmpty) && buffer.isFinite && buffer >= 0
         }
+        if filter.kind == "clip" { return !filter.polygonIds.isEmpty }
         if filter.kind == "imageSet" { return !filter.imageSets.isEmpty }
         let rangeValid = filter.rangeMetres.isFinite && filter.rangeMetres > 0 && filter.rangeMetres <= 20000
         let demValid = filter.kind != "dem" || (catalog.demSources ?? []).contains { $0.id == filter.demSourceId }
         return !filter.polygonIds.isEmpty && rangeValid && demValid && filter.clearanceMetres >= 0
     }
 
+    private var editorTitle: String {
+        if filter.kind == "clip" || filter.kind == "geographic" {
+            return existing ? "Edit geographic filter" : "Add geographic filter"
+        }
+        return (existing ? "Edit " : "Add ") + filter.title
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text((existing ? "Edit " : "Add ") + filter.title).font(.title2.bold())
+            Text(editorTitle).font(.title2.bold())
             Toggle("Enabled", isOn: $filter.enabled)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -45,21 +53,45 @@ struct ArtifactFilterEditor: View {
                         }
                         if sets.isEmpty { Text("Create an image set in Images first.").foregroundStyle(.secondary) }
                     } else {
+                        if filter.kind == "clip" || filter.kind == "geographic" {
+                            Picker(
+                                "Apply to",
+                                selection: Binding(
+                                    get: { filter.kind },
+                                    set: { kind in
+                                        filter.kind = kind
+                                        filter.polygonMode = kind == "clip" ? "include" : "frustumIntersection"
+                                    })
+                            ) {
+                                Text("Cameras").tag("geographic")
+                                Text("Output clipping").tag("clip")
+                            }.pickerStyle(.segmented)
+                        }
                         if filter.kind == "geographic" {
-                            Picker("Include via", selection: $filter.polygonMode) {
+                            Picker("Include cameras by", selection: $filter.polygonMode) {
                                 Text("Frustum intersection").tag("frustumIntersection")
                                 Text("Camera location").tag("cameraLocation")
                             }
                         }
-                        Text("Focal geographic area").font(.headline)
+                        if filter.kind == "clip" {
+                            Picker("Clip output", selection: $filter.polygonMode) {
+                                Text("Keep inside").tag("include")
+                                Text("Cut out").tag("exclude")
+                            }
+                        }
+                        Text("Geographic polygons").font(.headline)
                         ForEach(catalog.geoPolygons) { polygon in
                             Toggle(polygon.name, isOn: selected(polygon.id, values: $filter.polygonIds))
                         }
                         if catalog.geoPolygons.isEmpty {
                             Text("Add a geographic polygon under Assets first.").foregroundStyle(.secondary)
                         }
-                        Text("Selected polygons are combined. Separate filters must all match.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text(
+                            filter.kind == "clip"
+                                ? "Keep inside combines all included areas. Cut out removes areas from the result. Clipping affects fusion and meshing without removing cameras."
+                                : "Selected polygons are combined. Separate camera filters must all match."
+                        )
+                        .font(.caption).foregroundStyle(.secondary)
                         if filter.kind == "dem" || filter.polygonMode == "frustumIntersection" {
                             LabeledContent("Frustum range (metres)") {
                                 TextField("Frustum range", value: $filter.rangeMetres, format: .number).frame(

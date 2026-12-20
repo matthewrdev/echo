@@ -3,11 +3,13 @@ import Foundation
 struct ProjectPolygonMapContext {
     let cameras: [MapCamera]
     let areas: [GpsPolygon]
+    let allAreas: [GpsPolygon]
 
     init(project: ProjectData?, catalog: ProjectCatalog, artifactID: String) {
+        allAreas = catalog.geoPolygons.map { GpsPolygon(id: $0.id, mode: .include, vertices: $0.vertices) }
         guard var project else {
             cameras = []
-            areas = catalog.geoPolygons.map { GpsPolygon(id: $0.id, mode: .include, vertices: $0.vertices) }
+            areas = allAreas
             return
         }
         let savedAreas = project.settings.gpsPolygons
@@ -27,6 +29,7 @@ struct ProjectPolygonMapContext {
         let hasFocalArea = project.settings.gpsPolygons.contains {
             $0.mode == .include && ProjectPolygonGeometry().isValid($0.vertices)
         }
-        areas = hasFocalArea ? project.settings.gpsPolygons : savedAreas
+        let fallback = allAreas.filter { ProjectPolygonGeometry().isValid($0.vertices) }
+        areas = hasFocalArea ? project.settings.gpsPolygons : (fallback.isEmpty ? savedAreas : fallback)
     }
 }
