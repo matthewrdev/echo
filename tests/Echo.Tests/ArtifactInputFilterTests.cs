@@ -17,6 +17,7 @@ public sealed class ArtifactInputFilterTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Output clipping and camera filters share polygons independently", Clipping);
         tests.Run("Terrain footprints reject disjoint views and retain explicit or unknown links", SharedTerrain);
         tests.Run("Sparse neighbourhoods count distinct landmarks and preserve supported observations", SparseSupport);
         tests.Run("Camera-location and frustum polygon filters distinguish looking toward an area from being inside it", GeographicModes);
@@ -26,6 +27,38 @@ public sealed class ArtifactInputFilterTests
         tests.Run("DEM sources and default artefact filters survive binary snapshots", RoundTrip);
         tests.Run("DEM raster sources drive actual artefact image selection", RasterSelection);
         tests.Run("Filter validation rejects missing sources and invalid modes", Validation);
+    }
+
+    private void Clipping()
+    {
+        var project = new ProjectData { Images = [Camera()] };
+        project.Catalog.GeoPolygons.Add(Area());
+        var artifact = project.Catalog.Artifacts[0];
+        artifact.UsesClipFilters = true;
+        var clip = new ProjectArtifactFilter { Kind = "clip", PolygonMode = "include", PolygonIds = ["area"] };
+        artifact.Filters.Add(clip);
+        ProjectCatalogValidation.Validate(project.Catalog);
+        ProjectArtifactSelection.ApplyPolygon(project, artifact);
+        filters.Apply(project, artifact, "", default);
+        Check(project.Images[0].Enabled && artifact.FilterInputImageIds == null, "Clipping keeps outside cameras");
+        Check(project.Settings.GpsPolygons is [{ Mode: CropRegionMode.Include }], "Include crop resolved");
+        var cutout = new ProjectArtifactFilter { Kind = "clip", PolygonMode = "exclude", PolygonIds = ["area"] };
+        artifact.Filters.Add(cutout);
+        Reject(project.Catalog);
+        artifact.Filters.Remove(cutout);
+        clip.PolygonMode = "exclude";
+        ProjectArtifactSelection.ApplyPolygon(project, artifact);
+        Check(project.Settings.GpsPolygons is [{ Mode: CropRegionMode.Exclude }], "Cutout resolved");
+        clip.Enabled = false;
+        artifact.Filters.Add(new ProjectArtifactFilter { PolygonMode = "cameraLocation", PolygonIds = ["area"] });
+        ProjectArtifactSelection.ApplyPolygon(project, artifact);
+        filters.Apply(project, artifact, "", default);
+        Check(!project.Images[0].Enabled && project.Settings.GpsPolygons!.Count == 0, "Only camera selection applies");
+        clip.PolygonMode = "cameraLocation";
+        Reject(project.Catalog);
+        artifact.Filters.Remove(clip);
+        ProjectArtifactSelection.ApplyPolygon(project, artifact);
+        Check(project.Settings.GpsPolygons!.Count == 0, "Removing the last clip does not restore implicit crops");
     }
 
     private void SharedTerrain()

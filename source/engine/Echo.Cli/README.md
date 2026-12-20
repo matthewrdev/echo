@@ -42,6 +42,13 @@ For scripting, see [output and run control](#output-and-run-control). For worked
 
 Import replaces the catalogue. Keep the `default` artefact. Use `project-catalog import --help` for the JSON fields and filter rules.
 
+Define each boundary once in `geoPolygons`. Set `usesClipFilters` to `true` on the artefact to leave its output unrestricted until a clipping filter is enabled. Each filter references the shared IDs in `polygonIds`.
+
+- `kind: "geographic"` selects input cameras by `cameraLocation` or `frustumIntersection`.
+- `kind: "clip"` uses `polygonMode: "include"` to keep the union of selected areas or `"exclude"` to cut areas out. Exclusions take precedence where areas overlap. A single ID cannot be both kept and cut out. Clipping affects fusion and meshing without changing camera selection.
+
+Any clip filter supersedes legacy crops, even when disabled. Without clip filters or `usesClipFilters`, legacy `geoPolygonIds` still selects all named polygons when omitted. Importing `gps-polygons` replaces the default artefact’s clipping filters with the imported crops.
+
 - `--project PATH storage list` — List saved processing artifacts.
 - `--project PATH storage plan [--artifact artifacts/STAGE/KEY | --unused [--keep-runs IDS]]` — Preview a deletion and obtain its confirmation token.
 - `--project PATH storage delete --confirm TOKEN [--artifact artifacts/STAGE/KEY | --unused [--keep-runs IDS]]` — Apply the matching deletion plan. Separate retained run IDs with commas.
@@ -83,8 +90,8 @@ Review `storage plan` first. Repeat the same selection with its token to delete.
 - `--project PATH config import FILE` — Replace project settings with validated JSON from a file.
 - `--project PATH config reset` — Restore new-project processing defaults and clear every artefact's settings override.
 
-- `--project PATH gps-polygons list` — List the project's GPS crop polygons.
-- `--project PATH gps-polygons import FILE` — Replace the polygons with a JSON array of objects with id, mode (include or exclude) and vertices (latitude and longitude in degrees). Use `[]` to clear all polygons.
+- `--project PATH gps-polygons list` — List the default artefact's effective output clips.
+- `--project PATH gps-polygons import FILE` — Update shared geographic polygons by ID and replace the default artefact’s clipping filters with a JSON array of objects with id, mode (include or exclude) and vertices (latitude and longitude in degrees). Use `[]` to clear clipping while retaining the shared polygons.
 
 - `--project PATH hints list` — List saved reconstruction hints.
 - `--project PATH hints import FILE` — Add hints from a JSON file.

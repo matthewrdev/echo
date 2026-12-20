@@ -54,7 +54,7 @@ public sealed class HandoffTerrain : IHandoffTerrain
                 .Where(item => item.Mode == CropRegionMode.Include).SelectMany(item => item.Vertices));
             if (points.Count == 0)
             {
-                var ids = artifact.Filters.Where(filter => filter.Enabled && filter.Kind != "excludeArea")
+                var ids = artifact.Filters.Where(filter => filter.Enabled && filter.Kind is "geographic" or "dem")
                     .SelectMany(filter => filter.PolygonIds).ToHashSet();
                 points.AddRange(data.Catalog.GeoPolygons.Where(item => ids.Contains(item.Id)).SelectMany(item => item.Vertices));
             }

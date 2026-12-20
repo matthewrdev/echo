@@ -26,6 +26,13 @@ public static class ProjectArtifactSelection
 
     public static void ApplyPolygon(ProjectData project, ProjectArtifact artifact)
     {
+        if (artifact.UsesClipFilters || artifact.Filters.Any(filter => filter.Kind == "clip"))
+        {
+            ApplyClipFilters(project, artifact);
+            return;
+        }
+
+        // Older projects stored named includes on the artefact and exclusions in settings.
         var selectedIds = artifact.GeoPolygonIds;
         var polygons = project.Catalog.GeoPolygons
             .Where(polygon => selectedIds == null || selectedIds.Contains(polygon.Id)).ToArray();
@@ -44,5 +51,22 @@ public static class ProjectArtifactSelection
             Vertices = polygon.Vertices.ToList()
         });
         project.Settings.GpsPolygons = [.. exclusions, .. crops];
+    }
+
+    private static void ApplyClipFilters(ProjectData project, ProjectArtifact artifact)
+    {
+        var clips = artifact.Filters.Where(filter => filter.Enabled && filter.Kind == "clip").ToArray();
+        var included = clips.Where(filter => filter.PolygonMode == "include")
+            .SelectMany(filter => filter.PolygonIds).ToHashSet(StringComparer.Ordinal);
+        var excluded = clips.Where(filter => filter.PolygonMode == "exclude")
+            .SelectMany(filter => filter.PolygonIds).ToHashSet(StringComparer.Ordinal);
+        project.Settings.GpsPolygons = project.Catalog.GeoPolygons
+            .Where(polygon => included.Contains(polygon.Id) || excluded.Contains(polygon.Id))
+            .Select(polygon => new GpsPolygon
+            {
+                Id = polygon.Id,
+                Mode = excluded.Contains(polygon.Id) ? CropRegionMode.Exclude : CropRegionMode.Include,
+                Vertices = polygon.Vertices.ToList()
+            }).ToList();
     }
 }

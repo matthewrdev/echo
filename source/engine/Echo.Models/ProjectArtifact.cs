@@ -12,6 +12,10 @@ public sealed class ProjectArtifact
     {
         get; set;
     }
+    public bool UsesClipFilters
+    {
+        get; set;
+    }
     public Settings? Settings
     {
         get; set;

@@ -319,8 +319,8 @@ public sealed class ProjectCatalogTests
             Check(application.Run(["--project", store.Root, "gps-polygons", "import", path]) == 0,
                 "Mixed map crops import successfully");
             var saved = store.Load();
-            Check(saved.Catalog.GeoPolygons.Select(polygon => polygon.Id).SequenceEqual(["area", "new-area"]),
-                "Only include polygons become reusable artefact boundaries");
+            Check(saved.Catalog.GeoPolygons.Select(polygon => polygon.Id).SequenceEqual(["area", "new-area", "cutout"]),
+                "Includes and cutouts both become reusable geographic polygons");
             Check(saved.Catalog.Artifacts.Single(artifact => artifact.Id == "cliff").GeoPolygonIds is ["area"],
                 "Importing a global crop preserves named artefact selections");
             ProjectArtifactSelection.ApplyPolygon(saved, ProjectArtifactSelection.Resolve(saved, null));
@@ -345,7 +345,7 @@ public sealed class ProjectCatalogTests
             saved = store.Load();
             ProjectArtifactSelection.ApplyPolygon(saved, ProjectArtifactSelection.Resolve(saved, null));
             Check(saved.Settings.GpsPolygons!.Single().Id == "new-area", "Reimported boundaries become effective after clearing");
-            Check(saved.Catalog.GeoPolygons.Count == 2, "Replacing map crops retains reusable catalogue boundaries");
+            Check(saved.Catalog.GeoPolygons.Count == 3, "Replacing map crops retains reusable catalogue boundaries");
         });
     }
 

@@ -71,9 +71,11 @@ public static class ProjectCatalogValidation
         }
 
         ValidateNames(filters.Select(filter => filter?.Id), filters.Select(filter => filter?.Kind));
+        var included = new HashSet<string>(StringComparer.Ordinal);
+        var excluded = new HashSet<string>(StringComparer.Ordinal);
         foreach (var filter in filters)
         {
-            if (filter.Kind is not ("geographic" or "dem" or "imageSet" or "excludeArea"))
+            if (filter.Kind is not ("geographic" or "dem" or "imageSet" or "excludeArea" or "clip"))
             {
                 throw new EchoException("Unknown artefact filter kind: " + filter.Kind, 2);
             }
@@ -94,6 +96,22 @@ public static class ProjectCatalogValidation
             ValidateSelection(filter.PolygonIds, polygons, "filter polygon");
             ValidateSelection(filter.ImageSets, null, "image set");
             ValidateExclusion(filter);
+            if (filter.Kind == "clip")
+            {
+                if (filter.PolygonIds.Count == 0 || filter.PolygonMode is not ("include" or "exclude"))
+                {
+                    throw new EchoException("Clipping requires at least one polygon and an include or exclude mode.", 2);
+                }
+
+                if (filter.Enabled)
+                {
+                    var selection = filter.PolygonMode == "include" ? included : excluded;
+                    selection.UnionWith(filter.PolygonIds);
+                }
+
+                continue;
+            }
+
             var needsPolygons = filter.Kind is "geographic" or "dem";
             if (needsPolygons && filter.PolygonIds.Count == 0)
             {
@@ -114,6 +132,11 @@ public static class ProjectCatalogValidation
             {
                 throw new EchoException("Image-set filters need at least one set.", 2);
             }
+        }
+
+        if (included.Overlaps(excluded))
+        {
+            throw new EchoException("The same polygon cannot be kept and cut out in one artefact. Choose a different cutout or disable one clip.", 2);
         }
     }
 

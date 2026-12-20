@@ -16,12 +16,13 @@ public sealed class ArtifactInputFilter : IArtifactInputFilter
     public List<TerrainFootprint> Apply(ProjectData project, ProjectArtifact artifact, string root, CancellationToken cancellation,
         Action<string, int>? report = null)
     {
-        artifact.FilterInputImageIds = artifact.Filters.Any(filter => filter.Enabled)
+        var inputs = artifact.Filters.Where(filter => filter.Enabled && filter.Kind != "clip").ToArray();
+        artifact.FilterInputImageIds = inputs.Length > 0
             ? project.Images.Where(photo => photo.Enabled).Select(photo => photo.Id).ToList() : null;
         var footprints = new List<TerrainFootprint>();
         var automatic = LocalSource(project, artifact, root);
         // DEM evaluation follows cheap filters irrespective of their display order.
-        foreach (var filter in artifact.Filters.Where(filter => filter.Enabled).OrderBy(filter => filter.Kind == "dem"))
+        foreach (var filter in inputs.OrderBy(filter => filter.Kind == "dem"))
         {
             cancellation.ThrowIfCancellationRequested();
             var polygons = project.Catalog.GeoPolygons.Where(polygon => filter.PolygonIds.Contains(polygon.Id)).ToArray();
