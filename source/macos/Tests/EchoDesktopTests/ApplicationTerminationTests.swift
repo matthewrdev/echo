@@ -5,22 +5,48 @@ import XCTest
 
 @MainActor
 final class ApplicationTerminationTests: XCTestCase {
-    func testHostReviewDoesNotLoopAfterApprovalAndAllowsRetryAfterKeepOpen() {
+    func testBackgroundProcessingDoesNotPromptOrStopWork() {
         let work = TestApplicationWork()
-        work.isWorking = false
+        work.requiresLocalCleanup = false
         let confirmation = TestQuitConfirmation()
-        var prompts = 0
-        let coordinator = ApplicationTerminationCoordinator(work: work, confirmation: confirmation) {
-            prompts += 1
-            return prompts == 2
-        }
-        for expected: NSApplication.TerminateReply in [.terminateCancel, .terminateNow, .terminateNow] {
-            XCTAssertEqual(
-                coordinator.requestTermination { _ in XCTFail("Host-only quit must reply synchronously") }, expected)
-        }
-        XCTAssertEqual(prompts, 2)
+        let coordinator = ApplicationTerminationCoordinator(work: work, confirmation: confirmation)
+        XCTAssertEqual(coordinator.requestTermination { _ in XCTFail("Expected immediate quit") }, .terminateNow)
         XCTAssertEqual(work.stopCount, 0)
         XCTAssertEqual(confirmation.prompts, 0)
+        XCTAssertTrue(work.isWorking)
+    }
+
+    func testLastWindowCloseSkipsHostReviewButStillProtectsLocalWork() throws {
+        try WindowedTests.requireOptIn()
+        let application = NSApplication.shared
+        let delegate = EchoApplicationDelegate()
+        let work = TestApplicationWork()
+        delegate.termination = ApplicationTerminationCoordinator(work: work, confirmation: TestQuitConfirmation())
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled, .closable],
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        var restorations = 0
+        delegate.showProjects = {
+            restorations += 1
+            window.makeKeyAndOrderFront(nil)
+        }
+
+        window.makeKeyAndOrderFront(nil)
+        XCTAssertEqual(delegate.applicationShouldTerminate(application), .terminateCancel)
+        XCTAssertEqual(restorations, 0)
+
+        window.close()
+        XCTAssertEqual(delegate.applicationShouldTerminate(application), .terminateCancel)
+        XCTAssertTrue(window.isVisible)
+        XCTAssertEqual(restorations, 1)
+
+        work.requiresLocalCleanup = false
+        window.close()
+        XCTAssertEqual(delegate.applicationShouldTerminate(application), .terminateNow)
+        XCTAssertEqual(work.stopCount, 0)
+        XCTAssertEqual(restorations, 1)
     }
 
     func testIdleQuitDoesNotPrompt() {

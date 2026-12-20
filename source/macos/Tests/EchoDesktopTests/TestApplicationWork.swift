@@ -5,6 +5,8 @@ import Foundation
 @MainActor
 final class TestApplicationWork: ApplicationWork {
     var isWorking = true
+    var requiresLocalCleanup = true
+    var needsTerminationReview: Bool { isWorking && requiresLocalCleanup }
     var stopCount = 0
     var started: (() -> Void)?
     private var continuation: CheckedContinuation<Void, Error>?

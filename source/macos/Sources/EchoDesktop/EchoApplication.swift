@@ -93,10 +93,8 @@ struct EchoApplication: App {
         appDelegate.isImportingDrone = { [weak droneImport, weak wirelessDroneImport] in
             droneImport?.busy == true || wirelessDroneImport?.busy == true
         }
-        let review = HostQuitReview(client: HostCommandClient(executable: options.cli), name: "Echo")
         appDelegate.termination = ApplicationTerminationCoordinator(
-            work: workspace, confirmation: NativeQuitConfirmation(backgroundProcessing: true),
-            hostReview: review.confirm)
+            work: workspace, confirmation: NativeQuitConfirmation(backgroundProcessing: true))
     }
 
     var body: some Scene {

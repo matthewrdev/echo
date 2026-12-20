@@ -45,10 +45,23 @@ final class EchoApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.messageText = "Drone Import is working"
             alert.informativeText = "Wait for the current operation to finish before quitting Echo."
             alert.runModal()
+            restoreWindowIfNeeded(sender)
             return .terminateCancel
         }
-        return termination?.requestTermination { allowed in
-            sender.reply(toApplicationShouldTerminate: allowed)
-        } ?? .terminateNow
+        let reply =
+            termination?.requestTermination { [weak self] allowed in
+                if !allowed { self?.restoreWindowIfNeeded(sender) }
+                sender.reply(toApplicationShouldTerminate: allowed)
+            } ?? .terminateNow
+        if reply == .terminateCancel { restoreWindowIfNeeded(sender) }
+        return reply
+    }
+
+    private func restoreWindowIfNeeded(_ application: NSApplication) {
+        // Closing the quit alert can trigger another last-window quit if no workspace remains.
+        guard !application.windows.contains(where: { $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized) }) else {
+            return
+        }
+        showProjects?()
     }
 }
