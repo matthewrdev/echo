@@ -35,15 +35,25 @@ internal static class FusionRayCoverage
         return new PreparedFusionRay(world, extent, longestAxis);
     }
 
-    public static bool Add(in PreparedFusionRay ray, double voxel, long limit, FusionGridBatch batch, CancellationToken cancellation)
+    internal static int Steps(in PreparedFusionRay ray, double voxel, long limit)
     {
         var steps = Math.Ceiling(ray.LongestAxis / voxel);
         if (!double.IsFinite(steps) || steps > Math.Min(limit, int.MaxValue))
         {
+            return 0;
+        }
+
+        return Math.Max(1, (int)steps);
+    }
+
+    public static bool Add(in PreparedFusionRay ray, double voxel, long limit, FusionGridBatch batch, CancellationToken cancellation)
+    {
+        var stepCount = Steps(ray, voxel, limit);
+        if (stepCount == 0)
+        {
             return false;
         }
 
-        var stepCount = Math.Max(1, (int)steps);
         var step = ray.Extent / stepCount;
         // Retain the full accepted depth uncertainty, including negative cells.
         // A long loop uses Int64 to avoid overflow at the supported grid limit.
@@ -54,12 +64,14 @@ internal static class FusionRayCoverage
                 cancellation.ThrowIfCancellationRequested();
             }
 
-            var sample = ray.World + step * offset;
-            batch.Add(new Grid(Coordinate(sample.X, voxel), Coordinate(sample.Y, voxel), Coordinate(sample.Z, voxel)));
+            batch.Add(Cell(ray.World + step * offset, voxel));
         }
 
         return true;
     }
+
+    internal static Grid Cell(V3 sample, double voxel)
+        => new(Coordinate(sample.X, voxel), Coordinate(sample.Y, voxel), Coordinate(sample.Z, voxel));
 
     private static int Coordinate(double value, double voxel)
     {

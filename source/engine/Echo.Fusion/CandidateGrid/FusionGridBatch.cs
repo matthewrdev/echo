@@ -7,6 +7,7 @@ internal sealed class FusionGridBatch
     private readonly int[] columns;
     private int count;
     private readonly GridSpan[] spans;
+    private GridSpan[]? scratch;
     private readonly FusionGridRuns runs;
     private readonly GridAxis axis;
     private GridSpan? pending;
@@ -87,8 +88,22 @@ internal sealed class FusionGridBatch
             return;
         }
 
-        Array.Sort(spans, 0, count);
-        runs.Add(spans.Take(count));
+        var sorted = spans;
+        if (count >= 16384)
+        {
+            scratch ??= GC.AllocateUninitializedArray<GridSpan>(spans.Length);
+        }
+
+        if (scratch != null && FusionSpanSort.TrySort(spans.AsSpan(0, count), scratch, columns))
+        {
+            sorted = scratch;
+        }
+        else
+        {
+            Array.Sort(spans, 0, count);
+        }
+
+        runs.Add(sorted.Take(count));
         count = 0;
         Array.Clear(columns);
     }

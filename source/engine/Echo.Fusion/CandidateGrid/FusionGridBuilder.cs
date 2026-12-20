@@ -1,7 +1,9 @@
+using System.Runtime.ExceptionServices;
 using Echo.Geometry;
 using Echo.Models;
-using Echo.Storage.Resources;
 using Echo.Storage;
+using Echo.Storage.Pages;
+using Echo.Storage.Resources;
 
 namespace Echo.Fusion;
 
@@ -36,12 +38,8 @@ internal static class FusionGridBuilder
             throw new ArgumentOutOfRangeException(nameof(resources));
         }
 
-        var footprint = FusionFootprint.Measure(views, cloud, cancellation);
         var byId = views.ToDictionary(view => view.Map.ImageId, StringComparer.Ordinal);
         var sources = cloud.ImageIds.Select(id => byId.GetValueOrDefault(id)).ToArray();
-        var requested = settings.FusionVoxelSize > 0 ? settings.FusionVoxelSize
-            : Math.Max(Settings.MinimumFusionVoxelSize, footprint * .8 / Math.Sqrt(detail));
-        var voxel = requested;
         // Automatic resolution fits the job's memory budget. Explicit spacing in
         // paged mode may use disk, but must still fit downstream record indices.
         var automatic = settings.FusionVoxelSize == 0;
@@ -54,15 +52,37 @@ internal static class FusionGridBuilder
 
         var status = new FusionPlanningProgress(operationProgress, settings.FusionIslandMode != IslandTrimMode.Off);
         stage ??= work?.Resources;
-        var axis = FusionGridAxes.Select(cloud, sources, cancellation);
         var sampleCount = allowCoarser ? FusionGridProbe.SampleCount(cloud.Samples.Count, resources.MemoryBudgetBytes) : 0;
         var probeBytes = FusionGridProbe.MemoryBytes(sampleCount);
         using var probeMemory = probeBytes > 0 ? work?.TryReserveMemory(probeBytes) : null;
         var canProbe = probeBytes > 0 && (work == null || probeMemory != null);
-        var probe = canProbe ? FusionGridProbe.Sample(cloud, sources, settings.CloudDepthTolerance, sampleCount, cancellation) : null;
-        IDisposable? expansionMemory = null;
         var canExpand = canProbe && cloud.Samples.Count >= sampleCount * 32
             && probeBytes * 3 <= resources.MemoryBudgetBytes / 32;
+        var points = cloud.Samples as PagedList<DenseSample>;
+        var workers = FusionGridPlanning.Resolve(resources, cloud.Samples.Count, stage).Workers;
+        // The first two probes are exact subsets of this sequence. Keep
+        // extra witnesses for a close call without rereading the file.
+        var surveyCount = sampleCount * 8;
+        var surveyBytes = FusionGridProbe.SurveyMemoryBytes(surveyCount, workers);
+        var useSurvey = canExpand && points is { IsReadOnly: true } && surveyBytes <= resources.MemoryBudgetBytes / 32;
+        using var surveyMemory = useSurvey ? work?.TryReserveMemory(surveyBytes) : null;
+        var survey = surveyMemory != null && points != null
+            ? new FusionGridSurvey(points, cloud.ImageIds, surveyCount, workers, cancellation, stage)
+            : null;
+
+        var footprint = FusionFootprint.Measure(views, survey?.Footprints ?? cloud, cancellation);
+        var axis = FusionGridAxes.Select(survey?.Axes ?? cloud, sources, cancellation);
+        var probeCloud = survey?.Rays ?? cloud;
+        var requested = settings.FusionVoxelSize > 0 ? settings.FusionVoxelSize
+            : Math.Max(Settings.MinimumFusionVoxelSize, footprint * .8 / Math.Sqrt(detail));
+        var voxel = requested;
+        var probe = canProbe ? FusionGridProbe.Sample(probeCloud, sources, settings.CloudDepthTolerance, sampleCount, cancellation) : null;
+        var words = FusionGridProbe.BitmapWords(maximumSamples, sampleCount);
+        var bytes = words * (long)sizeof(long) + 64;
+        var useBitmap = canProbe && words > 0 && bytes <= resources.MemoryBudgetBytes / 32;
+        using var bitmapMemory = useBitmap ? work?.TryReserveMemory(bytes) : null;
+        var bitmap = bitmapMemory != null ? new FusionHaloProbe(words) : null;
+        IDisposable? expansionMemory = null;
         try
         {
             for (var pass = 0; pass < 64; pass++)
@@ -88,8 +108,7 @@ internal static class FusionGridBuilder
 
                 progress?.Invoke($"Building fusion coverage with {options.Workers} CPU workers and bounded per-worker batches; duplicate cells are merged before integration.");
                 var started = System.Diagnostics.Stopwatch.GetTimestamp();
-                var exceeds = probe != null && FusionGridProbe.Exceeds(probe, voxel,
-                    maximumSamples, options, cancellation, work);
+                var exceeds = probe != null && Exceeds(probe, options);
                 // After a rejected spacing, a sparse probe may miss enough
                 // coverage to trigger an expensive full scan at the next one.
                 // A larger subset can only reject a proven overflow. A fitting
@@ -102,9 +121,9 @@ internal static class FusionGridBuilder
                     expansionMemory = work?.TryReserveMemory(expandedBytes);
                     if (work == null || expansionMemory != null)
                     {
-                        probe = FusionGridProbe.Sample(cloud, sources, settings.CloudDepthTolerance, sampleCount * 2, cancellation, probe);
+                        probe = FusionGridProbe.Sample(probeCloud, sources, settings.CloudDepthTolerance, sampleCount * 2, cancellation, probe);
                         progress?.Invoke($"Expanded the fusion coverage check to {probe.Length:N0} rays before retrying the full scan.");
-                        exceeds = FusionGridProbe.Exceeds(probe, voxel, maximumSamples, options, cancellation, work);
+                        exceeds = Exceeds(probe, options);
                     }
                 }
 
@@ -144,6 +163,40 @@ internal static class FusionGridBuilder
         }
 
         throw new EchoException("Cannot fit the observed fusion volume within the available memory budget.", 5);
-    }
 
+        bool Exceeds(PreparedFusionRay[] rays, FusionGridPlanningOptions options)
+        {
+            if (bitmap == null)
+            {
+                return FusionGridProbe.Exceeds(rays, voxel, maximumSamples, options, cancellation, work);
+            }
+
+            try
+            {
+                return CheckBitmap(bitmap, rays, options);
+            }
+            catch (AggregateException error)
+            {
+                ExceptionDispatchInfo.Throw(error.Flatten().InnerExceptions[0]);
+                throw;
+            }
+        }
+
+        bool CheckBitmap(FusionHaloProbe coverage, PreparedFusionRay[] rays, FusionGridPlanningOptions options)
+        {
+            var bound = coverage.Count(rays, voxel, maximumSamples, options.Workers, cancellation);
+            // Spend more on evidence only near capacity. This threshold
+            // controls work, never the acceptance of a resolution.
+            var close = bound > maximumSamples * .55 && bound <= maximumSamples;
+            if (close && !canExpand)
+            {
+                bound = coverage.Extend(bound, probeCloud, sources, settings.CloudDepthTolerance,
+                    voxel, maximumSamples, options.Workers, cancellation, survey != null);
+                stage?.Measure("Extended fusion probe", 1, "passes");
+            }
+
+            stage?.Measure("Fusion coverage lower bound", bound, "cells");
+            return bound > maximumSamples;
+        }
+    }
 }

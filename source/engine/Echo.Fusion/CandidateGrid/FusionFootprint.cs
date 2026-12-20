@@ -5,6 +5,8 @@ namespace Echo.Fusion;
 
 internal static class FusionFootprint
 {
+    internal static int Stride(int count) => (int)Math.Max(1, (count + 65535L) / 65536);
+
     public static double Measure(IReadOnlyList<DepthView> views, DenseCloudData cloud, CancellationToken cancellation)
     {
         var byId = views.ToDictionary(view => view.Map.ImageId, StringComparer.Ordinal);
@@ -12,7 +14,7 @@ internal static class FusionFootprint
         var footprints = new List<double>();
         // Bounded, deterministic sampling of the geometrically verified cloud.
         // Rejected raw depth pixels do not set the resolution.
-        var stride = Math.Max(1, (cloud.Samples.Count + 65535L) / 65536);
+        var stride = Stride(cloud.Samples.Count);
         for (long index = 0; index < cloud.Samples.Count; index += stride)
         {
             cancellation.ThrowIfCancellationRequested();

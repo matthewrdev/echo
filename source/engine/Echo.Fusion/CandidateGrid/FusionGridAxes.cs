@@ -5,10 +5,12 @@ namespace Echo.Fusion;
 
 internal static class FusionGridAxes
 {
+    internal static int Stride(int count) => Math.Max(1, count / 4096);
+
     public static GridAxis Select(DenseCloudData cloud, DepthView?[] sources, CancellationToken cancellation)
     {
         var weights = new V3(0, 0, 0);
-        var stride = Math.Max(1, cloud.Samples.Count / 4096);
+        var stride = Stride(cloud.Samples.Count);
         for (long index = 0; index < cloud.Samples.Count; index += stride)
         {
             cancellation.ThrowIfCancellationRequested();

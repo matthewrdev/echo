@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using Echo.Geometry;
 using Echo.Models;
@@ -8,6 +9,21 @@ namespace Echo.Fusion;
 internal static class FusionGridProbe
 {
     public static long MemoryBytes(int count) => count * (long)Unsafe.SizeOf<PreparedFusionRay>();
+
+    public static long SurveyMemoryBytes(int rayCount, int workers)
+    {
+        // At most 65,536 footprint samples and 8,191 axis samples.
+        var count = rayCount + 73728L + FusionGridSurvey.BlockSize * workers;
+        return count * Unsafe.SizeOf<DenseSample>() + 4096;
+    }
+
+    public static int BitmapWords(long limit, int sampleCount)
+    {
+        // Aim for eight bits per allowed cell, capped at 256 MiB and
+        // proportional to the evidence available on smaller clouds.
+        var target = Math.Min(limit / 8, sampleCount * 32);
+        return (int)BitOperations.RoundUpToPowerOf2((uint)target);
+    }
 
     public static int SampleCount(int points, long memoryBudget)
     {

@@ -186,7 +186,7 @@ internal static class FusionCandidatePlanner
     {
         if (source is PagedList<DenseSample> paged)
         {
-            paged.ReadRange(start, destination);
+            paged.ReadSequential(start, destination);
         }
         else
         {
