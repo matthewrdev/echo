@@ -63,6 +63,19 @@ public sealed class ProcessingEfficiencyTests
                 Check(direct.Pixels.SequenceEqual(images.Gray(reference)), "Identical grayscale samples");
             }
         });
+        tests.Run("Grayscale box sums handle saturated 16-bit lanes, scalar tails and larger footprints", () =>
+        {
+            foreach (var height in new[] { 257, 258 })
+            {
+                using var bitmap = new SKBitmap(259, height);
+                var pixels = Enumerable.Repeat(new SKColor(255, 127, 3), 259 * height).ToArray();
+                pixels[^1] = new SKColor(254, 126, 2);
+                bitmap.Pixels = pixels;
+                using var reference = ReferenceResize(bitmap, 1);
+                var actual = images.ResizeGray(new RasterPixels(259, height, pixels), 1);
+                Check(actual.Pixels.SequenceEqual(images.Gray(reference)), "A bright column overflowed or lost its final pixel");
+            }
+        });
         tests.Run("Native pixel spans preserve channel order, alpha conversion and padded rows", () =>
         {
             foreach (var colorType in new[] { SKColorType.Bgra8888, SKColorType.Rgba8888 })

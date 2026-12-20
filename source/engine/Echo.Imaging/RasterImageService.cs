@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Text;
 using Echo.Models;
 using Echo.Infrastructure;
@@ -77,6 +78,17 @@ public sealed class RasterImageService : IRasterImageService
         }
 
         var columns = ColumnBoundaries(sourceWidth, targetWidth);
+        // Sum vertical strips in one streaming pass on coarse levels.
+        // At most 257 rows of byte samples fit in each unsigned 16-bit lane.
+        var canSum = Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian
+            && sourceHeight >= 3L * targetHeight && sourceHeight <= 257L * targetHeight
+            && pixels.Length + (long)sourceWidth <= int.MaxValue / 4;
+        if (canSum)
+        {
+            GrayscaleBoxFilter.Resize(pixels, sourceWidth, sourceHeight, columns, targetHeight, swapRedBlue, output);
+            return new GrayscaleImage(targetWidth, targetHeight, output);
+        }
+
         for (var y = 0; y < targetHeight; y++)
         {
             var y0 = y * sourceHeight / targetHeight;
@@ -309,6 +321,16 @@ public sealed class RasterImageService : IRasterImageService
         {
             var pixel = pixels[y0 * sourceWidth + x0];
             return swapRedBlue ? new SKColor(pixel.Blue, pixel.Green, pixel.Red) : new SKColor(pixel.Red, pixel.Green, pixel.Blue);
+        }
+
+        if (x1 - x0 + (y1 - y0) == 3)
+        {
+            var a = pixels[y0 * sourceWidth + x0];
+            var b = pixels[(y1 - 1) * sourceWidth + x1 - 1];
+            var r = (byte)((a.Red + b.Red) >> 1);
+            var g = (byte)((a.Green + b.Green) >> 1);
+            var bValue = (byte)((a.Blue + b.Blue) >> 1);
+            return swapRedBlue ? new SKColor(bValue, g, r) : new SKColor(r, g, bValue);
         }
 
         long red = 0;
