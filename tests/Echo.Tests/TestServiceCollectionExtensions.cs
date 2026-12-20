@@ -83,6 +83,7 @@ public static class TestServiceCollectionExtensions
         Register<ProcessingMetadataTests>((test, suite) => test.Run(suite));
         Register<SemanticQualityTests>((test, suite) => test.Run(suite), "--depth");
         Register<VegetationCanopyTests>((test, suite) => test.Run(suite), "--mesh", "--depth");
+        Register<DepthSupportTests>((test, suite) => test.Run(suite), "--depth");
         Register<DepthRecoveryTests>((test, suite) => test.Run(suite), "--depth");
         Register<DepthSamplingTests>((test, suite) => test.Run(suite), "--depth");
         Register<DepthRangeTests>((test, suite) => test.Run(suite));

@@ -15,7 +15,8 @@ internal static class DepthRowSearch
         var batch = scratch.Batch;
         batch?.Reset();
         Span<double> patch = stackalloc double[25];
-        for (var y = firstRow; y < endRow; y++)
+        var useSupport = (firstRow - margin) % DepthSearchLevel.RowStep != 0;
+        for (var y = firstRow; y < endRow; y += DepthSearchLevel.RowStep)
         {
             var rayY = (y - height * .5) / level.Focal;
             for (var x = margin; x < width - margin; x++)
@@ -24,6 +25,12 @@ internal static class DepthRowSearch
                 if (level.SkyMask != null && level.SkyMask[y * width + x])
                 {
                     scratch.SkippedSkyPixels++;
+                    continue;
+                }
+
+                if (useSupport && !DepthSampleFilter.CanContribute(result.Depth, width, y * width + x))
+                {
+                    scratch.SkippedUnsupportedPixels++;
                     continue;
                 }
 
@@ -51,12 +58,17 @@ internal static class DepthRowSearch
                     patch, norm, hypotheses, scratch.Costs, false, cancellation, out selectedDepth, out best);
                 if (!found)
                 {
-                    // A missing or rejected coarse estimate is not evidence of an empty
-                    // surface. Search the full interval again with this level's image detail.
+                    // A failed prior still gets a fresh search at this resolution.
+                    var window = useSupport ? DepthSampleFilter.SupportWindowStart(result.Depth, width, y * width + x, level.PlaneDepths) : null;
                     scratch.GlobalSearches++;
                     scratch.CpuSearches++;
                     found = StereoDepthSearch.SearchDepth(level.Views, level.Centre, ray, patch, norm,
-                        level.PlaneDepths, scratch.Costs, true, cancellation, out selectedDepth, out best);
+                        level.PlaneDepths, scratch.Costs, true, cancellation, out selectedDepth, out best, window);
+                    if (window.HasValue && best >= DepthSearchSample.AcceptanceThreshold)
+                    {
+                        scratch.RejectedSupportWindows++;
+                    }
+
                     if (found && prior != null)
                     {
                         scratch.RecoveredSamples++;
@@ -75,7 +87,7 @@ internal static class DepthRowSearch
 
         if (batch != null)
         {
-            DepthAcceleratedSearch.Resolve(level, batch, scratch, acceleration, validate, cancellation);
+            DepthAcceleratedSearch.Resolve(level, batch, scratch, acceleration, validate, useSupport, cancellation);
         }
     }
 }

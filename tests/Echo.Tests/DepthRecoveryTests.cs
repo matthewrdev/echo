@@ -21,6 +21,7 @@ public sealed class DepthRecoveryTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Alternating stereo rows preserve every supported sample and its median", VerifySupportPruning);
         tests.Run("Wide high-resolution stereo patches retain the known plane without inventing blank-image depth", VerifyWidePatches);
         tests.Run("Depth recovers fine stereo texture after an empty coarse level without filling blank pixels", () =>
         {
@@ -98,7 +99,9 @@ public sealed class DepthRecoveryTests
                     images.Save(texture, store.PathFor(photo.Source), SKEncodedImageFormat.Png);
                 }
 
-                var blank = estimator.Estimate(store, project, scene, scene.Cameras[0], default, 2);
+                phases.Clear();
+                var blank = estimator.Estimate(store, project, scene, scene.Cameras[0], default, 2, metrics: phases.Add);
+                Check(phases.All(level => level.SkippedUnsupportedPixels > 0), "Unsupported second-pass rows should be skipped");
                 Check(blank.Depth.All(depth => depth == 0), "Recovery must not invent depth for a textureless image");
             }
             finally
@@ -106,6 +109,43 @@ public sealed class DepthRecoveryTests
                 Directory.Delete(store.Root, true);
             }
         });
+    }
+
+    private void VerifySupportPruning()
+    {
+        // Exhaust every occupancy of a 3x5 patch. Vary depths so the
+        // comparison also catches changes to a neighbouring median.
+        const int width = 11;
+        const int height = 9;
+        var full = new DepthMap { Width = width, Height = height, Depth = new float[width * height], Confidence = new float[width * height] };
+        var pruned = new DepthMap { Width = width, Height = height, Depth = new float[width * height], Confidence = new float[width * height] };
+        for (var mask = 0; mask < 1 << 15; mask++)
+        {
+            for (var i = 0; i < 15; i++)
+            {
+                var index = (3 + i / 5) * width + 3 + i % 5;
+                var present = (mask & (1 << i)) != 0;
+                full.Depth[index] = present ? 10 + i * .025f : 0;
+                full.Confidence[index] = present ? .95f : 0;
+            }
+
+            full.Depth.CopyTo(pruned.Depth, 0);
+            full.Confidence.CopyTo(pruned.Confidence, 0);
+            for (var x = 3; x < 8; x++)
+            {
+                var index = 4 * width + x;
+                if (!DepthSampleFilter.CanContribute(pruned.Depth, width, index))
+                {
+                    pruned.Depth[index] = 0;
+                    pruned.Confidence[index] = 0;
+                }
+            }
+
+            DepthSampleFilter.Apply(full, default);
+            DepthSampleFilter.Apply(pruned, default);
+            Check(full.Depth.AsSpan().SequenceEqual(pruned.Depth) && full.Confidence.AsSpan().SequenceEqual(pruned.Confidence),
+                $"Support pruning changed the filtered patch for {mask}");
+        }
     }
 
     private void VerifyWidePatches()

@@ -5,6 +5,7 @@ final class MetalDepthSession {
     let device: MTLDevice
     let queue: MTLCommandQueue
     let pipeline: MTLComputePipelineState
+    let supported: MTLComputePipelineState?
     let summary: MTLComputePipelineState?
     let views: MTLBuffer
     let gray: MTLBuffer
@@ -27,6 +28,7 @@ final class MetalDepthSession {
         self.queue = queue
         self.viewCount = viewCount
         pipeline = program.pipeline
+        supported = program.supported
         summary = program.summary
         guard
             let viewBuffer = device.makeBuffer(bytes: views, length: viewCount * 24 * 4, options: .storageModeShared),
@@ -40,11 +42,23 @@ final class MetalDepthSession {
 
     func calculate(
         jobs: UnsafePointer<Float>, sampleCount: Int, depths: UnsafePointer<Float>, planeCount: Int, depthStride: Int,
-        output: UnsafeMutablePointer<Float>, slot: Int, reduce: Bool, gpuMilliseconds: inout Double
+        output: UnsafeMutablePointer<Float>, slot: Int, reduce: Bool, screen: Bool, gpuMilliseconds: inout Double
     ) throws -> Bool {
         let batch = batches[slot]
         let costCount = sampleCount * planeCount
-        let jobBuffer = try reusable(&batch.jobs, bytes: sampleCount * 32 * 4)
+        // One SIMD group owns all planes of a screened pixel. Keep the
+        // ordinary kernel on hardware with a different execution width.
+        let window = 32
+        let canScreen = screen && planeCount % window == 0
+        let aligned =
+            supported?.threadExecutionWidth == window && (supported?.maxTotalThreadsPerThreadgroup ?? 0) >= window
+        let screeningPipeline = canScreen && aligned ? supported : nil
+        let screened = screeningPipeline != nil
+        let costPipeline = screeningPipeline ?? pipeline
+        let limit = min(256, costPipeline.maxTotalThreadsPerThreadgroup)
+        let threads = screened ? limit / window * window : limit
+        let jobBytes = sampleCount * (screened ? 33 : 32) * 4
+        let jobBuffer = try reusable(&batch.jobs, bytes: jobBytes)
         let depthBuffer: MTLBuffer
         if depthStride == 0 {
             depthBuffer = try sharedPlanes(depths, count: planeCount)
@@ -53,12 +67,12 @@ final class MetalDepthSession {
             memcpy(depthBuffer.contents(), depths, costCount * 4)
         }
         let costBuffer = try reusable(&batch.costs, bytes: costCount * 4)
-        memcpy(jobBuffer.contents(), jobs, sampleCount * 32 * 4)
+        memcpy(jobBuffer.contents(), jobs, jobBytes)
         guard let command = queue.makeCommandBuffer(), let encoder = command.makeComputeCommandEncoder()
         else {
             throw Self.failure("Could not allocate Metal batch buffers or command")
         }
-        encoder.setComputePipelineState(pipeline)
+        encoder.setComputePipelineState(costPipeline)
         for (index, buffer) in [views, gray, jobBuffer, depthBuffer, costBuffer].enumerated() {
             encoder.setBuffer(buffer, offset: 0, index: index)
         }
@@ -67,8 +81,8 @@ final class MetalDepthSession {
             encoder.setBytes(raw.baseAddress!, length: raw.count, index: 5)
         }
         encoder.dispatchThreads(
-            MTLSize(width: costCount, height: 1, depth: 1),
-            threadsPerThreadgroup: MTLSize(width: min(256, pipeline.maxTotalThreadsPerThreadgroup), height: 1, depth: 1)
+            MTLSize(width: screened ? sampleCount * window : costCount, height: 1, depth: 1),
+            threadsPerThreadgroup: MTLSize(width: threads, height: 1, depth: 1)
         )
         encoder.endEncoding()
         let stride = 4 + (planeCount + 31) / 32

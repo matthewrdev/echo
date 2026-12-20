@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.Intrinsics;
 using Echo.Compute;
@@ -72,8 +73,10 @@ internal sealed class DepthLevelEstimator
         trace?.Operation(new OperationProgress($"Depth search {levelWidth}px", "Searching stereo depths"));
         var searchStart = Stopwatch.GetTimestamp();
         var globalSearches = 0;
+        var rejectedSupportWindows = 0;
         var recoveredSamples = 0;
         var skippedSkyPixels = 0;
+        var skippedUnsupportedPixels = 0;
         long acceleratedSearches = 0;
         long matchedSearches = 0;
         long cpuSearches = 0;
@@ -86,34 +89,31 @@ internal sealed class DepthLevelEstimator
         var rowCount = Math.Max(0, height - 2 * margin);
         var rowsPerBatch = acceleration.Session == null ? 1 : DepthBatchSizing.Rows(columns, maximumPlanes,
             rowCount, options.MaxDegreeOfParallelism, compute?.MaximumBufferBytes ?? int.MaxValue, largeBatches);
-        var batches = (rowCount + rowsPerBatch - 1) / rowsPerBatch;
-        Parallel.For(0, batches, options,
-            () => new DepthRowScratch(project.Settings.DepthRefinementSamples, maximumPlanes,
-                acceleration.Session == null ? 0 : checked(rowsPerBatch * columns)),
-            (batch, _, scratch) =>
+        // Finish alternating rows before reading their unfiltered matches.
+        // Reuse the workers' large patch, job and cost buffers across passes.
+        var available = new ConcurrentStack<DepthRowScratch>();
+        try
         {
-            cancellation.ThrowIfCancellationRequested();
-            pacing?.Checkpoint(cancellation);
-            var y = margin + batch * rowsPerBatch;
-            var end = Math.Min(height - margin, y + rowsPerBatch);
-            DepthRowSearch.Search(level, y, end, scratch, acceleration, validate, cancellation);
-            for (var row = y; row < end; row++)
+            SearchRows(margin, (rowCount + 1) / 2);
+            SearchRows(margin + 1, rowCount / 2);
+        }
+        finally
+        {
+            while (available.TryPop(out var scratch))
             {
-                levelProgress.CompleteRow();
+                globalSearches += scratch.GlobalSearches;
+                rejectedSupportWindows += scratch.RejectedSupportWindows;
+                recoveredSamples += scratch.RecoveredSamples;
+                skippedSkyPixels += scratch.SkippedSkyPixels;
+                skippedUnsupportedPixels += scratch.SkippedUnsupportedPixels;
+                acceleratedSearches += scratch.AcceleratedSearches;
+                matchedSearches += scratch.MatchedSearches;
+                cpuSearches += scratch.CpuSearches;
+                validatedSearches += scratch.ValidatedSearches;
+                scratch.Dispose();
             }
+        }
 
-            return scratch;
-        }, scratch =>
-        {
-            Interlocked.Add(ref globalSearches, scratch.GlobalSearches);
-            Interlocked.Add(ref recoveredSamples, scratch.RecoveredSamples);
-            Interlocked.Add(ref skippedSkyPixels, scratch.SkippedSkyPixels);
-            Interlocked.Add(ref acceleratedSearches, scratch.AcceleratedSearches);
-            Interlocked.Add(ref matchedSearches, scratch.MatchedSearches);
-            Interlocked.Add(ref cpuSearches, scratch.CpuSearches);
-            Interlocked.Add(ref validatedSearches, scratch.ValidatedSearches);
-            scratch.Dispose();
-        });
         if (skippedSkyPixels > 0)
         {
             progress?.Invoke($"{levelLabel}: skipped stereo search for {skippedSkyPixels:N0} confirmed sky pixels away from the skyline");
@@ -129,8 +129,10 @@ internal sealed class DepthLevelEstimator
             var localSearches = acceleratedSearches + cpuSearches - validatedSearches - globalSearches;
             trace.Measurement($"Local refinement searches {levelWidth}px", localSearches, "pixels");
             trace.Measurement($"Full-range searches {levelWidth}px", globalSearches, "pixels");
+            trace.Measurement($"Rejected support windows {levelWidth}px", rejectedSupportWindows, "pixels");
             trace.Measurement($"Full-range recovery before filtering {levelWidth}px", recoveredSamples, "pixels");
             trace.Measurement($"Skipped sky searches {levelWidth}px", skippedSkyPixels, "pixels");
+            trace.Measurement($"Skipped unsupported searches {levelWidth}px", skippedUnsupportedPixels, "pixels");
             trace.Measurement($"Retained depth samples {levelWidth}px", retainedSamples, "pixels");
         }
 
@@ -169,6 +171,8 @@ internal sealed class DepthLevelEstimator
         {
             GlobalSearches = globalSearches,
             SkippedSkyPixels = skippedSkyPixels,
+            SkippedUnsupportedPixels = skippedUnsupportedPixels,
+            RejectedSupportWindows = rejectedSupportWindows,
             RecoveredSamples = recoveredSamples,
             RetainedSamples = retainedSamples,
             SearchNear = range.Near,
@@ -177,6 +181,31 @@ internal sealed class DepthLevelEstimator
         });
 
         return result;
+
+        DepthRowScratch AcquireScratch()
+        {
+            return available.TryPop(out var scratch) ? scratch : new DepthRowScratch(
+                project.Settings.DepthRefinementSamples, maximumPlanes, acceleration.Session == null ? 0 : checked(rowsPerBatch * columns));
+        }
+
+        void SearchRows(int firstRow, int rows)
+        {
+            var batches = (rows + rowsPerBatch - 1) / rowsPerBatch;
+            Parallel.For(0, batches, options, AcquireScratch, (batch, _, scratch) =>
+            {
+                cancellation.ThrowIfCancellationRequested();
+                pacing?.Checkpoint(cancellation);
+                var y = firstRow + batch * rowsPerBatch * DepthSearchLevel.RowStep;
+                var end = Math.Min(height - margin, y + rowsPerBatch * DepthSearchLevel.RowStep);
+                DepthRowSearch.Search(level, y, end, scratch, acceleration, validate, cancellation);
+                for (var row = y; row < end; row += DepthSearchLevel.RowStep)
+                {
+                    levelProgress.CompleteRow();
+                }
+
+                return scratch;
+            }, available.Push);
+        }
     }
 
     private DepthSearchLevel PrepareLevel(Photo photo, CameraPose camera, DepthNeighbour[] neighbours,

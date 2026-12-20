@@ -5,9 +5,25 @@ namespace Echo.Depth;
 internal static class DepthAcceleratedSearch
 {
     public static void Resolve(DepthSearchLevel level, DepthBatchScratch batch, DepthRowScratch scratch,
-        DepthAccelerationState acceleration, bool validate, CancellationToken cancellation)
+        DepthAccelerationState acceleration, bool validate, bool useSupport, CancellationToken cancellation)
     {
         SearchAcceleratedBatch(level, batch.Local, false, scratch, acceleration, validate, cancellation);
+        if (useSupport)
+        {
+            for (var i = 0; i < batch.Global.Count; i++)
+            {
+                var sample = batch.Global[i];
+                var window = DepthSampleFilter.SupportWindowStart(level.Result.Depth, level.Result.Width, sample.PixelIndex, level.PlaneDepths);
+                if (window.HasValue)
+                {
+                    batch.Global[i] = sample with
+                    {
+                        SupportWindowStart = window
+                    };
+                }
+            }
+        }
+
         scratch.GlobalSearches += batch.Global.Count;
         var missing = SearchAcceleratedBatch(level, batch.Global, true, scratch, acceleration, validate, cancellation);
         if (level.Prior != null)
@@ -43,7 +59,7 @@ internal static class DepthAcceleratedSearch
             {
                 scratch.CpuSearches++;
                 found = StereoDepthSearch.SearchDepth(views, centre, sample.Ray, sample.Patch.Span, sample.Norm, sample.Hypotheses.Span,
-                    scratch.Costs, checkAmbiguity, cancellation, out depth, out cost);
+                    scratch.Costs, checkAmbiguity, cancellation, out depth, out cost, sample.SupportWindowStart);
             }
             else
             {
@@ -55,7 +71,7 @@ internal static class DepthAcceleratedSearch
                 if (validate)
                 {
                     var cpuFound = StereoDepthSearch.SearchDepth(views, centre, sample.Ray, sample.Patch.Span, sample.Norm, sample.Hypotheses.Span,
-                        scratch.Costs, checkAmbiguity, cancellation, out var cpuDepth, out var cpuCost);
+                        scratch.Costs, checkAmbiguity, cancellation, out var cpuDepth, out var cpuCost, sample.SupportWindowStart);
                     scratch.CpuSearches++;
                     scratch.ValidatedSearches++;
                     var sameValues = BitConverter.SingleToInt32Bits((float)depth) == BitConverter.SingleToInt32Bits((float)cpuDepth)
@@ -74,6 +90,11 @@ internal static class DepthAcceleratedSearch
             if (!found)
             {
                 rejected++;
+                if (sample.SupportWindowStart.HasValue && cost >= DepthSearchSample.AcceptanceThreshold)
+                {
+                    scratch.RejectedSupportWindows++;
+                }
+
                 if (!checkAmbiguity)
                 {
                     scratch.Batch.Global.Add(sample with

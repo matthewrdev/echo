@@ -19,5 +19,7 @@ internal sealed record DepthSearchLevel(
     bool[]? SkyMask,
     DepthMap Result)
 {
+    public const int RowStep = 2;
+
     public int Margin => 2 * PatchSpacing + 1;
 }

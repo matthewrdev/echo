@@ -87,12 +87,20 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
         }
 
         var sharedPlanes = samples.Count > 1;
+        var hasWindow = samples[0].SupportWindowStart.HasValue;
         for (var index = 1; index < samples.Count && sharedPlanes; index++)
         {
-            sharedPlanes = samples[index].Hypotheses.Equals(samples[0].Hypotheses);
+            var sample = samples[index];
+            sharedPlanes = sample.Hypotheses.Equals(samples[0].Hypotheses);
+            hasWindow |= sample.SupportWindowStart.HasValue;
         }
 
-        var jobs = ArrayPool<float>.Shared.Rent(checked(samples.Count * 32));
+        var largeBatch = planeCount >= 32 && samples.Count >= 128;
+        var reduce = global && sharedPlanes && largeBatch;
+        var windowAligned = planeCount % DepthSearchSample.SupportWindowSize == 0;
+        var screen = reduce && hasWindow && windowAligned;
+        var jobLength = checked(samples.Count * 32);
+        var jobs = ArrayPool<float>.Shared.Rent(checked(jobLength + (screen ? samples.Count : 0)));
         var depths = ArrayPool<float>.Shared.Rent(sharedPlanes ? planeCount : costCount);
         try
         {
@@ -103,6 +111,17 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
                 if (sample.Hypotheses.Length != planeCount || sample.Patch.Length != 25)
                 {
                     throw new ArgumentException("All samples in a depth batch must have the same hypothesis count and 25 patch values.", nameof(samples));
+                }
+
+                if (screen)
+                {
+                    var start = sample.SupportWindowStart ?? -1;
+                    if (start < -1 || start > planeCount - DepthSearchSample.SupportWindowSize)
+                    {
+                        throw new ArgumentOutOfRangeException(nameof(samples), "The support window extends outside the depth grid.");
+                    }
+
+                    jobs[jobLength + index] = start;
                 }
 
                 var job = jobs.AsSpan(index * 32, 32);
@@ -138,10 +157,9 @@ internal sealed class MetalDepthCostSession : IDepthCostSession
                 var error = errors[slot];
                 error.Clear();
                 // Mode 0 shares planes, 1 supplies one row per sample, and 2
-                // permits summarized output for large shared-plane batches.
-                var largeBatch = planeCount >= 32 && samples.Count >= 128;
-                var reduce = global && sharedPlanes && largeBatch;
-                var mode = reduce ? 2 : sharedPlanes ? 0 : 1;
+                // permits summarized output. Mode 3 appends one support
+                // window offset per pixel to the usual packed jobs.
+                var mode = screen ? 3 : reduce ? 2 : sharedPlanes ? 0 : 1;
                 var result = MetalDepthNative.Calculate(handle, jobs, samples.Count, depths, planeCount, mode,
                     costs, slot, out gpu, error, error.Capacity);
                 summarized = reduce && result == 2;

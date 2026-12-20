@@ -35,7 +35,15 @@ internal sealed class DepthRowScratch : IDisposable
     {
         get; set;
     }
+    public int SkippedUnsupportedPixels
+    {
+        get; set;
+    }
     public int GlobalSearches
+    {
+        get; set;
+    }
+    public int RejectedSupportWindows
     {
         get; set;
     }

@@ -20,6 +20,8 @@ public interface IDepthCostSession : IDisposable
 
     // A shared-plane search may return compact rows instead. The buffer must
     // still fit the full matrix for backends and batches requiring exact replay.
+    // If every score in the requested support window fails acceptance, the
+    // whole row may be +infinity. Otherwise return the complete search.
     int CalculateGlobal(V3 centre, IReadOnlyList<DepthSearchSample> samples, float[] costs, CancellationToken cancellation, out bool summarized)
     {
         summarized = false;

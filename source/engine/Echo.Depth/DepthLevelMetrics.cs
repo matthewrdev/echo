@@ -16,7 +16,15 @@ public sealed record DepthLevelMetrics(string ImageId, int Width, int Height, in
     {
         get; init;
     }
+    public int SkippedUnsupportedPixels
+    {
+        get; init;
+    }
     public int GlobalSearches
+    {
+        get; init;
+    }
+    public int RejectedSupportWindows
     {
         get; init;
     }

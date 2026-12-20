@@ -10,12 +10,59 @@ internal static class StereoDepthSearch
 {
     internal static bool SearchDepth(ReadOnlySpan<StereoView> views, V3 centre, V3 ray, ReadOnlySpan<double> patch,
         double norm, ReadOnlySpan<double> hypotheses, Span<double> costBuffer, bool checkAmbiguity,
-        CancellationToken cancellation, out double selectedDepth, out double best)
+        CancellationToken cancellation, out double selectedDepth, out double best, int? supportWindowStart = null)
     {
         selectedDepth = 0;
         best = double.PositiveInfinity;
         var costs = costBuffer[..hypotheses.Length];
+        if (supportWindowStart is int start)
+        {
+            var end = start + DepthSearchSample.SupportWindowSize;
+            Score(views, centre, ray, patch, norm, hypotheses[start..end], costs[start..end], cancellation);
+            if (!HasMatch(costs[start..end]))
+            {
+                return false;
+            }
+
+            // A better or ambiguous match anywhere on the ray must still
+            // be considered. Keep the scores already computed in the window.
+            Score(views, centre, ray, patch, norm, hypotheses[..start], costs[..start], cancellation);
+            Score(views, centre, ray, patch, norm, hypotheses[end..], costs[end..], cancellation);
+        }
+        else
+        {
+            Score(views, centre, ray, patch, norm, hypotheses, costs, cancellation);
+        }
+
         var bestPlane = -1;
+        for (var plane = 0; plane < costs.Length; plane++)
+        {
+            if (costs[plane] < best)
+            {
+                best = costs[plane];
+                bestPlane = plane;
+            }
+        }
+
+        return AcceptDepth(views, centre, ray, hypotheses, new DepthCostValues(costs), checkAmbiguity, bestPlane, best, out selectedDepth);
+    }
+
+    private static bool HasMatch(ReadOnlySpan<double> costs)
+    {
+        foreach (var cost in costs)
+        {
+            if (cost < DepthSearchSample.AcceptanceThreshold)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void Score(ReadOnlySpan<StereoView> views, V3 centre, V3 ray, ReadOnlySpan<double> patch,
+        double norm, ReadOnlySpan<double> hypotheses, Span<double> costs, CancellationToken cancellation)
+    {
         for (var plane = 0; plane < hypotheses.Length; plane++)
         {
             if ((plane & 31) == 0)
@@ -29,27 +76,13 @@ internal static class StereoDepthSearch
                 var pair = StereoCostBatch.Calculate(views, centre, ray, depth, hypotheses[plane + 1], patch, norm);
                 costs[plane] = pair.First;
                 costs[plane + 1] = pair.Second;
-                if (costs[plane] < best)
-                {
-                    best = costs[plane];
-                    bestPlane = plane;
-                }
-
                 plane++;
             }
             else
             {
                 costs[plane] = CalculateCost(views, centre + ray * depth, depth, patch, norm);
             }
-
-            if (costs[plane] < best)
-            {
-                best = costs[plane];
-                bestPlane = plane;
-            }
         }
-
-        return AcceptDepth(views, centre, ray, hypotheses, new DepthCostValues(costs), checkAmbiguity, bestPlane, best, out selectedDepth);
     }
 
     internal static bool SelectDepth(ReadOnlySpan<StereoView> views, V3 centre, V3 ray, ReadOnlySpan<double> hypotheses,
@@ -87,7 +120,7 @@ internal static class StereoDepthSearch
     {
         selectedDepth = 0;
         best = summary[2];
-        if (best >= .18)
+        if (best >= DepthSearchSample.AcceptanceThreshold)
         {
             return false;
         }
@@ -116,7 +149,7 @@ internal static class StereoDepthSearch
         DepthCostValues costs, bool checkAmbiguity, int bestPlane, double best, out double selectedDepth)
     {
         selectedDepth = 0;
-        if (bestPlane < 0 || best >= .18)
+        if (bestPlane < 0 || best >= DepthSearchSample.AcceptanceThreshold)
         {
             return false;
         }
