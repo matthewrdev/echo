@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
 namespace Echo.Depth;
@@ -47,17 +48,14 @@ internal static class StereoImageFilter
                 {
                     for (; x <= width - 4; x += 4)
                     {
-                        var low = Vector128<double>.Zero;
-                        var high = Vector128<double>.Zero;
-                        for (var row = 0; row < kernel.Length; row++)
-                        {
-                            var values = Vector128.LoadUnsafe(ref buffer[rows[row] + x]);
-                            var weight = Vector128.Create(kernel[row]);
-                            low = Vector128.Add(low, Vector128.Multiply(Vector128.WidenLower(values), weight));
-                            high = Vector128.Add(high, Vector128.Multiply(Vector128.WidenUpper(values), weight));
-                        }
-
-                        Vector128.Narrow(low, high).CopyTo(destination[x..]);
+                        Convolve(kernel,
+                            Vector128.LoadUnsafe(ref buffer[rows[0] + x]),
+                            Vector128.LoadUnsafe(ref buffer[rows[1] + x]),
+                            Vector128.LoadUnsafe(ref buffer[rows[2] + x]),
+                            Vector128.LoadUnsafe(ref buffer[rows[3] + x]),
+                            Vector128.LoadUnsafe(ref buffer[rows[4] + x]),
+                            Vector128.LoadUnsafe(ref buffer[rows[5] + x]),
+                            Vector128.LoadUnsafe(ref buffer[rows[6] + x])).CopyTo(destination[x..]);
                     }
                 }
 
@@ -96,17 +94,14 @@ internal static class StereoImageFilter
         {
             for (; x <= source.Length - 7; x += 4)
             {
-                var low = Vector128<double>.Zero;
-                var high = Vector128<double>.Zero;
-                for (var index = 0; index < kernel.Length; index++)
-                {
-                    var values = Vector128.Create(source.Slice(x + index - 3, 4));
-                    var weight = Vector128.Create(kernel[index]);
-                    low = Vector128.Add(low, Vector128.Multiply(Vector128.WidenLower(values), weight));
-                    high = Vector128.Add(high, Vector128.Multiply(Vector128.WidenUpper(values), weight));
-                }
-
-                Vector128.Narrow(low, high).CopyTo(destination[x..]);
+                Convolve(kernel,
+                    Vector128.LoadUnsafe(in source[x - 3]),
+                    Vector128.LoadUnsafe(in source[x - 2]),
+                    Vector128.LoadUnsafe(in source[x - 1]),
+                    Vector128.LoadUnsafe(in source[x]),
+                    Vector128.LoadUnsafe(in source[x + 1]),
+                    Vector128.LoadUnsafe(in source[x + 2]),
+                    Vector128.LoadUnsafe(in source[x + 3])).CopyTo(destination[x..]);
             }
         }
 
@@ -125,6 +120,32 @@ internal static class StereoImageFilter
         {
             destination[x] = Border(source, x, kernel);
         }
+    }
+
+    // Expose all seven taps to the JIT. Keep the two independent halves
+    // in double precision and in the scalar filter's accumulation order.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Convolve(ReadOnlySpan<double> kernel,
+        Vector128<float> a, Vector128<float> b, Vector128<float> c, Vector128<float> d,
+        Vector128<float> e, Vector128<float> f, Vector128<float> g)
+    {
+        var low = Vector128<double>.Zero;
+        var high = Vector128<double>.Zero;
+        Accumulate(a, kernel[0], ref low, ref high);
+        Accumulate(b, kernel[1], ref low, ref high);
+        Accumulate(c, kernel[2], ref low, ref high);
+        Accumulate(d, kernel[3], ref low, ref high);
+        Accumulate(e, kernel[4], ref low, ref high);
+        Accumulate(f, kernel[5], ref low, ref high);
+        Accumulate(g, kernel[6], ref low, ref high);
+        return Vector128.Narrow(low, high);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Accumulate(Vector128<float> values, double weight, ref Vector128<double> low, ref Vector128<double> high)
+    {
+        low += Vector128.WidenLower(values) * weight;
+        high += Vector128.WidenUpper(values) * weight;
     }
 
     private static float Border(ReadOnlySpan<float> source, int x, ReadOnlySpan<double> kernel)

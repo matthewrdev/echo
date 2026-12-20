@@ -290,6 +290,32 @@ public sealed class DepthBackendTests
                     }
                 }
             }));
+        tests.Run("Parallel pyramid preparation preserves view order and shares duplicate sources", () =>
+            WithScene((store, project, scene) =>
+            {
+                var decoded = 0;
+                using var cache = new DepthDecodedImageCache(0, (_, _) => Interlocked.Increment(ref decoded));
+                using var sources = new DepthSourceImages(images, store, 3, cache);
+                using var serial = new DepthSourceImages(images, store, 3);
+                var neighbours = new[] { 1, 0, 1 }.Select(i => new DepthNeighbour(scene.Cameras[i], project.Images[i], [])).ToArray();
+                foreach (var width in new[] { 80, 160 })
+                {
+                    var levels = sources.ReadLevels(project.Images[0], neighbours, width, true, 4, default);
+                    var expected = serial.ReadLevels(project.Images[0], neighbours, width, true, 1, default);
+                    for (var index = 0; index < levels.Length; index++)
+                    {
+                        var size = levels[index].Width * levels[index].Height;
+                        Check(levels[index].Pixels.AsSpan(0, size).SequenceEqual(expected[index].Pixels.AsSpan(0, size)),
+                            "A parallel view changed position or pixel values");
+                        Check(ReferenceEquals(levels[index].Pixels, levels[index % 2].Pixels), "Duplicate level was prepared twice");
+                    }
+
+                    sources.ReleaseLevel();
+                    serial.ReleaseLevel();
+                }
+
+                Check(decoded == 2, "A source must be decoded only once across levels");
+            }));
         tests.Run("Shared depth levels preserve filtered pixels and reuse active and idle image buffers", () =>
             WithScene((store, project, scene) =>
             {

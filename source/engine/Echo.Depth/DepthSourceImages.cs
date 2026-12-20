@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.ExceptionServices;
 using Echo.Models;
 using Echo.Imaging;
 using Echo.Projects;
@@ -10,7 +11,8 @@ internal sealed class DepthSourceImages : IDisposable
 {
     private readonly IRasterImageService images;
     private readonly IProjectPaths store;
-    private readonly Dictionary<string, SKBitmap> sources = new(StringComparer.Ordinal);
+    private readonly Lock gate = new();
+    private readonly Dictionary<string, Lazy<SKBitmap>> sources = new(StringComparer.Ordinal);
     private readonly List<float[]> levelBuffers;
     private readonly DepthDecodedImageCache? decodedImages;
     private readonly List<DepthImageLevelKey> sharedLevels = [];
@@ -23,6 +25,41 @@ internal sealed class DepthSourceImages : IDisposable
         levelBuffers = new List<float[]>(imageCount);
     }
 
+    public GrayscaleImage[] ReadLevels(Photo reference, DepthNeighbour[] neighbours, int width, bool filter,
+        int workers, CancellationToken cancellation)
+    {
+        // The level already holds all these images until the stereo workers
+        // finish. Use the same worker allowance while preparing them.
+        var levels = new GrayscaleImage[neighbours.Length + 1];
+        if (workers <= 1)
+        {
+            for (var index = 0; index < levels.Length; index++)
+            {
+                Read(index);
+            }
+        }
+        else
+        {
+            var options = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = workers };
+            try
+            {
+                Parallel.For(0, levels.Length, options, Read);
+            }
+            catch (AggregateException error) when (error.InnerExceptions.Count == 1)
+            {
+                ExceptionDispatchInfo.Throw(error.InnerExceptions[0]);
+            }
+        }
+
+        return levels;
+
+        void Read(int index)
+        {
+            var photo = index == 0 ? reference : neighbours[index - 1].Photo;
+            levels[index] = ReadLevel(photo, width, filter, cancellation);
+        }
+    }
+
     public GrayscaleImage ReadLevel(Photo photo, int width, bool filter = false, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -30,25 +67,43 @@ internal sealed class DepthSourceImages : IDisposable
         if (decodedImages != null)
         {
             var shared = decodedImages.Levels.Rent(key, () => PrepareLevel(ReadSource(photo), width, filter, cancellation));
-            sharedLevels.Add(key);
+            lock (gate)
+            {
+                sharedLevels.Add(key);
+            }
+
             return shared;
         }
 
         var gray = PrepareLevel(ReadSource(photo), width, filter, cancellation);
-        levelBuffers.Add(gray.Pixels);
+        lock (gate)
+        {
+            levelBuffers.Add(gray.Pixels);
+        }
+
         return gray;
     }
 
     private SKBitmap ReadSource(Photo photo)
     {
-        if (!sources.TryGetValue(photo.Source, out var source))
+        // One lease per source across all pyramid levels, even for photos
+        // sharing the same path. Never hold the gate while decoding or
+        // waiting on another image job's shared cache entry.
+        Lazy<SKBitmap> source;
+        lock (gate)
         {
-            var path = store.PathFor(photo.Source);
-            source = decodedImages?.Rent(path, () => images.Decode(path)) ?? images.Decode(path);
-            sources.Add(photo.Source, source);
+            if (!sources.TryGetValue(photo.Source, out source!))
+            {
+                source = new Lazy<SKBitmap>(() =>
+                {
+                    var path = store.PathFor(photo.Source);
+                    return decodedImages?.Rent(path, () => images.Decode(path)) ?? images.Decode(path);
+                });
+                sources.Add(photo.Source, source);
+            }
         }
 
-        return source;
+        return source.Value;
     }
 
     private GrayscaleImage PrepareLevel(SKBitmap source, int width, bool filter, CancellationToken cancellation)
@@ -99,15 +154,21 @@ internal sealed class DepthSourceImages : IDisposable
     public void Dispose()
     {
         ReleaseLevel();
-        foreach (var source in sources)
+        foreach (var entry in sources)
         {
+            var source = entry.Value;
+            if (!source.IsValueCreated)
+            {
+                continue;
+            }
+
             if (decodedImages == null)
             {
                 source.Value.Dispose();
             }
             else
             {
-                decodedImages.Return(store.PathFor(source.Key));
+                decodedImages.Return(store.PathFor(entry.Key));
             }
         }
 

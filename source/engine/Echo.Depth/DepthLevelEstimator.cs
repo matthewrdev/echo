@@ -43,8 +43,10 @@ internal sealed class DepthLevelEstimator
     {
         trace?.Operation(new OperationProgress($"Depth preparation {levelWidth}px", "Preparing image pyramid"));
         var preparationStart = Stopwatch.GetTimestamp();
+        var workers = maxWorkers > 0 ? maxWorkers : compute?.Resources?.WorkerLimit ?? Echo.Resources.ResourceSizing.Processors();
+        workers = pacing?.LimitWorkers(workers) ?? workers;
         var level = PrepareLevel(photo, camera, neighbours, range, levelWidth, prior, sources, project.Settings.DepthPlanes,
-            skySemantics, cancellation);
+            skySemantics, workers, cancellation);
         var result = level.Result;
         var width = result.Width;
         var height = result.Height;
@@ -52,12 +54,9 @@ internal sealed class DepthLevelEstimator
         var options = new ParallelOptions
         {
             CancellationToken = cancellation,
-            MaxDegreeOfParallelism = maxWorkers > 0 ? maxWorkers : compute?.Resources?.WorkerLimit ?? Echo.Resources.ResourceSizing.Workers(height, minimumItems: 8)
+            MaxDegreeOfParallelism = maxWorkers > 0 || compute?.Resources != null
+                ? workers : Math.Min(workers, Echo.Resources.ResourceSizing.Workers(height, minimumItems: 8))
         };
-        if (pacing != null)
-        {
-            options.MaxDegreeOfParallelism = pacing.LimitWorkers(options.MaxDegreeOfParallelism);
-        }
 
         var operation = prior == null ? "initial depth search" : "depth refinement and missing-depth search";
         var sampleCount = level.PlaneDepths.Length + (prior == null ? 0 : project.Settings.DepthRefinementSamples);
@@ -182,14 +181,15 @@ internal sealed class DepthLevelEstimator
 
     private DepthSearchLevel PrepareLevel(Photo photo, CameraPose camera, DepthNeighbour[] neighbours,
         DepthSearchRange range, int levelWidth, DepthMap? prior, DepthSourceImages sources, int depthPlanes,
-        SemanticMap? skySemantics, CancellationToken cancellation)
+        SemanticMap? skySemantics, int workers, CancellationToken cancellation)
     {
         var patchSpacing = Math.Min(photo.Width, levelWidth) >= 1280 ? 2 : 1;
         // Fine image detail needs the subpixel prefilter even while the matching
         // footprint remains small. Tying this to wide patches made 640–1024px
         // refinement reject otherwise consistent surfaces through resampling noise.
         var filterImages = Math.Min(photo.Width, levelWidth) >= 640;
-        var reference = sources.ReadLevel(photo, levelWidth, filterImages, cancellation);
+        var images = sources.ReadLevels(photo, neighbours, levelWidth, filterImages, workers, cancellation);
+        var reference = images[0];
         var width = reference.Width;
         var height = reference.Height;
         var result = new DepthMap
@@ -213,7 +213,7 @@ internal sealed class DepthLevelEstimator
             cancellation.ThrowIfCancellationRequested();
             var other = neighbours[index].Camera;
             var otherPhoto = neighbours[index].Photo;
-            var resized = sources.ReadLevel(otherPhoto, levelWidth, filterImages, cancellation);
+            var resized = images[index + 1];
             var inverse = neighbours[index].WorldToCamera;
             views[index] = new StereoView
             {
