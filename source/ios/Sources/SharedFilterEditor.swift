@@ -26,7 +26,12 @@ struct SharedFilterEditor: View {
             ForEach(catalog.polygons) { polygon in
                 Toggle(polygon.name, isOn: membership($filter.polygonIds, polygon.id))
             }
-            if filter.kind == "geographic" {
+            if filter.kind == "clip" {
+                Picker("Clip output", selection: $filter.polygonMode) {
+                    Text("Keep inside").tag("include")
+                    Text("Cut out").tag("exclude")
+                }
+            } else if filter.kind == "geographic" {
                 Picker("Test", selection: $filter.polygonMode) {
                     Text("Camera location").tag("cameraLocation")
                     Text("Frustum intersection").tag("frustumIntersection")
@@ -40,8 +45,10 @@ struct SharedFilterEditor: View {
                     TextField("Clearance", value: $filter.clearanceMetres, format: .number)
                 }
             }
-            LabeledContent("Range (m)") {
-                TextField("Range", value: $filter.rangeMetres, format: .number)
+            if filter.kind != "clip" {
+                LabeledContent("Range (m)") {
+                    TextField("Range", value: $filter.rangeMetres, format: .number)
+                }
             }
         }
     }

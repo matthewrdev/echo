@@ -12,6 +12,25 @@ final class ExclusionLayerTests: XCTestCase {
            ]}}]}
         """
 
+    func testSharedClipFiltersDoNotTurnCameraTargetsIntoOutputBoundaries() throws {
+        var output = SharedOutput(name: "Cliff")
+        output.usesClipFilters = true
+        output.geoPolygonIds = nil
+        var camera = SharedFilter(kind: "geographic")
+        camera.polygonIds = ["camera"]
+        var clip = SharedFilter(kind: "clip")
+        clip.polygonMode = "include"
+        clip.polygonIds = ["output"]
+        output.filters = [camera, clip]
+        let polygons = ["camera", "output"].map { SharedPolygon(id: $0, name: $0, vertices: []) }
+        var saved = try JSONDecoder().decode(SharedOutput.self, from: JSONEncoder().encode(output))
+        XCTAssertEqual(saved.crops(in: polygons).map(\.id), ["output"])
+        saved.filters[1].enabled = false
+        XCTAssertTrue(saved.crops(in: polygons).isEmpty)
+        saved.filters.removeLast()
+        XCTAssertTrue(saved.crops(in: polygons).isEmpty)
+    }
+
     func testParkSyncAndOfflineOverlay() throws {
         var filter = SharedFilter(kind: "excludeArea")
         filter.polygonMode = "cameraLocation"

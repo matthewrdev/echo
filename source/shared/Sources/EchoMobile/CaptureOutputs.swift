@@ -38,12 +38,24 @@ public struct CaptureOutputs: Codable, Sendable {
         let id = outputs[index].id
         let previous = configurations[id] ?? CaptureProcessingConfiguration()
         if configuration.polygon != previous.polygon {
+            let explicit = outputs[index].hasExplicitClipping
+            if explicit {
+                outputs[index].usesClipFilters = true
+                outputs[index].filters.removeAll { $0.kind == "clip" && $0.polygonMode == "include" }
+            }
             outputs[index].geoPolygonIds = []
             if let polygon = configuration.polygon, polygon.mode == 1 {
                 try polygon.validate()
                 let crop = SharedPolygon(id: UUID().uuidString, name: outputs[index].name, vertices: polygon.vertices)
                 polygons.append(crop)
-                outputs[index].geoPolygonIds = [crop.id]
+                if explicit {
+                    var filter = SharedFilter(kind: "clip")
+                    filter.polygonMode = "include"
+                    filter.polygonIds = [crop.id]
+                    outputs[index].filters.append(filter)
+                } else {
+                    outputs[index].geoPolygonIds = [crop.id]
+                }
             }
         }
         if configuration.settings != previous.settings {

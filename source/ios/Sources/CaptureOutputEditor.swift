@@ -55,27 +55,32 @@ struct CaptureOutputEditor: View {
                     }
                 }
             }
-            Section("Output boundary") {
-                ForEach(catalog.polygons) { polygon in
-                    Toggle(
-                        polygon.name,
-                        isOn: Binding(
-                            get: {
-                                output.wrappedValue.crops(in: catalog.polygons).contains(polygon)
-                            },
-                            set: { include in
-                                var ids = output.wrappedValue.crops(in: catalog.polygons).map(\.id)
-                                ids.removeAll { $0 == polygon.id }
-                                if include { ids.append(polygon.id) }
-                                output.wrappedValue.geoPolygonIds = ids
-                            }))
+            if !output.wrappedValue.hasExplicitClipping {
+                Section("Output boundary") {
+                    ForEach(catalog.polygons) { polygon in
+                        Toggle(
+                            polygon.name,
+                            isOn: Binding(
+                                get: {
+                                    output.wrappedValue.crops(in: catalog.polygons).contains(polygon)
+                                },
+                                set: { include in
+                                    var ids = output.wrappedValue.crops(in: catalog.polygons).map(\.id)
+                                    ids.removeAll { $0 == polygon.id }
+                                    if include { ids.append(polygon.id) }
+                                    output.wrappedValue.geoPolygonIds = ids
+                                }))
+                    }
+                    if catalog.polygons.isEmpty { Text("No polygons").foregroundStyle(.secondary) }
                 }
-                if catalog.polygons.isEmpty { Text("No polygons").foregroundStyle(.secondary) }
             }
             Section {
                 Menu("Add filter", systemImage: "line.3.horizontal.decrease.circle") {
                     Button("Image set") { append("imageSet", to: output) }.disabled(
                         catalog.baseline?.imageSets.isEmpty != false)
+                    if output.wrappedValue.hasExplicitClipping {
+                        Button("Clip output") { append("clip", to: output) }.disabled(catalog.polygons.isEmpty)
+                    }
                     Button("Geographic") { append("geographic", to: output) }.disabled(catalog.polygons.isEmpty)
                     Button("DEM visibility") { append("dem", to: output) }
                         .disabled(catalog.polygons.isEmpty || catalog.baseline?.demNames.isEmpty != false)
@@ -85,13 +90,16 @@ struct CaptureOutputEditor: View {
             }
             ForEach(output.filters) { $filter in
                 Section(
-                    filter.kind == "excludeArea"
-                        ? "Exclude from area"
-                        : filter.kind == "dem"
-                            ? "DEM visibility" : filter.kind == "imageSet" ? "Image sets" : "Geographic"
+                    filter.kind == "clip"
+                        ? "Clip output"
+                        : filter.kind == "excludeArea"
+                            ? "Exclude from area"
+                            : filter.kind == "dem"
+                                ? "DEM visibility" : filter.kind == "imageSet" ? "Image sets" : "Geographic"
                 ) {
                     SharedFilterEditor(filter: $filter, catalog: catalog)
                     Button("Remove filter", role: .destructive) {
+                        if filter.kind == "clip" { output.wrappedValue.usesClipFilters = true }
                         let id = filter.id
                         output.wrappedValue.filters.removeAll { $0.id == id }
                     }
@@ -106,6 +114,7 @@ struct CaptureOutputEditor: View {
             filter.imageSets = Array((catalog.baseline?.imageSets ?? []).prefix(1))
         } else {
             filter.polygonIds = Array(catalog.polygons.prefix(1).map(\.id))
+            if kind == "clip" { filter.polygonMode = "include" }
             if kind == "dem" { filter.demSourceId = catalog.baseline?.demNames.keys.sorted().first }
         }
         output.wrappedValue.filters.append(filter)
