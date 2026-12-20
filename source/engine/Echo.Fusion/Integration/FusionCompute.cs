@@ -98,9 +98,10 @@ internal sealed class FusionCompute : IDisposable
 
     public bool HasResidentDepths => residentWindows.Length > 0;
 
-    public void LoadResidentDepths(IReadOnlyList<DepthView> views, Span<float> staging,
-        CancellationToken cancellation, Action<int, int>? progress)
+    public void LoadResidentDepths(IReadOnlyList<DepthView> views, Memory<float> staging,
+        int workers, CancellationToken cancellation, Action<int, int>? progress)
     {
+        var options = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = workers };
         residentWindows = new FusionDepthWindow[views.Count];
         var firstView = 0;
         var offset = 0;
@@ -131,6 +132,11 @@ internal sealed class FusionCompute : IDisposable
 
         foreach (var bank in residentBanks)
         {
+            if (bank.MetadataSlot != 0)
+            {
+                session.Allocate(bank.MetadataSlot, checked(bank.ViewCount * 24 * sizeof(float)));
+            }
+
             session.Allocate(bank.Slot, checked(bank.SampleCount * sizeof(float)));
             for (var index = bank.FirstView; index < bank.FirstView + bank.ViewCount; index++)
             {
@@ -140,8 +146,16 @@ internal sealed class FusionCompute : IDisposable
                 {
                     cancellation.ThrowIfCancellationRequested();
                     var count = Math.Min(staging.Length, map.SampleCount - start);
-                    map.ReadDepth(start, staging[..count]);
-                    session.UploadRange<float>(bank.Slot, window.Offset + start, staging[..count]);
+                    if (map.Samples is ExcludedDepthSamples cropped && workers > 1)
+                    {
+                        cropped.ReadCroppedBlock(start, staging[..count], options);
+                    }
+                    else
+                    {
+                        map.ReadDepth(start, staging.Span[..count]);
+                    }
+
+                    session.UploadRange<float>(bank.Slot, window.Offset + start, staging.Span[..count]);
                 }
 
                 progress?.Invoke(index + 1, views.Count);
@@ -156,7 +170,10 @@ internal sealed class FusionCompute : IDisposable
             throw new ComputeException("Resident depth banks require explicit compute buffer bindings.");
         }
 
-        var slot = residentBanks.Count == 0 ? 1 : residentBanks.Count + 4;
+        // Keep a metadata buffer beside each depth bank. Reusing slot zero
+        // would force Metal to finish the preceding dispatch before upload.
+        // Slots two through four hold the jobs, accumulators and settings.
+        var slot = residentBanks.Count == 0 ? 1 : residentBanks.Count * 2 + 4;
         residentBanks.Add(new FusionResidentBank(slot, firstView, viewCount, sampleCount));
     }
 
@@ -181,10 +198,10 @@ internal sealed class FusionCompute : IDisposable
                 continue;
             }
 
-            session.Upload<float>(0, metadata.AsSpan(0, selected * 24));
+            session.Upload<float>(bank.MetadataSlot, metadata.AsSpan(0, selected * 24));
             if (residentBanks.Count > 1)
             {
-                bindings!.DispatchBound(ComputeKernel.FusionIntegrate, count, [selected, first ? 1 : 0], [0, bank.Slot, 2, 3, 4]);
+                bindings!.DispatchBound(ComputeKernel.FusionIntegrate, count, [selected, first ? 1 : 0], [bank.MetadataSlot, bank.Slot, 2, 3, 4]);
             }
             else
             {

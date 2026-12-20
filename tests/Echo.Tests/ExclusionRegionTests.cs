@@ -31,6 +31,7 @@ public sealed class ExclusionRegionTests
         tests.Run("Exclusion settings survive snapshots and reject invalid input", SettingsRoundTrip);
         tests.Run("Painted hulls preserve projection, modes and serialized settings", PaintedHull);
         tests.Run("Depth exclusions mask scalar and bulk reads without modifying saved depths", DepthMask);
+        tests.Run("Parallel crop blocks preserve every depth across partial rows and block boundaries", ParallelCrop);
         tests.Run("Fusion excludes raw depth evidence and volume samples on CPU", () => Fusion(ComputeBackend.Cpu));
         bool accelerated;
         using (var probe = compute.Open(ComputeBackend.Auto, default))
@@ -220,6 +221,23 @@ public sealed class ExclusionRegionTests
         restored = json.Clone(settings);
         restored.ExclusionRegions[0].Mode = (CropRegionMode)42;
         Reject(restored);
+    }
+
+    private void ParallelCrop()
+    {
+        var fixture = new FusionFixture();
+        var depths = Enumerable.Repeat(10f, 257 * 193).ToArray();
+        var map = new DepthMap { ImageId = fixture.Maps[0].ImageId, Width = 257, Height = 193, Depth = depths };
+        var region = new ExclusionRegion { CentreX = -.25, CentreZ = 10, Width = 1, Height = 1, Depth = 1 };
+        var masked = DepthExclusions.Apply(fixture.Project.Images[0], fixture.Scene.Cameras[0], map, [region]);
+        var samples = (ExcludedDepthSamples)masked.Samples!;
+        var serial = new float[depths.Length - 27];
+        var parallel = new float[serial.Length];
+        samples.ReadDepth(13, serial);
+        Check(serial.Contains(0f) && serial.Contains(10f), "Expected a partial exclusion");
+        samples.ReadCroppedBlock(13, parallel, new ParallelOptions { MaxDegreeOfParallelism = 4 });
+        Check(serial.AsSpan().SequenceEqual(parallel), "Parallel cropping changed the result");
+        Check(depths.All(d => d == 10), "Cropping changed the source");
     }
 
     private void DepthMask()

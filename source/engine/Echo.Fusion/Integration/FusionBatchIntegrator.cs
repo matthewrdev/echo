@@ -73,7 +73,8 @@ internal sealed class FusionBatchIntegrator : IDisposable
                         var staging = ArrayPool<float>.Shared.Rent(capacity);
                         try
                         {
-                            gpu.LoadResidentDepths(views, staging.AsSpan(0, capacity), cancellation, preparationProgress);
+                            var workers = resources?.WorkerLimit ?? Echo.Resources.ResourceSizing.Processors();
+                            gpu.LoadResidentDepths(views, staging.AsMemory(0, capacity), workers, cancellation, preparationProgress);
                         }
                         finally
                         {

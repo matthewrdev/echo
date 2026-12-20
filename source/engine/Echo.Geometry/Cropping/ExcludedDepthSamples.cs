@@ -64,6 +64,31 @@ public sealed class ExcludedDepthSamples : IDepthSamples
             return;
         }
 
+        ApplyCrop(start, destination);
+    }
+
+    // A resident upload visits each sample once. Keep a single ordered read
+    // and divide only the independent world projections between workers.
+    public void ReadCroppedBlock(int start, Memory<float> destination, ParallelOptions options)
+    {
+        const int size = 16384;
+        if (excluded != null || destination.Length <= size)
+        {
+            ReadDepth(start, destination.Span);
+            return;
+        }
+
+        source.Map.ReadDepth(start, destination.Span);
+        Parallel.For(0, 1 + (destination.Length - 1) / size, options, block =>
+        {
+            var offset = block * size;
+            var count = Math.Min(size, destination.Length - offset);
+            ApplyCrop(start + offset, destination.Span.Slice(offset, count));
+        });
+    }
+
+    private void ApplyCrop(int start, Span<float> destination)
+    {
         for (var index = 0; index < destination.Length; index++)
         {
             if (IsExcluded(start + index, destination[index]))
