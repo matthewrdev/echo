@@ -36,6 +36,27 @@ public sealed class PagingTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Sequential scans preserve dirty records, immutable offsets and partial final blocks", () => InDirectory(directory =>
+        {
+            var path = Path.Combine(directory, "scan.bin");
+            using var data = artifacts.OpenSession(131072, 0);
+            var expected = Enumerable.Range(0, 85001).Select(i => i * 17).ToArray();
+            var actual = new int[expected.Length - 32];
+            using (var records = data.Open(path, new IntRecordCodec(), writable: true))
+            {
+                records.AddRange(expected);
+                records[83000] = expected[83000] = -123;
+                records.ReadSequential(17, actual);
+                Check(actual.AsSpan().SequenceEqual(expected.AsSpan(17, actual.Length)), "Sequential read skipped dirty pages");
+            }
+
+            using var saved = data.Open(path, new IntRecordCodec());
+            var misses = data.Statistics.Misses;
+            Array.Clear(actual);
+            saved.ReadSequential(17, actual);
+            Check(actual.AsSpan().SequenceEqual(expected.AsSpan(17, actual.Length)), "Read-only scan changed saved records");
+            Check(data.Statistics.Misses == misses, "A one-pass read displaced cached pages");
+        }));
         tests.Run("Pooled buffers expose only initialized logical elements and reject use after return", () =>
         {
             using var buffer = new PooledBuffer<int>(17, -1);

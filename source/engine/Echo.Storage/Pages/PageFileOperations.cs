@@ -168,4 +168,29 @@ internal sealed class PageFileOperations : IDisposable
             Monitor.PulseAll(gate);
         }
     }
+
+    // Sequential scans of immutable artifacts can fill caller-owned blocks
+    // without displacing cache pages that are still in use.
+    public void ReadDirect(PageFile file, long offset, Span<byte> destination)
+    {
+        var pinned = false;
+        SafeFileHandle handle;
+        lock (gate)
+        {
+            handle = Handle(file);
+            handle.DangerousAddRef(ref pinned);
+        }
+
+        try
+        {
+            file.Read(handle, offset, destination);
+        }
+        finally
+        {
+            if (pinned)
+            {
+                handle.DangerousRelease();
+            }
+        }
+    }
 }

@@ -19,7 +19,15 @@ public sealed class PagedDepthSamples : IDepthSamples
     {
         if (depths is PagedList<float> paged)
         {
-            paged.ReadRange(start, destination);
+            if (destination.Length >= 65536)
+            {
+                paged.ReadSequential(start, destination);
+            }
+            else
+            {
+                paged.ReadRange(start, destination);
+            }
+
             return;
         }
 

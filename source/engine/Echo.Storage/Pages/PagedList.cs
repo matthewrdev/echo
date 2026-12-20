@@ -184,9 +184,16 @@ public sealed class PagedList<T> : IRecordList<T>, IDisposable
         ReadRange(start, destination, codec);
     }
 
+    // For one-pass scans. Writable sources must still see dirty pages.
+    public void ReadSequential(int start, Span<T> destination)
+        => ReadRange(start, destination, codec, true);
+
     // The caller supplies a codec for the same binary layout, allowing compact
     // value records to be decoded without allocating an array for each record.
     public void ReadRange<TRecord>(int start, Span<TRecord> destination, RecordCodec<TRecord> recordCodec)
+        => ReadRange(start, destination, recordCodec, false);
+
+    private void ReadRange<TRecord>(int start, Span<TRecord> destination, RecordCodec<TRecord> recordCodec, bool sequential)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (recordCodec.Size != codec.Size)
@@ -218,8 +225,10 @@ public sealed class PagedList<T> : IRecordList<T>, IDisposable
             while (!destination.IsEmpty)
             {
                 var count = Math.Min(destination.Length, bytes.Length / codec.Size);
-                file.ReadBytes(offset + (long)start * codec.Size, bytes.AsSpan(0, count * codec.Size));
-                recordCodec.DecodeBlock(bytes.AsSpan(0, count * codec.Size), destination[..count]);
+                var position = offset + (long)start * codec.Size;
+                var records = bytes.AsSpan(0, count * codec.Size);
+                file.ReadBytes(position, records, sequential);
+                recordCodec.DecodeBlock(records, destination[..count]);
                 destination = destination[count..];
                 start += count;
             }

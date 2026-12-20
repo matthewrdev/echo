@@ -95,7 +95,9 @@ public sealed class PageFile : IDisposable
         return cache.TryReserveMemory(bytes);
     }
 
-    public void ReadBytes(long offset, Span<byte> bytes)
+    public void ReadBytes(long offset, Span<byte> bytes) => ReadBytes(offset, bytes, false);
+
+    internal void ReadBytes(long offset, Span<byte> bytes, bool sequential)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (offset < 0 || offset > Length - bytes.Length)
@@ -103,7 +105,14 @@ public sealed class PageFile : IDisposable
             throw new EndOfStreamException("Truncated paged record.");
         }
 
-        cache.Read(this, offset, bytes);
+        if (sequential && !Writable)
+        {
+            cache.ReadSequential(this, offset, bytes);
+        }
+        else
+        {
+            cache.Read(this, offset, bytes);
+        }
     }
 
     public void WriteBytes(long offset, ReadOnlySpan<byte> bytes)

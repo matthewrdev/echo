@@ -262,6 +262,12 @@ public sealed class PageCache : IDisposable
         }
     }
 
+    internal void ReadSequential(PageFile file, long offset, Span<byte> destination)
+    {
+        files.ReadDirect(file, offset, destination);
+        RecordSequentialIo(destination.Length, 0);
+    }
+
     internal void Read(PageFile file, long offset, Span<byte> destination)
     {
         var position = (int)(offset % pageSize);
