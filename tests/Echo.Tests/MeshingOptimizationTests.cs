@@ -32,6 +32,9 @@ public sealed class MeshingOptimizationTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Straight voxel crossings emit two triangles while sharp bends retain their samples", VerifyAdaptiveCells);
+        tests.Run("Adaptive cell faces weld closed surfaces for every corner sign pattern", VerifyAdaptiveWelds);
+        tests.Run("Voxel welds survive collisions, incomplete cells and repeated exact zeros", VerifyWeldLifetime);
         tests.Run("Compact cell edges weld both orientations and keep every distinct corner pair", () =>
         {
             var codec = new VolumeEdgeRecordCodec();
@@ -910,6 +913,96 @@ public sealed class MeshingOptimizationTests
                 Check(actual!.SelectMany(face => face).SequenceEqual(expected.SelectMany(face => face)), "Ear encounter order changed");
             }
         });
+    }
+
+    private void VerifyWeldLifetime()
+    {
+        var origin = new Grid(-1, 4, 7);
+        var point = new VolumeEdge(origin, 0);
+        var x = TetrahedralSurface.EdgeBetween(origin, origin.Add(1, 0, 0));
+        var y = TetrahedralSurface.EdgeBetween(origin, origin.Add(0, 1, 0));
+        var z = TetrahedralSurface.EdgeBetween(origin, origin.Add(0, 0, 1));
+        var diagonal = TetrahedralSurface.EdgeBetween(origin, origin.Add(1, 1, 0));
+        // Force every edge into one slot. The diagonal must find its first
+        // owner after the replacement has already used all four visits.
+        foreach (var capacity in new[] { 0, 1, 64 })
+        {
+            var welds = new VolumeWeldIndex(32, capacity, null, default);
+            var expected = new Dictionary<VolumeEdge, int>();
+            VolumeEdge[] visits = [point, diagonal, x, x, point, x, x, diagonal, y, point, z, z, z, z, point, y, point, point];
+            for (var i = 0; i < visits.Length; i++)
+            {
+                var edge = visits[i];
+                var added = welds.TryAdd(edge, i, out var existing);
+                Check(added == expected.TryAdd(edge, i), "Lost an existing crossing or reused a different edge");
+                Check(added || existing == expected[edge], "Wrong owner after eviction");
+            }
+        }
+    }
+
+    private void VerifyAdaptiveCells()
+    {
+        var samples = new Dictionary<Grid, float>();
+        for (var axis = 0; axis < 3; axis++)
+        {
+            foreach (var sign in new[] { -1, 1 })
+            {
+                for (var index = 0; index < 8; index++)
+                {
+                    var point = new Grid(index & 1, (index >> 1) & 1, index >> 2);
+                    samples[point] = sign * (((index >> axis) & 1) - .25f);
+                }
+
+                var mesh = TetrahedralSurface.Extract(samples, 1, default);
+                Check(mesh.Vertices.Count == 4 && mesh.Faces.Count == 2, "A planar patch needs only the four axis crossings");
+                foreach (var face in mesh.Faces)
+                {
+                    var a = new V3(mesh.Vertices[face[0]]);
+                    var b = new V3(mesh.Vertices[face[1]]);
+                    var c = new V3(mesh.Vertices[face[2]]);
+                    Check((b - a).Cross(c - a).Array[axis] == sign, "The reduced quad must point towards positive distance");
+                }
+            }
+        }
+
+        samples[new Grid(1, 1, 0)] = -8;
+        var bent = TetrahedralSurface.Extract(samples, 1, default);
+        Check(bent.Faces.Count > 2 && bent.Vertices.Any(v => v[2] > .9), "A steep corner must survive adaptive extraction");
+    }
+
+    private void VerifyAdaptiveWelds()
+    {
+        // Surround each possible sign pattern with positive samples. Different
+        // magnitudes exercise straight, bent and partially reduced cell faces.
+        var samples = new Dictionary<Grid, float>();
+        for (var i = 0; i < 64; i++)
+        {
+            samples.Add(new Grid(i & 3, (i >> 2) & 3, i >> 4), 1);
+        }
+
+        for (var mask = 1; mask < 256; mask++)
+        {
+            for (var i = 0; i < 8; i++)
+            {
+                var point = new Grid(1 + (i & 1), 1 + ((i >> 1) & 1), 1 + (i >> 2));
+                var magnitude = i % 3 == 0 ? .0625f : 1f;
+                samples[point] = (mask & (1 << i)) == 0 ? magnitude : -magnitude;
+            }
+
+            var mesh = TetrahedralSurface.Extract(samples, 1, default);
+            var edges = new HashSet<SurfaceEdge>();
+            foreach (var face in mesh.Faces)
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    var edge = new SurfaceEdge(face[i], face[(i + 1) % 3]);
+                    Check(edges.Add(edge), $"Repeated directed edge for pattern {mask}");
+                }
+            }
+
+            Check(edges.Count > 0 && edges.All(edge => edges.Contains(new SurfaceEdge(edge.B, edge.A))),
+                $"Open seam or inconsistent winding for pattern {mask}");
+        }
     }
 
     private List<int[]> ReferenceEars(V3[] points)

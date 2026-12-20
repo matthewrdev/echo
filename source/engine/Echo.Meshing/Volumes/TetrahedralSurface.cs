@@ -1,9 +1,9 @@
+using System.Runtime.CompilerServices;
 using Echo.Compute;
 using Echo.Geometry;
 using Echo.Meshing.Geometry;
 using Echo.Models;
 using Echo.Storage.Pages;
-using Echo.Storage.Records;
 using Echo.Storage.Resources;
 using Echo.Storage;
 
@@ -26,11 +26,10 @@ internal static class TetrahedralSurface
         SetOffsets(offsets);
         // A cell has only 256 possible sign patterns. Resolve the six
         // tetrahedra once per pattern, including the first use of each edge.
-        var patterns = new VolumeCellPattern?[256];
+        var patterns = new VolumeCellTemplates?[256];
         var mesh = work?.Surface() ?? new Surface();
         var writer = new BufferedSurfaceGeometryWriter(mesh);
         using var scratch = work?.CreateScope(preferResident: true);
-        var vertices = new BinaryHashIndex<VolumeEdge, int>(Math.Min(samples.Count, 262144), new VolumeEdgeRecordCodec(), new IntRecordCodec(), scratch, cancellation);
         Span<Grid> corners = stackalloc Grid[8];
         Span<int> indices = stackalloc int[28];
         Span<float> values = stackalloc float[8];
@@ -46,6 +45,13 @@ internal static class TetrahedralSurface
         const int bytes = capacity * (8 * sizeof(float) + 1) + 256;
         using var reservation = gather ? work?.TryReserveMemory(bytes) : null;
         gather &= work == null || reservation != null;
+
+        const int slots = 65536;
+        var cacheWelds = samples.Count >= slots;
+        using var weldReservation = cacheWelds ? work?.TryReserveMemory(slots * Unsafe.SizeOf<VolumeWeld>() + 64) : null;
+        cacheWelds &= work == null || weldReservation != null;
+        var vertices = new VolumeWeldIndex(samples.Count, cacheWelds ? slots : 0, scratch, cancellation);
+
         var resources = work?.Resources;
         using var lease = gather ? resources?.TryAcquire(new Echo.Resources.ResourceRequest(
             "Surface corner gathering", capacity, 0, MinimumItemsPerWorker: 512), cancellation) : null;
@@ -112,7 +118,8 @@ internal static class TetrahedralSurface
                     continue;
                 }
 
-                var pattern = patterns[signs] ??= new VolumeCellPattern(signs);
+                var templates = patterns[signs] ??= new VolumeCellTemplates(signs, offsets);
+                var pattern = templates.Resolve(values);
                 for (var index = 0; index < pattern.Edges.Length; index++)
                 {
                     var edge = pattern.Edges[index];
@@ -121,10 +128,7 @@ internal static class TetrahedralSurface
 
                 foreach (var triangle in pattern.Triangles)
                 {
-                    var inside = corners[triangle.Inside];
-                    var outside = corners[triangle.Outside];
-                    var direction = new V3(outside.X - inside.X, outside.Y - inside.Y, outside.Z - inside.Z);
-                    AddTriangle(writer, indices[triangle.A], indices[triangle.B], indices[triangle.C], direction, voxelSize);
+                    AddTriangle(writer, indices[triangle.A], indices[triangle.B], indices[triangle.C], voxelSize);
                 }
             }
 
@@ -185,7 +189,7 @@ internal static class TetrahedralSurface
         });
     }
 
-    private static int Vertex(BufferedSurfaceGeometryWriter writer, BinaryHashIndex<VolumeEdge, int> vertices,
+    private static int Vertex(BufferedSurfaceGeometryWriter writer, VolumeWeldIndex vertices,
         ReadOnlySpan<Grid> corners, ReadOnlySpan<float> values, int first, int second, double voxelSize)
     {
         var a = corners[first];
@@ -220,7 +224,7 @@ internal static class TetrahedralSurface
         return direction < 0 ? new VolumeEdge(b, -direction) : new VolumeEdge(a, direction);
     }
 
-    private static void AddTriangle(BufferedSurfaceGeometryWriter writer, int a, int b, int c, V3 direction, double voxelSize)
+    private static void AddTriangle(BufferedSurfaceGeometryWriter writer, int a, int b, int c, double voxelSize)
     {
         var origin = writer.Vertex(a);
         var normal = (writer.Vertex(b) - origin).Cross(writer.Vertex(c) - origin);
@@ -229,6 +233,6 @@ internal static class TetrahedralSurface
             return;
         }
 
-        writer.AddFace(normal.Dot(direction) >= 0 ? new SurfaceTriangleVertices(a, b, c) : new SurfaceTriangleVertices(a, c, b));
+        writer.AddFace(new SurfaceTriangleVertices(a, b, c));
     }
 }
