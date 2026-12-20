@@ -10,7 +10,7 @@ struct WorkspaceToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button("Back to projects", systemImage: "chevron.left") { workspace.showProjects() }
-                .disabled(!workspace.canEdit)
+                .disabled(!workspace.canSwitchProjects)
                 .help("Back to projects")
         }
         ToolbarItem(placement: .principal) {
@@ -52,7 +52,7 @@ struct WorkspaceToolbar: ToolbarContent {
             Button("Runtime information", systemImage: "info.circle", action: showRuntimeInfo)
                 .help("About Echo and runtime information")
             Button("Open project", systemImage: "folder.badge.plus") { workspace.openProject() }
-                .disabled(!workspace.canEdit)
+                .disabled(!workspace.canSwitchProjects)
         }
     }
 }

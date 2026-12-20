@@ -4,6 +4,47 @@ import XCTest
 
 final class DesktopProcessingHostTests: XCTestCase {
     @MainActor
+    func testBackToProjectsLeavesRunningJobAvailableAndProtectsLocalWork() async throws {
+        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let suite = "EchoTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cli = TestHostCLI()
+        cli.states = ["job": "running"]
+        let client = CLIProjectClient(cli: TestSavedArtifactCLIClient())
+        let queue = ProcessingQueue(
+            client: client, store: FileProcessingQueueStore(root: folder, files: .default),
+            processInfo: .processInfo, host: DesktopProcessingHost(cli: cli, readJobs: cli.readJobs))
+        let workspace = WorkspaceViewModel(
+            client: client, project: "/project", logReader: RunLogReader(formatter: RunEventFormatter()),
+            eventFormatter: RunEventFormatter(), recentProjectStore: UserDefaultsRecentProjectStore(defaults: defaults),
+            clipboard: SystemTextClipboard(), processingQueue: queue)
+        await queue.refreshHost()
+        await workspace.reload()
+        XCTAssertEqual(workspace.hostJob?.id, "job")
+        XCTAssertNotNil(workspace.activeRun)
+        XCTAssertFalse(workspace.canEdit)
+        workspace.busy = true
+        workspace.showProjects()
+        XCTAssertNotNil(workspace.inspection)
+
+        workspace.busy = false
+        XCTAssertTrue(workspace.canSwitchProjects)
+        workspace.showProjects()
+        XCTAssertNil(workspace.inspection)
+        XCTAssertNil(workspace.hostJob)
+        XCTAssertTrue(workspace.root.isEmpty)
+        XCTAssertEqual(queue.activeJobs.map(\.id), ["job"])
+        workspace.openRecent(RecentProject(path: "/project", name: "Project", lastOpened: Date()))
+        for _ in 0..<100 where workspace.openingProject { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(workspace.hostJob?.id, "job")
+        XCTAssertFalse(workspace.canEdit)
+        XCTAssertEqual(cli.states["job"], "running")
+        XCTAssertTrue(cli.submissions.isEmpty)
+    }
+
+    @MainActor
     func testHomeIncludesJobsSubmittedOutsideDesktopAndDropsFinishedJobs() async {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

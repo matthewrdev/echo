@@ -306,9 +306,8 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     @Published private(set) var hostJob: EchoHostJob?
-    var needsTerminationReview: Bool {
-        busy || processingQueue?.running == true
-    }
+    private var hasLocalWork: Bool { busy || processingQueue?.running == true }
+    var needsTerminationReview: Bool { hasLocalWork }
 
     private func updateHostJob() {
         let previous = hostJob
@@ -325,7 +324,8 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     var activeRun: RunSummary? { runs.first { $0.status == "running" } }
-    var canEdit: Bool { !quitting && !busy && activeRun == nil && hostJob == nil && processingQueue?.running != true }
+    var canSwitchProjects: Bool { !quitting && !openingProject && !hasLocalWork }
+    var canEdit: Bool { !quitting && !hasLocalWork && activeRun == nil && hostJob == nil }
     var canResume: Bool {
         guard canEdit, let run = inspection?.run else { return false }
         return ["cancelled", "failed", "needs-input"].contains(run.status)
@@ -342,7 +342,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         return groups.keys.sorted().map { PhotoGroup(name: $0, photos: groups[$0]!) }
     }
 
-    var isWorking: Bool { busy || hostJob != nil || activeRun != nil || processingQueue?.running == true }
+    var isWorking: Bool { hasLocalWork || hostJob != nil || activeRun != nil }
     var showsProgress: Bool {
         let needsAttention = ["failed", "needs-input"].contains(inspection?.run?.status ?? "")
         return isWorking || needsAttention || showsTelemetry
@@ -618,7 +618,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     func openProject() {
-        guard canEdit else { return }
+        guard canSwitchProjects else { return }
         let panel = NSOpenPanel()
         panel.title = "Open Echo project"
         panel.canChooseDirectories = true
@@ -634,7 +634,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         guard url.isFileURL, url.pathExtension.lowercased() == "echo" else { return }
         let path = ProjectFileLocation.root(url).standardizedFileURL.path
         if URL(fileURLWithPath: root).standardizedFileURL.path == path { return }
-        guard canEdit, !openingProject else {
+        guard canSwitchProjects else {
             errorMessage = "Wait for the current operation to finish before opening another project."
             return
         }
@@ -642,7 +642,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     func openRecent(_ project: RecentProject) {
-        guard canEdit else { return }
+        guard canSwitchProjects else { return }
         open(path: project.path)
     }
 
@@ -775,7 +775,7 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
     }
 
     func showProjects() {
-        guard canEdit else { return }
+        guard canSwitchProjects else { return }
         clearProject()
     }
 
@@ -809,6 +809,8 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         history = nil
         runs = []
         workingRun = nil
+        cancelRequested = false
+        cancellationRequestedAt = nil
         telemetry.record(root: root, runID: nil, resources: nil)
         showsTelemetry = false
         replaceLogs([])
@@ -1091,9 +1093,11 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
                 } else if let run {
                     try await client.command(root: path, arguments: ["run", "cancel", run.id], progress: { _ in })
                 }
+                guard root == path else { return }
                 status = "Stop requested. Checking worker state…"
                 await reload()
             } catch {
+                guard root == path else { return }
                 cancelRequested = false
                 cancellationRequestedAt = nil
                 errorMessage = error.localizedDescription
