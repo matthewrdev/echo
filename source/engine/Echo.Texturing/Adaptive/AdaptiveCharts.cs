@@ -67,7 +67,7 @@ internal static class AdaptiveCharts
 
         // Preserve first-seen partition order, grouping only the component
         // starts instead of materialising and hashing every face again.
-        return parts.GroupBy(part => labels[part[0]] * 2 + groups[part[0]])
+        return parts.GroupBy(part => new { Region = labels[part[0]], Group = groups[part[0]] })
             .SelectMany(partition => partition).ToList();
     }
 }

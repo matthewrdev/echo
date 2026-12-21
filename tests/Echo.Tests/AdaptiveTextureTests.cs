@@ -81,8 +81,8 @@ public sealed class AdaptiveTextureTests
             var geometry = new TextureChartGeometry(Grid(), default);
             var surface = new ChartSurface(geometry, default);
             var labels = Enumerable.Range(0, surface.Count).Select(face => face / 512).ToArray();
-            var groups = Enumerable.Range(0, surface.Count).Select(face => face % 64 / 10 % 2).ToArray();
-            var expected = Enumerable.Range(0, surface.Count).GroupBy(face => labels[face] * 2 + groups[face])
+            var groups = Enumerable.Range(0, surface.Count).Select(face => face % 64 / 10 % 2 * 4).ToArray();
+            var expected = Enumerable.Range(0, surface.Count).GroupBy(face => new { Region = labels[face], Group = groups[face] })
                 .SelectMany(group => TextureChartRegions.ConnectedParts(geometry, group.ToList(), default)).ToList();
             var actual = AdaptiveCharts.ConnectedParts(surface, labels, groups, default);
             Check(actual.Count == expected.Count, "Component count changed.");
