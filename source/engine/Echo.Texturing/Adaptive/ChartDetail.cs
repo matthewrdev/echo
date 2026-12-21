@@ -100,7 +100,7 @@ internal static class ChartDetail
         return previous;
     }
 
-    public static void Assign(List<TexturePatch> patches, double[] weights, IList<double> areas)
+    public static void Assign(List<TexturePatch> patches, double[] weights, IList<double> areas, int[] groups)
     {
         foreach (var patch in patches)
         {
@@ -112,7 +112,9 @@ internal static class ChartDetail
                 weighted += areas[face] * weights[face];
             }
 
-            patch.DetailScale = area > 0 ? weighted / area : 1;
+            var scale = area > 0 ? weighted / area : 1;
+            var detailed = area > 0 && groups[patch.Faces[0]] == ChartAllocation.DetailedGroup;
+            patch.DetailScale = detailed ? Math.Max(ChartAllocation.DetailFloor, scale) : scale;
         }
     }
 }

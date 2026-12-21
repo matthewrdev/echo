@@ -12,6 +12,7 @@ namespace Echo.Pipeline.Texture;
 /// <summary>Reuses or builds UV layouts and coordinates photographic atlas baking for models or tiles.</summary>
 public sealed class TextureStage : IPipelineStage
 {
+    private const int AdaptiveChartVersion = 2;
     private readonly IFileOperations fileOperations;
     private readonly IJsonCodec jsonCodec;
     private readonly ITextureBaker textureBaker;
@@ -89,7 +90,7 @@ public sealed class TextureStage : IPipelineStage
         var adaptive = AdaptiveTexturePolicy.Enabled(project, context.Work);
         if (adaptive)
         {
-            inputs["adaptiveChartVersion"] = 1;
+            inputs["adaptiveChartVersion"] = AdaptiveChartVersion;
         }
 
         TextureJointSolveFingerprint.AddInputs(inputs, project.Settings.TextureJointSolve);
@@ -154,7 +155,7 @@ public sealed class TextureStage : IPipelineStage
                     };
                     if (adaptive)
                     {
-                        layoutInputs["adaptiveChartVersion"] = 1;
+                        layoutInputs["adaptiveChartVersion"] = AdaptiveChartVersion;
                     }
 
                     TextureJointSolveFingerprint.AddInputs(layoutInputs, project.Settings.TextureJointSolve);
@@ -171,7 +172,7 @@ public sealed class TextureStage : IPipelineStage
                         layout = layoutPlanner.Plan(project, scene, surface, cancellation,
                             message => context.ReportProgress(Name, message), vegetation, context.Work, progress.Report);
                         layouts.Write(Path.Combine(directory, "layout.bin"), layout, cancellation);
-                    }, algorithmVersion: adaptive ? "echo-texture-layout-v14-adaptive"
+                    }, algorithmVersion: adaptive ? "echo-texture-layout-v15-adaptive"
                         : TextureJointSolveFingerprint.LayoutVersion(project.Settings.TextureJointSolve),
                         sources: [meshPath, alignment, semanticPath]);
                     if (layout == null)
@@ -198,7 +199,7 @@ public sealed class TextureStage : IPipelineStage
                     SourceArtifacts = semanticPath == null
                         ? [meshPath, alignment, layoutArtifact!]
                         : [meshPath, alignment, layoutArtifact!, semanticPath]
-                }, algorithmVersion: adaptive ? "echo-0.1.0-charts26-adaptive"
+                }, algorithmVersion: adaptive ? "echo-0.1.0-charts27-adaptive"
                     : TextureJointSolveFingerprint.TextureVersion(project.Settings.TextureJointSolve));
         context.Publish("texture", texture);
     }

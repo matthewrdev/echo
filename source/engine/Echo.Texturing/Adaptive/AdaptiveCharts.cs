@@ -17,7 +17,10 @@ internal static class AdaptiveCharts
         var surface = new ChartSurface(geometry, cancellation);
         progress?.Invoke("Estimating photographic detail and visibility for adaptive UV charts…");
         weights = ChartDetail.Measure(surface, geometry.Surface.SourceImages, inferred, project, scene, cancellation);
-        ChartAllocation.Refine(surface, inferred, groups, diagnostics, cancellation);
+        var settings = project.Settings;
+        var resolution = new TextureResolutionPlan(settings.TextureSize, settings.TextureGutter, settings.TexturePackingDivisor);
+        var seamFraction = 2d * resolution.Gutter / settings.TextureSize;
+        new ChartAllocation(surface, groups).Refine(inferred, weights, seamFraction, diagnostics, cancellation);
 
         progress?.Invoke("Growing UV regions along the surface and refining seams at creases…");
         var curvature = new ChartCurvature(surface, cancellation);

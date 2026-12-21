@@ -128,7 +128,7 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
             vegetationFaces != null);
         if (weights != null)
         {
-            ChartDetail.Assign(patches, weights, geometry.Areas);
+            ChartDetail.Assign(patches, weights, geometry.Areas, groups!);
         }
 
         ReportChartDiagnostics(geometry, patches, inferred, groups, diagnostics, cancellation, progress, chartReport);

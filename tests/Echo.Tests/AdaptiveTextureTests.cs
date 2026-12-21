@@ -72,8 +72,41 @@ public sealed class AdaptiveTextureTests
             var groups = Enumerable.Repeat(1, surface.Count).ToArray();
             inferred[1056] = false;
             groups[1056] = 0;
-            ChartAllocation.Refine(surface, inferred, groups, new TextureChartDiagnostics(), default);
+            var weights = Enumerable.Repeat(1d, surface.Count).ToArray();
+            new ChartAllocation(surface, groups).Refine(inferred, weights, 8d / 4096, new TextureChartDiagnostics(), default);
             Check(groups[1056] == 0 && groups[0] == 1, "Protected photo allocation changed.");
+        });
+
+        tests.Run("Adaptive charts separate sustained detail without cutting out isolated scores", () =>
+        {
+            var mesh = Grid();
+            var surface = new ChartSurface(new TextureChartGeometry(mesh, default), default);
+            var inferred = mesh.SourceImages.Select(string.IsNullOrEmpty).ToArray();
+            var groups = inferred.Select(value => value ? 1 : 0).ToArray();
+            var weights = Enumerable.Range(0, surface.Count)
+                .Select(face => !inferred[face] && face % 64 >= 32 ? 3d : 1d).ToArray();
+            const int speck = 12 * 64 + 8;
+            weights[speck] = 3;
+
+            new ChartAllocation(surface, groups).Refine(inferred, weights, 8d / 1024, new TextureChartDiagnostics(), default);
+
+            Check(groups[0] == 1, "Detail allocation changed a reduced region.");
+            Check(groups[speck] == 0, "A single high score created an island.");
+            Check(groups[20 * 64 + 48] == ChartAllocation.DetailedGroup, "Large detailed region lost its density band.");
+            var parts = AdaptiveCharts.ConnectedParts(surface, new int[surface.Count], groups, default);
+            Check(parts.Count == 3, "Expected one inferred and two photographic regions.");
+        });
+
+        tests.Run("Only protected charts receive a minimum relative density after unwrapping", () =>
+        {
+            var protectedPatch = new TexturePatch { Faces = { 0, 1 } };
+            var ordinaryPatch = new TexturePatch { Faces = { 2, 3 } };
+            var inferredPatch = new TexturePatch { Faces = { 4 } };
+            int[] groups = [ChartAllocation.DetailedGroup, ChartAllocation.DetailedGroup, 0, 0, 1];
+            ChartDetail.Assign([protectedPatch, ordinaryPatch, inferredPatch], [3, 1, 3, 1, 1], [1, 3, 1, 3, 1], groups);
+            Check(protectedPatch.DetailScale == ChartAllocation.DetailFloor, "A cut diluted the high-detail region.");
+            Check(ordinaryPatch.DetailScale == 1.5, "Ordinary chart lost area weighting.");
+            Check(inferredPatch.DetailScale == 1, "Inferred chart gained detail.");
         });
 
         tests.Run("Adaptive components retain partition order and breadth-first face order", () =>
@@ -81,7 +114,7 @@ public sealed class AdaptiveTextureTests
             var geometry = new TextureChartGeometry(Grid(), default);
             var surface = new ChartSurface(geometry, default);
             var labels = Enumerable.Range(0, surface.Count).Select(face => face / 512).ToArray();
-            var groups = Enumerable.Range(0, surface.Count).Select(face => face % 64 / 10 % 2 * 4).ToArray();
+            var groups = Enumerable.Range(0, surface.Count).Select(face => face % 64 / 10 % 2 * ChartAllocation.DetailedGroup).ToArray();
             var expected = Enumerable.Range(0, surface.Count).GroupBy(face => new { Region = labels[face], Group = groups[face] })
                 .SelectMany(group => TextureChartRegions.ConnectedParts(geometry, group.ToList(), default)).ToList();
             var actual = AdaptiveCharts.ConnectedParts(surface, labels, groups, default);
