@@ -21,6 +21,30 @@ public sealed class FusionSettingsTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Locally supported fusion spends fewer grid cells on uncertain distant rays", () =>
+        {
+            var fixture = new FusionFixture();
+            var settings = fixture.Project.Settings;
+            settings.FusionVoxelSize = .125;
+            settings.CloudDepthTolerance = .01;
+            var plan = new FusionResourcePlan(25600000, 100000);
+            fixture.Cloud.Samples.Clear();
+            fixture.Cloud.Samples.Add(new DenseSample(0, 0, 100, 0, 0, 0, 0, 1));
+            fixture.Views.Clear();
+            for (var index = 0; index < fixture.Maps.Count; index++)
+            {
+                var photo = fixture.Project.Images[index];
+                photo.FocalPixels = 800;
+                fixture.Views.Add(new DepthView(photo, fixture.Scene.Cameras[index], fixture.Maps[index]));
+            }
+
+            var standard = FusionGridBuilder.Build(fixture.Views, fixture.Cloud, settings, plan, default);
+            var local = FusionGridBuilder.Build(fixture.Views, fixture.Cloud, settings, plan, default, requireLocalSupport: true);
+            Check(local.Keys.Count > 0 && local.Keys.Count < standard.Keys.Count, "Distant rays have a narrower candidate band");
+            Check(local.VoxelSize == standard.VoxelSize && settings.CloudDepthTolerance == .01,
+                "Candidate planning preserves the requested scale and observation tolerance");
+        });
+
         tests.Run("Automatic fusion scales candidate capacity with its working-memory budget", () =>
         {
             var previousCapacity = 0;

@@ -11,6 +11,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
     private readonly Echo.Resources.ResourceSession? resources;
     private readonly V3 origin;
     private readonly double tolerance;
+    private readonly bool requireLocalSupport;
     private readonly double voxel;
     private readonly CancellationToken cancellation;
     private readonly ComputeBackend backend;
@@ -23,7 +24,8 @@ internal sealed class FusionBatchIntegrator : IDisposable
     private bool disposed;
 
     public FusionBatchIntegrator(IReadOnlyList<DepthView> views, double voxel, double tolerance, FusionIntegrationPlan plan,
-        IComputeService? compute, ComputeBackend backend, CancellationToken cancellation, Action<string>? progress = null, Action<int, int>? preparationProgress = null)
+        IComputeService? compute, ComputeBackend backend, CancellationToken cancellation, Action<string>? progress = null, Action<int, int>? preparationProgress = null,
+        bool requireLocalSupport = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(plan.BatchCapacity, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(plan.DepthCapacity, 4);
@@ -31,6 +33,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
         this.views = views;
         this.voxel = voxel;
         this.tolerance = tolerance;
+        this.requireLocalSupport = requireLocalSupport;
         this.backend = backend;
         this.cancellation = cancellation;
         this.progress = progress;
@@ -151,7 +154,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
         {
             try
             {
-                gpu.Begin(cells.AsSpan(0, count), voxel, origin, tolerance);
+                gpu.Begin(cells.AsSpan(0, count), voxel, origin, tolerance, requireLocalSupport);
                 if (gpu.HasResidentDepths)
                 {
                     gpu.AddResident(bounds, origin, count);
@@ -192,7 +195,7 @@ internal sealed class FusionBatchIntegrator : IDisposable
                 var first = block * 1024;
                 var length = Math.Min(count - first, 1024);
                 FusionCpuBlockIntegrator.Integrate(cells.AsSpan(first, length), cpuAccumulators.AsSpan(first, length),
-                    tiles.Windows.AsSpan(0, tiles.Count), tiles.Depths, voxel, tolerance, origin);
+                    tiles.Windows.AsSpan(0, tiles.Count), tiles.Depths, voxel, tolerance, origin, requireLocalSupport);
             });
         }
 

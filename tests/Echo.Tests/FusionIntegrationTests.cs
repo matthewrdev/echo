@@ -20,6 +20,9 @@ public sealed class FusionIntegrationTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("CPU fusion rejects a zero crossing supported only by distant interpolation tails",
+            () => CheckLocalSupport(ComputeBackend.Cpu, 0));
+
         tests.Run("Column collisions, gaps and repeated rays preserve every fusion cell across batches", () =>
         {
             using var data = new BulkDataSession(16L << 20, 0);
@@ -466,6 +469,12 @@ public sealed class FusionIntegrationTests
             }
         }
 
+        tests.Run("Metal fusion requires local surface support across tiles and resident banks", () =>
+        {
+            CheckLocalSupport(ComputeBackend.Metal, 0);
+            CheckLocalSupport(ComputeBackend.Metal, 8192);
+        });
+
         tests.Run("Pipelined Metal fusion retains its session and exact samples across checkpoint worker tasks", () =>
         {
             var fixture = Fixture();
@@ -618,6 +627,44 @@ public sealed class FusionIntegrationTests
             }
             Check(Execute(64).SequenceEqual(Execute(32768)), "Splitting camera uploads altered the GPU field");
         });
+    }
+
+    private void CheckLocalSupport(ComputeBackend backend, int residentDepths)
+    {
+        var views = new List<DepthView>();
+        foreach (var depth in new[] { 99.25f, 100.75f })
+        {
+            var photo = new Photo { Width = 64, Height = 64, FocalPixels = 800 };
+            var camera = new CameraPose { FocalPixels = 800 };
+            var map = new DepthMap { Width = 64, Height = 64, Depth = Enumerable.Repeat(100f, 4096).ToArray() };
+            for (var row = 0; row < map.Height; row++)
+            {
+                Array.Fill(map.Depth, depth, row * map.Width, 24);
+            }
+
+            views.Add(new DepthView(photo, camera, map));
+        }
+
+        var plan = new FusionIntegrationPlan(16, 64, residentDepths, ResidentBankCapacity: 4096);
+        var unsupported = new Grid(-16, 0, 800);
+        using (var integration = new FusionBatchIntegrator(views, .125, .01, plan, compute, backend, default, requireLocalSupport: true))
+        {
+            // At x = -2 m the two broad truncation bands cancel at a fictitious
+            // surface. At x = 0 both cameras actually measured the surface.
+            integration.Cells[0] = unsupported;
+            integration.Cells[1] = new Grid(0, 0, 799);
+            integration.Cells[2] = new Grid(0, 0, 800);
+            integration.Cells[3] = new Grid(0, 0, 801);
+            var retained = integration.Integrate(4);
+            Check(retained.Count == 3 && retained.All(sample => sample.X == 0 && sample.Views == 2),
+                "Only the coherent distant surface retains its interpolation band");
+            Check(retained[0].Distance > 0 && retained[2].Distance < 0, "The retained field crosses the measured surface");
+            Check(Math.Abs(retained[1].Distance) < 1e-5, "A well-supported distant surface remains at its measured depth");
+        }
+
+        using var standard = new FusionBatchIntegrator(views, .125, .01, plan, compute, backend, default);
+        standard.Cells[0] = unsupported;
+        Check(standard.Integrate(1).Count == 1, "Ordinary captures retain their existing truncation band");
     }
 
     private void CompareManyCameras()

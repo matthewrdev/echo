@@ -11,7 +11,7 @@ internal static class FusionGridBuilder
 {
     public static FusionGrid Build(IReadOnlyList<DepthView> views, DenseCloudData cloud,
         Settings settings, FusionResourcePlan resources, CancellationToken cancellation, Action<string>? progress = null, WorkBuffers? work = null,
-        Action<OperationProgress>? operationProgress = null, Echo.Resources.ResourceSession? stage = null)
+        Action<OperationProgress>? operationProgress = null, Echo.Resources.ResourceSession? stage = null, bool requireLocalSupport = false)
     {
         cancellation.ThrowIfCancellationRequested();
         var detail = settings.FusionDetailMultiplier;
@@ -76,7 +76,13 @@ internal static class FusionGridBuilder
         var requested = settings.FusionVoxelSize > 0 ? settings.FusionVoxelSize
             : Math.Max(Settings.MinimumFusionVoxelSize, footprint * .8 / Math.Sqrt(detail));
         var voxel = requested;
-        var probe = canProbe ? FusionGridProbe.Sample(probeCloud, sources, settings.CloudDepthTolerance, sampleCount, cancellation) : null;
+        // Spend the grid budget on the band where a view can establish support.
+        // Keep the usual two-pixel floor and extraction halo. Integration still
+        // uses the full uncertainty for interpolation and free-space evidence.
+        var tolerance = requireLocalSupport
+            ? FusionDepthUncertainty.LocalSupport(settings.CloudDepthTolerance)
+            : settings.CloudDepthTolerance;
+        var probe = canProbe ? FusionGridProbe.Sample(probeCloud, sources, tolerance, sampleCount, cancellation) : null;
         var words = FusionGridProbe.BitmapWords(maximumSamples, sampleCount);
         var bytes = words * (long)sizeof(long) + 64;
         var useBitmap = canProbe && words > 0 && bytes <= resources.MemoryBudgetBytes / 32;
@@ -121,13 +127,13 @@ internal static class FusionGridBuilder
                     expansionMemory = work?.TryReserveMemory(expandedBytes);
                     if (work == null || expansionMemory != null)
                     {
-                        probe = FusionGridProbe.Sample(probeCloud, sources, settings.CloudDepthTolerance, sampleCount * 2, cancellation, probe);
+                        probe = FusionGridProbe.Sample(probeCloud, sources, tolerance, sampleCount * 2, cancellation, probe);
                         progress?.Invoke($"Expanded the fusion coverage check to {probe.Length:N0} rays before retrying the full scan.");
                         exceeds = Exceeds(probe, options);
                     }
                 }
 
-                var keys = exceeds ? null : FusionCandidatePlanner.Build(cloud, sources, settings.CloudDepthTolerance, voxel,
+                var keys = exceeds ? null : FusionCandidatePlanner.Build(cloud, sources, tolerance, voxel,
                     maximumSamples, options, cancellation, work, status);
                 var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
                 var reason = exceeds ? "sample exceeded budget" : keys == null ? "full coverage exceeded budget" : "grid fits";
@@ -190,7 +196,7 @@ internal static class FusionGridBuilder
             var close = bound > maximumSamples * .55 && bound <= maximumSamples;
             if (close && !canExpand)
             {
-                bound = coverage.Extend(bound, probeCloud, sources, settings.CloudDepthTolerance,
+                bound = coverage.Extend(bound, probeCloud, sources, tolerance,
                     voxel, maximumSamples, options.Workers, cancellation, survey != null);
                 stage?.Measure("Extended fusion probe", 1, "passes");
             }

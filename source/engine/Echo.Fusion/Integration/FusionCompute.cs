@@ -40,7 +40,7 @@ internal sealed class FusionCompute : IDisposable
         }
         session.Allocate(2, checked(plan.BatchCapacity * 4 * sizeof(float)));
         session.Allocate(3, checked(plan.BatchCapacity * 4 * sizeof(float)));
-        session.Allocate(4, 2 * sizeof(float));
+        session.Allocate(4, 3 * sizeof(float));
         if (streaming != null && plan.ResidentDepthCount == 0)
         {
             session.Allocate(5, metadata.Length * sizeof(float));
@@ -59,7 +59,7 @@ internal sealed class FusionCompute : IDisposable
         }
     }
 
-    public void Begin(ReadOnlySpan<Grid> cells, double voxel, V3 origin, double tolerance)
+    public void Begin(ReadOnlySpan<Grid> cells, double voxel, V3 origin, double tolerance, bool requireLocalSupport)
     {
         first = true;
         tileIndex = 0;
@@ -73,7 +73,8 @@ internal sealed class FusionCompute : IDisposable
         }
 
         session.Upload<float>(2, jobs.AsSpan(0, cells.Length * 4));
-        session.Upload<float>(4, [(float)tolerance, (float)voxel]);
+        var supportScale = requireLocalSupport ? (float)FusionDepthUncertainty.LocalSupport(1) : 0f;
+        session.Upload<float>(4, [(float)tolerance, (float)voxel, supportScale]);
     }
 
     public void Add(FusionDepthTiles tiles, V3 origin, int count)

@@ -24,7 +24,8 @@ public sealed class DepthFusion : IDepthFusion
         IReadOnlyList<DepthMap> maps,
         DenseCloudData cloud,
         FusionResourcePlan resources,
-        CancellationToken cancellation, Action<string>? progress = null, WorkBuffers? work = null, IFusionChunkStore? chunks = null, Action<OperationProgress>? operationProgress = null, Action<FusionPreview>? preview = null, IFusionGridStore? grids = null, Func<bool>? previewRequested = null)
+        CancellationToken cancellation, Action<string>? progress = null, WorkBuffers? work = null, IFusionChunkStore? chunks = null, Action<OperationProgress>? operationProgress = null, Action<FusionPreview>? preview = null, IFusionGridStore? grids = null, Func<bool>? previewRequested = null,
+        bool requireLocalSupport = false)
     {
         var photos = new Dictionary<string, Photo>(project.Images.Count, StringComparer.Ordinal);
         var cameras = new Dictionary<string, CameraPose>(scene.Cameras.Count, StringComparer.Ordinal);
@@ -48,7 +49,8 @@ public sealed class DepthFusion : IDepthFusion
         }
 
         cloud = FusionExclusions.Filter(cloud, crop, cancellation, work);
-        FusionGrid BuildGrid() => FusionGridBuilder.Build(views, cloud, project.Settings, resources, cancellation, progress, work, operationProgress, compute?.Resources);
+        FusionGrid BuildGrid() => FusionGridBuilder.Build(views, cloud, project.Settings, resources, cancellation,
+            progress, work, operationProgress, compute?.Resources, requireLocalSupport);
         var grid = grids?.ReadOrBuild(BuildGrid) ?? BuildGrid();
         progress?.Invoke($"Fusion resolution: requested {grid.RequestedVoxelSize:G6} m; using {grid.VoxelSize:G6} m across {grid.Keys.Count:N0} grid samples.");
         var voxel = grid.VoxelSize;
@@ -97,7 +99,7 @@ public sealed class DepthFusion : IDepthFusion
             var integrator = new FusionBatchIntegrator(views, voxel, project.Settings.CloudDepthTolerance, plan,
                 compute, backend, cancellation, progress,
                 (done, total) => operationProgress?.Invoke(FusionProgressPlan.Create(FusionPhase.DepthPreparation,
-                    cleanup, $"Loading resident depth maps: {done:N0}/{total:N0}", done, total, "depth maps")));
+                    cleanup, $"Loading resident depth maps: {done:N0}/{total:N0}", done, total, "depth maps")), requireLocalSupport);
             operationProgress?.Invoke(FusionProgressPlan.Create(FusionPhase.DepthPreparation, cleanup,
                 "Depth integration ready.", views.Length, views.Length, "depth maps"));
             return integrator;

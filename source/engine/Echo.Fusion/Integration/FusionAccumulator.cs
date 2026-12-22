@@ -18,7 +18,7 @@ internal struct FusionAccumulator
     }
 
     /// <summary>Accumulates a valid depth residual with truncation, uncertainty weighting and conservative free-space support.</summary>
-    public void Add(DepthObservation observation, double focal, double tolerance, double voxel)
+    public void Add(DepthObservation observation, double focal, double tolerance, double voxel, bool requireLocalSupport = false)
     {
         if (!observation.IsValid)
         {
@@ -48,6 +48,11 @@ internal struct FusionAccumulator
         var weight = (1 - .5 * Math.Abs(distance) / truncation) * precision;
         Sum += distance * weight;
         Weight += weight;
-        Support++;
+        // Keep the smooth field for interpolation. The tails of a broad
+        // distant observation cannot independently establish another surface.
+        if (!requireLocalSupport || Math.Abs(distance) <= Math.Max(voxel * 3, FusionDepthUncertainty.LocalSupport(uncertainty)))
+        {
+            Support++;
+        }
     }
 }

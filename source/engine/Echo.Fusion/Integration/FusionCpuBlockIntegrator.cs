@@ -5,7 +5,7 @@ namespace Echo.Fusion;
 internal static class FusionCpuBlockIntegrator
 {
     public static void Integrate(ReadOnlySpan<Grid> cells, Span<FusionAccumulator> accumulators,
-        ReadOnlySpan<FusionDepthWindow> windows, ReadOnlySpan<float> depths, double voxel, double tolerance, V3 origin)
+        ReadOnlySpan<FusionDepthWindow> windows, ReadOnlySpan<float> depths, double voxel, double tolerance, V3 origin, bool requireLocalSupport)
     {
         var bounds = FusionBoundsBuilder.Measure(cells, voxel);
         // Tile batches contain at most 128 windows. Keep the camera shortlist on
@@ -35,7 +35,7 @@ internal static class FusionCpuBlockIntegrator
             foreach (var selectedIndex in selected[..count])
             {
                 var window = windows[selectedIndex];
-                accumulator.Add(window.Observe(world, tolerance, depths), window.View.Focal, tolerance, voxel);
+                accumulator.Add(window.Observe(world, tolerance, depths), window.View.Focal, tolerance, voxel, requireLocalSupport);
             }
         }
     }

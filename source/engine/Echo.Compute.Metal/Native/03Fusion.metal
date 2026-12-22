@@ -45,7 +45,10 @@ kernel void fusion_integrate(device const float* views [[buffer(0)]], device con
             continue;
         }
         float w = (1 - .5f * abs(observation.x) / truncation) * precision;
-        sum += observation.x * w; weight += w; support++;
+        sum += observation.x * w; weight += w;
+        // Match FusionAccumulator: broad TSDF tails interpolate but do not certify a surface.
+        float supportRadius = max(settings[1] * 3, uncertainty * settings[2]);
+        if (!settings[2] || abs(observation.x) <= supportRadius) support++;
     }
     output[id] = float4(sum, weight, support, 0);
 }
