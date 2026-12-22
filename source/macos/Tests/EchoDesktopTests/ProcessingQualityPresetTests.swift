@@ -14,9 +14,16 @@ final class ProcessingQualityPresetTests: XCTestCase {
         custom.semanticMode = .off
         custom.semanticResolutionDivisor = 1
         let applied = presets.map { $0.applying(to: custom) }
-        XCTAssertEqual(applied.map(\.semanticMode), [.lightweight, .lightweight, .full])
+        XCTAssertEqual(applied.map(\.semanticMode), [.optimisedSky, .optimisedSky, .lightweight])
         XCTAssertEqual(applied.map(\.semanticResolutionDivisor), [4, 2, 2])
         XCTAssertEqual(applied.map(\.optimiseVegetation), [false, false, true])
+        XCTAssertEqual(applied.map(\.usesOptimisedSky), [true, true, false])
+        var recovery = defaults
+        recovery.recoverCliffDepth = true
+        XCTAssertFalse(recovery.usesOptimisedSky)
+        var matching = defaults
+        matching.excludeVegetationFromMatching = true
+        XCTAssertFalse(matching.usesOptimisedSky)
         custom = defaults
         custom.semanticMode = .full
         XCTAssertFalse(ProcessingQualityPreset.balanced.matches(custom))

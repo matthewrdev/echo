@@ -5,14 +5,22 @@ struct SemanticResolutionSettings: View {
 
     var body: some View {
         Picker("Photo classification mode", selection: $settings.semanticMode) {
-            Text("Off").tag(SemanticMode.off)
-            Text("Single pass").tag(SemanticMode.singlePass)
+            Text("Optimised sky").tag(SemanticMode.optimisedSky)
             Text("Lightweight").tag(SemanticMode.lightweight)
             Text("Hybrid sky").tag(SemanticMode.hybrid)
             Text("Full").tag(SemanticMode.full)
+            Text("Single pass").tag(SemanticMode.singlePass)
+            Text("Off").tag(SemanticMode.off)
         }
         .settingsSearchTarget(.semanticMode)
-        Text(settings.semanticMode.explanation).font(.caption).foregroundStyle(.secondary)
+        if settings.semanticMode == .optimisedSky && settings.needsMaterialClassification {
+            Text(
+                "Using Lightweight because vegetation processing or cliff recovery is enabled. Turn those options off to use Optimised sky."
+            )
+            .font(.caption).foregroundStyle(.secondary)
+        } else {
+            Text(settings.semanticMode.explanation).font(.caption).foregroundStyle(.secondary)
+        }
         VStack(alignment: .leading, spacing: 6) {
             Text("Photo classification resolution")
             Picker("Photo classification resolution", selection: $settings.semanticResolutionDivisor) {
@@ -24,9 +32,11 @@ struct SemanticResolutionSettings: View {
             .settingsSearchTarget(.semanticResolutionDivisor)
             .pickerStyle(.segmented).labelsHidden()
         }
-        .disabled(!settings.semanticMode.usesTiles)
+        .disabled(!settings.semanticMode.usesResolution)
         Text(
-            "Size at which each photograph is classified into sky, vegetation and rock. Finer ratios separate shrubs from rock and follow cliff edges more closely, at the cost of processing time."
+            settings.usesOptimisedSky
+                ? "Controls the resolution of the refined sky mask. The model still runs once per photograph."
+                : "Finer ratios separate shrubs from rock and follow cliff edges more closely, at the cost of processing time."
         )
         .font(.caption).foregroundStyle(.secondary)
     }

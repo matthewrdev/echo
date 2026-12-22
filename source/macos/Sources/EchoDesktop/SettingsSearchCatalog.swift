@@ -162,7 +162,9 @@ struct SettingsSearchCatalog {
                 concepts: "sky clouds remove mask segmentation skyline background noise"),
             SettingsSearchItem(
                 key: .semanticMode, section: .sceneUnderstanding, title: "Photo classification mode",
-                concepts: "semantic segmentation sky vegetation rock off lightweight adaptive hybrid single pass full"),
+                concepts:
+                    "semantic segmentation sky vegetation rock off optimised optimized lightweight adaptive hybrid single pass full"
+            ),
             SettingsSearchItem(
                 key: .semanticResolutionDivisor, section: .sceneUnderstanding, title: "Photo classification resolution",
                 concepts:

@@ -211,7 +211,7 @@ struct StageSettingsEditor: View {
                 SemanticResolutionSettings(settings: $settings)
                 SkyDepthSettings(settings: $settings)
                 CliffRecoverySettings(settings: $settings)
-                ModelDependencyNotice()
+                ModelDependencyNotice(settings: settings)
                 Picker("Subject distance limit", selection: $settings.subjectDistanceMode) {
                     Text("Automatic").tag(SubjectDistanceMode.auto)
                     Text("Custom").tag(SubjectDistanceMode.manual)
@@ -349,7 +349,7 @@ struct StageSettingsEditor: View {
                     "Saves a separate inferred shell for volume measurement, including an unobserved back and bottom. Interior hole filling is controlled separately above. Select Inferred hull explicitly when measuring. Explicit crop cuts remain open in both surfaces."
                 ).font(.caption).foregroundStyle(.secondary)
                 VegetationMeshSettings(settings: $settings)
-                ModelDependencyNotice()
+                ModelDependencyNotice(settings: settings)
                 IntegerSettingSlider(
                     title: settings.processingKind == .lod ? "Working mesh triangle budget" : "Triangle budget",
                     value: $settings.workingMeshTriangleBudget, range: 1...10_000_000,

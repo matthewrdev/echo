@@ -44,8 +44,14 @@ struct ProcessingSettings: Codable {
     var recoverCliffDepth: Bool = false
     var depthSuppressSky: Bool = true
     /// Photo segmentation scale as 1:N of each photograph; 0 selects a fixed 1,280 px long edge.
-    var semanticMode: SemanticMode = .lightweight
+    var semanticMode: SemanticMode = .optimisedSky
     var semanticResolutionDivisor = 2
+
+    var needsMaterialClassification: Bool {
+        optimiseVegetation || recoverCliffDepth || excludeVegetationFromMatching
+    }
+
+    var usesOptimisedSky: Bool { semanticMode == .optimisedSky && !needsMaterialClassification }
 
     var effectiveSemanticSettings: ProcessingSettings {
         guard semanticMode == .off else { return self }

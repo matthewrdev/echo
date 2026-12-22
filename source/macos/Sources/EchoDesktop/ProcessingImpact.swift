@@ -4,12 +4,11 @@ struct ProcessingImpact {
     func firstChangedStage(from old: ProcessingSettings, to new: ProcessingSettings) -> PipelineStage? {
         let old = old.effectiveSemanticSettings
         let new = new.effectiveSemanticSettings
-        let oldMaterials = old.optimiseVegetation || old.recoverCliffDepth || old.excludeVegetationFromMatching
-        let newMaterials = new.optimiseVegetation || new.recoverCliffDepth || new.excludeVegetationFromMatching
+        let materialsChanged = old.needsMaterialClassification != new.needsMaterialClassification
         let classificationChanged =
             old.semanticMode != new.semanticMode
-            || ((new.semanticMode == .lightweight || new.semanticMode == .hybrid) && oldMaterials != newMaterials)
-            || (new.semanticMode.usesTiles && old.semanticResolutionDivisor != new.semanticResolutionDivisor)
+            || (new.semanticMode.usesAdaptiveMaterials && materialsChanged)
+            || (new.semanticMode.usesResolution && old.semanticResolutionDivisor != new.semanticResolutionDivisor)
         let features =
             old.computeBackend != new.computeBackend || old.scaleInvariantFeatures != new.scaleInvariantFeatures
             || old.featureWidth != new.featureWidth

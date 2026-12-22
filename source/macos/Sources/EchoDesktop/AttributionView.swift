@@ -16,19 +16,33 @@ struct AttributionView: View {
                     Group {
                         Text("Optional sky, rock and vegetation detection").font(.headline)
                         Text(
-                            "Exclude sky from depth, Recover missing cliff detail and Optimise vegetation use a pretrained image-segmentation model. All three options are off for new projects. Existing projects keep their saved settings."
+                            "New projects use Optimised sky for depth and texture. Vegetation processing and cliff recovery require the scene model. Existing projects keep their saved classification mode."
                         )
                         Text("Why Hugging Face?").font(.headline)
                         Text(
-                            "Hugging Face hosts the model file selected for Echo. It is a download dependency: the app fetches about 228 MB on first enabled use. ONNX Runtime then runs the model locally. Echo does not send photographs to Hugging Face or use its paid inference service. A network connection is needed if the model is not cached."
+                            "Echo downloads the required model from Hugging Face on first use. Optimised sky uses a 17.5 MB download. Scene classification uses a 228 MB download. ONNX Runtime processes photos locally. Echo never sends photos to Hugging Face."
                         )
                         Text("What gets cached?").font(.headline)
                         Text(
-                            "The verified model is shared by projects in ~/Library/Caches/Echo/models. Existing project-local models are copied into this cache when needed. Cached models work offline; clearing the cache can require another download. Each project separately saves classifications for unchanged photographs. Changing the model, classification algorithm or explicitly resetting Depth can require fresh classification."
+                            "Echo shares verified models across projects in ~/Library/Caches/Echo/models. Cached models work offline. Changes to the classifier or camera alignment can require new masks."
                         )
                     }
                     Group {
-                        Text("Model attribution").font(.headline)
+                        Text("Optimised sky").font(.headline)
+                        Text(
+                            "DeepLab MobileNetV2 sky segmentation, published by vinimuchulski. The model card does not specify a licence for the weights."
+                        )
+                        Link(
+                            "Sky model and training information",
+                            destination: URL(
+                                string: "https://huggingface.co/vinimuchulski/sky-segmentation-wolosky-net-model")!)
+                        DisclosureGroup("Pinned sky model version") {
+                            Text("Revision 28b86e918cc6c20317cab5fa3c60596240eda076")
+                            Text("SHA-256 7067d47c05616e2b4b0401d68881dfacf1587ba1db6b1dae380d42e883f46558")
+                        }.font(.caption)
+                    }
+                    Group {
+                        Text("Scene model attribution").font(.headline)
                         Text(
                             "UPerNet with a ConvNeXt-Tiny backbone, published by OpenMMLab and trained on ADE20K. The downloaded ONNX conversion is published by JElvis using the original fp32 weights. Both repositories declare MIT licensing."
                         )

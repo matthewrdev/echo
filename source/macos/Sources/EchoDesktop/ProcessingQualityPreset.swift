@@ -21,7 +21,7 @@ enum ProcessingQualityPreset: String, CaseIterable, Identifiable {
         case .balanced:
             break
         case .detailed:
-            result.semanticMode = .full
+            result.semanticMode = .lightweight
             result.optimiseVegetation = true
             result.depthWidth = 4096
             result.depthPlanes = 128
@@ -42,13 +42,13 @@ enum ProcessingQualityPreset: String, CaseIterable, Identifiable {
         switch self {
         case .fast:
             return
-                "Quick previews with quarter-resolution Lightweight classification, coarser depth and observed surfaces only."
+                "Quick previews with quarter-resolution Optimised sky masks, coarser depth and observed surfaces only."
         case .balanced:
             return
-                "Everyday processing with half-resolution Lightweight classification and inferred surface completion. Vegetation optimisation is off."
+                "Everyday processing with half-resolution Optimised sky masks and inferred surface completion. Vegetation optimisation is off."
         case .detailed:
             return
-                "Half-resolution Full classification, vegetation optimisation and finer depth. Joint UV solving and island reuse take more time and memory."
+                "Half-resolution Lightweight classification, vegetation optimisation and finer depth. Joint UV solving and island reuse take more time and memory."
         }
     }
 

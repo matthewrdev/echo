@@ -7,7 +7,7 @@ struct SceneUnderstandingSettings: View {
         Form {
             Section("Photo classification") {
                 SemanticResolutionSettings(settings: $settings)
-                ModelDependencyNotice()
+                ModelDependencyNotice(settings: settings)
                     .modifier(SettingsSearchTarget(targetID: "semanticModel"))
             }
             Section("Sky") {

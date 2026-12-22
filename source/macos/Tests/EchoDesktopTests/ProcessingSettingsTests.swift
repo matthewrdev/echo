@@ -6,7 +6,7 @@ final class ProcessingSettingsTests: XCTestCase {
     func testSemanticModes() throws {
         let decoder = JSONDecoder()
         let old = try decoder.decode(ProcessingSettings.self, from: Data("{}".utf8))
-        XCTAssertEqual(old.semanticMode, .lightweight)
+        XCTAssertEqual(old.semanticMode, .optimisedSky)
         for mode in SemanticMode.allCases {
             var settings = old
             settings.semanticMode = mode
@@ -27,7 +27,7 @@ final class ProcessingSettingsTests: XCTestCase {
     }
 
     func testAdaptiveRefinementChangesSkyMaskWhenMaterialUseChanges() {
-        for mode in [SemanticMode.lightweight, .hybrid] {
+        for mode in [SemanticMode.lightweight, .hybrid, .optimisedSky] {
             var sky = ProcessingSettings()
             sky.semanticMode = mode
             sky.depthSuppressSky = true
@@ -36,7 +36,7 @@ final class ProcessingSettingsTests: XCTestCase {
             sky.optimiseVegetation = false
             var materials = sky
             materials.optimiseVegetation = true
-            XCTAssertTrue(mode.usesTiles)
+            XCTAssertTrue(mode.usesResolution)
             XCTAssertEqual(ProcessingImpact().firstChangedStage(from: sky, to: materials), .depth)
             XCTAssertEqual(ProcessingImpact().firstChangedStage(from: materials, to: sky), .depth)
         }
@@ -391,7 +391,11 @@ final class ProcessingSettingsTests: XCTestCase {
         XCTAssertEqual(impact.firstChangedStage(from: original, to: changed), .depth)
         changed = original
         changed.optimiseVegetation = false
-        XCTAssertEqual(impact.firstChangedStage(from: original, to: changed), .mesh)
+        XCTAssertEqual(impact.firstChangedStage(from: original, to: changed), .depth)
+        var full = original
+        full.semanticMode = .full
+        changed.semanticMode = .full
+        XCTAssertEqual(impact.firstChangedStage(from: full, to: changed), .mesh)
         changed = original
         changed.vegetationMeshToleranceMultiplier = 3
         XCTAssertEqual(impact.firstChangedStage(from: original, to: changed), .mesh)

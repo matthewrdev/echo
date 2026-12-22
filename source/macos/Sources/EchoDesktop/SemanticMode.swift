@@ -4,11 +4,15 @@ enum SemanticMode: String, Codable, CaseIterable {
     case singlePass
     case lightweight
     case hybrid
+    case optimisedSky
 
-    var usesTiles: Bool { self == .full || self == .lightweight || self == .hybrid }
+    var usesResolution: Bool { self != .off && self != .singlePass }
+    var usesAdaptiveMaterials: Bool { self == .lightweight || self == .hybrid || self == .optimisedSky }
 
     var explanation: String {
         switch self {
+        case .optimisedSky:
+            "Detect sky once per photo, refine the edges using local colours and protect foreground detail seen by multiple cameras."
         case .off:
             "Skip photo classification. Sky suppression, vegetation filtering and cliff recovery stay disabled until you select another mode."
         case .singlePass:
