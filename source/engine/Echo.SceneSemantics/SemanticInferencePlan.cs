@@ -35,7 +35,7 @@ public readonly record struct SemanticInferencePlan
         SemanticMode.Full => "echo-semantic-upernet3-tiled-green",
         SemanticMode.SinglePass => "echo-semantic-single-512-v1",
         SemanticMode.Lightweight when RefineMaterials => "echo-semantic-adaptive-materials-v1",
-        SemanticMode.Lightweight => "echo-semantic-adaptive-sky-v1",
+        SemanticMode.Lightweight => "echo-semantic-adaptive-sky-v2",
         _ => throw new InvalidOperationException("Classification is disabled.")
     };
 }

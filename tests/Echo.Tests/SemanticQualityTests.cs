@@ -185,6 +185,70 @@ public sealed class SemanticQualityTests
             Check(planes.Sky[0] == 0 && planes.Sky[15] == .875f && planes.Sky[16] == 1, "Only refine covered cells and feather edges");
         });
 
+        tests.Run("Lightweight sky tiles cover the horizon once across overlapping rows", () =>
+        {
+            var planes = new SemanticProbabilityPlanes(504, 284);
+            Check(SkyTileLayout.Plan(planes, 4, default).Count == 0, "Confident ground must skip inference");
+            planes.Sky.AsSpan(0, 120 * planes.Width).Fill(1);
+            var tiles = SkyTileLayout.Plan(planes, 4, default);
+            Check(tiles.Count == 4, "A single horizon should not require two rows of five tiles");
+            Check(tiles[0].Left == 0 && tiles[^1].Left + 512 == 2016, "Cover both ends of the horizon");
+            var end = 0;
+            foreach (var tile in tiles)
+            {
+                Check(tile.Top % 4 == 0 && tile.Left % 4 == 0, "Misaligned tile");
+                Check(tile.Top <= 119 * 4 - 32 && tile.Top + 512 >= 121 * 4 + 32, "Keep both sides of the transition");
+                Check(end == 0 || tile.Left <= end - 8, "Adjacent columns must overlap");
+                end = tile.Left + 512;
+            }
+
+            planes.Sky.AsSpan().Fill(1);
+            Check(SkyTileLayout.Plan(planes, 4, default).Count == 0, "Confident sky must skip inference");
+            planes.Sky[^1] = .5f;
+            Check(SkyTileLayout.Plan(planes, 4, default).SequenceEqual([new SemanticTileOrigin(1504, 624)]),
+                "An isolated uncertain corner must still receive full resolution");
+            Expect<OperationCanceledException>(() => SkyTileLayout.Plan(planes, 4, new CancellationToken(true)));
+            Expect<ArgumentOutOfRangeException>(() => SkyTileLayout.Plan(planes, 3, default));
+        });
+        tests.Run("Sky refinement never increases the fixed grid budget or loses an uncertain cell", () =>
+        {
+            foreach (var cell in new[] { 1, 2, 4 })
+            {
+                var planes = new SemanticProbabilityPlanes(1024 / cell, 1652 / cell);
+                var random = new Random(204);
+                for (var sample = 0; sample < 16; sample++)
+                {
+                    var uncertain = Enumerable.Range(0, 2 * sample + 1).Select(_ => random.Next(planes.Sky.Length)).ToArray();
+                    Array.Clear(planes.Sky);
+                    foreach (var index in uncertain)
+                    {
+                        planes.Sky[index] = .5f;
+                    }
+
+                    var original = SemanticTileLayout.Origins(1024).Sum(left => SemanticTileLayout.Origins(1652).Count(top =>
+                        SemanticRefinement.NeedsTile(planes, left / cell, top / cell, 512 / cell, false)));
+                    var tiles = SkyTileLayout.Plan(planes, cell, default);
+                    Check(tiles.Count <= original && tiles.Distinct().Count() == tiles.Count, "Unexpected extra tile");
+                    foreach (var index in uncertain)
+                    {
+                        var x = index % planes.Width * cell;
+                        var y = index / planes.Width * cell;
+                        Check(tiles.Any(tile => (uint)(x - tile.Left) < 512 && (uint)(y - tile.Top) < 512), "Uncovered sky edge");
+                    }
+                }
+            }
+        });
+        tests.Run("Only lightweight sky refinement invalidates the earlier tile cache", () =>
+        {
+            var settings = new Settings { SemanticMode = SemanticMode.Lightweight, DepthSuppressSky = true };
+            Check(new SemanticInferencePlan(settings).CacheVersion == "echo-semantic-adaptive-sky-v2", "Stale sky result");
+            settings.OptimiseVegetation = true;
+            Check(new SemanticInferencePlan(settings).CacheVersion == "echo-semantic-adaptive-materials-v1", "Material cache changed");
+            settings.SemanticMode = SemanticMode.Full;
+            Check(new SemanticInferencePlan(settings).CacheVersion == "echo-semantic-upernet3-tiled-green", "Full map cache changed");
+            settings.SemanticMode = SemanticMode.SinglePass;
+            Check(new SemanticInferencePlan(settings).CacheVersion == "echo-semantic-single-512-v1", "Single pass cache changed");
+        });
         tests.Run("Overlapping semantic tiles blend without seams or gaps", () =>
         {
             var accumulator = new SemanticTileAccumulator(48, 32);

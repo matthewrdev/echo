@@ -15,6 +15,10 @@ public sealed class SemanticTileConstants
     /// <summary>Resized edges and tile origins align to the model's output cells.</summary>
     public const int Alignment = 4;
 
+    // Refine on either side of the downstream 80% confidence threshold.
+    internal const float ConfidentNegative = .05f;
+    internal const float ConfidentPositive = .95f;
+
     private SemanticTileConstants()
     {
     }

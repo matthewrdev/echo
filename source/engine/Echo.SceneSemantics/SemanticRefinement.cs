@@ -16,22 +16,46 @@ public static class SemanticRefinement
 
     private static bool Mixed(ReadOnlySpan<float> plane, int width, int left, int top, int edge)
     {
-        // Keep a margin on either side of the downstream 80% confidence threshold.
-        const float low = .05f;
-        const float high = .95f;
-        var confidentPositive = plane[top * width + left] >= high;
+        var confidentPositive = plane[top * width + left] >= SemanticTileConstants.ConfidentPositive;
         for (var y = 0; y < edge; y++)
         {
             var row = plane.Slice((top + y) * width + left, edge);
-            foreach (var value in row)
+            if (MixedRow(row, confidentPositive))
             {
-                if (confidentPositive ? value < high : value > low)
-                {
-                    return true;
-                }
+                return true;
             }
         }
 
         return false;
+    }
+
+    private static bool MixedRow(ReadOnlySpan<float> row, bool positive)
+    {
+        foreach (var value in row)
+        {
+            if (positive ? value < SemanticTileConstants.ConfidentPositive : value > SemanticTileConstants.ConfidentNegative)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Mark uncertain rows and both sides of hard transitions between confident labels.
+    internal static void MarkSkyRows(SemanticProbabilityPlanes coarse, int left, int edge, Span<bool> rows)
+    {
+        for (var y = 0; y < coarse.Height; y++)
+        {
+            var offset = y * coarse.Width + left;
+            var positive = coarse.Sky[offset] >= SemanticTileConstants.ConfidentPositive;
+            rows[y] = MixedRow(coarse.Sky.AsSpan(offset, edge), positive);
+
+            if (y > 0 && positive != (coarse.Sky[offset - coarse.Width] >= SemanticTileConstants.ConfidentPositive))
+            {
+                rows[y - 1] = true;
+                rows[y] = true;
+            }
+        }
     }
 }

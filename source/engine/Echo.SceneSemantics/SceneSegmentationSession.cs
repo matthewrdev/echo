@@ -147,7 +147,8 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
                 ? SegmentTile(pixels, size.Width, 0, 0, inference, swapRedBlue, cancellation)
                 : Context();
             planes.PopulateFrom(whole);
-            if (plan.Mode == SemanticMode.Lightweight && (size.Width > SemanticTileConstants.TileSize || size.Height > SemanticTileConstants.TileSize))
+            var multipleTiles = size.Width > SemanticTileConstants.TileSize || size.Height > SemanticTileConstants.TileSize;
+            if (plan.Mode != SemanticMode.SinglePass && multipleTiles)
             {
                 Refine(null, planes);
             }
@@ -174,40 +175,44 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             var source = images.BorrowPixels(resized, out var swap);
             var edge = SemanticTileConstants.TileSize / cellSize;
             var columns = SemanticTileLayout.Origins(size.Width);
+            var rows = SemanticTileLayout.Origins(size.Height);
+            IEnumerable<SemanticTileOrigin> origins;
+            if (coarse != null && !plan.RefineMaterials)
+            {
+                origins = SkyTileLayout.Plan(coarse, cellSize, cancellation);
+            }
+            else
+            {
+                origins = from top in rows
+                          from left in columns
+                          where coarse == null || SemanticRefinement.NeedsTile(coarse, left / cellSize, top / cellSize, edge, true)
+                          select new SemanticTileOrigin(left, top);
+            }
+
             var current = inference;
             var processed = 0;
-            var skipped = 0;
             Task? pending = null;
             try
             {
-                foreach (var top in SemanticTileLayout.Origins(size.Height))
+                foreach (var origin in origins)
                 {
-                    foreach (var left in columns)
+                    var x = origin.Left / cellSize;
+                    var y = origin.Top / cellSize;
+                    processed++;
+                    tiles ??= new SemanticTileAccumulator(width, height);
+                    RunTile(source, size.Width, origin.Left, origin.Top, current, swap, cancellation);
+                    if (second == null)
                     {
-                        var x = left / cellSize;
-                        var y = top / cellSize;
-                        if (coarse != null && !SemanticRefinement.NeedsTile(coarse, x, y, edge, plan.RefineMaterials))
-                        {
-                            skipped++;
-                            continue;
-                        }
-
-                        processed++;
-                        tiles ??= new SemanticTileAccumulator(width, height);
-                        RunTile(source, size.Width, left, top, current, swap, cancellation);
-                        if (second == null)
-                        {
-                            tiles.Add(Decode(current), x, y);
-                            continue;
-                        }
-
-                        // Only the output is double buffered. A single ordered
-                        // consumer blends the previous tile during the next run.
-                        pending?.GetAwaiter().GetResult();
-                        var completed = current;
-                        pending = Task.Run(() => tiles.Add(Decode(completed), x, y), cancellation);
-                        current = current == inference ? second : inference;
+                        tiles.Add(Decode(current), x, y);
+                        continue;
                     }
+
+                    // Only the output is double buffered. A single ordered
+                    // consumer blends the previous tile during the next run.
+                    pending?.GetAwaiter().GetResult();
+                    var completed = current;
+                    pending = Task.Run(() => tiles.Add(Decode(completed), x, y), cancellation);
+                    current = current == inference ? second : inference;
                 }
             }
             finally
@@ -217,7 +222,7 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             }
 
             trace?.Measurement("Detailed tiles processed", processed, "tiles");
-            trace?.Measurement("Detailed tiles skipped", skipped, "tiles");
+            trace?.Measurement("Detailed tiles skipped", columns.Count * rows.Count - processed, "tiles");
             if (coarse != null)
             {
                 tiles?.ApplyRefinements(coarse);
