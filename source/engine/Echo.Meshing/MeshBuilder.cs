@@ -119,8 +119,12 @@ public sealed class MeshBuilder : IMeshBuilder
         // distance. Missing depth permits inference, but coherent empty-space
         // evidence must still reject a patch. Otherwise closure recreates the
         // surfaces removed by visibility cleanup. Voxel size is not a hole limit.
+        var tolerance = project.Settings.CloudDepthTolerance;
+        bool Accepts(SurfaceTriangle triangle) => !SurfaceVisibilityEvidence.Contradicts(triangle, views, tolerance)
+            || (closeInteriorHoles && !SurfaceVisibilityEvidence.ConfirmsOpening(triangle, views, tolerance, voxelSize));
+
         var repaired = SurfaceHoleRepair.Fill(geometry, voxelSize, cancellation,
-            acceptsTriangle: triangle => !SurfaceVisibilityEvidence.Contradicts(triangle, views, project.Settings.CloudDepthTolerance), work: work, progress: operationProgress,
+            acceptsTriangle: Accepts, work: work, progress: operationProgress,
             allowCurvedInference: project.Settings.MeshCompleteSurface,
             allowLargeInference: closeInteriorHoles, maximumRadius: project.Settings.MeshMaximumHoleRadius);
         return new SurfaceHoleRepairResult(repaired, geometry.Faces.Count - originalFaces)

@@ -270,6 +270,73 @@ public sealed class FinalHoleRepairTests
             Check(meshes.RepairFinalHoles(project, scene, maps, surface, .25, default).RepairedHoles == 1,
                 "The same opening closes when measured depths agree with its surface");
         });
+        tests.Run("Completed faces need the same three witnesses across the opening", () =>
+        {
+            var project = new ProjectData();
+            project.Settings.ComputeBackend = ComputeBackend.Cpu;
+            var scene = new ReconstructionScene();
+            var maps = new List<DepthMap>();
+            var surface = new Surface { Vertices = [[-2, -2, 10], [2, -2, 10], [0, 2, 10]], Faces = [[0, 1, 2]] };
+            // Each camera misses one different part of the triangle.
+            foreach (var pixel in new[] { 4350, 3050, 5060, 5040 })
+            {
+                var id = pixel.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                project.Images.Add(new Photo { Id = id, Width = 100, Height = 100, FocalPixels = 100 });
+                scene.Cameras.Add(new CameraPose { ImageId = id });
+                var map = new DepthMap { ImageId = id, Width = 100, Height = 100, Depth = Enumerable.Repeat(12f, 10000).ToArray() };
+                map.Depth[pixel] = 0;
+                maps.Add(map);
+            }
+
+            Surface Filter() => SurfaceVegetationVisibilityFilter.Filter(surface, project, scene, maps,
+                new Dictionary<string, SemanticMap>(), .3, default);
+            Check(SurfaceVisibilityFilter.Filter(surface, project, scene, maps, default).Faces.Count == 0,
+                "The independent point tests reproduce the original perforation");
+            Check(Filter().Faces.Count == 1, "Different camera groups cannot jointly drill through a completed face");
+            project.Settings.MeshCloseInteriorHoles = false;
+            Check(Filter().Faces.Count == 0, "Disabling interior closure preserves strict visibility");
+            project.Settings.MeshCloseInteriorHoles = true;
+            foreach (var map in maps)
+            {
+                Array.Fill(map.Depth, 10.5f);
+            }
+
+            Check(Filter().Faces.Count == 1, "A small surface offset within two voxels does not make a through-hole");
+            foreach (var map in maps)
+            {
+                Array.Fill(map.Depth, 12f);
+            }
+
+            Check(Filter().Faces.Count == 0, "Continuous views through the face preserve a genuine opening");
+
+            foreach (var map in maps)
+            {
+                map.Depth[3030] = 0;
+            }
+
+            Check(Filter().Faces.Count == 1, "Missing depth at a corner protects the edge of a shelf");
+
+            foreach (var photo in project.Images)
+            {
+                photo.FocalPixels = 20;
+            }
+
+            foreach (var pose in scene.Cameras)
+            {
+                pose.Centre = [-20, 0, 0];
+            }
+
+            foreach (var map in maps)
+            {
+                // At this focal length four pixels span two depth units.
+                // Keep the background beyond that tolerance in every view.
+                Array.Fill(map.Depth, 14f);
+            }
+
+            Check(SurfaceVisibilityFilter.Filter(surface, project, scene, maps, default).Faces.Count == 0,
+                "Shallow views can satisfy the ordinary empty-space test");
+            Check(Filter().Faces.Count == 1, "Cameras looking along a crest cannot drill through it");
+        });
         tests.Run("Visibility cleanup requires spatially coherent evidence instead of drilling holes at noisy depth pixels", () =>
         {
             var photo = new Photo { Width = 100, Height = 100, FocalPixels = 100 };

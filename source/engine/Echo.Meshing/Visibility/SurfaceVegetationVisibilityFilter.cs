@@ -14,7 +14,8 @@ public static class SurfaceVegetationVisibilityFilter
         IComputeService? compute = null, MeshDepthContext? depthContext = null)
     {
         var enabled = project.Settings.MeshCompleteSurface && project.Settings.OptimiseVegetation && semantics.Count >= 2;
-        if (!enabled)
+        var protectCompletion = project.Settings.MeshCompleteSurface && project.Settings.MeshCloseInteriorHoles;
+        if (!enabled && !protectCompletion)
         {
             return SurfaceVisibilityFilter.Filter(surface, project, scene, maps, cancellation, work, progress, compute, depthContext);
         }
@@ -25,12 +26,21 @@ public static class SurfaceVegetationVisibilityFilter
         }
 
         depthContext ??= new MeshDepthContext(project, scene, maps);
-        using var visibility = new SurfaceTriangleIndex(surface, cancellation, work);
-        var evidence = new VegetationCompletionEvidence(depthContext.Views, depthContext.Photos, semantics, visibility, voxelSize * 8);
+        using var visibility = enabled ? new SurfaceTriangleIndex(surface, cancellation, work) : null;
+        var evidence = visibility == null ? null
+            : new VegetationCompletionEvidence(depthContext.Views, depthContext.Photos, semantics, visibility, voxelSize * 8);
         var retained = 0;
+        var preserved = 0;
         bool Retain(SurfaceTriangle triangle)
         {
-            if (!evidence.Accepts(triangle))
+            if (protectCompletion && !SurfaceVisibilityEvidence.ConfirmsOpening(triangle, depthContext.Views,
+                project.Settings.CloudDepthTolerance, voxelSize))
+            {
+                preserved++;
+                return true;
+            }
+
+            if (evidence == null || !evidence.Accepts(triangle))
             {
                 return false;
             }
@@ -39,13 +49,22 @@ public static class SurfaceVegetationVisibilityFilter
             return true;
         }
 
-        // Ground seen through leaves is not proof that a photographed canopy is
-        // empty. Only completed vegetation receives this exception; rock retains
-        // the ordinary depth test, and unobserved back shells remain unsupported.
+        // Canopy evidence can still retain vegetation above visible ground,
+        // even after depth observations have confirmed an opening.
         var result = SurfaceVisibilityFilter.Filter(surface, depthContext.Views, project.Settings.CloudDepthTolerance,
             cancellation, Retain, work, progress, compute, project.Settings.ComputeBackend);
-        progress?.Invoke(new OperationProgress("Vegetation completion",
-            $"Preserved {retained:N0} canopy triangles confirmed by photographs despite background depth."));
+        if (protectCompletion)
+        {
+            progress?.Invoke(new OperationProgress("Surface continuity",
+                $"Preserved {preserved:N0} completed triangles without consistent views through the surface."));
+        }
+
+        if (enabled)
+        {
+            progress?.Invoke(new OperationProgress("Vegetation completion",
+                $"Preserved {retained:N0} canopy triangles confirmed by photographs despite background depth."));
+        }
+
         return result;
     }
 }

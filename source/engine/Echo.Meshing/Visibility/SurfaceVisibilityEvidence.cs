@@ -5,6 +5,64 @@ namespace Echo.Meshing.Visibility;
 
 internal static class SurfaceVisibilityEvidence
 {
+    // The ordinary visibility pass can collect different witnesses at each
+    // sample. Before punching through a completed sheet, require three views
+    // which each see empty space across the whole face.
+    public static bool ConfirmsOpening(SurfaceTriangle triangle, IReadOnlyList<DepthView> views,
+        double relativeTolerance, double voxelSize)
+    {
+        var centre = (triangle.A + triangle.B + triangle.C) / 3;
+        var normal = (triangle.B - triangle.A).Cross(triangle.C - triangle.A).Unit;
+        var ab = (triangle.A + triangle.B) * .5;
+        var bc = (triangle.B + triangle.C) * .5;
+        var ca = (triangle.C + triangle.A) * .5;
+        var witnesses = 0;
+        foreach (var view in views)
+        {
+            // Grazing views can see past a crest without looking through
+            // the rock. Require at least half of the face's projected area.
+            var ray = centre - view.Centre;
+            var offset = Math.Abs(ray.Dot(normal));
+            if (offset * offset < .25 * ray.Dot(ray) || !SeesThrough(view, centre, offset, relativeTolerance, voxelSize))
+            {
+                continue;
+            }
+
+            var acrossEdges = SeesThrough(view, ab, offset, relativeTolerance, voxelSize)
+                && SeesThrough(view, bc, offset, relativeTolerance, voxelSize)
+                && SeesThrough(view, ca, offset, relativeTolerance, voxelSize);
+            var acrossFace = acrossEdges && SeesThrough(view, triangle.A, offset, relativeTolerance, voxelSize)
+                && SeesThrough(view, triangle.B, offset, relativeTolerance, voxelSize)
+                && SeesThrough(view, triangle.C, offset, relativeTolerance, voxelSize);
+            if (acrossFace)
+            {
+                witnesses++;
+                if (witnesses >= 3)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool SeesThrough(DepthView view, V3 point, double offset, double relativeTolerance, double voxelSize)
+    {
+        var observation = view.Observe(point, relativeTolerance);
+        if (!observation.IsValid || !observation.HasFullCoverage)
+        {
+            return false;
+        }
+
+        // A grazing ray can travel far along a wall for a tiny change in
+        // surface position. Convert its axial residual to normal separation.
+        var depth = observation.CameraDepth;
+        var tolerance = Math.Max(depth * relativeTolerance * 2, depth / view.Focal * 4);
+        var separation = observation.Distance * offset / depth;
+        return observation.Distance > tolerance && separation > voxelSize * 2;
+    }
+
     public static bool Contradicts(SurfaceTriangle triangle, IReadOnlyList<DepthView> views, double relativeTolerance)
     {
         // One sample near a depth edge must not punch a triangle-sized hole.
