@@ -79,8 +79,8 @@ internal sealed class MeshStage : IPipelineStage
         meshInputs["photographRefinementVersion"] = 1;
 
         var meshVersion = project.Settings.MeshCompleteSurface
-            ? "echo-0.1.0-surface29-adaptive-poisson"
-            : "echo-0.1.0-surface29-adaptive";
+            ? "echo-0.1.0-surface30-adaptive-poisson"
+            : "echo-0.1.0-surface30-adaptive";
         var meshPath = context.Build("mesh", GpsCropFingerprint.Apply(meshInputs, project.Settings.GpsPolygons), dir =>
         {
             var inputs = new MeshStageInputs(context, depthUnits);

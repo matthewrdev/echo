@@ -6,7 +6,7 @@ internal readonly record struct VolumeFaceCrossing(int A, int B, int C, int D, i
 {
     // Keep the local deviation below one third of the downstream
     // observed-surface simplification tolerance (0.15 voxels).
-    private const double tolerance = .05;
+    internal const double Tolerance = .05;
 
     public bool IsStraight(ReadOnlySpan<float> values)
     {
@@ -31,10 +31,10 @@ internal readonly record struct VolumeFaceCrossing(int A, int B, int C, int D, i
             // the distance along the diagonal to its intersection with it.
             var side = a / (a - d);
             var intersection = start * side / (start + side);
-            return Math.Abs(t - intersection) * Math.Sqrt(2) <= tolerance;
+            return Math.Abs(t - intersection) * Math.Sqrt(2) <= Tolerance;
         }
 
         var end = d / (d - c);
-        return Math.Abs(t - (start + (end - start) * t)) <= tolerance;
+        return Math.Abs(t - (start + (end - start) * t)) <= Tolerance;
     }
 }

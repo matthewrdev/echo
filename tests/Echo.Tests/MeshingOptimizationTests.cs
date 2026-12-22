@@ -33,6 +33,20 @@ public sealed class MeshingOptimizationTests
     internal void Run(TestSuite tests)
     {
         tests.Run("Straight voxel crossings emit two triangles while sharp bends retain their samples", VerifyAdaptiveCells);
+        tests.Run("Planar corner and edge cuts drop the interior fan in every orientation", VerifyReducedFans);
+        tests.Run("A cut across an edge retains bends beyond the voxel tolerance", () =>
+        {
+            var cut = new VolumeCornerCut(0, 6, 1, 3, 4, 2, 5);
+            // y + z = 0.5 intersects the diagonal at t = 0.25. Moving just
+            // the centre to t = 0.284 or 0.287 straddles the 0.05 voxel bound.
+            float[] values = [-.5f, -.5f, .5f, .5f, .5f, .5f, 1.26f, 1.5f];
+            Check(cut.CanRemoveCentre(values), "A small perturbation should retain the two-triangle cut");
+            values[6] = 1.24f;
+            Check(!cut.CanRemoveCentre(values), "The original fan must survive a displaced centre");
+            values[6] = 1.5f;
+            values[5] = .3f;
+            Check(!cut.CanRemoveCentre(values), "A warped far corner must also widen the slab");
+        });
         tests.Run("Adaptive cell faces weld closed surfaces for every corner sign pattern", VerifyAdaptiveWelds);
         tests.Run("Voxel welds survive collisions, incomplete cells and repeated exact zeros", VerifyWeldLifetime);
         tests.Run("Compact cell edges weld both orientations and keep every distinct corner pair", () =>
@@ -968,6 +982,49 @@ public sealed class MeshingOptimizationTests
         samples[new Grid(1, 1, 0)] = -8;
         var bent = TetrahedralSurface.Extract(samples, 1, default);
         Check(bent.Faces.Count > 2 && bent.Vertices.Any(v => v[2] > .9), "A steep corner must survive adaptive extraction");
+    }
+
+    private void VerifyReducedFans()
+    {
+        var values = new Dictionary<Grid, float>();
+        for (var axis = -1; axis < 3; axis++)
+        {
+            foreach (var reverse in new[] { false, true })
+            {
+                foreach (var sign in new[] { -1, 1 })
+                {
+                    var normal = new V3(axis == 0 ? .125 : 1, axis == 1 ? .125 : 1, axis == 2 ? .125 : 1);
+                    for (var index = 0; index < 8; index++)
+                    {
+                        var point = new Grid(index & 1, (index >> 1) & 1, index >> 2);
+                        var offset = new V3(point.X, point.Y, point.Z);
+                        var local = reverse ? new V3(1, 1, 1) - offset : offset;
+                        values[point] = sign * (float)(local.Dot(normal) - .625);
+                    }
+
+                    var mesh = TetrahedralSurface.Extract(values, 1, default);
+                    var expected = axis < 0 ? 1 : 2;
+                    Check(mesh.Faces.Count == expected && mesh.Vertices.Count == expected + 2, "Redundant body crossing");
+                    foreach (var face in mesh.Faces)
+                    {
+                        var a = new V3(mesh.Vertices[face[0]]);
+                        var b = new V3(mesh.Vertices[face[1]]);
+                        var c = new V3(mesh.Vertices[face[2]]);
+                        var orientation = (b - a).Cross(c - a).Dot(normal);
+                        Check(orientation * sign * (reverse ? -1 : 1) > 0, "Folded or reversed corner cut");
+                    }
+
+                    if (axis < 0)
+                    {
+                        // Changing only the opposite corner leaves all three
+                        // shortened boundary edges untouched but moves the centre.
+                        values[reverse ? new Grid(0, 0, 0) : new Grid(1, 1, 1)] = sign * .125f;
+                        var bent = TetrahedralSurface.Extract(values, 1, default);
+                        Check(bent.Faces.Count == 3, "An interior bend must survive straight boundary edges");
+                    }
+                }
+            }
+        }
     }
 
     private void VerifyAdaptiveWelds()
