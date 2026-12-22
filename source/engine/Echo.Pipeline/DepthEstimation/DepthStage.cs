@@ -44,7 +44,8 @@ public sealed class DepthStage : IPipelineStage
         var scene = context.Scene();
         var aligned = DepthSearchPlanning.AlignedPhotos(context.Images, scene);
         var photos = aligned.ToDictionary(photo => photo.Id, StringComparer.Ordinal);
-        var subjectDistance = SubjectDistancePlanner.Estimate(project, scene, cancellation);
+        context.SubjectDistances = SubjectDistancePlanner.Plan(project, scene, cancellation);
+        var subjectDistance = context.SubjectDistances.Stereo;
         var subjectDescription = subjectDistance.MaximumDistance.HasValue
             ? $"Subject distance limit: {subjectDistance.MaximumDistance:F2}; {subjectDistance.Source}; capture extent {subjectDistance.CaptureExtent:F2}, foreground depth {subjectDistance.ForegroundDepth:F2}, {subjectDistance.EvidenceCameras} evidence cameras (metres when georeferenced)."
             : $"Subject distance: {subjectDistance.Source}.";

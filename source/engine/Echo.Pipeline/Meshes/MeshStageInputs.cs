@@ -23,7 +23,7 @@ public sealed class MeshStageInputs
         get;
     }
 
-    public IReadOnlyList<DepthMap> Maps => maps ??= context.DepthMaps(depthUnits);
+    public IReadOnlyList<DepthMap> Maps => maps ??= context.DepthMaps(depthUnits, coverage: context.SubjectDistances?.Geometry);
 
     public IReadOnlyDictionary<string, SemanticMap> Semantics => semantics ??= LoadSemantics();
 

@@ -89,7 +89,7 @@ public static class TestServiceCollectionExtensions
         Register<DepthRangeTests>((test, suite) => test.Run(suite));
         Register<DepthRangePreviewTests>((test, suite) => test.Run(suite));
         Register<ImageSetTests>((test, suite) => test.Run(suite), "--image-sets");
-        Register<SubjectDistanceTests>((test, suite) => test.Run(suite));
+        Register<SubjectDistanceTests>((test, suite) => test.Run(suite), "--depth");
         Register<SubjectDistanceRunOptionsTests>((test, suite) => test.Run(suite));
         Register<DepthNeighbourTests>((test, suite) => test.Run(suite), "--depth");
         Register<StereoCostBatchTests>((test, suite) => test.Run(suite));

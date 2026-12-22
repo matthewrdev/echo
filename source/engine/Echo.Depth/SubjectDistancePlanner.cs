@@ -6,29 +6,76 @@ namespace Echo.Depth;
 public static class SubjectDistancePlanner
 {
     public static SubjectDistancePlan Estimate(ProjectData project, ReconstructionScene scene, CancellationToken cancellation)
+        => Plan(project, scene, cancellation).Stereo;
+
+    public static SubjectDistanceLimits Plan(ProjectData project, ReconstructionScene scene, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         var settings = project.Settings;
         if (settings.SubjectDistanceMode == SubjectDistanceMode.Manual)
         {
-            return new SubjectDistancePlan
+            return new SubjectDistanceLimits(new SubjectDistancePlan
             {
                 Mode = SubjectDistanceMode.Manual,
                 MaximumDistance = settings.SubjectDistanceLimit,
                 Source = "manual subject distance"
-            };
+            });
         }
 
         if (settings.SubjectDistanceMode == SubjectDistanceMode.Off || !settings.DepthRangeAutomatic)
         {
-            return new SubjectDistancePlan
+            return new SubjectDistanceLimits(new SubjectDistancePlan
             {
                 Mode = settings.SubjectDistanceMode,
                 Source = settings.DepthRangeAutomatic ? "subject distance unrestricted" : "explicit depth range takes precedence"
-            };
+            });
         }
 
         var extent = CaptureExtent(scene.Cameras, cancellation);
+        var foreground = ForegroundDepths(project, scene, cancellation);
+        var depth = foreground.Count == 0 ? 0 : Quantile(foreground, .5);
+        // Keep the full camera footprint available for stereo and the cloud.
+        // Only overlapping local and remote observations compete in fusion.
+        var maximum = Math.Max(extent * 1.5, depth * 3);
+        var stereo = new SubjectDistancePlan
+        {
+            Mode = SubjectDistanceMode.Auto,
+            MaximumDistance = double.IsFinite(maximum) && maximum > 1e-8 ? maximum : null,
+            CaptureExtent = extent,
+            ForegroundDepth = depth,
+            EvidenceCameras = foreground.Count,
+            Source = foreground.Count == 0 ? "automatic capture footprint; no reliable foreground observations"
+                : "automatic capture footprint and observed foreground depth"
+        };
+
+        var limit = GeometryLimit(stereo, foreground, scene.Cameras.Count);
+        var coverage = limit.HasValue ? new SubjectCoverage(project, scene, limit.Value, depth * 2, cancellation) : null;
+        return new SubjectDistanceLimits(stereo, coverage);
+    }
+
+    /// <summary>Detects wide observations on flights much longer than the foreground distance.</summary>
+    private static double? GeometryLimit(SubjectDistancePlan stereo, IReadOnlyList<double> foreground, int cameraCount)
+    {
+        // Require at least two views in the upper decile and broad support
+        // across the track before preferring nearby views in overlap regions.
+        if (foreground.Count < 20 || foreground.Count < cameraCount * .75)
+        {
+            return null;
+        }
+
+        if (stereo.CaptureExtent <= 10 * stereo.ForegroundDepth)
+        {
+            return null;
+        }
+
+        // Equal camera votes keep texture-rich distant terrain from dominating.
+        // Leave room for the wider views along a flight, including its ends.
+        var limit = Math.Max(stereo.ForegroundDepth * 3, Quantile(foreground, .9) * 1.5);
+        return limit < stereo.MaximumDistance ? limit : null;
+    }
+
+    private static List<double> ForegroundDepths(ProjectData project, ReconstructionScene scene, CancellationToken cancellation)
+    {
         var cameras = scene.Cameras.ToDictionary(camera => camera.ImageId, StringComparer.Ordinal);
         var photos = project.Images.ToDictionary(photo => photo.Id, StringComparer.Ordinal);
         var samples = scene.Cameras.ToDictionary(camera => camera.ImageId, _ => new List<double>(), StringComparer.Ordinal);
@@ -65,22 +112,7 @@ public static class SubjectDistancePlanner
         }
 
         foreground.Sort();
-        var depth = foreground.Count == 0 ? 0 : Quantile(foreground, .5);
-        // Camera extent protects wide and vertical flights; foreground evidence
-        // protects a distant subject photographed from a compact camera track.
-        // Equal camera votes prevent a highly textured background in a few views
-        // from expanding the limit for the entire capture.
-        var maximum = Math.Max(extent * 1.5, depth * 3);
-        return new SubjectDistancePlan
-        {
-            Mode = SubjectDistanceMode.Auto,
-            MaximumDistance = double.IsFinite(maximum) && maximum > 1e-8 ? maximum : null,
-            CaptureExtent = extent,
-            ForegroundDepth = depth,
-            EvidenceCameras = foreground.Count,
-            Source = foreground.Count == 0 ? "automatic capture footprint; no reliable foreground observations"
-                : "automatic capture footprint and observed foreground depth"
-        };
+        return foreground;
     }
 
     private static void AddObservation(CloudPoint point, string imageId,

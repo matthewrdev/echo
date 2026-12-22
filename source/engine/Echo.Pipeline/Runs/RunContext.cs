@@ -3,6 +3,7 @@ using Echo.Pipeline.Semantics;
 using Echo.Resources;
 using System.Diagnostics;
 using Echo.Compute;
+using Echo.Depth;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Artifacts;
@@ -249,6 +250,11 @@ public sealed class RunContext : IDisposable
 
     internal IReadOnlyList<TerrainFootprint> TerrainFootprints { get; set; } = [];
 
+    internal SubjectDistanceLimits? SubjectDistances
+    {
+        get; set;
+    }
+
     internal IReadOnlyDictionary<string, PhotographSharpnessMap>? DepthSharpness
     {
         get; set;
@@ -292,14 +298,15 @@ public sealed class RunContext : IDisposable
 
     public List<string> DepthUnits() => ReadArtifact<List<string>>("depth", "units.json");
 
-    public List<DepthMap> DepthMaps(IReadOnlyList<string> units, Action<int>? loading = null)
+    public List<DepthMap> DepthMaps(IReadOnlyList<string> units, Action<int>? loading = null, SubjectCoverage? coverage = null)
     {
         var maps = new List<DepthMap>(units.Count);
         foreach (var unit in units)
         {
             Cancellation.ThrowIfCancellationRequested();
             loading?.Invoke(maps.Count);
-            maps.Add(ReadData<DepthMap>(Store.PathFor(unit + "/depth.json")));
+            var map = ReadData<DepthMap>(Store.PathFor(unit + "/depth.json"));
+            maps.Add(SubjectDistanceFilter.ForGeometry(map, coverage));
         }
 
         return maps;

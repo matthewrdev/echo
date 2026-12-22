@@ -2,6 +2,7 @@ using Echo.Storage.Artifacts;
 using Echo.Compute;
 using Echo.DenseCloud;
 using Echo.Fusion;
+using Echo.Depth;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Runs;
@@ -76,6 +77,19 @@ public sealed class FusionStage : IPipelineStage
             ["fusionVoxelSize"] = project.Settings.FusionVoxelSize,
             ["fusionAllowCoarserResolution"] = project.Settings.FusionAllowCoarserResolution
         };
+        context.SubjectDistances ??= SubjectDistancePlanner.Plan(project, scene, cancellation);
+        var coverage = context.SubjectDistances.Geometry;
+        var requireLocalSupport = coverage != null;
+        var algorithmVersion = project.Settings.FusionVoxelSize == 0 ? "echo-0.1.0-tsdf8-memory-resolution" : null;
+        if (coverage != null)
+        {
+            context.ReportProgress(Name, $"Preferring close stereo pairs over overlapping observations beyond {coverage.Limit:F2}. Wide-only terrain stays in range.");
+            algorithmVersion = "echo-0.1.0-tsdf10-local-overlap";
+            inputs["overlapDistance"] = coverage.Limit;
+            gridInputs["overlapDistance"] = coverage.Limit;
+            gridInputs["supportVersion"] = algorithmVersion;
+        }
+
         var cropGridInputs = GpsCropFingerprint.Apply(gridInputs, project.Settings.GpsPolygons);
         var integrationInputs = new Dictionary<string, object?>
         {
@@ -86,11 +100,12 @@ public sealed class FusionStage : IPipelineStage
             ["memoryBudgetBytes"] = resources.MemoryBudgetBytes,
             ["computeBudget"] = context.ComputeBudgetBytes
         };
+
         string[] sources = [cloudPath, .. depthUnits, alignment];
         var fusionPath = context.Build("fusion", GpsCropFingerprint.Apply(inputs, project.Settings.GpsPolygons), dir =>
                 {
                     var previews = context.Headless ? null : new RunPreviewPublisher(context, fileOperations, RunPreviewStage.Fusion);
-                    var maps = context.DepthMaps(depthUnits);
+                    var maps = context.DepthMaps(depthUnits, coverage: coverage);
                     var cloud = cloudStore.Read(store.PathFor(cloudPath + "/cloud.ply"), new DenseCloudReportCodec().Read(store.PathFor(cloudPath + "/cloud.bin"), includePreview: false), context.Paged ? context.Data : null);
                     context.ReportProgress(Name, $"Processing RAM budget: {context.Resources.MemoryBytes / 1073741824.0:G4} GiB; shared page cache {context.Resources.CacheBytes / 1048576:N0} MiB. Storage mode: {context.Resources.Mode}.");
                     var volume = depthFusion.Fuse(project, scene, maps, cloud, resources, cancellation,
@@ -105,7 +120,7 @@ public sealed class FusionStage : IPipelineStage
                             }
                         },
                         context.Paged ? new FusionGridCheckpoints(context, cropGridInputs, fileOperations, jsonCodec, sources) : null,
-                        previewRequested: () => previews?.IsDue == true);
+                        previewRequested: () => previews?.IsDue == true, requireLocalSupport: requireLocalSupport);
                     if (project.Settings.FusionIslandMode != IslandTrimMode.Off)
                     {
                         context.ReportOperation(Name, FusionProgressPlan.Create(FusionPhase.Cleanup, true, "Removing disconnected fusion regions before meshing…"));
@@ -145,11 +160,13 @@ public sealed class FusionStage : IPipelineStage
                             trimming.RemovedRegions,
                             trimming.RemovedSamples
                         },
-                        method = "Precision-weighted projective TSDF; continuous valid depths contribute truncated free-space evidence in front of the measured surface; occluded and unknown space do not vote; at least two nearby observed depths per retained voxel; resolution and integration uncertainty are independent."
+                        method = requireLocalSupport
+                            ? "Precision-weighted projective TSDF. Two views must agree within three voxels or half the estimated depth uncertainty, whichever is larger. More distant residuals can influence interpolation without establishing support."
+                            : "Precision-weighted projective TSDF; continuous valid depths contribute truncated free-space evidence in front of the measured surface; occluded and unknown space do not vote; at least two nearby observed depths per retained voxel; resolution and integration uncertainty are independent."
                     });
                     context.ReportOperation(Name, FusionProgressPlan.Create(FusionPhase.Save,
                         project.Settings.FusionIslandMode != IslandTrimMode.Off, "Integrated volume saved.", 1, 1, "volumes"));
-                }, algorithmVersion: project.Settings.FusionVoxelSize == 0 ? "echo-0.1.0-tsdf8-memory-resolution" : null, sources: sources);
+                }, algorithmVersion: algorithmVersion, sources: sources);
         context.Publish("fusion", fusionPath);
     }
 }

@@ -17,6 +17,134 @@ public sealed class SubjectDistanceTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Long camera tracks preserve stereo search and prefer close views only in overlap regions", () =>
+        {
+            var scene = Capture(600, 30, 61);
+            var project = Project(scene);
+            var stereo = SubjectDistancePlanner.Estimate(project, scene, default);
+            Check(stereo.MaximumDistance > 600, "The long flight remains searchable");
+            Check(SubjectDistancePlanner.Plan(project, scene, default).GeometryLimit == 90,
+                "Foreground distances determine where close stereo pairs take priority");
+
+            foreach (var point in scene.Points.Take(1200))
+            {
+                point.Position[2] = 80;
+            }
+
+            Check(SubjectDistancePlanner.Plan(project, scene, default).GeometryLimit == 120,
+                "A group of wider views keeps the surrounding terrain in range");
+            foreach (var camera in scene.Cameras)
+            {
+                camera.Centre[0] *= 2;
+            }
+
+            foreach (var point in scene.Points)
+            {
+                point.Position[0] *= 2;
+                point.Position[2] *= 2;
+            }
+
+            Check(SubjectDistancePlanner.Plan(project, scene, default).GeometryLimit == 240,
+                "The geometry limit scales with the scene");
+            project.Settings.SubjectDistanceMode = SubjectDistanceMode.Manual;
+            Check(SubjectDistancePlanner.Plan(project, scene, default).GeometryLimit == null, "Respect a manual subject distance");
+            project.Settings.SubjectDistanceMode = SubjectDistanceMode.Off;
+            Check(SubjectDistancePlanner.Plan(project, scene, default).GeometryLimit == null, "Respect an unrestricted range");
+            project.Settings.SubjectDistanceMode = SubjectDistanceMode.Auto;
+            project.Settings.DepthRangeAutomatic = false;
+            Check(SubjectDistancePlanner.Plan(project, scene, default).GeometryLimit == null, "Respect explicit near and far bounds");
+        });
+
+        tests.Run("Automatic geometry limits require broad evidence of a nearby subject", () =>
+        {
+            var wide = Capture(600, 80, 61);
+            Check(SubjectDistancePlanner.Plan(Project(wide), wide, default).GeometryLimit == null,
+                "Wide scene coverage alone must not crop geometry");
+            var scene = Capture(600, 30, 61);
+            scene.Points = scene.Points.Take(3000).ToList();
+            Check(SubjectDistancePlanner.Plan(Project(scene), scene, default).GeometryLimit == null,
+                "Half the cameras cannot speak for the rest of the track");
+            var small = Capture(300, 20);
+            Check(SubjectDistancePlanner.Plan(Project(small), small, default).GeometryLimit == null,
+                "A short sequence has too few views to infer a robust upper quantile");
+        });
+
+        tests.Run("Geometry views filter paged and resident depths without rewriting stereo checkpoints", () =>
+        {
+            var source = new DepthMap
+            {
+                ImageId = "view",
+                Width = 1030,
+                Height = 1,
+                Depth = Enumerable.Repeat(90f, 1030).ToArray(),
+                Confidence = Enumerable.Repeat(.8f, 1030).ToArray()
+            };
+            source.Depth[1] = 91;
+            source.Depth[1026] = 100;
+            // Both ends of the row have close stereo coverage. The middle
+            // is outside those frames and must still retain wide observations.
+            var scene = new ReconstructionScene
+            {
+                Cameras =
+                [
+                    new CameraPose { ImageId = "view" },
+                    new CameraPose { ImageId = "left1", Centre = [-60, 0, 80] },
+                    new CameraPose { ImageId = "left2", Centre = [-61, 0, 80] },
+                    new CameraPose { ImageId = "right1", Centre = [65, 0, 80] },
+                    new CameraPose { ImageId = "right2", Centre = [66, 0, 80] }
+                ]
+            };
+            source.Depth[515] = 110;
+            var coverage = new SubjectCoverage(Project(scene), scene, 90, 30, default);
+            var resident = SubjectDistanceFilter.ForGeometry(source, coverage);
+            Check(ReferenceEquals(source, SubjectDistanceFilter.ForGeometry(source, null)), "Unrestricted reads keep their fast path");
+            Check(resident.ConfidenceAt(1) == 0 && resident.ConfidenceAt(2) == .8f, "Confidence follows the geometry limit");
+            var values = new float[1028];
+            resident.ReadConfidence(1, values);
+            Check(values[0] == 0 && values[1] == .8f && values[1025] == 0, "Offset confidence reads span block boundaries");
+            source.Samples = new CountingDepthSamples(source.Depth);
+            var paged = SubjectDistanceFilter.ForGeometry(source, coverage);
+            paged.ReadDepth(1, values);
+            Check(values[0] == 0 && values[1] == 90 && values[1025] == 0, "Bulk depth reads respect the same inclusive boundary");
+            Check(paged.DepthAt(515) == 110 && values[514] == 110, "Wide-only terrain survives the overlap filter");
+            Check(paged.DepthAt(1) == 0 && paged.DepthAt(2) == 90, "Individual lookups match bulk reads");
+            Check(source.DepthAt(1) == 91 && source.Confidence[1] == .8f, "Stereo data remains intact");
+        });
+
+        tests.Run("Distant views can supply nearby ground missed by the close cameras", () =>
+        {
+            var scene = new ReconstructionScene
+            {
+                Cameras =
+                [
+                    new CameraPose { ImageId = "wide", Centre = [0, 0, -120] },
+                    new CameraPose { ImageId = "left", Centre = [-1, 15, -10] },
+                    new CameraPose { ImageId = "right", Centre = [1, 15, -10] }
+                ]
+            };
+            var map = new DepthMap
+            {
+                ImageId = "wide",
+                Width = 4,
+                Height = 4,
+                Depth = Enumerable.Repeat(120f, 16).ToArray(),
+                Confidence = Enumerable.Repeat(.7f, 16).ToArray()
+            };
+            var coverage = new SubjectCoverage(Project(scene), scene, 90, 30, default);
+            var filtered = SubjectDistanceFilter.ForGeometry(map, coverage);
+            Check(filtered.DepthAt(10) == 120 && filtered.ConfidenceAt(10) == .7f, "Two cameras pass close to ground outside both frames");
+            Check(filtered.DepthAt(0) == 120 && filtered.ConfidenceAt(0) == .7f, "Wide views preserve terrain beyond the flight");
+
+            scene.Cameras[1].Centre = [-1, 0, -10];
+            scene.Cameras[2].Centre = [1, 0, -10];
+            coverage = new SubjectCoverage(Project(scene), scene, 90, 30, default);
+            Check(SubjectDistanceFilter.ForGeometry(map, coverage).DepthAt(10) == 0,
+                "Two close frames take precedence over a distant view of the same wall");
+            scene.Cameras.RemoveAt(2);
+            coverage = new SubjectCoverage(Project(scene), scene, 90, 30, default);
+            Check(SubjectDistanceFilter.ForGeometry(map, coverage).DepthAt(10) == 120, "One stray camera cannot hide terrain seen from a distance");
+        });
+
         tests.Run("Disjoint explicit depth bounds retain the imported photo with an empty depth map", () =>
         {
             var scene = Capture(60, 400);
@@ -170,15 +298,15 @@ public sealed class SubjectDistanceTests
         });
     }
 
-    private ReconstructionScene Capture(double width, double depth)
+    private ReconstructionScene Capture(double width, double depth, int count = 12)
     {
         var scene = new ReconstructionScene();
-        for (var index = 0; index < 12; index++)
+        for (var index = 0; index < count; index++)
         {
-            scene.Cameras.Add(new CameraPose { ImageId = index.ToString(), Centre = [-width / 2 + index * width / 11, 0, 0] });
+            scene.Cameras.Add(new CameraPose { ImageId = index.ToString(), Centre = [-width / 2 + index * width / (count - 1), 0, 0] });
         }
 
-        for (var index = 0; index < 11; index++)
+        for (var index = 0; index < count - 1; index++)
         {
             var x = (scene.Cameras[index].Centre[0] + scene.Cameras[index + 1].Centre[0]) / 2;
             for (var sample = 0; sample < 100; sample++)
