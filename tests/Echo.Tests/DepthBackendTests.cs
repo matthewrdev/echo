@@ -104,11 +104,12 @@ public sealed class DepthBackendTests
                     return new DepthMap { ImageId = camera.ImageId };
                 }
 
-                using var cpu = DepthSearchPlanning.TryCreate(context, scene, plan, Estimate);
+                var aligned = DepthSearchPlanning.AlignedPhotos(context.Images, scene);
+                using var cpu = DepthSearchPlanning.TryCreate(context, scene, aligned, plan, Estimate);
                 Check(cpu == null, "CPU-only work should not start during classification");
                 project.Settings.ComputeBackend = ComputeBackend.Auto;
                 var available = resources.AvailableBytes;
-                using (var window = DepthSearchPlanning.TryCreate(context, scene, plan, Estimate))
+                using (var window = DepthSearchPlanning.TryCreate(context, scene, aligned, plan, Estimate))
                 {
                     if (window != null)
                     {
@@ -123,10 +124,24 @@ public sealed class DepthBackendTests
 
                 Check(resources.AvailableBytes == available, "Search reservation leaked");
                 Directory.CreateDirectory(store.PathFor("artifacts/depth-image"));
-                using var cached = DepthSearchPlanning.TryCreate(context, scene, plan, Estimate);
+                using var cached = DepthSearchPlanning.TryCreate(context, scene, aligned, plan, Estimate);
                 Check(cached == null, "A resumed run must check depth checkpoints first");
                 context.Complete();
             });
+        });
+        tests.Run("An oversized unplaced photo cannot shrink the depth worker budget", () =>
+        {
+            var project = new ProjectData
+            {
+                Images = [new Photo { Id = "a", Width = 2048, Height = 1152 }, new Photo { Id = "b", Width = 2048, Height = 1152 }]
+            };
+            var scene = new ReconstructionScene { Cameras = [new CameraPose { ImageId = "a" }, new CameraPose { ImageId = "b" }] };
+            var expected = planner.Plan(project, scene.Cameras.Count, 2L << 30);
+            project.Images.Add(new Photo { Id = "unplaced", Width = 24000, Height = 16000 });
+            var aligned = DepthSearchPlanning.AlignedPhotos(project.Images, scene);
+            var actual = planner.Plan(project.Settings, aligned, 2L << 30);
+            Check(actual.EstimatedBytesPerImage == expected.EstimatedBytesPerImage, "Unplaced pixels changed scratch space");
+            Check(actual.ConcurrentImages == expected.ConcurrentImages, "Unplaced photos displaced depth workers");
         });
         tests.Run("Larger Metal batches use only spare memory after worker and image cache reservations", () =>
         {

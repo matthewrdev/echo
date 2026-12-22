@@ -41,6 +41,8 @@ public sealed class DepthStage : IPipelineStage
         var cancellation = context.Cancellation;
         var alignment = context.Artifact("alignment");
         var scene = context.Scene();
+        var aligned = DepthSearchPlanning.AlignedPhotos(context.Images, scene);
+        var photos = aligned.ToDictionary(photo => photo.Id, StringComparer.Ordinal);
         var subjectDistance = SubjectDistancePlanner.Estimate(project, scene, cancellation);
         var subjectDescription = subjectDistance.MaximumDistance.HasValue
             ? $"Subject distance limit: {subjectDistance.MaximumDistance:F2}; {subjectDistance.Source}; capture extent {subjectDistance.CaptureExtent:F2}, foreground depth {subjectDistance.ForegroundDepth:F2}, {subjectDistance.EvidenceCameras} evidence cameras (metres when georeferenced)."
@@ -64,10 +66,10 @@ public sealed class DepthStage : IPipelineStage
         var stepIndex = 0;
         if (needsSemantics)
         {
-            context.BeginStep(Name, stepNames, stepIndex++, context.Images.Count);
+            context.BeginStep(Name, stepNames, stepIndex++, aligned.Count);
         }
 
-        var plan = executionPlanner.Plan(project, scene.Cameras.Count, context.WorkingMemoryBytes, context.Resources.DepthMemoryBudgetMb);
+        var plan = executionPlanner.Plan(project.Settings, aligned, context.WorkingMemoryBytes, context.Resources.DepthMemoryBudgetMb);
         var cacheBytes = plan.DecodedImageCacheBytes;
         using var evidenceWork = context.Work?.CreateScope(preferResident: true);
         var prepareEvidence = evidenceWork != null || (long)scene.Points.Count * 32 <= cacheBytes / 2;
@@ -78,19 +80,20 @@ public sealed class DepthStage : IPipelineStage
         }
 
         var evidenceBytes = evidenceWork == null ? evidence?.StorageBytes ?? 0 : 0;
-        using var decodedImages = CreateImageCache(context, cacheBytes - evidenceBytes);
+        using var decodedImages = CreateImageCache(context, aligned, cacheBytes - evidenceBytes);
 
         // Estimate only when a fresh classification is ready. Publication still goes
         // through the ordinary checkpoint path with the complete semantics fingerprint.
         var workersPerImage = plan.WorkersPerImage;
         using var window = needsSemantics
-            ? DepthSearchPlanning.TryCreate(context, scene, plan, (camera, mask, executions, token) =>
+            ? DepthSearchPlanning.TryCreate(context, scene, aligned, plan, (camera, mask, executions, token) =>
                 depthEstimator.Estimate(store, project, scene, camera, token, workersPerImage,
                     execution: executions.Add, subjectDistance: subjectDistance, decodedImages: decodedImages,
                     skySemantics: mask, sceneEvidence: evidence, largeBatches: plan.LargeBatches))
             : null;
         var sourceMaps = needsSemantics
-            ? semanticArtifacts.Build(context, onClassified: window == null ? null : window.Offer) : new Dictionary<string, SemanticMap>();
+            ? semanticArtifacts.Build(context, aligned, onClassified: window == null ? null : window.Offer)
+            : new Dictionary<string, SemanticMap>();
         window?.Finish();
         using var planes = new SemanticPlaneLease(sourceMaps, context.Work, cancellation,
             rock: project.Settings.RecoverCliffDepth, includeSky: project.Settings.DepthSuppressSky);
@@ -121,7 +124,7 @@ public sealed class DepthStage : IPipelineStage
         Parallel.For(0, scene.Cameras.Count, options, index =>
         {
             var camera = scene.Cameras[index];
-            var photo = project.Images.Single(image => image.Id == camera.ImageId);
+            var photo = photos[camera.ImageId];
             var inputs = new Dictionary<string, object?>
             {
                 ["alignment"] = alignment,
@@ -231,7 +234,7 @@ public sealed class DepthStage : IPipelineStage
         context.ReportOperation(Name, new OperationProgress("Save depth result", "Depth result saved. All depth steps are complete.", 1, 1, "results"));
     }
 
-    private DepthDecodedImageCache CreateImageCache(RunContext context, long availableBytes)
+    private DepthDecodedImageCache CreateImageCache(RunContext context, IReadOnlyList<Photo> aligned, long availableBytes)
     {
         if (context.Run.Target is not ("mesh" or "texture" or "export"))
         {
@@ -241,7 +244,7 @@ public sealed class DepthStage : IPipelineStage
         // Only retain small 64-pixel tile maps. Budget before enabling collection,
         // and keep the normal file-backed path for resumed or constrained runs.
         long required = 0;
-        foreach (var photo in context.Images)
+        foreach (var photo in aligned)
         {
             if (photo.Width <= 0 || photo.Height <= 0)
             {

@@ -1,6 +1,7 @@
 using Echo.SceneSemantics;
 using Echo.Infrastructure;
 using Echo.Models;
+using Echo.Pipeline.DepthEstimation;
 using Echo.Pipeline.Runs;
 using Echo.Pipeline.Semantics;
 using Echo.Pipeline.Texture;
@@ -69,13 +70,77 @@ public sealed class SemanticArtifactReuseTests
                     using var context = contexts.Create(store, run, default, null);
                     context.Start();
                     context.SemanticPreparation.Start(() => classifier);
-                    artifacts.Build(context, onClassified: ready.Add);
+                    artifacts.Build(context, context.Images, onClassified: ready.Add);
                     context.Complete();
                     Check(ready.Count == 1 && ready[0].ImageId == "a", "Only a new inference should trigger an early search");
                     Check(cache.MayHaveEntries, "Existing shared maps suppress eager classification setup");
                     Check(classifier.Classifications == 1 && classifier.ModelRequests == 0, "Only process the first miss");
                     Check(classifier.Disposals == i + 1, "Dispose used and unused sessions after classification");
                 }
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
+
+        tests.Run("Depth classifies only aligned photos and matching can still request every image", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "echo-partial-depth-" + Guid.NewGuid().ToString("N"));
+            var classifier = new TestSceneClassifier();
+            var artifacts = new SceneSemanticArtifacts(classifier, classifier, files, new OrderedWorkExecutor(),
+                new SemanticMapCache(Path.Combine(root, "cache")));
+            try
+            {
+                var store = stores.Open(Path.Combine(root, "project"));
+                store.Init();
+                store.Edit(project =>
+                {
+                    project.Settings.SemanticMode = SemanticMode.Full;
+                    project.Settings.RecoverCliffDepth = false;
+                    project.Settings.OptimiseVegetation = false;
+                    project.Settings.ExcludeVegetationFromMatching = false;
+                    foreach (var id in new[] { "a", "b", "c" })
+                    {
+                        project.Images.Add(new Photo { Id = id, Name = id, Source = id, Hash = id });
+                    }
+                });
+
+                var scene = new ReconstructionScene
+                {
+                    Cameras = [new CameraPose { ImageId = "c" }, new CameraPose { ImageId = "a" }]
+                };
+
+                var run = new RunData { Id = Guid.NewGuid().ToString("N"), Target = "depth", Snapshot = store.Load() };
+                using (var context = contexts.Create(store, run, default, null))
+                {
+                    context.Start();
+                    var photos = DepthSearchPlanning.AlignedPhotos(context.Images, scene);
+                    var ready = new List<SemanticMap>();
+                    var maps = artifacts.Build(context, photos, onClassified: ready.Add);
+                    var units = context.ReadArtifact<Dictionary<string, string>>("semantics", "units.json");
+                    Check(ready.Select(map => map.ImageId).SequenceEqual(["a", "c"]), "Search queue must preserve photo order");
+                    Check(maps.Keys.SequenceEqual(["a", "c"]) && units.Keys.SequenceEqual(["a", "c"]), "Only persist aligned maps");
+                    Check(context.Images.Count == 3 && classifier.Classifications == 2, "Leave the full project unchanged");
+                    context.Complete();
+                }
+
+                var full = Run(store, artifacts);
+                Check(classifier.Classifications == 3, "A full request should classify only the previously unplaced photograph");
+                Check(full.Artifacts["semantics"] != run.Artifacts["semantics"], "A subset cannot alias the complete mask inventory");
+
+                var next = new RunData { Id = Guid.NewGuid().ToString("N"), Target = "depth", Snapshot = store.Load() };
+                next.Snapshot.Settings.ExcludeVegetationFromMatching = true;
+                using var subsequent = contexts.Create(store, next, default, null);
+                subsequent.Start();
+                var matching = artifacts.Build(subsequent, subsequent.Images, "matching");
+                Check(matching.Count == 3, "Matching must retain the unplaced photo before alignment");
+                Check(classifier.Classifications == 6, "Matching needs material masks for all three sky-only photos");
+                var aligned = DepthSearchPlanning.AlignedPhotos(subsequent.Images, scene);
+                var depth = artifacts.Build(subsequent, aligned);
+                Check(depth.Count == 2 && !depth.ContainsKey("b"), "Depth should narrow the matching mask inventory");
+                Check(classifier.Classifications == 6, "Depth should reuse the matching masks for both aligned photos");
+                subsequent.Complete();
             }
             finally
             {
@@ -316,7 +381,7 @@ public sealed class SemanticArtifactReuseTests
         var run = new RunData { Id = Guid.NewGuid().ToString("N"), Target = "depth", Snapshot = store.Load() };
         using var context = contexts.Create(store, run, default, null);
         context.Start();
-        artifacts.Build(context);
+        artifacts.Build(context, context.Images);
         context.Complete();
         return run;
     }

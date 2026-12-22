@@ -81,7 +81,8 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
         });
     }
 
-    public IReadOnlyDictionary<string, SemanticMap> Build(RunContext context, string progressStage = "depth", Action<SemanticMap>? onClassified = null)
+    public IReadOnlyDictionary<string, SemanticMap> Build(RunContext context, IReadOnlyList<Photo> images,
+        string progressStage = "depth", Action<SemanticMap>? onClassified = null)
     {
         var maps = new Dictionary<string, SemanticMap>();
         var units = new Dictionary<string, string>();
@@ -103,15 +104,15 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
         // Include decode, resizing and persistence in the photo window.
         // The model session separately limits simultaneous native runs.
         var window = plan.Mode == SemanticMode.SinglePass ? 2 : 4;
-        using var admission = context.Allocation?.Schedule("Semantic classification", context.Images.Count, photoBytes,
+        using var admission = context.Allocation?.Schedule("Semantic classification", images.Count, photoBytes,
             window, context.Cancellation, threadsPerWorker: 3);
-        var workers = admission?.Allocation.Workers ?? Echo.Resources.ResourceSizing.Workers(context.Images.Count,
+        var workers = admission?.Allocation.Workers ?? Echo.Resources.ResourceSizing.Workers(images.Count,
             window, 3, bytesPerWorker: photoBytes, availableBytes: context.WorkingMemoryBytes);
         try
         {
-            workExecutor.Run(context.Images.Count, workers, index =>
+            workExecutor.Run(images.Count, workers, index =>
             {
-                var photo = context.Images[index];
+                var photo = images[index];
                 context.Cancellation.ThrowIfCancellationRequested();
                 var source = SemanticMapSource.Project;
                 SemanticMap? detected = null;
@@ -167,7 +168,7 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
                 };
             }, (index, checkpoint) =>
             {
-                var photo = context.Images[index];
+                var photo = images[index];
                 units.Add(photo.Id, checkpoint.Unit);
                 maps.Add(photo.Id, checkpoint.Map);
                 if (checkpoint.Source == SemanticMapSource.Inference)
@@ -183,8 +184,8 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
                     SemanticMapSource.SharedCache => "Reused shared sky, vegetation and rock classification",
                     _ => "Reused saved sky, vegetation and rock classification"
                 };
-                context.ReportProgress(progressStage, $"{action} · {photo.Name} · {maps.Count}/{context.Images.Count}",
-                    maps.Count, context.Images.Count, unit: "images");
+                context.ReportProgress(progressStage, $"{action} · {photo.Name} · {maps.Count}/{images.Count}",
+                    maps.Count, images.Count, unit: "images");
             }, context.Cancellation);
         }
         finally

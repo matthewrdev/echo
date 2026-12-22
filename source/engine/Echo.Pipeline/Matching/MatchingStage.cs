@@ -172,7 +172,7 @@ public sealed class MatchingStage : IPipelineStage
 
     private Dictionary<string, string> BuildFilteredFeatures(RunContext context, IReadOnlyDictionary<string, string> originalUnits)
     {
-        using var planes = new SemanticPlaneLease(semanticArtifacts.Build(context, Name), context.Work, context.Cancellation, vegetation: true);
+        using var planes = new SemanticPlaneLease(semanticArtifacts.Build(context, context.Images, Name), context.Work, context.Cancellation, vegetation: true);
         var maps = planes.Maps;
         var masks = context.ReadArtifact<Dictionary<string, string>>("semantics", "units.json");
         var units = new Dictionary<string, string>(context.Images.Count, StringComparer.Ordinal);

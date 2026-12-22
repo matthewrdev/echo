@@ -13,10 +13,19 @@ public sealed class DepthExecutionPlanner : IDepthExecutionPlanner
 
     public DepthExecutionPlan Plan(ProjectData project, int cameraCount, long jobBudgetBytes = 0, int? depthMemoryBudgetMb = null)
     {
-        var settings = project.Settings;
+        return Plan(project.Settings, project.Images, cameraCount, jobBudgetBytes, depthMemoryBudgetMb);
+    }
+
+    public DepthExecutionPlan Plan(Settings settings, IReadOnlyList<Photo> aligned, long jobBudgetBytes = 0, int? depthMemoryBudgetMb = null)
+    {
+        return Plan(settings, aligned, aligned.Count, jobBudgetBytes, depthMemoryBudgetMb);
+    }
+
+    private DepthExecutionPlan Plan(Settings settings, IReadOnlyList<Photo> photos, int cameraCount, long jobBudgetBytes, int? depthMemoryBudgetMb)
+    {
         long largestSource = 1;
         long largestMap = 1;
-        foreach (var photo in project.Images)
+        foreach (var photo in photos)
         {
             if (!photo.Enabled)
             {

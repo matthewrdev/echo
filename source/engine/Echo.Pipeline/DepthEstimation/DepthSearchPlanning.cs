@@ -7,7 +7,22 @@ namespace Echo.Pipeline.DepthEstimation;
 
 internal static class DepthSearchPlanning
 {
-    public static DepthSearchWindow? TryCreate(RunContext context, ReconstructionScene scene, DepthExecutionPlan plan,
+    // Keep the project order for checkpoint publication, even if bundle adjustment
+    // registered cameras in a different order. Use the final rectified photos.
+    public static IReadOnlyList<Photo> AlignedPhotos(IReadOnlyList<Photo> images, ReconstructionScene scene)
+    {
+        var ids = scene.Cameras.Select(camera => camera.ImageId).ToHashSet(StringComparer.Ordinal);
+        var aligned = images.Where(photo => ids.Contains(photo.Id)).ToArray();
+        if (ids.Count != scene.Cameras.Count || aligned.Length != ids.Count)
+        {
+            throw new InvalidDataException("Alignment must identify one enabled photograph for each camera.");
+        }
+
+        return aligned;
+    }
+
+    public static DepthSearchWindow? TryCreate(RunContext context, ReconstructionScene scene,
+        IReadOnlyList<Photo> aligned, DepthExecutionPlan plan,
         Func<CameraPose, SemanticMap, List<ProcessingExecution>, CancellationToken, DepthMap> estimate)
     {
         var settings = context.ProcessingProject.Settings;
@@ -35,7 +50,7 @@ internal static class DepthSearchPlanning
 
         // Reserve space for both full-resolution float planes until publication.
         long outputBytes = 0;
-        foreach (var photo in context.Images)
+        foreach (var photo in aligned)
         {
             if (photo.Width <= 0 || photo.Height <= 0)
             {
