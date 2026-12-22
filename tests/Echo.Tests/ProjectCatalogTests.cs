@@ -95,8 +95,8 @@ public sealed class ProjectCatalogTests
         {
             var defaults = store.Load().Settings;
             Check(!new Settings().TextureJointSolve && !defaults.TextureJointSolve, "Balanced disables joint solving");
-            Check(defaults.SemanticMode == SemanticMode.Lightweight && defaults.SemanticResolutionDivisor == 2,
-                "Balanced uses half-resolution adaptive classification");
+            Check(defaults.SemanticMode == SemanticMode.OptimisedSky && defaults.SemanticResolutionDivisor == 2,
+                "Balanced uses half-resolution Optimised sky");
             Check(defaults.FeatureWidth == 2000 && defaults.FeatureLimit == 6000, "Balanced feature discovery");
             Check(defaults.DepthWidth == 2048 && defaults.DepthPlanes == 96, "Balanced depth search");
             Check(defaults.DepthRefinementSamples == 9 && defaults.DepthNeighbours == 3, "Balanced stereo refinement");

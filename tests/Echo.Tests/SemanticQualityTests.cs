@@ -139,7 +139,7 @@ public sealed class SemanticQualityTests
             Check(new Settings().SemanticResolutionDivisor == 2, "New projects segment at half resolution");
             Expect<EchoException>(new Settings { SemanticResolutionDivisor = 3 }.Validate);
 
-            Check(new Settings().SemanticMode == SemanticMode.Lightweight, "New projects use adaptive classification");
+            Check(new Settings().SemanticMode == SemanticMode.OptimisedSky, "New projects use Optimised sky");
             Expect<EchoException>(new Settings { SemanticMode = (SemanticMode)255 }.Validate);
             var directory = Path.Combine(Path.GetTempPath(), "echo-semantic-ratio-" + Guid.NewGuid().ToString("N"));
             var store = stores.Open(directory);
@@ -248,6 +248,39 @@ public sealed class SemanticQualityTests
             Check(new SemanticInferencePlan(settings).CacheVersion == "echo-semantic-upernet3-tiled-green", "Full map cache changed");
             settings.SemanticMode = SemanticMode.SinglePass;
             Check(new SemanticInferencePlan(settings).CacheVersion == "echo-semantic-single-512-v1", "Single pass cache changed");
+        });
+        tests.Run("Optimised sky uses a dedicated model and keeps legacy modes stable", () =>
+        {
+            var plan = new SemanticInferencePlan(new Settings());
+            Check(plan.Model == SemanticModelKind.Sky && plan.UsesAlignment, "Use the aligned sky path");
+            Check(plan.ResolutionDivisor == 2 && !plan.RefineMaterials, "Balanced must use half-resolution sky masking");
+            Check((int)SemanticMode.Hybrid == 4 && (int)SemanticMode.OptimisedSky == 5, "Keep project and shared settings IDs stable");
+            var existing = new SemanticInferencePlan(new Settings { SemanticMode = SemanticMode.Hybrid });
+            Check(plan.CacheVersion != existing.CacheVersion, "Do not reuse tiled or experimental masks");
+            var camera = new CameraPose { FocalPixels = 900 };
+            var initial = plan.PhotoCacheVersion(camera);
+            Check(initial != plan.PhotoCacheVersion(null), "A local scene has no known horizon");
+            camera.Rotation = [1, 0, 0, 0, 0, 1, 0, -1, 0];
+            Check(initial != plan.PhotoCacheVersion(camera), "Different elevations require new colour guidance");
+            var rotated = plan.PhotoCacheVersion(camera);
+            camera.FocalPixels = 1800;
+            Check(rotated != plan.PhotoCacheVersion(camera), "Focal length changes the elevation of off-axis cells");
+            Check(existing.PhotoCacheVersion(camera) == existing.CacheVersion, "Keep legacy image caches reusable");
+        });
+        tests.Run("Optimised sky falls back to Lightweight for each material consumer", () =>
+        {
+            var material = new SemanticInferencePlan(new Settings { SemanticMode = SemanticMode.Lightweight, OptimiseVegetation = true });
+            foreach (var settings in new[]
+            {
+                new Settings { OptimiseVegetation = true },
+                new Settings { RecoverCliffDepth = true },
+                new Settings { ExcludeVegetationFromMatching = true }
+            })
+            {
+                var plan = new SemanticInferencePlan(settings);
+                Check(plan.Model == SemanticModelKind.Scene && !plan.UsesAlignment, "Material processing needs the scene model before alignment");
+                Check(plan.AlgorithmVersion == material.AlgorithmVersion, "Use the existing Lightweight material cache");
+            }
         });
         tests.Run("Hybrid sky guidance follows a colour edge without changing a confident region", () =>
         {

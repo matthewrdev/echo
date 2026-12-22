@@ -7,6 +7,11 @@ public sealed class TestSceneClassifier : ISemanticModelProvider, ISceneSegmente
 {
     private int classifications;
     public string Fingerprint => "test-model-fingerprint";
+    public string FingerprintFor(SemanticModelKind kind) => kind == SemanticModelKind.Sky ? "test-sky-fingerprint" : Fingerprint;
+    public SemanticModelKind? LastModel
+    {
+        get; private set;
+    }
     public int ModelRequests
     {
         get; private set;
@@ -18,9 +23,10 @@ public sealed class TestSceneClassifier : ISemanticModelProvider, ISceneSegmente
         get; set;
     }
 
-    public string? FindVerified(CancellationToken cancellation) => null;
+    public string? FindVerified(CancellationToken cancellation, SemanticModelKind kind = SemanticModelKind.Scene) => null;
 
-    public string EnsureAvailable(CancellationToken cancellation, Action<string>? progress = null)
+    public string EnsureAvailable(CancellationToken cancellation, Action<string>? progress = null,
+        SemanticModelKind kind = SemanticModelKind.Scene)
     {
         ModelRequests++;
         if (!AllowProcessing)
@@ -37,9 +43,15 @@ public sealed class TestSceneClassifier : ISemanticModelProvider, ISceneSegmente
 
     public SceneObjectMask SegmentObjects(string imagePath, CancellationToken cancellation) => throw new NotSupportedException();
 
-    public ISceneSegmentationSession Open(string modelPath, ComputeBackend backend = ComputeBackend.Auto) => this;
+    public ISceneSegmentationSession Open(string modelPath, ComputeBackend backend = ComputeBackend.Auto,
+        SemanticModelKind kind = SemanticModelKind.Scene)
+    {
+        LastModel = kind;
+        return this;
+    }
 
-    public SemanticMap Segment(string imagePath, string imageId, SemanticInferencePlan plan, CancellationToken cancellation)
+    public SemanticMap Segment(string imagePath, string imageId, SemanticInferencePlan plan, CancellationToken cancellation,
+        CameraPose? georeferencedPose = null)
     {
         Interlocked.Increment(ref classifications);
         if (VegetationProbability > 0)

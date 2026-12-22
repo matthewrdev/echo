@@ -57,8 +57,8 @@ public sealed class Settings
     /// </summary>
     public int SemanticResolutionDivisor { get; set; } = 2;
 
-    // Full is zero and must be written explicitly. Omitted modes use Lightweight.
-    public SemanticMode SemanticMode { get; set; } = SemanticMode.Lightweight;
+    // Full is zero and must be written explicitly. Omitted modes use Optimised sky.
+    public SemanticMode SemanticMode { get; set; } = SemanticMode.OptimisedSky;
 
     // Apply to the run snapshot only. The project retains the user's individual switches.
     public void ApplySemanticMode()

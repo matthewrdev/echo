@@ -119,7 +119,7 @@ public sealed class ModelAssetCache : IModelAssetCache
 
     private void Download(ModelAsset asset, string path, CancellationToken cancellation, Action<string>? progress)
     {
-        progress?.Invoke($"Downloading {asset.Name} ({asset.DownloadSize}) from Hugging Face ({asset.DownloadUri.Host}). This file enables local sky, vegetation and rock detection. Photographs are not uploaded. The model will be cached for all projects.");
+        progress?.Invoke($"Downloading {asset.Name} ({asset.DownloadSize}) from Hugging Face ({asset.DownloadUri.Host}). Inference runs locally. Photographs are not uploaded. The model will be cached for all projects.");
         progress?.Invoke($"Model download source: {asset.DownloadUri}");
         try
         {
@@ -139,7 +139,7 @@ public sealed class ModelAssetCache : IModelAssetCache
         }
         catch (HttpRequestException error)
         {
-            throw new EchoException($"Could not download {asset.Name} from Hugging Face: {error.Message} Check the connection and retry. To process without this model, turn off Exclude sky from depth, Recover missing cliff detail and Optimise vegetation, then start a new run.", 5);
+            throw new EchoException($"Could not download {asset.Name} from Hugging Face: {error.Message} Check the connection and retry. To process without this model, set Photo classification mode to Off and start a new run.", 5);
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {

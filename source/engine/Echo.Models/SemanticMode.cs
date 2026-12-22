@@ -6,5 +6,6 @@ public enum SemanticMode
     Off,
     SinglePass,
     Lightweight,
-    Hybrid
+    Hybrid,
+    OptimisedSky
 }

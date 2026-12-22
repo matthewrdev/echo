@@ -271,6 +271,58 @@ public sealed class SemanticArtifactReuseTests
             }
         });
 
+        tests.Run("Optimised sky honours horizon changes and never supplies vegetation masks", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "echo-sky-pose-" + Guid.NewGuid().ToString("N"));
+            var store = stores.Open(root);
+            store.Init();
+            try
+            {
+                var classifier = new TestSceneClassifier();
+                var artifacts = new SceneSemanticArtifacts(classifier, classifier, files, new OrderedWorkExecutor(),
+                    new SemanticMapCache(Path.Combine(root, "cache")));
+                store.Edit(project => project.Images.Add(new Photo
+                {
+                    Id = "a",
+                    Source = "a",
+                    Hash = "a",
+                    Name = "a",
+                    SourceHash = new string('a', 64)
+                }));
+
+                var camera = new CameraPose { ImageId = "a", FocalPixels = 900 };
+                var scene = new ReconstructionScene { Cameras = [camera], Origin = new GeoPosition() };
+                void Classify(string alignment)
+                {
+                    var run = new RunData { Id = Guid.NewGuid().ToString("N"), Target = "depth", Snapshot = store.Load() };
+                    using var context = contexts.Create(store, run, default, null);
+                    context.Start();
+                    run.Artifacts["alignment"] = "artifacts/alignment/" + alignment;
+                    artifacts.Build(context, context.Images, scene: scene);
+                    context.Complete();
+                }
+
+                Classify("first");
+                Check(classifier.LastModel == SemanticModelKind.Sky, "Load the small sky model");
+                Classify("second");
+                Check(classifier.Classifications == 1, "Unchanged camera rays reuse predictions");
+                camera.FocalPixels = 1200;
+                Classify("third");
+                Check(classifier.Classifications == 2, "A different horizon requires a new prediction");
+                scene.Origin = null;
+                Classify("local");
+                Check(classifier.Classifications == 3, "Do not use georeferenced sky recovery in local coordinates");
+                store.Edit(project => project.Settings.OptimiseVegetation = true);
+                Classify("local");
+                Check(classifier.LastModel == SemanticModelKind.Scene, "Request the scene model for vegetation");
+                Check(classifier.Classifications == 4, "Neither cache may alias sky and vegetation");
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
+
         tests.Run("Hybrid reuses raw photo predictions but isolates geometry across alignments", () =>
         {
             var root = Path.Combine(Path.GetTempPath(), "echo-hybrid-" + Guid.NewGuid().ToString("N"));

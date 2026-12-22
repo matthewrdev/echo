@@ -49,9 +49,10 @@ public sealed class DepthSkyBenchmark
             Depth = originalMap.Depth.ToArray(),
             Confidence = originalMap.Confidence.ToArray()
         };
-        var model = models.EnsureAvailable(default);
-        using var session = segmenter.Open(model);
-        var semantics = session.Segment(store.PathFor(photo.Source), photo.Id, new SemanticInferencePlan(run.Snapshot.Settings), default);
+        var plan = new SemanticInferencePlan(run.Snapshot.Settings);
+        var model = models.EnsureAvailable(default, kind: plan.Model);
+        using var session = segmenter.Open(model, kind: plan.Model);
+        var semantics = session.Segment(store.PathFor(photo.Source), photo.Id, plan, default);
         var acceptedBefore = originalMap.Depth.Count(value => value > 0);
         var candidateAccepted = map.Depth.Count(value => value > 0);
         var removed = DepthSkyFilter.Apply(map, semantics, default);

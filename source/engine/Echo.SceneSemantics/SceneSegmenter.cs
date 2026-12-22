@@ -28,6 +28,12 @@ public sealed class SceneSegmenter : ISceneSegmenter
             ? CoreMLImplementation : "onnx-cpu-1";
     }
 
-    public ISceneSegmentationSession Open(string modelPath, ComputeBackend backend = ComputeBackend.Auto)
-        => new SceneSegmentationSession(modelPath, images, trace, GetImplementation(backend) != "onnx-cpu-1");
+    public ISceneSegmentationSession Open(string modelPath, ComputeBackend backend = ComputeBackend.Auto,
+        SemanticModelKind kind = SemanticModelKind.Scene)
+    {
+        var useCoreML = GetImplementation(backend) == CoreMLImplementation;
+        return kind == SemanticModelKind.Sky
+            ? new SkySegmentationSession(modelPath, images, trace, useCoreML)
+            : new SceneSegmentationSession(modelPath, images, trace, useCoreML);
+    }
 }

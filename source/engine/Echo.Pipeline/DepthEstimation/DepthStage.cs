@@ -4,6 +4,7 @@ using Echo.Compute;
 using Echo.Depth;
 using Echo.Infrastructure;
 using Echo.Models;
+using Echo.SceneSemantics;
 using Echo.Pipeline.Artifacts;
 using Echo.Pipeline.Runs;
 using Echo.Pipeline.Semantics;
@@ -52,7 +53,8 @@ public sealed class DepthStage : IPipelineStage
         var steps = new List<string>();
         if (needsSemantics)
         {
-            steps.Add("Classify sky, rock and vegetation");
+            var skyOnly = new SemanticInferencePlan(project.Settings).Model == SemanticModelKind.Sky;
+            steps.Add(skyOnly ? "Mask sky" : "Classify sky, rock and vegetation");
         }
 
         steps.Add("Estimate stereo depth");

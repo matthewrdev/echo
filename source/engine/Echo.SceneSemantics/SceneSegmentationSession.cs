@@ -68,14 +68,15 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
     /// Runs segmentation over overlapping tiles of an aspect-preserving resize, adds rock from one
     /// whole-photograph pass for context, then raises vegetation where the photograph is green.
     /// </summary>
-    public SemanticMap Segment(string imagePath, string imageId, SemanticInferencePlan plan, CancellationToken cancellation)
+    public SemanticMap Segment(string imagePath, string imageId, SemanticInferencePlan plan, CancellationToken cancellation,
+        CameraPose? georeferencedPose = null)
     {
         cancellation.ThrowIfCancellationRequested();
         trace?.Operation(new OperationProgress("Prepare semantic image", "Decoding and normalizing photograph"), PerformanceBackend.Cpu);
         using var bitmap = images.Decode(imagePath);
-        if (plan.Mode == SemanticMode.Off)
+        if (plan.Mode == SemanticMode.Off || plan.Model != SemanticModelKind.Scene)
         {
-            throw new InvalidOperationException("Disabled classification cannot run inference.");
+            throw new InvalidOperationException("This classification mode cannot use the scene model.");
         }
 
         var size = plan.Mode == SemanticMode.SinglePass
