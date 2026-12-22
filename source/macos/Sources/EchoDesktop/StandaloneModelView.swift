@@ -10,7 +10,7 @@ struct StandaloneModelView: View {
     @State private var document: StandaloneModelDocument?
     @State private var tab = StandaloneModelTab.mesh
     @State private var meshMode = MeshViewMode.textured
-    @State private var displayedMode = MeshViewMode.textured
+    @State private var displayed: ArtifactPresentation?
     @State private var atlasMode = TextureAtlasViewMode.uvs
     @State private var atlas: TextureAtlasPresentation?
     @State private var atlasError: String?
@@ -37,6 +37,7 @@ struct StandaloneModelView: View {
                 let loaded = try await reader.open(url)
                 try Task.checkCancellation()
                 document = loaded
+                displayed = loaded.presentation
                 if loaded.presentation == nil { tab = .info }
             } catch is CancellationError {
                 return
@@ -65,14 +66,14 @@ struct StandaloneModelView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             ZStack {
-                if let presentation = document.presentation {
+                if let presentation = displayed {
                     Artifact3DViewer(
-                        presentation: presentation, displayMode: displayedMode, openFeatures: { _ in },
+                        presentation: presentation, openFeatures: { _ in },
                         controller: controller,
                         showGround: $showGround
                     )
                     .overlay(alignment: .bottomLeading) {
-                        if meshMode == .normals {
+                        if presentation.meshMode == .normals {
                             Text("Face normals · RGB = (XYZ + 1) / 2 · local coordinates")
                                 .font(.caption).padding(8).background(.regularMaterial).padding(10)
                         }
@@ -96,18 +97,21 @@ struct StandaloneModelView: View {
         }
         .padding(12)
         .task(id: meshMode) {
-            guard let asset = document.asset, let scene = document.presentation?.scene else { return }
+            guard let asset = document.asset, var presentation = document.presentation,
+                let scene = presentation.scene
+            else { return }
             changingMode = true
             defer { changingMode = false }
             do {
-                let geometry = try await StandaloneModelPreview.geometry(
-                    asset, mode: meshMode, density: document.presentation?.density)
+                let preview = try await StandaloneModelPreview(asset, mode: meshMode, density: presentation.density)
                 try Task.checkCancellation()
-                for material in geometry.materials {
+                for material in preview.geometry.materials {
                     material.isDoubleSided = controller.view?.showBackFaces ?? true
                 }
-                scene.rootNode.childNode(withName: "artifact", recursively: false)?.geometry = geometry
-                displayedMode = meshMode
+                scene.rootNode.childNode(withName: "artifact", recursively: false)?.geometry = preview.geometry
+                presentation.meshMode = meshMode
+                presentation.holes = preview.holes
+                displayed = presentation
             } catch {}
         }
     }

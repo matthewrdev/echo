@@ -6,7 +6,6 @@ import SwiftUI
 
 struct Artifact3DViewer: View {
     let presentation: ArtifactPresentation
-    var displayMode: MeshViewMode?
     let openFeatures: (String) -> Void
     @ObservedObject var controller: SceneViewportController
     @Binding var showGround: Bool
@@ -49,7 +48,7 @@ struct Artifact3DViewer: View {
         return selectSurfacePoint
     }
 
-    private var mode: MeshViewMode { displayMode ?? presentation.meshMode }
+    private var mode: MeshViewMode { presentation.meshMode }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -83,7 +82,10 @@ struct Artifact3DViewer: View {
                 }
                 .onChange(of: mode) { controller.densityHover.clear() }
                 .overlay(alignment: .topLeading) {
-                    if mode == .inclination {
+                    if mode == .holes, let holes = presentation.holes {
+                        SurfaceHoleOverlay(holes: holes, metric: presentation.metricScale, controller: controller)
+                            .id(presentation.id)
+                    } else if mode == .inclination {
                         Text(
                             "Blue <85° · Yellow 85–95° · Orange >95° to <150° · Purple ≥150°\nRelative to +Y using face winding"
                         )

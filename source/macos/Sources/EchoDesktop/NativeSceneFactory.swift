@@ -8,7 +8,7 @@ final class NativeSceneFactory {
         reconstruction: ReconstructionScene?, points: [CloudPoint], photos: [Photo], root: URL,
         surface: Surface? = nil, uvs: [[Double]] = [], texture: NSImage? = nil,
         meshMode: MeshViewMode = .textured, density: TexelDensity? = nil, photoPlanes: Bool = false,
-        cloudGeometry: SCNGeometry? = nil
+        cloudGeometry: SCNGeometry? = nil, holes: [SurfaceHole]? = nil
     ) -> SCNScene {
         let scene = SCNScene()
         scene.background.contents = NSColor.windowBackgroundColor
@@ -45,7 +45,7 @@ final class NativeSceneFactory {
 
         if let surface {
             let geometry = SurfaceGeometryBuilder().make(
-                surface: surface, uvs: uvs, texture: texture, mode: meshMode, density: density)
+                surface: surface, uvs: uvs, texture: texture, mode: meshMode, density: density, holes: holes)
             let node = SCNNode(geometry: geometry)
             node.name = "artifact"
             scene.rootNode.addChildNode(node)

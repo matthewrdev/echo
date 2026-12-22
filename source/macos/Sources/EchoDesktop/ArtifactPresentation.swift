@@ -19,6 +19,7 @@ struct ArtifactPresentation {
     var metricScale = false
     var density: TexelDensity?
     var meshMode: MeshViewMode = .textured
+    var holes: [SurfaceHole]?
     var fusion: FusionPresentationInfo?
     var lod: TileScene?
     var atlas: TextureAtlasPresentation?

@@ -56,10 +56,16 @@ final class BinaryMeshViewerTests: XCTestCase {
                 let geometry = try XCTUnwrap(
                     presentation.scene?.rootNode.childNode(withName: "artifact", recursively: false)?.geometry)
                 XCTAssertEqual(geometry.elements.first?.primitiveCount, 1)
+                XCTAssertEqual(presentation.holes?.count, mode == .holes ? 0 : nil)
                 XCTAssertEqual(presentation.cameraInspection?.cameraOrder, ["photo"])
                 XCTAssertNotNil(presentation.scene?.rootNode.childNode(withName: "photo", recursively: false))
             }
             if textured {
+                let holes = try await reader.load(
+                    root: root, run: run, stage: .texture, unit: nil, mode: "Holes", slice: 0.5)
+                XCTAssertEqual(holes.meshMode, .holes)
+                XCTAssertEqual(holes.holes?.count, 0)
+                XCTAssertNil(holes.density)
                 let presentation = try await reader.load(
                     root: root, run: run, stage: .texture, unit: nil, mode: "Textured model", slice: 0.5)
                 XCTAssertNotNil(presentation.scene)

@@ -65,11 +65,13 @@ final class GlbInspectionTests: XCTestCase {
         XCTAssertNotNil(document.presentation?.scene)
         XCTAssertNil(document.previewError)
         for mode in MeshViewMode.allCases {
-            let geometry = try await StandaloneModelPreview.geometry(asset, mode: mode)
+            let preview = try await StandaloneModelPreview(asset, mode: mode)
+            let geometry = preview.geometry
+            XCTAssertEqual(preview.holes != nil, mode == .holes)
             XCTAssertEqual(geometry.elements.first?.primitiveCount, 1)
             XCTAssertEqual(geometry.firstMaterial?.fillMode, mode == .wireframe ? .lines : .fill)
             XCTAssertEqual(
-                geometry.sources(for: .color).isEmpty, mode != .normals && mode != .density && mode != .inclination)
+                geometry.sources(for: .color).isEmpty, ![.normals, .density, .inclination, .holes].contains(mode))
         }
         let atlas = try await StandaloneModelPreview.atlas(asset)
         XCTAssertEqual(atlas.triangles.count, 1)

@@ -3,15 +3,16 @@ import EchoDensity
 import EchoRendering
 import SceneKit
 
-enum StandaloneModelPreview {
-    static func geometry(_ asset: GlbAsset, mode: MeshViewMode, density: TexelDensity? = nil) async throws
-        -> SCNGeometry
-    {
+struct StandaloneModelPreview {
+    let geometry: SCNGeometry
+    let holes: [SurfaceHole]?
+
+    init(_ asset: GlbAsset, mode: MeshViewMode, density: TexelDensity? = nil) async throws {
         try Task.checkCancellation()
-        let geometry = SurfaceGeometryBuilder().make(
-            surface: asset.surface, uvs: asset.uvs, texture: asset.image, mode: mode, density: density)
+        holes = try mode.detectHoles(in: asset.surface)
+        geometry = SurfaceGeometryBuilder().make(
+            surface: asset.surface, uvs: asset.uvs, texture: asset.image, mode: mode, density: density, holes: holes)
         try Task.checkCancellation()
-        return geometry
     }
 
     static func atlas(_ asset: GlbAsset) async throws -> TextureAtlasPresentation {

@@ -52,13 +52,11 @@ struct ArtifactViewer: View {
                     } else if workspace.selectedStage == .alignment {
                         SparseDisplayControls(model: model)
                     } else if showsViewPicker {
-                        Picker(
-                            "View",
-                            selection: Binding(get: { model.mode }, set: { model.selectMode($0) })
-                        ) {
-                            ForEach(model.modes, id: \.self) { Text($0) }
-                        }.pickerStyle(.segmented).fixedSize()
-                            .help("Saved artifact view")
+                        ViewThatFits(in: .horizontal) {
+                            viewPicker.pickerStyle(.segmented).fixedSize()
+                            viewPicker.pickerStyle(.menu).frame(maxWidth: 220)
+                        }
+                        .help("Saved artifact view")
                     }
                     Spacer(minLength: 12)
                     if model.presentation?.scene != nil, workspace.selectedStage == .cloud || supportsPainting {
@@ -193,6 +191,12 @@ struct ArtifactViewer: View {
     private var showsViewPicker: Bool {
         !model.modes.isEmpty && workspace.selectedStage != .depth
             && (workspace.selectedStage != .fusion || workspace.displayedRun?.artifacts["fusion"] != nil)
+    }
+
+    private var viewPicker: some View {
+        Picker("View", selection: Binding(get: { model.mode }, set: { model.selectMode($0) })) {
+            ForEach(model.modes, id: \.self) { Text($0) }
+        }
     }
 
     private var supportsPainting: Bool {

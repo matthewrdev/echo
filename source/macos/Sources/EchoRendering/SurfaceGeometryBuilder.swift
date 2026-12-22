@@ -8,8 +8,12 @@ package struct SurfaceGeometryBuilder {
 
     package func make(
         surface: Surface, uvs: [[Double]], texture: NSImage?, mode: MeshViewMode, density: TexelDensity? = nil,
-        densityScale: TexelDensityScale = .absolute
+        densityScale: TexelDensityScale = .absolute, holes: [SurfaceHole]? = nil
     ) -> SCNGeometry {
+        if mode == .holes {
+            let openings = holes ?? (try? SurfaceHoleDetector.find(in: surface)) ?? []
+            return SurfaceHoleGeometry.make(surface: surface, holes: openings)
+        }
         if mode == .inclination {
             let colours = surface.faces.map { face -> SIMD3<Float> in
                 let a = position(surface.vertices[face[0]])
@@ -72,9 +76,13 @@ package struct SurfaceGeometryBuilder {
                 shaded.append(SIMD4(colour, 1))
             }
         }
+        return Self.colouredTriangles(vertices: vertices, colours: shaded)
+    }
+
+    static func colouredTriangles(vertices: [SCNVector3], colours: [SIMD4<Float>]) -> SCNGeometry {
         let colorSource = SCNGeometrySource(
-            data: shaded.withUnsafeBufferPointer { Data(buffer: $0) },
-            semantic: .color, vectorCount: shaded.count, usesFloatComponents: true,
+            data: colours.withUnsafeBufferPointer { Data(buffer: $0) },
+            semantic: .color, vectorCount: colours.count, usesFloatComponents: true,
             componentsPerVector: 4, bytesPerComponent: MemoryLayout<Float>.size,
             dataOffset: 0, dataStride: MemoryLayout<SIMD4<Float>>.stride)
         let element = SCNGeometryElement(indices: Array(0..<UInt32(vertices.count)), primitiveType: .triangles)
@@ -108,19 +116,7 @@ package struct SurfaceGeometryBuilder {
                 colors.append(color)
             }
         }
-        let colorSource = SCNGeometrySource(
-            data: colors.withUnsafeBufferPointer { Data(buffer: $0) },
-            semantic: .color, vectorCount: colors.count, usesFloatComponents: true,
-            componentsPerVector: 4, bytesPerComponent: MemoryLayout<Float>.size,
-            dataOffset: 0, dataStride: MemoryLayout<SIMD4<Float>>.stride)
-        let element = SCNGeometryElement(indices: Array(0..<UInt32(vertices.count)), primitiveType: .triangles)
-        let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices), colorSource], elements: [element])
-        let material = SCNMaterial()
-        material.diffuse.contents = NSColor.white
-        material.isDoubleSided = true
-        material.lightingModel = .constant
-        geometry.materials = [material]
-        return geometry
+        return Self.colouredTriangles(vertices: vertices, colours: colors)
     }
 
     private func position(_ values: [Double]) -> SIMD3<Double> {

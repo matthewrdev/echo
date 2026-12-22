@@ -60,6 +60,10 @@ final class MeshViewTests: XCTestCase {
             case .solid:
                 XCTAssertEqual(center.redComponent, center.blueComponent, accuracy: 0.01)
                 XCTAssertGreaterThan(center.redComponent, 0.4)
+            case .holes:
+                // An isolated triangle has only the outer perimeter.
+                XCTAssertGreaterThan(center.blueComponent, center.redComponent)
+                XCTAssertGreaterThan(center.redComponent, 0.1)
             case .wireframe:
                 XCTAssertLessThan(center.redComponent + center.greenComponent + center.blueComponent, 0.05)
                 let visiblePixels = (0..<128).flatMap { y in

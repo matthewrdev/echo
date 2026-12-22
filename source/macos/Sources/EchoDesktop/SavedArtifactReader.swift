@@ -212,26 +212,29 @@ final class SavedArtifactReader: ArtifactReader {
                 return ArtifactPresentation(title: stage.title, detail: detail, atlas: atlas)
             }
             let reconstruction = try cameraScene(root: root, run: run)
-            let density = TexelDensity(surface: surface, uvs: artifact.uvs, texture: image)
+            let holes = try meshMode.detectHoles(in: surface)
+            let density = meshMode.usesAtlas ? TexelDensity(surface: surface, uvs: artifact.uvs, texture: image) : nil
             let scene = scenes.make(
                 reconstruction: reconstruction, points: [], photos: photos, root: root, surface: surface,
-                uvs: artifact.uvs, texture: image, meshMode: meshMode, density: density)
+                uvs: artifact.uvs, texture: image, meshMode: meshMode, density: density, holes: holes)
             return ArtifactPresentation(
                 title: stage.title, detail: detail, scene: scene, sceneIdentity: run.id + stage.rawValue,
                 cameraInspection: CameraInspectionData(
                     root: root, cameras: reconstruction?.cameras ?? [], photos: photos),
-                origin: reconstruction?.origin, metricScale: metricScale(), density: density, meshMode: meshMode)
+                origin: reconstruction?.origin, metricScale: metricScale(), density: density, meshMode: meshMode,
+                holes: holes)
         case .export:
             if mode == "Scene graph" {
                 return try await loadLod(root: root, run: run, folder: folder, stage: stage, metricScale: metricScale())
             }
             let asset = try glb.read(folder.appendingPathComponent("cliff.glb"))
             let reconstruction = try cameraScene(root: root, run: run)
+            let holes = try meshMode.detectHoles(in: asset.surface)
             let density =
                 meshMode.usesAtlas ? TexelDensity(surface: asset.surface, uvs: asset.uvs, texture: asset.image) : nil
             let scene = scenes.make(
                 reconstruction: reconstruction, points: [], photos: photos, root: root, surface: asset.surface,
-                uvs: asset.uvs, texture: asset.image, meshMode: meshMode, density: density)
+                uvs: asset.uvs, texture: asset.image, meshMode: meshMode, density: density, holes: holes)
             var detail = "\(asset.surface.faces.count.formatted()) triangles · actual exported GLB"
             let report: MeshArtifactReport? = try? read(folder.appendingPathComponent("cliff.report.json"))
             if let topologyDetail = report?.detail { detail += " · \(topologyDetail)" }
@@ -240,7 +243,8 @@ final class SavedArtifactReader: ArtifactReader {
                 scene: scene, sceneIdentity: run.id + stage.rawValue,
                 cameraInspection: CameraInspectionData(
                     root: root, cameras: reconstruction?.cameras ?? [], photos: photos),
-                origin: reconstruction?.origin, metricScale: metricScale(), density: density, meshMode: meshMode)
+                origin: reconstruction?.origin, metricScale: metricScale(), density: density, meshMode: meshMode,
+                holes: holes)
         case .alignment, .cloud, .mesh:
             let alignmentPath = run.artifacts["alignment"] ?? run.artifacts["alignmentPreview"]
             var totalSparsePoints: Int?
@@ -363,11 +367,12 @@ final class SavedArtifactReader: ArtifactReader {
                     texture = NSImage(contentsOf: textureFolder.appendingPathComponent("atlas.jpg"))
                 }
             }
+            let holes = try meshMode.detectHoles(in: surface)
             let density = TexelDensity(surface: surface, uvs: uvs, texture: texture)
             let scene = scenes.make(
                 reconstruction: reconstruction, points: points, photos: photos, root: root,
                 surface: surface, uvs: uvs, texture: texture, meshMode: meshMode, density: density,
-                cloudGeometry: cloudGeometry)
+                cloudGeometry: cloudGeometry, holes: holes)
             var inspection: SparseInspectionData?
             if stage == .alignment, let reconstruction {
                 let featureFiles: [String: String] =
@@ -385,7 +390,7 @@ final class SavedArtifactReader: ArtifactReader {
                     ? CameraInspectionData(root: root, cameras: reconstruction?.cameras ?? [], photos: photos) : nil,
                 origin: reconstruction?.origin,
                 metricScale: reconstruction?.origin != nil && !(reconstruction?.frame.contains("arbitrary") ?? true),
-                density: density, meshMode: meshMode)
+                density: density, meshMode: meshMode, holes: holes)
         }
     }
 
