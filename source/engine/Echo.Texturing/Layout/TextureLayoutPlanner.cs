@@ -1,7 +1,8 @@
 using Echo.Models;
-using Echo.Storage.Resources;
 using Echo.Storage;
+using Echo.Storage.Resources;
 using Echo.Telemetry;
+using Echo.Texturing.Adaptive;
 
 namespace Echo.Texturing.Layout;
 
@@ -69,6 +70,13 @@ public sealed class TextureLayoutPlanner : ITextureLayoutPlanner
         {
             baseline = packer.Pack(patches, resolution.MinimumSize, resolution.MinimumGutter, cancellation, progress, project.Settings.ComputeBackend, operationProgress);
             packing?.Measure(patches.Count);
+        }
+
+        if (patches.Count > 0 && patches[0].DetailScale.HasValue)
+        {
+            using var expansion = trace?.Begin("Expand photographic charts", PerformanceSpanKind.Operation, PerformanceBackend.Cpu);
+            var expanded = ChartExpansion.Expand(patches, resolution.MinimumSize, resolution.MinimumGutter, baseline, cancellation);
+            expansion?.Measure(expanded);
         }
 
         var best = new TextureLayout { Patches = patches, TexelsPerWorldUnit = baseline, BaselineTexelsPerWorldUnit = baseline };

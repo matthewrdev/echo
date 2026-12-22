@@ -3,6 +3,7 @@ using Echo.Models;
 using Echo.Texturing.Adaptive;
 using Echo.Texturing.Charts;
 using Echo.Texturing.Layout;
+using SkiaSharp;
 
 namespace Echo.Tests;
 
@@ -109,6 +110,37 @@ public sealed class AdaptiveTextureTests
             Check(inferredPatch.DetailScale == 1, "Inferred chart gained detail.");
         });
 
+        tests.Run("Photographed charts can grow into slack without taking a neighbour's gutter", () =>
+        {
+            var detail = Square(29, 2);
+            detail.QuarterTurns = 1;
+            var neighbour = Square(47, 3);
+            neighbour.Inferred = true;
+            var ordinary = Square(2, 1);
+            var count = ChartExpansion.Expand([detail, neighbour, ordinary], 64, 2, 1, default);
+            Check(count == 1 && detail.Bounds.Width > 12, "Free atlas space should enlarge the rotated chart");
+            Check(neighbour.Bounds.Width == 12 && ordinary.Bounds.Width == 12, "Only enlarge detailed photographs");
+            var atlas = new TextureAtlasOccupancy(64);
+            foreach (var patch in new[] { detail, neighbour, ordinary })
+            {
+                var mask = TextureMaskBuilder.Build(patch, 1, 1, 2, patch.QuarterTurns, default);
+                var x = (int)patch.AtlasBounds.Left - 2;
+                var y = (int)patch.AtlasBounds.Top - 2;
+                Check(atlas.CanPlace(mask, x, y), "Expanded chart overlapped its neighbour or left the atlas");
+                atlas.Place(mask, x, y);
+            }
+        });
+
+        tests.Run("A tight atlas retains its exact layout when no chart can expand", () =>
+        {
+            var first = Square(2, 3);
+            var second = Square(19, 2);
+            var original = second.AtlasBounds;
+            Check(ChartExpansion.Expand([first, second], 34, 2, 1, default) == 0, "No extra room between touching masks");
+            Check(second.AtlasBounds == original && second.Coordinates[2][1] == 12, "An unsuccessful attempt changed UVs");
+            Check(first.Bounds.Width == 12 && first.DetailScale == 3, "An unsuccessful attempt changed scale");
+        });
+
         tests.Run("Adaptive components retain partition order and breadth-first face order", () =>
         {
             var geometry = new TextureChartGeometry(Grid(), default);
@@ -151,6 +183,22 @@ public sealed class AdaptiveTextureTests
                 Check(a.Coordinates.Values.SelectMany(point => point).All(double.IsFinite), "Invalid UV.");
             }
         });
+    }
+
+    private TexturePatch Square(int left, double scale)
+    {
+        var patch = new TexturePatch
+        {
+            DetailScale = scale,
+            Bounds = new SKRect(0, 0, 12, 12),
+            AtlasBounds = new SKRect(left, 2, left + 12, 14),
+            Triangles = { new[] { 0, 1, 2 }, new[] { 0, 2, 3 } }
+        };
+        patch.Coordinates.Add(0, [0, 0]);
+        patch.Coordinates.Add(1, [12, 0]);
+        patch.Coordinates.Add(2, [12, 12]);
+        patch.Coordinates.Add(3, [0, 12]);
+        return patch;
     }
 
     private ProjectData Project() => new()

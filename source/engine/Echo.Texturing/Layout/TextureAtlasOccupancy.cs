@@ -114,6 +114,25 @@ public sealed class TextureAtlasOccupancy
         Revision++;
     }
 
+    // Only for the private refinement atlas, after all masks have been
+    // checked disjoint. UsedHeight stays a conservative high-water mark.
+    internal void RemoveDisjoint(TextureMask mask, int x, int y)
+    {
+        foreach (var span in mask.Spans)
+        {
+            var start = x + span.Start;
+            var end = x + span.End;
+            for (var word = start / 32; word <= (end - 1) / 32; word++)
+            {
+                words[(y + span.Y) * WordsPerRow + word] &= ~RangeBits(start, end, word);
+            }
+        }
+
+        ChangedFirstRow = y;
+        ChangedRowCount = mask.Height;
+        Revision++;
+    }
+
     private int CollisionEnd(int y, int start, int end)
     {
         var row = y * WordsPerRow;

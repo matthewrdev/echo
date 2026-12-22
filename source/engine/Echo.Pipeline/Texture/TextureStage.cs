@@ -12,7 +12,7 @@ namespace Echo.Pipeline.Texture;
 /// <summary>Reuses or builds UV layouts and coordinates photographic atlas baking for models or tiles.</summary>
 public sealed class TextureStage : IPipelineStage
 {
-    private const int AdaptiveChartVersion = 2;
+    private const int AdaptiveChartVersion = 3;
     private readonly IFileOperations fileOperations;
     private readonly IJsonCodec jsonCodec;
     private readonly ITextureBaker textureBaker;
@@ -172,7 +172,7 @@ public sealed class TextureStage : IPipelineStage
                         layout = layoutPlanner.Plan(project, scene, surface, cancellation,
                             message => context.ReportProgress(Name, message), vegetation, context.Work, progress.Report);
                         layouts.Write(Path.Combine(directory, "layout.bin"), layout, cancellation);
-                    }, algorithmVersion: adaptive ? "echo-texture-layout-v15-adaptive"
+                    }, algorithmVersion: adaptive ? "echo-texture-layout-v16-adaptive"
                         : TextureJointSolveFingerprint.LayoutVersion(project.Settings.TextureJointSolve),
                         sources: [meshPath, alignment, semanticPath]);
                     if (layout == null)
@@ -199,7 +199,7 @@ public sealed class TextureStage : IPipelineStage
                     SourceArtifacts = semanticPath == null
                         ? [meshPath, alignment, layoutArtifact!]
                         : [meshPath, alignment, layoutArtifact!, semanticPath]
-                }, algorithmVersion: adaptive ? "echo-0.1.0-charts27-adaptive"
+                }, algorithmVersion: adaptive ? "echo-0.1.0-charts28-adaptive"
                     : TextureJointSolveFingerprint.TextureVersion(project.Settings.TextureJointSolve));
         context.Publish("texture", texture);
     }
