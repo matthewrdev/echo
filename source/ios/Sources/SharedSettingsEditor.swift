@@ -45,7 +45,7 @@ struct SharedSettingsEditor: View {
     private func choices(_ key: String) -> [String] {
         switch key {
         case "processingKind": return ["Model", "LOD"]
-        case "semanticMode": return ["Full", "Off", "Single pass", "Lightweight"]
+        case "semanticMode": return ["Full", "Off", "Single pass", "Lightweight", "Hybrid sky"]
         case "processingMemoryMode": return ["In memory", "Paged"]
         case "subjectDistanceMode": return ["Auto", "Manual", "Off"]
         case "computeBackend": return ["Auto", "CPU", "Metal"]

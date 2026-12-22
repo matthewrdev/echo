@@ -26,17 +26,20 @@ final class ProcessingSettingsTests: XCTestCase {
         XCTAssertNil(ProcessingImpact().firstChangedStage(from: changed.effectiveSemanticSettings, to: changed))
     }
 
-    func testLightweightRefinementChangesSkyMaskWhenMaterialUseChanges() {
-        var sky = ProcessingSettings()
-        sky.semanticMode = .lightweight
-        sky.depthSuppressSky = true
-        sky.recoverCliffDepth = false
-        sky.excludeVegetationFromMatching = false
-        sky.optimiseVegetation = false
-        var materials = sky
-        materials.optimiseVegetation = true
-        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: sky, to: materials), .depth)
-        XCTAssertEqual(ProcessingImpact().firstChangedStage(from: materials, to: sky), .depth)
+    func testAdaptiveRefinementChangesSkyMaskWhenMaterialUseChanges() {
+        for mode in [SemanticMode.lightweight, .hybrid] {
+            var sky = ProcessingSettings()
+            sky.semanticMode = mode
+            sky.depthSuppressSky = true
+            sky.recoverCliffDepth = false
+            sky.excludeVegetationFromMatching = false
+            sky.optimiseVegetation = false
+            var materials = sky
+            materials.optimiseVegetation = true
+            XCTAssertTrue(mode.usesTiles)
+            XCTAssertEqual(ProcessingImpact().firstChangedStage(from: sky, to: materials), .depth)
+            XCTAssertEqual(ProcessingImpact().firstChangedStage(from: materials, to: sky), .depth)
+        }
     }
 
     func testPhotoLinkingModes() throws {

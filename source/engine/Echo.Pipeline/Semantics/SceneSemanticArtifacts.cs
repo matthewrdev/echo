@@ -1,3 +1,4 @@
+using Echo.Depth;
 using Echo.Infrastructure;
 using Echo.Models;
 using Echo.Pipeline.Runs;
@@ -82,7 +83,7 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
     }
 
     public IReadOnlyDictionary<string, SemanticMap> Build(RunContext context, IReadOnlyList<Photo> images,
-        string progressStage = "depth", Action<SemanticMap>? onClassified = null)
+        string progressStage = "depth", Action<SemanticMap>? onClassified = null, ReconstructionScene? scene = null)
     {
         var maps = new Dictionary<string, SemanticMap>();
         var units = new Dictionary<string, string>();
@@ -95,6 +96,11 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
             return maps;
         }
 
+        // Keep the shared cache tied to the photo. Only the project checkpoint
+        // contains corrections specific to the final camera solution.
+        var observations = plan.HybridSky
+            ? new Lazy<SkyObservationIndex>(() => new SkyObservationIndex(scene ?? context.Scene(), context.Cancellation))
+            : null;
         var resolutionDivisor = plan.ResolutionDivisor;
         var implementation = segmenter.GetImplementation(backend);
         ReportPurpose(context, progressStage);
@@ -129,6 +135,11 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
                     inputs["resolutionDivisor"] = resolutionDivisor;
                 }
 
+                if (observations != null)
+                {
+                    inputs["alignment"] = context.Artifact("alignment");
+                }
+
                 // A previous full map is sufficient for a sky-only request, never the reverse.
                 IReadOnlyList<object>? compatible = null;
                 if (plan.FullSkyOnly)
@@ -156,6 +167,12 @@ public sealed class SceneSemanticArtifacts : ISceneSemanticArtifacts
                         {
                             cache.Store(key, detected, context.Cancellation);
                         }
+                    }
+
+                    if (observations != null)
+                    {
+                        detected = observations.Value.Protect(photo, detected, context.Cancellation, out var protectedCells);
+                        context.Trace.Measurement("Sky cells protected by triangulation", protectedCells, "cells");
                     }
 
                     files.AtomicData(Path.Combine(directory, "semantics.json"), detected, context.Cancellation);

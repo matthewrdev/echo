@@ -5,5 +5,6 @@ public enum SemanticMode
     Full,
     Off,
     SinglePass,
-    Lightweight
+    Lightweight,
+    Hybrid
 }

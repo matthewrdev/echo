@@ -8,6 +8,7 @@ struct SemanticResolutionSettings: View {
             Text("Off").tag(SemanticMode.off)
             Text("Single pass").tag(SemanticMode.singlePass)
             Text("Lightweight").tag(SemanticMode.lightweight)
+            Text("Hybrid sky").tag(SemanticMode.hybrid)
             Text("Full").tag(SemanticMode.full)
         }
         .settingsSearchTarget(.semanticMode)

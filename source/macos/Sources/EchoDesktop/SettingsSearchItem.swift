@@ -47,7 +47,7 @@ struct SettingsSearchItem: Identifiable {
             return "Enable photo classification in Scene Understanding to edit this setting."
         }
         if key == .semanticResolutionDivisor && !settings.semanticMode.usesTiles {
-            return "Choose Lightweight or Full classification to adjust the tile resolution."
+            return "Choose Lightweight, Hybrid sky or Full classification to adjust the tile resolution."
         }
         switch key {
         case .processingKind where !sceneGraphEnabled && settings.processingKind != .lod:

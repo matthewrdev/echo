@@ -28,13 +28,16 @@ public readonly record struct SemanticInferencePlan
     // Keep the reduced result out of both caches when a material consumer is active.
     public bool FullSkyOnly => Mode == SemanticMode.Full && !RefineMaterials;
 
+    public bool HybridSky => Mode == SemanticMode.Hybrid && !RefineMaterials;
+
     public string CacheVersion => FullSkyOnly ? "echo-semantic-full-sky-v1" : AlgorithmVersion;
 
     public string AlgorithmVersion => Mode switch
     {
         SemanticMode.Full => "echo-semantic-upernet3-tiled-green",
         SemanticMode.SinglePass => "echo-semantic-single-512-v1",
-        SemanticMode.Lightweight when RefineMaterials => "echo-semantic-adaptive-materials-v1",
+        SemanticMode.Lightweight or SemanticMode.Hybrid when RefineMaterials => "echo-semantic-adaptive-materials-v1",
+        SemanticMode.Hybrid => "echo-semantic-hybrid-sky-v1",
         SemanticMode.Lightweight => "echo-semantic-adaptive-sky-v2",
         _ => throw new InvalidOperationException("Classification is disabled.")
     };

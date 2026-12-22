@@ -177,7 +177,12 @@ public sealed class SceneSegmentationSession : ISceneSegmentationSession
             var columns = SemanticTileLayout.Origins(size.Width);
             var rows = SemanticTileLayout.Origins(size.Height);
             IEnumerable<SemanticTileOrigin> origins;
-            if (coarse != null && !plan.RefineMaterials)
+            if (coarse != null && plan.HybridSky)
+            {
+                using var guidance = trace?.Begin("Refine sky boundaries", PerformanceSpanKind.Operation, PerformanceBackend.Cpu);
+                origins = HybridSkyRefinement.Plan(coarse, source, cellSize, cancellation);
+            }
+            else if (coarse != null && !plan.RefineMaterials)
             {
                 origins = SkyTileLayout.Plan(coarse, cellSize, cancellation);
             }

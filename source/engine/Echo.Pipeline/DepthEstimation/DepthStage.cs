@@ -92,7 +92,7 @@ public sealed class DepthStage : IPipelineStage
                     skySemantics: mask, sceneEvidence: evidence, largeBatches: plan.LargeBatches))
             : null;
         var sourceMaps = needsSemantics
-            ? semanticArtifacts.Build(context, aligned, onClassified: window == null ? null : window.Offer)
+            ? semanticArtifacts.Build(context, aligned, onClassified: window == null ? null : window.Offer, scene: scene)
             : new Dictionary<string, SemanticMap>();
         window?.Finish();
         using var planes = new SemanticPlaneLease(sourceMaps, context.Work, cancellation,

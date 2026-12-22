@@ -8,8 +8,6 @@ namespace Echo.SceneSemantics;
 /// </summary>
 public sealed class SemanticTileAccumulator
 {
-    private const int FeatherCells = 8;
-
     private readonly int width;
     private readonly int height;
     private readonly float[] vegetation;
@@ -43,10 +41,10 @@ public sealed class SemanticTileAccumulator
 
         for (var y = 0; y < tile.Height; y++)
         {
-            var rowWeight = EdgeWeight(y, tile.Height, top == 0, top + tile.Height == height);
+            var rowWeight = SemanticTileLayout.EdgeWeight(y, tile.Height, top == 0, top + tile.Height == height);
             for (var x = 0; x < tile.Width; x++)
             {
-                var columnWeight = EdgeWeight(x, tile.Width, left == 0, left + tile.Width == width);
+                var columnWeight = SemanticTileLayout.EdgeWeight(x, tile.Width, left == 0, left + tile.Width == width);
                 var weight = rowWeight * columnWeight;
                 var source = y * tile.Width + x;
                 var destination = (top + y) * width + left + x;
@@ -99,12 +97,5 @@ public sealed class SemanticTileAccumulator
             var blended = rock[index] * scale + retain * contextRock;
             coarse.Rock[index] = Math.Min(available, Math.Max(contextRock, blended));
         }
-    }
-
-    private float EdgeWeight(int position, int length, bool startsAtImageEdge, bool endsAtImageEdge)
-    {
-        var fromStart = startsAtImageEdge ? FeatherCells : position + 1;
-        var fromEnd = endsAtImageEdge ? FeatherCells : length - position;
-        return Math.Min(FeatherCells, Math.Min(fromStart, fromEnd)) / (float)FeatherCells;
     }
 }

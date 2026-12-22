@@ -249,6 +249,91 @@ public sealed class SemanticQualityTests
             settings.SemanticMode = SemanticMode.SinglePass;
             Check(new SemanticInferencePlan(settings).CacheVersion == "echo-semantic-single-512-v1", "Single pass cache changed");
         });
+        tests.Run("Hybrid sky guidance follows a colour edge without changing a confident region", () =>
+        {
+            var pixels = new SKColor[1024 * 512];
+            var planes = new SemanticProbabilityPlanes(256, 128);
+            for (var row = 0; row < 512; row++)
+            {
+                pixels.AsSpan(row * 1024, 256).Fill(SKColors.White);
+            }
+
+            for (var row = 0; row < planes.Height; row++)
+            {
+                planes.Sky.AsSpan(row * 256, 63).Fill(1);
+                planes.Sky.AsSpan(row * 256 + 63, 2).Fill(.5f);
+            }
+
+            var tiles = HybridSkyRefinement.Plan(planes, pixels, 4, default);
+            Check(planes.Sky[63] > .8f && planes.Sky[64] < .2f, "Keep the colour boundary sharp");
+            Check(planes.Sky[62] == 1 && planes.Sky[65] == 0, "Keep the certain labels");
+            Check(tiles.SequenceEqual([new SemanticTileOrigin(0, 0)]), "Retain the disputed edge on its original grid");
+            Expect<OperationCanceledException>(() => HybridSkyRefinement.Plan(planes, pixels, 4, new CancellationToken(true)));
+            Expect<ArgumentException>(() => HybridSkyRefinement.Plan(planes, [], 4, default));
+        });
+        tests.Run("Hybrid sky skips redundant overlap and keeps a supported inference for the boundary", () =>
+        {
+            var planes = new SemanticProbabilityPlanes(136, 128);
+            var pixels = new SKColor[544 * 512];
+            Check(HybridSkyRefinement.Plan(planes, pixels, 4, default).Count == 0, "Confident ground needs no tile");
+            for (var y = 0; y < planes.Height; y++)
+            {
+                planes.Sky.AsSpan(y * 136 + 40, 16).Fill(.5f);
+            }
+
+            var selected = HybridSkyRefinement.Plan(planes, pixels, 4, default);
+            Check(selected.SequenceEqual([new SemanticTileOrigin(32, 0)]), "Tied tiles must not both discard the shared region");
+            Array.Clear(planes.Sky);
+            planes.Sky[12 * 136 + 50] = .5f;
+            Check(HybridSkyRefinement.Plan(planes, pixels, 4, default).Count == 0, "A single uncertain cell can use guidance");
+        });
+        tests.Run("Hybrid sky isolates its cache and preserves material inference", () =>
+        {
+            var settings = new Settings { SemanticMode = SemanticMode.Hybrid };
+            var plan = new SemanticInferencePlan(settings);
+            Check(plan.HybridSky && plan.CacheVersion == "echo-semantic-hybrid-sky-v1", "Isolate hybrid predictions");
+            foreach (var material in new[] { "matching", "vegetation", "recovery" })
+            {
+                settings.ExcludeVegetationFromMatching = material == "matching";
+                settings.OptimiseVegetation = material == "vegetation";
+                settings.RecoverCliffDepth = material == "recovery";
+                var full = new SemanticInferencePlan(settings);
+                Check(!full.HybridSky && full.CacheVersion == "echo-semantic-adaptive-materials-v1", "Preserve " + material);
+            }
+        });
+        tests.Run("Only reliable observed foreground can protect a disputed skyline cell", () =>
+        {
+            var photo = new Photo { Id = "a", Width = 80, Height = 10 };
+            var scene = new ReconstructionScene
+            {
+                Cameras = [new CameraPose { ImageId = "a" }, new CameraPose { ImageId = "b", Centre = [1, 0, 0] }]
+            };
+            CloudPoint Match(int x, double z = 5, double error = 0) => new()
+            {
+                ImageA = "a",
+                ImageB = "b",
+                PixelA = [x, 5],
+                PixelB = [x - 1, 5],
+                Position = [0, 0, z],
+                Error = error
+            };
+
+            scene.Points.Add(Match(5));
+            scene.Points.Add(Match(15));
+            scene.Points.Add(Match(25));
+            scene.Points.Add(Match(35));
+            scene.Points.Add(Match(55, 10000));
+            scene.Points.Add(Match(65, error: 5));
+            scene.Points.Add(Match(75));
+            var index = new SkyObservationIndex(scene, default);
+            var map = new SemanticMap { ImageId = "a", Width = 8, Height = 1, Sky = [0, 220, 255, 220, 255, 220, 220, 0] };
+            var corrected = index.Protect(photo, map, default, out var count);
+            Check(count == 1 && corrected.Sky[1] == 203, "A measured edge must survive both sky consumers");
+            Check(map.Sky[1] == 220 && corrected.Sky[2] == 255, "Keep shared probabilities and confident sky");
+            Check(corrected.Sky[3] == 220, "An earlier correction must not grow the protected area");
+            Check(corrected.Sky[5] == 220 && corrected.Sky[6] == 220, "Reject low parallax or poor matches");
+            Expect<OperationCanceledException>(() => index.Protect(photo, map, new CancellationToken(true), out _));
+        });
         tests.Run("Overlapping semantic tiles blend without seams or gaps", () =>
         {
             var accumulator = new SemanticTileAccumulator(48, 32);

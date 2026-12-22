@@ -346,6 +346,8 @@ Use `preflight vegetation --run RUN_ID` for exclusion suggestions from saved clo
 
 Edit the exported settings file to set values for an experiment. `--settings` supplies a complete run configuration and leaves the saved project settings alone. Explicit subject-distance and texture flags apply on top of the file. The run saves the effective configuration in its snapshot, which resume reuses.
 
+Set `semanticMode` to `"hybrid"` to refine sky boundaries using photograph colours, selected model tiles and reliable observations from alignment. Depth and texture use the same corrected sky mask. Vegetation optimisation, vegetation exclusion during matching or cliff depth recovery select the existing Lightweight material classifier instead. The default remains `"lightweight"`. The other modes are `"full"`, `"singlePass"` and `"off"`.
+
 On macOS, `export-gis` includes a GeoTIFF projection and PNG sidecars when a saved geographic mesh can be rendered. Read the export manifest for the produced files and any omissions. Use `geo-probe --lat DEGREES --lon DEGREES` on a saved geographic mesh to query its topmost surface. Pass `--alt METRES` to place a point in the run's altitude reference instead.
 
 Use `drone scan --source CARD_ROOT` on macOS to get proposed site groups and flight sets from a mounted or copied card. Each group's `photos` array is an `images import --manifest` input. Photos without GPS appear in the `Unassigned` group.

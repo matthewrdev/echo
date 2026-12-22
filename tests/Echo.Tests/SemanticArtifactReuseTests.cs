@@ -271,6 +271,73 @@ public sealed class SemanticArtifactReuseTests
             }
         });
 
+        tests.Run("Hybrid reuses raw photo predictions but isolates geometry across alignments", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "echo-hybrid-" + Guid.NewGuid().ToString("N"));
+            var store = stores.Open(root);
+            store.Init();
+            try
+            {
+                var classifier = new TestSceneClassifier();
+                var cache = new SemanticMapCache(Path.Combine(root, "cache"));
+                var artifacts = new SceneSemanticArtifacts(classifier, classifier, files, new OrderedWorkExecutor(), cache);
+                var photo = new Photo { Id = "a", Hash = "a", SourceHash = new string('a', 64), Width = 20, Height = 10 };
+                store.Edit(project =>
+                {
+                    project.Images.Add(photo);
+                    project.Settings.SemanticMode = SemanticMode.Hybrid;
+                });
+                var plan = new SemanticInferencePlan(store.Load().Settings);
+                var key = SemanticCacheKeys.Create(photo.SourceHash, classifier.Fingerprint, classifier.Implementation,
+                    plan.CacheVersion, plan.ResolutionDivisor);
+                cache.Store(key!, new SemanticMap
+                {
+                    ImageId = photo.Id,
+                    Width = 2,
+                    Height = 1,
+                    Sky = [0, 220],
+                    Vegetation = [0, 0],
+                    Rock = [0, 0]
+                }, default);
+                var scene = new ReconstructionScene
+                {
+                    Cameras = [new CameraPose { ImageId = "a" }, new CameraPose { ImageId = "b", Centre = [1, 0, 0] }]
+                };
+                foreach (var x in new[] { 5, 15 })
+                {
+                    scene.Points.Add(new CloudPoint
+                    {
+                        ImageA = "a",
+                        ImageB = "b",
+                        PixelA = [x, 5],
+                        PixelB = [x - 1, 5],
+                        Position = [0, 0, 5]
+                    });
+                }
+
+                for (var i = 0; i < 3; i++)
+                {
+                    var run = new RunData { Id = Guid.NewGuid().ToString("N"), Target = "depth", Snapshot = store.Load() };
+                    using var context = contexts.Create(store, run, default, null);
+                    context.Start();
+                    run.Artifacts["alignment"] = i == 0 ? "artifacts/alignment/first" : "artifacts/alignment/second";
+                    var maps = artifacts.Build(context, context.Images, scene: scene);
+                    var expected = i == 0 ? 203 : 220;
+                    Check(maps["a"].SkySamples[1] == expected, "Use the current alignment for depth");
+                    var texture = new TextureSemanticSource().Read(context);
+                    Check(texture["a"].SkySamples[1] == expected, "Texture must use the same stored mask");
+                    context.Complete();
+                    scene.Points.Clear();
+                }
+
+                Check(classifier.Classifications == 0, "Do not rerun inference when only alignment changes");
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
+
         tests.Run("Semantic modes isolate checkpoints, preserve full results and skip disabled classification", () =>
         {
             var root = Path.Combine(Path.GetTempPath(), "echo-modes-" + Guid.NewGuid().ToString("N"));

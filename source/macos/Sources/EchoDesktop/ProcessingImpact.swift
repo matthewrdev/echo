@@ -8,7 +8,7 @@ struct ProcessingImpact {
         let newMaterials = new.optimiseVegetation || new.recoverCliffDepth || new.excludeVegetationFromMatching
         let classificationChanged =
             old.semanticMode != new.semanticMode
-            || (new.semanticMode == .lightweight && oldMaterials != newMaterials)
+            || ((new.semanticMode == .lightweight || new.semanticMode == .hybrid) && oldMaterials != newMaterials)
             || (new.semanticMode.usesTiles && old.semanticResolutionDivisor != new.semanticResolutionDivisor)
         let features =
             old.computeBackend != new.computeBackend || old.scaleInvariantFeatures != new.scaleInvariantFeatures

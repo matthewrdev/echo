@@ -48,6 +48,14 @@ public static class SemanticTileLayout
         return origins;
     }
 
+    internal static float EdgeWeight(int position, int length, bool startsAtImageEdge, bool endsAtImageEdge)
+    {
+        const int featherCells = 8;
+        var fromStart = startsAtImageEdge ? featherCells : position + 1;
+        var fromEnd = endsAtImageEdge ? featherCells : length - position;
+        return Math.Min(featherCells, Math.Min(fromStart, fromEnd)) / (float)featherCells;
+    }
+
     private static int Align(double value)
     {
         return (int)Math.Round(value / SemanticTileConstants.Alignment) * SemanticTileConstants.Alignment;
