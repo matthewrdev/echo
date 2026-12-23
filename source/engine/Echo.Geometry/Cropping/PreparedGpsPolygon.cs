@@ -5,6 +5,7 @@ namespace Echo.Geometry;
 internal sealed class PreparedGpsPolygon
 {
     private readonly PolygonPoint[] ring;
+    private readonly int[][] rows;
     private readonly double minX;
     private readonly double maxX;
     private readonly double minY;
@@ -27,12 +28,36 @@ internal sealed class PreparedGpsPolygon
         minY = ring.Min(point => point.Y);
         maxY = ring.Max(point => point.Y);
         Mode = polygon.Mode;
+
+        // Fusion queries the same polygon for every dense sample and grid cell.
+        // Bin edges by their inclusive vertical extent, keeping the original
+        // endpoints and crossing order for exact boundary decisions.
+        rows = new int[Math.Clamp(ring.Length / 2, 1, 64)][];
+        var buckets = rows.Select(_ => new List<int>()).ToArray();
+        for (var edge = 0; edge < ring.Length; edge++)
+        {
+            var first = Row(ring[edge == 0 ? ring.Length - 1 : edge - 1].Y);
+            var last = Row(ring[edge].Y);
+            for (var row = Math.Min(first, last); row <= Math.Max(first, last); row++)
+            {
+                buckets[row].Add(edge);
+            }
+        }
+
+        for (var row = 0; row < rows.Length; row++)
+        {
+            rows[row] = buckets[row].ToArray();
+        }
     }
 
     public CropRegionMode Mode
     {
         get;
     }
+
+    private int Row(double y) => maxY > minY
+        ? Math.Clamp((int)((y - minY) / (maxY - minY) * rows.Length), 0, rows.Length - 1)
+        : 0;
 
     public bool Contains(PolygonPoint point)
     {
@@ -44,9 +69,10 @@ internal sealed class PreparedGpsPolygon
         }
 
         var inside = false;
-        var previous = ring[^1];
-        foreach (var next in ring)
+        foreach (var edge in rows[Row(point.Y)])
         {
+            var previous = ring[edge == 0 ? ring.Length - 1 : edge - 1];
+            var next = ring[edge];
             if (PolygonGeometry.OnSegment(previous, next, point))
             {
                 return true;
@@ -57,8 +83,6 @@ internal sealed class PreparedGpsPolygon
             {
                 inside = !inside;
             }
-
-            previous = next;
         }
 
         return inside;

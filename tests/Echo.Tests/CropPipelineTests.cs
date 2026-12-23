@@ -38,6 +38,34 @@ public sealed class CropPipelineTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Indexed GPS edges preserve notches, boundary vertices and horizontal crossings", () =>
+        {
+            var origin = new GeoPosition { Latitude = 0, Longitude = 0 };
+            var polygon = new GpsPolygon
+            {
+                Mode = CropRegionMode.Include,
+                Vertices = [new(0, 0), new(0, .004), new(.004, .004), new(.004, .003),
+                    new(.001, .003), new(.001, .001), new(.004, .001), new(.004, 0)]
+            };
+            var filter = new GpsCropFilter([polygon], origin);
+            foreach (var vertex in polygon.Vertices)
+            {
+                var local = CameraGeometry.ToLocal(new GeoPosition { Latitude = vertex.Latitude, Longitude = vertex.Longitude }, origin);
+                Check(!filter.IsExcluded(local), "An exact boundary vertex was lost");
+            }
+
+            for (var z = -420; z < 0; z += 10)
+            {
+                Check(!filter.IsExcluded(new V3(50, 0, z)), "Left arm missing");
+                Check(!filter.IsExcluded(new V3(400, 0, z)), "Right arm missing");
+                Check(filter.IsExcluded(new V3(200, 0, z)) == (z < -110), "Notch crossing changed");
+            }
+
+            Check(!filter.IsExcluded(new V3(200, 0, 0)), "Horizontal edge missing");
+            Check(filter.ExcludesTriangle(new V3(50, 0, -300), new V3(400, 0, -300), new V3(50, 0, -290)),
+                "Triangle bridged an excluded notch");
+        });
+
         tests.Run("Crop edits reuse the full cloud, rebuild fusion and preserve texture painting", () => WithProject(store =>
         {
             var original = Process(store, fusion: true);
