@@ -20,7 +20,7 @@ enum ProcessingSettingsKey: String, CodingKey {
     case textureReuseIslands, textureReuseColourTolerance, textureReuseVariationTolerance
     case textureSeamBlendPixels, textureColourEnhancement, textureChartFaces, textureChartAngle, textureGutter
     case meshCloseInteriorHoles, meshMaximumHoleRadius
-    case meshCompleteSurface, meshCloseHull, meshIslandMode, meshIslandMinimumAreaPercent
+    case meshBoundaryTrim, meshCompleteSurface, meshCloseHull, meshIslandMode, meshIslandMinimumAreaPercent
     case fusionIslandMode, fusionIslandMinimumSizePercent, textureSuppressSky, textureSkyMarginPixels
     case featureWidth, bundleIterations, featureLimit, pairWindow, matchAllPairs, gpsPairNeighbours,
         matchRatioThreshold, matchDistanceThreshold, depthWidth, depthPlanes, depthNear, depthFar, cloudNeighbours,

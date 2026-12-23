@@ -359,6 +359,19 @@ struct StageSettingsEditor: View {
                 Text(
                     "Reduces the reconstructed surface while preserving shape and boundaries. Flat areas use fewer triangles; complex areas retain more. Changing this budget reuses fusion. Topology may prevent reaching very low budgets."
                 ).foregroundStyle(.secondary)
+                Picker("Boundary trimming", selection: $settings.meshBoundaryTrim) {
+                    ForEach(BoundaryTrimMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode).help(mode.explanation)
+                    }
+                }
+                .disabled(settings.processingKind == .lod)
+                .help(settings.meshBoundaryTrim.explanation)
+                .settingsSearchTarget(.meshBoundaryTrim)
+                Text(
+                    settings.processingKind == .lod
+                        ? "Boundary trimming applies to single models only."
+                        : settings.meshBoundaryTrim.explanation
+                ).font(.caption).foregroundStyle(.secondary)
                 Picker("Surface cleanup", selection: $settings.meshIslandMode) {
                     Text("Main hull").tag(IslandTrimMode.main)
                     Text("Trim small regions").tag(IslandTrimMode.small)

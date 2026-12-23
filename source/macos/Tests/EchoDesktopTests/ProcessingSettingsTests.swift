@@ -3,6 +3,29 @@ import XCTest
 @testable import EchoDesktop
 
 final class ProcessingSettingsTests: XCTestCase {
+    func testBoundaryTrimModes() throws {
+        let defaults = ProcessingSettings()
+        XCTAssertEqual(defaults.meshBoundaryTrim, .guide)
+        let legacy = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(legacy.meshBoundaryTrim, .off)
+        for preset in ProcessingQualityPreset.allCases {
+            var settings = preset.applying(to: legacy)
+            XCTAssertEqual(settings.meshBoundaryTrim, preset == .fast ? .balanced : .guide)
+            XCTAssertTrue(preset.matches(settings))
+            settings.meshBoundaryTrim = .off
+            XCTAssertFalse(preset.matches(settings))
+        }
+        for mode in BoundaryTrimMode.allCases {
+            var settings = defaults
+            settings.meshBoundaryTrim = mode
+            let data = try JSONEncoder().encode(settings)
+            XCTAssertEqual(try JSONDecoder().decode(ProcessingSettings.self, from: data).meshBoundaryTrim, mode)
+            if mode != defaults.meshBoundaryTrim {
+                XCTAssertEqual(ProcessingImpact().firstChangedStage(from: defaults, to: settings), .mesh)
+            }
+        }
+    }
+
     func testSemanticModes() throws {
         let decoder = JSONDecoder()
         let old = try decoder.decode(ProcessingSettings.self, from: Data("{}".utf8))
@@ -220,7 +243,9 @@ final class ProcessingSettingsTests: XCTestCase {
         let decoded = try JSONDecoder().decode(ProcessingSettings.self, from: Data("{}".utf8))
         let missing = try XCTUnwrap(
             JSONSerialization.jsonObject(with: JSONEncoder().encode(decoded)) as? [String: Any])
-        XCTAssertEqual(missing as NSDictionary, defaults as NSDictionary)
+        var legacyDefaults = defaults
+        legacyDefaults["meshBoundaryTrim"] = "off"
+        XCTAssertEqual(missing as NSDictionary, legacyDefaults as NSDictionary)
         let fields = [
             "depthSuppressSky", "textureSuppressSky", "optimiseVegetation", "recoverCliffDepth",
             "bundleIterations", "gpsPairNeighbours", "frustumPairNeighbours",

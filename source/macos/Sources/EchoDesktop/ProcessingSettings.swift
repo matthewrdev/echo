@@ -137,6 +137,7 @@ struct ProcessingSettings: Codable {
     var meshMaximumHoleRadius: Double = 0
     var meshCompleteSurface: Bool = true
     var meshCloseHull: Bool = false
+    var meshBoundaryTrim: BoundaryTrimMode = .guide
     var meshIslandMode: IslandTrimMode = .main
     var meshIslandMinimumAreaPercent: Double = 0.1
     var textureChartFaces: Int = 512
@@ -259,6 +260,8 @@ struct ProcessingSettings: Codable {
         meshMaximumHoleRadius =
             try values.decodeIfPresent(Double.self, forKey: .meshMaximumHoleRadius) ?? meshMaximumHoleRadius
         meshCloseHull = try values.decodeIfPresent(Bool.self, forKey: .meshCloseHull) ?? meshCloseHull
+        meshBoundaryTrim =
+            try values.decodeIfPresent(BoundaryTrimMode.self, forKey: .meshBoundaryTrim) ?? .off
         meshIslandMode = try values.decodeIfPresent(IslandTrimMode.self, forKey: .meshIslandMode) ?? meshIslandMode
         meshIslandMinimumAreaPercent =
             try values.decodeIfPresent(Double.self, forKey: .meshIslandMinimumAreaPercent)
@@ -356,6 +359,7 @@ struct ProcessingSettings: Codable {
         try values.encode(meshCloseInteriorHoles, forKey: .meshCloseInteriorHoles)
         try values.encode(meshMaximumHoleRadius, forKey: .meshMaximumHoleRadius)
         try values.encode(meshCloseHull, forKey: .meshCloseHull)
+        try values.encode(meshBoundaryTrim, forKey: .meshBoundaryTrim)
         try values.encode(meshIslandMode, forKey: .meshIslandMode)
         try values.encode(meshIslandMinimumAreaPercent, forKey: .meshIslandMinimumAreaPercent)
         try values.encode(textureChartFaces, forKey: .textureChartFaces)

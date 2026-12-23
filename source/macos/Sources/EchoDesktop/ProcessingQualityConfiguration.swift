@@ -11,6 +11,7 @@ struct ProcessingQualityConfiguration: Equatable {
     var textureSize: Int
     var lodTextureSize: Int
     var meshCompleteSurface: Bool
+    var meshBoundaryTrim: BoundaryTrimMode
     var meshCloseHull: Bool
     var optimiseVegetation: Bool
     var vegetationTextureScale: Double
@@ -31,6 +32,7 @@ struct ProcessingQualityConfiguration: Equatable {
         textureSize = settings.textureSize
         lodTextureSize = settings.lodTextureSize
         meshCompleteSurface = settings.meshCompleteSurface
+        meshBoundaryTrim = settings.meshBoundaryTrim
         meshCloseHull = settings.meshCloseHull
         optimiseVegetation = settings.optimiseVegetation
         vegetationTextureScale = settings.vegetationTextureScale
@@ -54,6 +56,7 @@ struct ProcessingQualityConfiguration: Equatable {
         result.textureSize = textureSize
         result.lodTextureSize = lodTextureSize
         result.meshCompleteSurface = meshCompleteSurface
+        if settings.processingKind != .lod { result.meshBoundaryTrim = meshBoundaryTrim }
         result.meshCloseHull = meshCloseHull
         result.optimiseVegetation = optimiseVegetation
         result.vegetationTextureScale = vegetationTextureScale

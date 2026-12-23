@@ -268,6 +268,10 @@ struct SettingsSearchCatalog {
                 key: .meshIslandMinimumAreaPercent, stage: .mesh, title: "Minimum area (% of main surface)",
                 concepts: "islands cleanup trim small regions threshold percent"),
             SettingsSearchItem(
+                key: .meshBoundaryTrim, stage: .mesh, title: "Boundary trimming",
+                concepts: "crop edges conservative aggressive subject surroundings guide context terrain camera"
+            ),
+            SettingsSearchItem(
                 key: .meshIslandMode, stage: .mesh, title: "Surface cleanup",
                 concepts:
                     "mesh islands disconnected detached floating rocks regions noise noisy floaters cleanup main hull largest off keep all trim small"

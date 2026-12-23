@@ -64,6 +64,7 @@ struct ProcessingImpact {
         let mesh =
             tileGeometry || old.optimiseVegetation != new.optimiseVegetation
             || old.vegetationMeshToleranceMultiplier != new.vegetationMeshToleranceMultiplier
+            || old.meshBoundaryTrim != new.meshBoundaryTrim
             || old.faceLimit != new.faceLimit || old.meshIslandMode != new.meshIslandMode
             || old.meshCompleteSurface != new.meshCompleteSurface
             || old.meshCloseInteriorHoles != new.meshCloseInteriorHoles

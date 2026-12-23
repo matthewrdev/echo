@@ -18,6 +18,7 @@ enum ProcessingQualityPreset: String, CaseIterable, Identifiable {
             result.textureSize = 2048
             result.lodTextureSize = 1024
             result.meshCompleteSurface = false
+            result.meshBoundaryTrim = .balanced
         case .balanced:
             break
         case .detailed:
@@ -42,13 +43,13 @@ enum ProcessingQualityPreset: String, CaseIterable, Identifiable {
         switch self {
         case .fast:
             return
-                "Quick previews with quarter-resolution Optimised sky masks, coarser depth and observed surfaces only."
+                "Quick previews with quarter-resolution Optimised sky masks, coarser depth and observed surfaces only. Uses Conservative trimming."
         case .balanced:
             return
-                "Everyday processing with half-resolution Optimised sky masks and inferred surface completion. Vegetation optimisation is off."
+                "Everyday processing with half-resolution Optimised sky masks and inferred surface completion. Vegetation optimisation is off. Uses Subject & Surroundings trimming."
         case .detailed:
             return
-                "Half-resolution Lightweight classification, vegetation optimisation and finer depth. Joint UV solving and island reuse take more time and memory."
+                "Half-resolution Lightweight classification, vegetation optimisation and finer depth. Joint UV solving and island reuse take more time and memory. Uses Subject & Surroundings trimming."
         }
     }
 
@@ -57,7 +58,9 @@ enum ProcessingQualityPreset: String, CaseIterable, Identifiable {
     }
 
     func matches(_ settings: ProcessingSettings) -> Bool {
-        configuration == ProcessingQualityConfiguration(settings: settings)
+        var expected = configuration
+        if settings.processingKind == .lod { expected.meshBoundaryTrim = settings.meshBoundaryTrim }
+        return expected == ProcessingQualityConfiguration(settings: settings)
             && (settings.processingKind != .lod || settings.lodTriangleBudgets == nil)
     }
 }

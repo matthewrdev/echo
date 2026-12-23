@@ -79,7 +79,7 @@ final class ProcessingQualityPresetTests: XCTestCase {
             "semanticMode", "semanticResolutionDivisor", "depthWidth", "depthPlanes", "depthRefinementSamples",
             "depthNeighbours", "fusionVoxelSize",
             "fusionDetailMultiplier", "faceLimit", "textureSize", "lodTextureSize", "lodTriangleBudgets",
-            "meshCompleteSurface", "meshCloseHull", "optimiseVegetation", "vegetationTextureScale",
+            "meshBoundaryTrim", "meshCompleteSurface", "meshCloseHull", "optimiseVegetation", "vegetationTextureScale",
             "textureJointSolve", "texturePackingDivisor", "textureReuseIslands",
         ]
         let before = try dictionary(original)
@@ -114,6 +114,8 @@ final class ProcessingQualityPresetTests: XCTestCase {
         let fast = ProcessingQualityPreset.fast.applying(to: settings)
         XCTAssertEqual(fast.processingKind, .lod)
         XCTAssertEqual(fast.lodDepth, 3)
+        XCTAssertEqual(fast.meshBoundaryTrim, settings.meshBoundaryTrim)
+        XCTAssertTrue(ProcessingQualityPreset.fast.matches(fast))
         XCTAssertNil(fast.lodTriangleBudgets)
         XCTAssertEqual(fast.effectiveLodTriangleBudgets.last, 200_000)
         XCTAssertEqual(fast.lodTextureSize, 1024)

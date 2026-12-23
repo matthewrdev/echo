@@ -87,6 +87,8 @@ struct SettingsSearchItem: Identifiable {
         case .fusionIslandMinimumSizePercent:
             return settings.fusionIslandMode == .small
                 ? nil : "Choose Trim small regions for Region cleanup to edit this setting."
+        case .meshBoundaryTrim:
+            return settings.processingKind == .lod ? "Boundary trimming applies to single models only." : nil
         case .meshIslandMinimumAreaPercent:
             return settings.meshIslandMode == .small
                 ? nil : "Choose Trim small regions for Surface cleanup to edit this setting."
