@@ -115,8 +115,8 @@ struct GettingStartedView: View {
                                         Divider()
                                         Button("Remove from recents") { workspace.removeRecent(project) }
                                         Button("Delete from Disk…", role: .destructive) {
-                                            workspace.deleteRecent(project)
-                                        }
+                                            Task { await workspace.deleteRecent(project) { $0.runModal() } }
+                                        }.disabled(!workspace.canEdit)
                                     }
                                     .disabled(workspace.openingProject || workspace.busy)
                             }

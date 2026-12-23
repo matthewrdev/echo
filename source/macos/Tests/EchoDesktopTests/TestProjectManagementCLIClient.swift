@@ -12,6 +12,9 @@ final class TestProjectManagementCLIClient: CLIClient {
 
     func execute(_ arguments: [String], progress: @escaping @Sendable (String) -> Void) async throws -> Data {
         requests.append(arguments)
+        if arguments.count == 6, arguments.suffix(4) == ["project", "delete", "--confirm", "saved-project"] {
+            return Data()
+        }
         let projectMutation = arguments.count >= 6 && arguments[2] == "project"
         if projectMutation, ["rename", "clone"].contains(arguments[3]) {
             if let renameFailure { throw CLIError(message: renameFailure) }

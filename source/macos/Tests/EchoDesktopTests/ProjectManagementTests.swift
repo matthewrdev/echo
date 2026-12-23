@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import XCTest
 
 @testable import EchoDesktop
@@ -133,25 +133,83 @@ final class ProjectManagementTests: XCTestCase {
     }
 
     @MainActor
-    func testDeletionReadsOnlyProjectIdentityEvenWhenArtifactsCannotBeRead() async throws {
+    func testFinalConfirmationRequiresAnExactNameAndExplicitClick() {
+        let confirmation = ProjectDeletionConfirmation(folder: FileManager.default.temporaryDirectory)
+        for name in ["", "Previous name", "saved project", "Saved project"] {
+            let confirmed = confirmation.confirm(name: "Saved project") { alert in
+                XCTAssertEqual(alert.buttons.map(\.title), ["Cancel", "Delete Permanently"])
+                XCTAssertEqual(alert.buttons.map(\.keyEquivalent), ["\u{1b}", ""])
+                XCTAssertEqual(alert.buttons.last?.hasDestructiveAction, true)
+                XCTAssertEqual(alert.buttons.last?.isEnabled, false)
+                guard let field = alert.accessoryView as? NSTextField else {
+                    XCTFail("Final confirmation must require the project name")
+                    return .alertFirstButtonReturn
+                }
+                XCTAssertTrue(field.stringValue.isEmpty)
+                field.stringValue = name
+                NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
+                XCTAssertEqual(alert.buttons.last?.isEnabled, name == "Saved project")
+                // Even a forced affirmative response must fail with the wrong name.
+                return name == "Saved project" ? .alertFirstButtonReturn : .alertSecondButtonReturn
+            }
+            XCTAssertFalse(confirmed)
+        }
+    }
+
+    @MainActor
+    func testDeletionRequiresBothConfirmationsAndTheNameOnDisk() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".echo")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let cli = TestProjectManagementCLIClient()
-        try cli.response.write(to: folder.appendingPathComponent("project.echo"))
+        let manifest = folder.appendingPathComponent("project.echo")
+        try cli.response.write(to: manifest)
         let suite = "EchoTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = UserDefaultsRecentProjectStore(defaults: defaults)
-        let recent = try XCTUnwrap(store.record(path: folder.path, name: "Saved project").first)
+        let recent = try XCTUnwrap(store.record(path: folder.path, name: "Previous name").first)
         let workspace = workspace(cli: cli, store: store, project: "")
+        let info = ["--project", recent.path, "project", "info"]
+        let folderPath = folder.resolvingSymlinksInPath().path
 
-        let project = try await workspace.projectForDeletion(recent)
+        await workspace.deleteRecent(recent) { alert in
+            XCTAssertTrue(alert.messageText.contains(recent.name))
+            XCTAssertTrue(alert.informativeText.contains(folderPath))
+            XCTAssertEqual(alert.buttons.map(\.title), ["Cancel", "Continue…"])
+            XCTAssertEqual(alert.buttons.map(\.keyEquivalent), ["\u{1b}", ""])
+            return .alertFirstButtonReturn
+        }
+        XCTAssertTrue(cli.requests.isEmpty)
+        XCTAssertEqual(store.load().map(\.path), [recent.path])
 
-        XCTAssertEqual(project?.id, "saved-project")
-        XCTAssertEqual(cli.requests, [["--project", recent.path, "project", "info"]])
-        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("project.echo").path))
-        XCTAssertEqual(workspace.recentProjects.count, 1, "Preparing confirmation must not delete the project")
+        var prompts = 0
+        await workspace.deleteRecent(recent) { alert in
+            prompts += 1
+            if prompts == 1 { return .alertSecondButtonReturn }
+            XCTAssertTrue(alert.messageText.contains("Saved project"))
+            XCTAssertTrue(alert.informativeText.contains(folderPath))
+            return .alertFirstButtonReturn
+        }
+        XCTAssertEqual(prompts, 2)
+        XCTAssertEqual(cli.requests, [info])
+        XCTAssertEqual(workspace.recentProjects.map(\.path), [recent.path])
+        XCTAssertEqual(store.load().map(\.path), [recent.path])
+        XCTAssertEqual(try Data(contentsOf: manifest), cli.response)
+        XCTAssertFalse(workspace.busy)
+
+        await workspace.deleteRecent(recent) { alert in
+            if let field = alert.accessoryView as? NSTextField {
+                field.stringValue = "Saved project"
+                NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
+            }
+            return .alertSecondButtonReturn
+        }
+        XCTAssertEqual(
+            cli.requests, [info, info, ["--project", recent.path, "project", "delete", "--confirm", "saved-project"]])
+        XCTAssertTrue(workspace.recentProjects.isEmpty)
+        XCTAssertTrue(store.load().isEmpty)
+        XCTAssertFalse(workspace.busy)
     }
 
     @MainActor
@@ -165,11 +223,15 @@ final class ProjectManagementTests: XCTestCase {
         let recent = try XCTUnwrap(store.record(path: folder.path, name: "Missing project").first)
         let workspace = workspace(cli: cli, store: store, project: recent.path)
         workspace.openingError = "Not an Echo project"
-        workspace.busy = true
+        await workspace.deleteRecent(recent) { alert in
+            XCTAssertEqual(alert.buttons.map(\.title), ["Cancel", "Remove from Recents"])
+            return .alertFirstButtonReturn
+        }
+        XCTAssertEqual(store.load().map(\.path), [recent.path])
+        XCTAssertEqual(workspace.root, recent.path)
+        XCTAssertEqual(workspace.openingError, "Not an Echo project")
 
-        let project = try await workspace.projectForDeletion(recent)
-
-        XCTAssertNil(project)
+        await workspace.deleteRecent(recent) { _ in .alertSecondButtonReturn }
         XCTAssertTrue(workspace.recentProjects.isEmpty)
         XCTAssertTrue(store.load().isEmpty)
         XCTAssertTrue(workspace.root.isEmpty)
@@ -193,13 +255,12 @@ final class ProjectManagementTests: XCTestCase {
         let recent = try XCTUnwrap(store.record(path: folder.path, name: "Old folder").first)
         let workspace = workspace(cli: cli, store: store, project: "")
 
-        do {
-            _ = try await workspace.projectForDeletion(recent)
-            XCTFail("An unidentified folder must not be offered for project deletion")
-        } catch {
-            XCTAssertTrue(error.localizedDescription.contains("Finder"))
+        await workspace.deleteRecent(recent) { alert in
+            XCTAssertEqual(alert.buttons.last?.title, "Continue…")
+            return .alertSecondButtonReturn
         }
 
+        XCTAssertTrue(try XCTUnwrap(workspace.openingError).contains("Finder"))
         XCTAssertEqual(try Data(contentsOf: retained), Data("saved files".utf8))
         XCTAssertEqual(workspace.recentProjects.count, 1)
         XCTAssertTrue(cli.requests.isEmpty)

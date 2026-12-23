@@ -731,41 +731,39 @@ final class WorkspaceViewModel: ObservableObject, ApplicationWork {
         openingError = nil
     }
 
-    func deleteRecent(_ project: RecentProject) {
+    func deleteRecent(_ project: RecentProject, present: (NSAlert) -> NSApplication.ModalResponse) async {
         guard canEdit, !openingProject else { return }
         busy = true
-        openingError = nil
-        Task {
-            defer { busy = false }
-            do {
-                guard let data = try await projectForDeletion(project) else { return }
-                let alert = NSAlert()
-                alert.messageText = "Delete “\(project.name)” from disk?"
-                alert.informativeText =
-                    "This permanently deletes the entire project folder, including imported photos, saved runs and meshes. This cannot be undone.\n\n\(project.path)"
-                alert.alertStyle = .warning
-                alert.addButton(withTitle: "Cancel")
-                alert.addButton(withTitle: "Delete from Disk").hasDestructiveAction = true
-                guard alert.runModal() == .alertSecondButtonReturn else { return }
-                let deletingRoot = ProjectFileLocation.root(URL(fileURLWithPath: project.path)).path
-                try await client.command(
-                    root: project.path, arguments: ["project", "delete", "--confirm", data.id],
-                    progress: { _ in })
+        defer { busy = false }
+
+        let folder = ProjectFileLocation.root(URL(fileURLWithPath: project.path))
+        let confirmation = ProjectDeletionConfirmation(folder: folder)
+        guard FileManager.default.fileExists(atPath: folder.path) else {
+            if present(confirmation.missingProject(project)) == .alertSecondButtonReturn {
                 removeRecent(project)
-                if root == deletingRoot { clearProject() }
-            } catch {
-                openingError = error.localizedDescription
             }
+            return
+        }
+        guard present(confirmation.review(project)) == .alertSecondButtonReturn else { return }
+
+        do {
+            let data = try await projectForDeletion(project, folder: folder)
+            guard !Task.isCancelled, confirmation.confirm(name: data.name, present: present) else { return }
+            guard !Task.isCancelled, !quitting else { return }
+            try await client.command(
+                root: project.path, arguments: ["project", "delete", "--confirm", data.id],
+                progress: { _ in })
+            removeRecent(project)
+            if root == folder.path { clearProject() }
+        } catch {
+            openingError = error.localizedDescription
         }
     }
 
-    func projectForDeletion(_ project: RecentProject) async throws -> ProjectData? {
-        let folder = ProjectFileLocation.root(URL(fileURLWithPath: project.path))
-        if !FileManager.default.fileExists(atPath: folder.path) {
-            removeRecent(project)
-            return nil
-        }
-        guard ProjectFileLocation.manifest(in: folder) != nil else {
+    private func projectForDeletion(_ project: RecentProject, folder: URL) async throws -> ProjectData {
+        guard ProjectFileLocation.root(URL(fileURLWithPath: project.path)) == folder,
+            ProjectFileLocation.manifest(in: folder) != nil
+        else {
             throw CLIError(
                 message:
                     "This folder no longer contains an Echo project. Remove it from recents, or use Finder to manage its remaining files."
