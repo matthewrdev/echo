@@ -43,7 +43,7 @@ internal sealed class MeshStage : IPipelineStage
             ["fusionPath"] = fusionPath,
             ["depthUnits"] = depthUnits,
             ["alignment"] = alignment,
-            ["completionVersion"] = (project.Settings.MeshCompleteSurface ? 25 : 11)
+            ["completionVersion"] = (project.Settings.MeshCompleteSurface ? 29 : 11)
                 + (project.Settings.ExclusionRegions.Any(region => region.Shape == ExclusionShape.ProjectedHull) ? 1 : 0),
             ["meshCompleteSurface"] = project.Settings.MeshCompleteSurface,
             ["meshCloseInteriorHoles"] = project.Settings.MeshCloseInteriorHoles,

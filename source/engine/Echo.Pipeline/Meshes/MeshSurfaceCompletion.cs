@@ -100,6 +100,14 @@ internal sealed class MeshSurfaceCompletion
             reconstructed = vegetation.SimplifyBeforeBudget(context, reconstructed, completionBuffers, cloudLabels, voxelSize, progress);
             context.ReportProgress(MeshStage.StageName, "Adapting the completed surface to its geometric detail…");
             reconstructed = completionBuffers.Replace(work => edgeCollapse.Reduce(reconstructed, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
+            if (!tiled && maps.Count >= 3)
+            {
+                context.ReportProgress(MeshStage.StageName, "Fitting the simplified surface to overlapping depth maps…");
+                reconstructed = completionBuffers.Replace(work => detailRefitter.FitDepth(reconstructed, depthContext,
+                    voxelSize, project.Settings.CloudDepthTolerance, cancellation, work));
+                reconstructed = completionBuffers.Replace(work => SurfaceExclusionFilter.Filter(reconstructed, depthContext.Crop, cancellation, work));
+            }
+
             // A measurement shell may extend behind and below the scan. Retain it
             // separately; requesting closure must never disable visible-model evidence.
             context.ReportProgress(MeshStage.StageName, "Restricting visible completion to the scanned neighbourhood…");

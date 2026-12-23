@@ -1,3 +1,4 @@
+using Echo.Meshing.Visibility;
 using Echo.Geometry;
 using Echo.Meshing.Geometry;
 using Echo.Models;
@@ -40,6 +41,29 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
             return surface;
         }
 
+        return Fit(surface, ProposeObserved, cancellation, work);
+
+        V3? ProposeObserved(V3 position, V3 normal)
+        {
+            var nearest = observed.Index.Nearest(position, maximumDistance);
+            if (nearest.Normal.Dot(normal) < .65)
+            {
+                return null;
+            }
+
+            return normal * (nearest.Position - position).Dot(normal);
+        }
+    }
+
+    public Surface FitDepth(Surface surface, MeshDepthContext depth, double voxel, double tolerance,
+        CancellationToken cancellation, WorkBuffers? work = null)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        return Fit(surface, (point, normal) => DepthSurfaceFit.Step(point, normal, depth.Views, voxel, tolerance), cancellation, work);
+    }
+
+    private Surface Fit(Surface surface, Func<V3, V3, V3?> displacement, CancellationToken cancellation, WorkBuffers? work)
+    {
         using var scratch = work?.CreateScope(preferResident: true);
         var reader = new SurfaceGeometryReader(surface);
         var topology = SurfaceTopologyBuilder.Build(surface, cancellation, scratch);
@@ -87,7 +111,6 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
             }
         }
 
-        var reference = observed.Index;
         var fitted = scratch?.List(new V3RecordCodec()) ?? new List<V3>(points.Count);
         foreach (var point in points)
         {
@@ -108,14 +131,7 @@ public sealed class SurfaceDetailRefitter : ISurfaceDetailRefitter
 
             var position = points[vertex];
             var normal = vertexNormals[vertex].Unit;
-            var nearest = reference.Nearest(position, maximumDistance);
-            if (nearest.Normal.Dot(normal) < .65)
-            {
-                return null;
-            }
-
-            var offset = (nearest.Position - position).Dot(normal);
-            return normal * offset;
+            return displacement(position, normal);
         }
 
         void Commit(int vertex, V3 step)

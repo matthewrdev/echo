@@ -34,13 +34,48 @@ internal static class SurfaceVisibilityEvidence
             var acrossFace = acrossEdges && SeesThrough(view, triangle.A, offset, relativeTolerance, voxelSize)
                 && SeesThrough(view, triangle.B, offset, relativeTolerance, voxelSize)
                 && SeesThrough(view, triangle.C, offset, relativeTolerance, voxelSize);
-            if (acrossFace)
+            if (acrossFace && HasVerifiedBackground(view, centre, views, relativeTolerance))
             {
                 witnesses++;
                 if (witnesses >= 3)
                 {
                     return true;
                 }
+            }
+        }
+
+        return false;
+    }
+
+    // Check the actual point behind the opening. Cameras looking through
+    // the same hole can see different parts of the background. Project
+    // each hit into its own supporting views and then back to its source.
+    private static bool HasVerifiedBackground(DepthView source, V3 centre,
+        IReadOnlyList<DepthView> views, double relativeTolerance)
+    {
+        var hit = source.Observe(centre, relativeTolerance);
+        var ray = centre - source.Centre;
+        var background = centre + ray * (hit.Distance / hit.CameraDepth);
+        var expected = CameraGeometry.Rotate(source.Inverse, ray) / hit.CameraDepth;
+        var support = 0;
+        foreach (var other in views)
+        {
+            if (ReferenceEquals(source, other) || !other.TrySurfacePoint(background, relativeTolerance, out var measured))
+            {
+                continue;
+            }
+
+            var actual = CameraGeometry.Rotate(source.Inverse, measured - source.Centre);
+            if (!(actual.Z > 0))
+            {
+                continue;
+            }
+
+            var dx = (actual.X / actual.Z - expected.X) * source.Focal;
+            var dy = (actual.Y / actual.Z - expected.Y) * source.Focal;
+            if (dx * dx + dy * dy <= 2.25 && ++support >= 2)
+            {
+                return true;
             }
         }
 

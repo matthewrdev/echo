@@ -309,8 +309,19 @@ public sealed class FinalHoleRepairTests
 
             Check(Filter().Faces.Count == 0, "Continuous views through the face preserve a genuine opening");
 
+            for (var index = 0; index < maps.Count; index++)
+            {
+                Array.Fill(maps[index].Depth, 12f + index);
+            }
+
+            Check(Filter().Faces.Count == 1, "Unrelated depths behind a face cannot confirm a common background");
+            Array.Fill(maps[1].Depth, 12f);
+            Array.Fill(maps[2].Depth, 12f);
+            Check(Filter().Faces.Count == 0, "Three consistent background observations suffice despite an outlier");
+
             foreach (var map in maps)
             {
+                Array.Fill(map.Depth, 12f);
                 map.Depth[3030] = 0;
             }
 

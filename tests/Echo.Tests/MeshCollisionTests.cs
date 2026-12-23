@@ -1,6 +1,7 @@
 using Echo.Geometry;
 using Echo.Meshing;
 using Echo.Meshing.Geometry;
+using Echo.Meshing.Repair;
 using Echo.Models;
 using Echo.Simplification;
 using Echo.Storage.Artifacts;
@@ -19,8 +20,38 @@ public sealed class MeshCollisionTests
         this.refitter = refitter;
     }
 
+    private DepthView[] PlaneViews(params float[] depths)
+    {
+        return depths.Select((z, index) => new DepthView(
+            new Photo { Width = 32, Height = 32, FocalPixels = 100 },
+            new CameraPose { Centre = [(index - 2) * .1, 0, 0], FocalPixels = 100 },
+            new DepthMap { Width = 32, Height = 32, Depth = Enumerable.Repeat(z, 1024).ToArray() })).ToArray();
+    }
+
     internal void Run(TestSuite tests)
     {
+        tests.Run("Depth refitting follows the consensus plane and ignores an occluder", () =>
+        {
+            var point = new V3(0, 0, 10);
+            var normal = new V3(0, 0, -1);
+            var views = PlaneViews(10.04f, 10.04f, 10.04f, 8f, 9.94f);
+            var step = DepthSurfaceFit.Step(point, normal, views, .05, .01);
+            Check(step.HasValue && Math.Abs(step.Value.Z - .04) < .00001, "Refit missed the visible plane");
+            Check(DepthSurfaceFit.Step(point, normal * -1, views, .05, .01) == null, "Back-facing support moved the mesh");
+        });
+
+        tests.Run("Depth refitting rejects split layers, free space and sparse support", () =>
+        {
+            var point = new V3(0, 0, 10);
+            var normal = new V3(0, 0, -1);
+            var layers = PlaneViews(9.96f, 9.96f, 10.08f, 10.08f);
+            var free = PlaneViews(10.04f, 10.04f, 10.04f, 12, 12, 12);
+            Check(DepthSurfaceFit.Step(point, normal, layers, .05, .01) == null, "Split layers created a false sheet");
+            Check(DepthSurfaceFit.Step(point, normal, free, .05, .01) == null, "Contradictory views were ignored");
+            Check(DepthSurfaceFit.Step(point, normal, PlaneViews(10.04f, 10.04f, 0), .05, .01) == null,
+                "Missing depth was counted as support");
+        });
+
         tests.Run("Small fan sets preserve order through overflow and reuse", () =>
         {
             var values = new LocalSet<int>();
