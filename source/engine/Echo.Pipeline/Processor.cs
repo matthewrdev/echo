@@ -46,7 +46,8 @@ public sealed class Processor : IProcessor
         Settings? settings = null,
         string? artifactId = null,
         RunOutputMode? outputMode = null,
-        PerformanceTraceMode traceMode = PerformanceTraceMode.Summary)
+        PerformanceTraceMode traceMode = PerformanceTraceMode.Summary,
+        BoundaryTrimMode? boundaryTrim = null)
     {
         if (resumeId != null && textureOptions != null)
         {
@@ -56,6 +57,11 @@ public sealed class Processor : IProcessor
         if (resumeId != null && subjectDistanceOptions != null)
         {
             throw new EchoException("Resume preserves its saved subject distance settings. Use run start to change --subject-distance.", 2);
+        }
+
+        if (resumeId != null && boundaryTrim != null)
+        {
+            throw new EchoException("Resume preserves boundary trimming. Use run start to change --boundary-trim.", 2);
         }
 
         if (resumeId != null && settings != null)
@@ -97,6 +103,11 @@ public sealed class Processor : IProcessor
 
         textureOptions?.Apply(run.Snapshot.Settings);
         subjectDistanceOptions?.Apply(run.Snapshot.Settings);
+        if (boundaryTrim.HasValue)
+        {
+            run.Snapshot.Settings.MeshBoundaryTrim = boundaryTrim.Value;
+        }
+
         run.Snapshot.Settings.ApplySemanticMode();
         run.Snapshot.Settings.Validate();
 

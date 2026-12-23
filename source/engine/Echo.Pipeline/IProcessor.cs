@@ -21,5 +21,6 @@ public interface IProcessor
         Settings? settings = null,
         string? artifactId = null,
         RunOutputMode? outputMode = null,
-        PerformanceTraceMode traceMode = PerformanceTraceMode.Summary);
+        PerformanceTraceMode traceMode = PerformanceTraceMode.Summary,
+        BoundaryTrimMode? boundaryTrim = null);
 }

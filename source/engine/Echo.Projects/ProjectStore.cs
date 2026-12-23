@@ -120,7 +120,12 @@ public sealed class ProjectStore : IProjectStore
             Directory.CreateDirectory(PathFor(folder));
         }
 
-        var project = new ProjectData { Name = name ?? Path.GetFileNameWithoutExtension(ProjectFile) };
+        var project = new ProjectData
+        {
+            Name = name ?? Path.GetFileNameWithoutExtension(ProjectFile),
+            Settings = ProjectSettingsDefaults.Create()
+        };
+
         fileOperations.AtomicWrite(ProjectFile, stream => snapshots.Write(stream, project));
     }
 

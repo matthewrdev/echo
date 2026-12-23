@@ -1,3 +1,5 @@
+using Echo.Cli;
+using Echo.Cli.Commands.Processing;
 using Echo.Meshing.Boundary;
 using Echo.Geometry;
 using Echo.Meshing.Geometry;
@@ -9,8 +11,37 @@ namespace Echo.Tests;
 
 public sealed class BoundaryTrimTests
 {
+    private readonly RunOptionsFixture fixture;
+    private readonly IArgumentParser parser;
+
+    public BoundaryTrimTests(RunOptionsFixture fixture, IArgumentParser parser)
+    {
+        this.fixture = fixture;
+        this.parser = parser;
+    }
+
     internal void Run(TestSuite tests)
     {
+        tests.Run("Boundary trim overrides are validated and apply to one run", () =>
+        {
+            BoundaryTrimMode? Parse(string value) =>
+                BoundaryTrimRunOptionParser.Parse(parser.Parse(["run", "start", "--boundary-trim", value]));
+
+            Check(Parse("conservative") == BoundaryTrimMode.Balanced, "Conservative");
+            Check(Parse("balanced") == BoundaryTrimMode.Balanced, "Legacy conservative");
+            Check(Parse("AGGRESSIVE") == BoundaryTrimMode.Aggressive, "Aggressive");
+            Check(Parse("subject") == BoundaryTrimMode.Subject, "Subject");
+            Check(Parse("subject-and-surroundings") == BoundaryTrimMode.Guide, "Subject & Surroundings");
+            Check(Parse("guide") == BoundaryTrimMode.Guide, "Legacy surroundings");
+            Expect<EchoException>(() => Parse("4"));
+            Expect<EchoException>(() => parser.Parse(["run", "start", "--boundary-trim"]));
+            fixture.Verify(["--boundary-trim", "off"], ["--boundary-trim", "subject"], (first, second) =>
+            {
+                Check(first.MeshBoundaryTrim == BoundaryTrimMode.Off, "Explicit off");
+                Check(second.MeshBoundaryTrim == BoundaryTrimMode.Guide, "New project default restored");
+            });
+        });
+
         tests.Run("Boundary trimming preserves clearly observed narrow features and interior holes", () =>
         {
             var mesh = Promontory();

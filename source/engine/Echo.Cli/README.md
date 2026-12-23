@@ -113,7 +113,7 @@ Review `storage plan` first. Repeat the same selection with its token to delete.
 
 Planning defaults to `export`. Starting a run defaults to `alignment`. Choose a target from `features`, `matching`, `alignment`, `depth`, `cloud`, `fusion`, `mesh`, `texture` or `export`.
 
-- `--project PATH run start [--target STAGE] [--settings FILE] [--artifact ID] [--alpha-scene-graph] [--events human|ndjson|none] [--json] [--headless] [--outputs full|stages|final] [--trace summary|detailed] [--colour-tuning on|off|0..1] [--edge-softening on|off|0..16] [--lens-flare-correction on|off] [--subject-distance auto|off|METRES] [--packing-ratio auto|1:1|1:2|1:4] [--reuse-islands on|off] [--reuse-colour-tolerance 0..32] [--reuse-variation-tolerance 0..64]` — Start a reconstruction with optional settings overrides.
+- `--project PATH run start [--target STAGE] [--settings FILE] [--artifact ID] [--alpha-scene-graph] [--events human|ndjson|none] [--json] [--headless] [--outputs full|stages|final] [--trace summary|detailed] [--colour-tuning on|off|0..1] [--edge-softening on|off|0..16] [--lens-flare-correction on|off] [--subject-distance auto|off|METRES] [--boundary-trim off|conservative|aggressive|subject|subject-and-surroundings] [--packing-ratio auto|1:1|1:2|1:4] [--reuse-islands on|off] [--reuse-colour-tolerance 0..32] [--reuse-variation-tolerance 0..64]` — Start a reconstruction with optional settings overrides.
 - `--project PATH run resume RUN_ID [--events human|ndjson|none] [--json] [--headless] [--outputs full|stages|final] [--trace summary|detailed]` — Continue from checkpoints using the original inputs.
 - `--project PATH run list` — List saved runs.
 - `--project PATH run status [RUN_ID] [--events human] [--json]` — Read the run status. The default is latest.
@@ -344,9 +344,21 @@ Use `preflight vegetation --run RUN_ID` for exclusion suggestions from saved clo
 "$ECHO_CLI" --project "$project" export-gis --run "$run_id" --output "$output"
 ```
 
-Edit the exported settings file to set values for an experiment. `--settings` supplies a complete run configuration and leaves the saved project settings alone. Explicit subject-distance and texture flags apply on top of the file. The run saves the effective configuration in its snapshot, which resume reuses.
+Edit the exported settings file to set values for an experiment. `--settings` supplies a complete run configuration and leaves the saved project settings alone. Explicit subject-distance, boundary trimming and texture flags apply on top of the file. The run saves the effective configuration in its snapshot, which resume reuses.
 
 On long camera tracks with `--subject-distance auto` and automatic depth bounds, fusion can prefer closer views where two nearby cameras frame the same point. The fusion stage reports the distance beyond which this preference applies. Wide views still contribute terrain outside the close cameras’ coverage. Stereo and the point cloud keep their full automatic range. Manual subject distances, `--subject-distance off` and explicit depth bounds disable this preference.
+
+Use `"$ECHO_CLI" --project "$project" run start --target export --boundary-trim subject-and-surroundings` to override boundary trimming for one run. New projects use Subject & Surroundings. Fast selects Conservative. Balanced and Detailed select Subject & Surroundings. Existing projects retain their saved choice. Older snapshots without this field use Off.
+
+| Mode | `--boundary-trim` | `meshBoundaryTrim` in JSON | Effect |
+| --- | --- | --- | --- |
+| Off | `off` | `off` | Skip boundary trimming. Other cleanup still applies. |
+| Conservative | `conservative` | `balanced` | Remove weak outer edges while protecting narrow features. |
+| Aggressive | `aggressive` | `aggressive` | Trim deeper into weak edges, potentially losing narrow features. |
+| Subject | `subject` | `subject` | Crop closely to the focus of overlapping camera views. Off-centre terrain may be lost. |
+| Subject & Surroundings | `subject-and-surroundings` | `guide` | Keep a wider margin of terrain around the subject. |
+
+The flag also accepts `balanced` and `guide` as aliases. Trimming runs before final simplification, requires at least three depth maps and skips tiled outputs and separate measurement hulls. Changing it reuses fusion. Both subject modes apply stricter opening checks, prioritise well-observed surfaces in adaptive model textures and apply island cleanup after cropping. Subject & Surroundings adds the median short dimension of the camera footprints at the observed central depths.
 
 With both `meshCompleteSurface` and `meshCloseInteriorHoles` enabled, visibility cleanup requires three non-grazing views through a completed triangle at its centre, corners and edge midpoints before removing it. Final hole repair uses the same evidence to preserve openings. The `meshMaximumHoleRadius` setting still limits the size of repairs.
 

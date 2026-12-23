@@ -60,6 +60,7 @@ public sealed class ArgumentParser : IArgumentParser
             "reuse-colour-tolerance",
             "reuse-variation-tolerance",
             "subject-distance",
+            "boundary-trim",
             "from",
             "artifact",
             "artifacts",

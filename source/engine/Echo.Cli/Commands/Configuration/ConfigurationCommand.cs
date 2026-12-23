@@ -67,7 +67,7 @@ public sealed class ConfigurationCommand : ICliCommand
         using var import = store.Lock("import");
         return store.Edit(project =>
         {
-            project.Settings = new Settings();
+            project.Settings = ProjectSettingsDefaults.Create();
             foreach (var artifact in project.Catalog.Artifacts)
             {
                 artifact.Settings = null;
