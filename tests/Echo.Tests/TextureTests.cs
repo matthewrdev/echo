@@ -2,6 +2,7 @@ using Echo.Geometry;
 using Echo.Imaging;
 using Echo.Models;
 using Echo.Projects;
+using Echo.Texturing.Charts;
 using Echo.Texturing.Layout;
 using Echo.Texturing.Rasterization;
 using Echo.Texturing.Seams;
@@ -35,6 +36,18 @@ public sealed class TextureTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Texture projection integrates fine stripes across the full texel footprint", () =>
+        {
+            // The old two-column pattern sampled only black at x = 2 and 6.
+            var source = Enumerable.Range(0, 17 * 17)
+                .Select(index => index % 17 % 4 < 2 ? SKColors.White : SKColors.Black).ToArray();
+            var target = new SKColor[4];
+            TextureCoordinate[] uv = [new(0, 0), new(1, 0), new(0, 1)];
+            V3[] projected = [new(0, 0, 1), new(16, 0, 1), new(0, 16, 1)];
+            TextureTriangleRasterizer.PaintTriangle(target, 2, source, 17, 17, uv, projected, new V3[3], false);
+            Check(target[0].Red is >= 126 and <= 129, "Thin bright stripes disappeared from the baked texture");
+        });
+
         tests.Run("Photographic colour finishing preserves neutrals, alpha, hue order and an exact off mode", () =>
         {
             SKColor[] colours = [SKColors.Black, SKColors.White, new(64, 64, 64), new(192, 192, 192),

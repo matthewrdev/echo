@@ -63,7 +63,7 @@ public sealed class TextureStage : IPipelineStage
             ["meshPath"] = meshPath,
             ["alignment"] = alignment,
             ["textureSize"] = project.Settings.TextureSize,
-            ["textureVersion"] = project.Settings.TextureSuppressSky && semanticPath != null ? 28 : 27,
+            ["textureVersion"] = project.Settings.TextureSuppressSky && semanticPath != null ? 30 : 29,
             ["vegetationClassificationVersion"] = 1,
             ["vegetationBudgetVersion"] = 2,
             ["chartLabelSmoothingVersion"] = 1,

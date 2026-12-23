@@ -35,12 +35,14 @@ internal static class TextureTriangleRasterizer
                 var green = 0;
                 var blue = 0;
                 var coverage = 0;
-                for (var sampleY = 0; sampleY < 2; sampleY++)
+                // Integrate the footprint when a texel spans several source
+                // pixels. Keep coverage weights in sync with 06Texture.metal.
+                for (var sampleY = 0; sampleY < 4; sampleY++)
                 {
-                    for (var sampleX = 0; sampleX < 2; sampleX++)
+                    for (var sampleX = 0; sampleX < 4; sampleX++)
                     {
-                        var px = x + .25 + sampleX * .5;
-                        var py = y + .25 + sampleY * .5;
+                        var px = x + .125 + sampleX * .25;
+                        var py = y + .125 + sampleY * .25;
                         var a = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / determinant;
                         var b = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / determinant;
                         var c = 1 - a - b;

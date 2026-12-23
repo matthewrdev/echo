@@ -23,8 +23,8 @@ kernel void texture_project(device const uchar4* source [[buffer(0)]], device uc
         float determinant = (t[3] - t[5]) * (t[0] - t[4]) + (t[4] - t[2]) * (t[1] - t[5]);
         if (abs(determinant) < 1e-10f) continue;
         int3 sum = 0; int coverage = 0;
-        for (int sy = 0; sy < 2; sy++) for (int sx = 0; sx < 2; sx++) {
-            float px = x + .25f + sx * .5f, py = y + .25f + sy * .5f;
+        for (int sy = 0; sy < 4; sy++) for (int sx = 0; sx < 4; sx++) {
+            float px = x + .125f + sx * .25f, py = y + .125f + sy * .25f;
             float a = ((t[3] - t[5]) * (px - t[4]) + (t[4] - t[2]) * (py - t[5])) / determinant;
             float b = ((t[5] - t[1]) * (px - t[4]) + (t[0] - t[4]) * (py - t[5])) / determinant;
             float c = 1 - a - b;
