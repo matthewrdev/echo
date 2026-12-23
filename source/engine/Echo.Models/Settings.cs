@@ -149,6 +149,7 @@ public sealed class Settings
     public bool MeshCloseInteriorHoles { get; set; } = true;
     public double MeshMaximumHoleRadius { get; set; } = 0;
     public bool MeshCloseHull { get; set; } = false;
+    public BoundaryTrimMode MeshBoundaryTrim { get; set; } = BoundaryTrimMode.Off;
     public IslandTrimMode MeshIslandMode { get; set; } = IslandTrimMode.Main;
     public double MeshIslandMinimumAreaPercent { get; set; } = .1;
 
@@ -264,6 +265,7 @@ public sealed class Settings
             || !double.IsFinite(TextureChartAngle)
             || TextureChartAngle is < 10 or > 80;
         var invalidIslandSettings = !Enum.IsDefined(MeshIslandMode)
+            || !Enum.IsDefined(MeshBoundaryTrim)
             || !double.IsFinite(MeshIslandMinimumAreaPercent)
             || MeshIslandMinimumAreaPercent is < 0 or > 100;
         var invalidSemanticSettings = !double.IsFinite(VegetationMeshToleranceMultiplier)

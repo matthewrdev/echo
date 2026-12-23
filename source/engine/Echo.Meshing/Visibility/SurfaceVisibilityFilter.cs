@@ -1,3 +1,4 @@
+using Echo.Meshing.Boundary;
 using Echo.Compute;
 using Echo.Geometry;
 using Echo.Meshing.Geometry;
@@ -24,7 +25,8 @@ public static class SurfaceVisibilityFilter
 
     internal static Surface Filter(Surface surface, IReadOnlyList<DepthView> views,
         double relativeTolerance, CancellationToken cancellation, Func<SurfaceTriangle, bool>? retainContradicted,
-        WorkBuffers? work = null, Action<OperationProgress>? progress = null, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto)
+        WorkBuffers? work = null, Action<OperationProgress>? progress = null, IComputeService? compute = null, ComputeBackend backend = ComputeBackend.Auto,
+        double contourCost = 0)
     {
         cancellation.ThrowIfCancellationRequested();
         if (!(relativeTolerance > 0) || !double.IsFinite(relativeTolerance))
@@ -56,6 +58,12 @@ public static class SurfaceVisibilityFilter
         Span<int> output = stackalloc int[3];
         using var verticesBuffer = scratch == null ? new PooledBuffer<int>(surface.Vertices.Count, -1) : null;
         IList<int> vertices = scratch?.Filled(surface.Vertices.Count, -1, new IntRecordCodec(), cancellation) ?? verticesBuffer!;
+        IList<byte>? cuts = null;
+        if (contourCost > 0)
+        {
+            cuts = scratch?.Filled(surface.Faces.Count, (byte)0, new ByteRecordCodec(), cancellation) ?? new byte[surface.Faces.Count];
+        }
+
         var assigned = surface.SourceImages.Count == surface.Faces.Count;
         for (var start = 0; start < surface.Faces.Count;)
         {
@@ -93,6 +101,16 @@ public static class SurfaceVisibilityFilter
             for (var index = 0; index < count; index++)
             {
                 if (rejected[index] && (retainContradicted == null || !retainContradicted(triangles[index])))
+                {
+                    if (cuts != null)
+                    {
+                        cuts[start + index] = BoundaryFaceFlags.Remove;
+                    }
+
+                    continue;
+                }
+
+                if (cuts != null)
                 {
                     continue;
                 }
@@ -134,6 +152,21 @@ public static class SurfaceVisibilityFilter
             cancellation.ThrowIfCancellationRequested();
         }
 
-        return result;
+        if (cuts == null)
+        {
+            return result;
+        }
+
+        // A cut must pay for its perimeter with verified free-space area.
+        // Only contradicted triangles are variables. Supported neighbours
+        // are locked and cannot be removed by the regularizer.
+        if (!cuts.Contains(BoundaryFaceFlags.Remove))
+        {
+            return surface;
+        }
+
+        var topology = SurfaceTopologyBuilder.Build(surface, cancellation, scratch);
+        BoundaryCut.Regularize(reader, topology, cuts, contourCost * 1000, 1, cancellation, scratch);
+        return SurfaceBoundaryTrimmer.CopyRetained(surface, reader, cuts, BoundaryFaceFlags.Remove, cancellation, scratch, work);
     }
 }

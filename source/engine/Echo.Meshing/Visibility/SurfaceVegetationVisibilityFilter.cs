@@ -51,8 +51,10 @@ public static class SurfaceVegetationVisibilityFilter
 
         // Canopy evidence can still retain vegetation above visible ground,
         // even after depth observations have confirmed an opening.
+        var coherent = protectCompletion && project.Settings.MeshBoundaryTrim.UsesSubjectField()
+            && project.Settings.ProcessingKind == ProcessingKind.Model;
         var result = SurfaceVisibilityFilter.Filter(surface, depthContext.Views, project.Settings.CloudDepthTolerance,
-            cancellation, Retain, work, progress, compute, project.Settings.ComputeBackend);
+            cancellation, Retain, work, progress, compute, project.Settings.ComputeBackend, coherent ? .75 * voxelSize : 0);
         if (protectCompletion)
         {
             progress?.Invoke(new OperationProgress("Surface continuity",

@@ -50,6 +50,7 @@ internal sealed class MeshArtifactWriter
         plyWriter.Write(Path.Combine(dir, "mesh.ply"), mesh.Vertices, mesh.Faces);
         fileOperations.AtomicJson(Path.Combine(dir, "mesh.report.json"), new
         {
+            boundaryRemovedFaces = completion.BoundaryRemovedFaces,
             vegetationRemovedFaces = vegetation.RemovedFaces,
             vegetationHoleRepair = vegetation.HoleRepair,
             vegetationCanopy = new

@@ -52,6 +52,7 @@ public static class TestServiceCollectionExtensions
         Register<ProgressivePreviewTests>((test, suite) => test.Run(suite), "--alignment-performance", "--telemetry");
         Register<SceneStorageTests>((test, suite) => test.Run(suite), "--scene-storage");
         Register<MeshingOptimizationTests>((test, suite) => test.Run(suite), "--mesh");
+        Register<BoundaryTrimTests>((test, suite) => test.Run(suite), "--mesh", "--boundary-trim");
         Register<MeshCollisionTests>((test, suite) => test.Run(suite), "--mesh", "--mesh-collisions");
         Register<DiskIoTests>((test, suite) => test.Run(suite), "--disk-io");
         Register<GisExportTests>((test, suite) => test.Run(suite), "--gis");

@@ -66,7 +66,8 @@ internal sealed class MeshSurfacePreparation : IMeshSurfacePreparation
         // A budget-driven pass can flatten an observed wall, after which neither
         // completion nor detail refitting has the original surface to recover.
         var preserveObservedDetail = project.Settings.MeshCompleteSurface;
-        var observedFaceLimit = preserveObservedDetail ? extracted.Faces.Count : faceLimit;
+        var trimBeforeBudget = !tiled && project.Settings.MeshBoundaryTrim != BoundaryTrimMode.Off;
+        var observedFaceLimit = preserveObservedDetail || trimBeforeBudget ? extracted.Faces.Count : faceLimit;
         var reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(extracted, observedFaceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
         progress.Begin(MeshPhase.RepairObservedHoles);
         // Leave the shared memory budget available to regional collapse until
@@ -78,7 +79,10 @@ internal sealed class MeshSurfacePreparation : IMeshSurfacePreparation
         if (!preserveObservedDetail && reduced.Faces.Count > faceLimit)
         {
             reduced = vegetation.SimplifyBeforeBudget(context, reduced, geometryBuffers, cloudLabels, volume.VoxelSize, progress);
-            reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
+            if (!trimBeforeBudget)
+            {
+                reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
+            }
         }
 
         if (tiled && !preserveObservedDetail)
@@ -124,7 +128,11 @@ internal sealed class MeshSurfacePreparation : IMeshSurfacePreparation
             context.ReportProgress(MeshStage.StageName, $"Removed {excludedFaces:N0} triangles outside the crop selection after surface completion.");
         }
 
-        var trimming = TrimIslands(preparation, reduced, completion.Trimming);
+        // Subject selection can disconnect branches after the measurement
+        // hull has been captured. Reapply the user's island policy to the
+        // final visible mesh without altering that separate hull.
+        var cropped = project.Settings.MeshBoundaryTrim.UsesSubjectField() && completion.BoundaryRemovedFaces > 0;
+        var trimming = TrimIslands(preparation, reduced, cropped ? null : completion.Trimming);
 
         // Removed fragments must not continue to occlude photographs
         // of the surviving surface during source assignment.

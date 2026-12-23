@@ -65,6 +65,12 @@ internal sealed class MeshStage : IPipelineStage
             ["meshIslandMinimumAreaPercent"] = project.Settings.MeshIslandMinimumAreaPercent
         };
         var tiled = project.Settings.ProcessingKind == ProcessingKind.Lod;
+        if (!tiled && project.Settings.MeshBoundaryTrim != BoundaryTrimMode.Off)
+        {
+            meshInputs["boundaryTrim"] = project.Settings.MeshBoundaryTrim;
+            meshInputs["boundaryTrimVersion"] = project.Settings.MeshBoundaryTrim.UsesSubjectField() ? 6 : 2;
+        }
+
         var faceLimit = project.Settings.FaceLimit;
         var preparation = new Dictionary<string, object?>(meshInputs);
         if (tiled)

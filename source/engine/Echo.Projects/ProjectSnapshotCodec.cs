@@ -79,6 +79,13 @@ public sealed class ProjectSnapshotCodec
             throw new InvalidDataException("Unsupported photo classification mode.");
         }
 
+        // Earlier snapshots end at SemanticMode. Preserve their original perimeter.
+        settings.MeshBoundaryTrim = stream.Position == stream.Length ? BoundaryTrimMode.Off : (BoundaryTrimMode)reader.ReadByte();
+        if (!Enum.IsDefined(settings.MeshBoundaryTrim))
+        {
+            throw new InvalidDataException("Unsupported boundary trim mode.");
+        }
+
         if (stream.Position != stream.Length)
         {
             throw new InvalidDataException("Unexpected project snapshot data.");
@@ -141,5 +148,9 @@ public sealed class ProjectSnapshotCodec
         writer.Write(settings.MeshMaximumHoleRadius);
         writer.Write(settings.SemanticResolutionDivisor);
         writer.Write((byte)settings.SemanticMode);
+        if (settings.MeshBoundaryTrim != BoundaryTrimMode.Off)
+        {
+            writer.Write((byte)settings.MeshBoundaryTrim);
+        }
     }
 }

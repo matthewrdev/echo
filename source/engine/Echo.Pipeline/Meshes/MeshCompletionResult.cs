@@ -8,4 +8,5 @@ internal sealed record MeshCompletionResult(
     bool Completed,
     int RejectedBefore,
     int RejectedAfter,
+    int BoundaryRemovedFaces,
     SurfaceIslandTrimResult? Trimming);

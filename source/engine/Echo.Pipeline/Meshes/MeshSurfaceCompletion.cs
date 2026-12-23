@@ -1,3 +1,4 @@
+using Echo.Meshing.Boundary;
 using Echo.Models;
 using Echo.Pipeline.Runs;
 using Echo.Compute;
@@ -58,6 +59,7 @@ internal sealed class MeshSurfaceCompletion
         reduced = geometryBuffers.Replace(work => SurfaceVisibilityFilter.Filter(reduced, project, scene, maps, cancellation, work, progress.Report, compute, depthContext));
         var rejectedBeforeCompletion = facesBeforeVisibility - reduced.Faces.Count;
         var rejectedAfterCompletion = 0;
+        var boundaryRemoved = 0;
         SurfaceIslandTrimResult? completionTrimming = null;
         context.ReportProgress(MeshStage.StageName, $"Rejected {rejectedBeforeCompletion:N0} triangles contradicted by observed empty space.");
         progress.Report(new OperationProgress("Find surface gaps", project.Settings.MeshCompleteSurface
@@ -97,6 +99,7 @@ internal sealed class MeshSurfaceCompletion
                 voxelSize * 24, cancellation, work, progress.Report));
             progress.Report(new OperationProgress("Restore observed detail", "Restoring observed detail on the completed surface…"));
             reconstructed = completionBuffers.Replace(work => detailRefitter.Refit(reconstructed, reference, voxelSize * 6.5, cancellation, work));
+            reconstructed = TrimBoundary(reconstructed, completionBuffers);
             reconstructed = vegetation.SimplifyBeforeBudget(context, reconstructed, completionBuffers, cloudLabels, voxelSize, progress);
             context.ReportProgress(MeshStage.StageName, "Adapting the completed surface to its geometric detail…");
             reconstructed = completionBuffers.Replace(work => edgeCollapse.Reduce(reconstructed, faceLimit, cancellation, detailTolerance, work: work, progress: progress.Report));
@@ -120,12 +123,33 @@ internal sealed class MeshSurfaceCompletion
             context.ReportProgress(MeshStage.StageName, $"Rejected {rejectedAfterCompletion:N0} completed triangles contradicted by observed empty space.");
         }
 
-        if (project.Settings.MeshCompleteSurface && !completed && reduced.Faces.Count > faceLimit)
+        if (!completed)
+        {
+            reduced = TrimBoundary(reduced, geometryBuffers);
+        }
+
+        if (!completed && reduced.Faces.Count > faceLimit)
         {
             reduced = geometryBuffers.Replace(work => edgeCollapse.Reduce(reduced, faceLimit, cancellation, work: work, progress: progress.Report));
         }
 
-        return new MeshCompletionResult(reduced, completed, rejectedBeforeCompletion, rejectedAfterCompletion, completionTrimming);
+        return new MeshCompletionResult(reduced, completed, rejectedBeforeCompletion, rejectedAfterCompletion, boundaryRemoved, completionTrimming);
+
+        Surface TrimBoundary(Surface source, MeshGeometryBuffers buffers)
+        {
+            if (tiled || project.Settings.MeshBoundaryTrim == BoundaryTrimMode.Off)
+            {
+                return source;
+            }
+
+            var before = source.Faces.Count;
+            context.ReportProgress(MeshStage.StageName, "Checking perimeter support across depth maps…");
+            var result = buffers.Replace(work => SurfaceBoundaryTrimmer.Trim(source, depthContext,
+                project.Settings, voxelSize, cancellation, work));
+            boundaryRemoved = before - result.Faces.Count;
+            context.ReportProgress(MeshStage.StageName, $"Boundary trim removed {boundaryRemoved:N0} of {before:N0} triangles before simplification.");
+            return result;
+        }
     }
 
     private void PrepareMeasurementHull(RunContext context, string directory, Surface surface, ObservedSurfaceIndex observed,
