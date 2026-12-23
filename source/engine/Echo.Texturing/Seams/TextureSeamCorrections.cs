@@ -4,6 +4,7 @@ namespace Echo.Texturing.Seams;
 
 public sealed class TextureSeamCorrections
 {
+    internal V3[] ProjectionShifts { get; init; } = [];
     public V3[] CornerOffsets { get; init; } = [];
     public int SeamEdges
     {

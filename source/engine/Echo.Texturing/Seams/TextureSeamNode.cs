@@ -4,6 +4,7 @@ namespace Echo.Texturing.Seams;
 
 internal sealed class TextureSeamNode
 {
+    public double Limit { get; set; } = 2;
     public int Image
     {
         get; init;

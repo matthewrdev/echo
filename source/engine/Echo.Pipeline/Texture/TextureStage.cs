@@ -5,6 +5,7 @@ using Echo.Pipeline.Runs;
 using Echo.Pipeline.Semantics;
 using Echo.Pipeline.Tiles;
 using Echo.Texturing.Layout;
+using Echo.Texturing.Seams;
 using Echo.Texturing;
 
 namespace Echo.Pipeline.Texture;
@@ -88,6 +89,11 @@ public sealed class TextureStage : IPipelineStage
             ["textureSkyMarginPixels"] = project.Settings.TextureSkyMarginPixels
         };
         var subject = project.Settings.MeshBoundaryTrim.UsesSubjectField() && project.Settings.ProcessingKind == ProcessingKind.Model;
+        if (SeamRegistrationPolicy.Enabled(project.Settings, context.Work))
+        {
+            inputs["seamRegistrationVersion"] = subject ? 2 : 1;
+        }
+
         var adaptive = AdaptiveTexturePolicy.Enabled(project, context.Work);
         if (adaptive)
         {

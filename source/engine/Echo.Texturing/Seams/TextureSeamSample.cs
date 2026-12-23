@@ -5,4 +5,5 @@ namespace Echo.Texturing.Seams;
 internal readonly record struct TextureSeamSample(
     int Node,
     V3 Position,
-    double Weight);
+    double Weight,
+    bool IsVertex);

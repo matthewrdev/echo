@@ -36,6 +36,36 @@ public sealed class TextureTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Seam registration measures a known image shift and rejects ambiguous samples", () =>
+        {
+            var camera = new CameraProjector(new Photo { Width = 64, Height = 64, FocalPixels = 32 },
+                new CameraPose { FocalPixels = 32 });
+            var random = new Random(118);
+            var image = Enumerable.Range(0, 4096).Select(_ => new SKColor(0, (byte)random.Next(256), 0)).ToArray();
+            var shifted = new SKColor[4096];
+            Array.Copy(image, 0, shifted, 66, image.Length - 66);
+            var first = new SeamPatch();
+            var second = new SeamPatch();
+            var centre = new V3(0, 0, 32);
+            var u = new V3(1, 0, 0);
+            var v = new V3(0, 1, 0);
+            Check(first.Capture(camera, centre, u, v, image, 64, 64, null), "Missing reference patch");
+            Check(second.Capture(camera, centre, u, v, shifted, 64, 64, null), "Missing shifted patch");
+            var shift = first.Match(second);
+            Check(shift.HasValue && (shift.Value - new V3(2, 1, 0)).Length < .1, "Wrong displacement");
+            Check(first.ParallaxCentre(second, new V3(1, 0, 0)).Length == 0, "No baseline must give zero normal shift");
+            var side = new CameraProjector(new Photo { Width = 64, Height = 64, FocalPixels = 32 },
+                new CameraPose { FocalPixels = 32, Centre = [12, 0, 0] });
+            Check(second.Capture(side, centre, u, v, image, 64, 64, null), "Missing oblique patch");
+            var correction = first.ParallaxCentre(second, new V3(1, 0, 0));
+            Check(correction.X > 0 && correction.Length <= 1, "Normal correction must be bounded");
+            Check(first.ParallaxCentre(second, new V3(0, 1, 0)).Length == 0, "Cross-epipolar shift moved the surface");
+            Array.Fill(shifted, SKColors.Gray);
+            Check(second.Capture(camera, centre, u, v, shifted, 64, 64, null) && first.Match(second) == null,
+                "Flat rock must not introduce a displacement");
+            Check(!second.Capture(camera, centre, u, u, image, 64, 64, null), "Collapsed projection accepted");
+        });
+
         tests.Run("Texture projection integrates fine stripes across the full texel footprint", () =>
         {
             // The old two-column pattern sampled only black at x = 2 and 6.
@@ -336,6 +366,47 @@ public sealed class TextureTests
                 Directory.Delete(directory, true);
             }
         });
+        tests.Run("Photographic registration brings split vertices together in source coordinates", () =>
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "echo-registration-" + Guid.NewGuid().ToString("N"));
+            var store = stores.Open(directory);
+            store.Init("seam registration");
+            try
+            {
+                var project = new ProjectData();
+                project.Settings.TextureSize = 4096;
+                project.Settings.TextureSuppressSky = false;
+                var scene = new ReconstructionScene();
+                var noise = new Random(42);
+                var pixels = Enumerable.Range(0, 128 * 128).Select(_ => new SKColor(0, (byte)noise.Next(256), 0)).ToArray();
+                foreach (var id in new[] { "a", "b" })
+                {
+                    using var bitmap = new SKBitmap(128, 128);
+                    bitmap.Pixels = id == "a" ? pixels : pixels.TakeLast(3).Concat(pixels.SkipLast(3)).ToArray();
+                    images.Save(bitmap, store.PathFor(id + ".png"), SKEncodedImageFormat.Png);
+                    project.Images.Add(new Photo { Id = id, Source = id + ".png", Width = 128, Height = 128, FocalPixels = 64 });
+                    scene.Cameras.Add(new CameraPose { ImageId = id, FocalPixels = 64 });
+                }
+
+                var mesh = new Surface
+                {
+                    Vertices = [[0, -2, 8], [0, 2, 8], [-3, -2, 8], [0, 2, 8], [0, -2, 8], [3, -2, 8]],
+                    Faces = [[0, 1, 2], [3, 4, 5]],
+                    SourceImages = ["a", "b"]
+                };
+                var shifts = seamLeveler.Compute(store, project, scene, mesh, default).ProjectionShifts;
+                Check(shifts.Length == 6 && shifts[4].X - shifts[0].X > 1.5, "Known source shift was not recovered");
+                Check(shifts.All(shift => shift.Length <= 2.00001 && shift.Z == 0), "Displacement exceeded its bound");
+                project.Settings.TextureSize = 512;
+                Check(seamLeveler.Compute(store, project, scene, mesh, default).ProjectionShifts.Length == 0,
+                    "Preview bake unexpectedly moved projections");
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
+            }
+        });
+
         tests.Run("Photographic seam levelling removes exposure steps while preserving image detail", () =>
         {
             var directory = Path.Combine(Path.GetTempPath(), "echo-seam-" + Guid.NewGuid().ToString("N"));

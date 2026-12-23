@@ -49,7 +49,14 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         }
 
         progress?.Invoke(new OperationProgress("Seam indexing", "Photographic seams indexed.", mesh.Faces.Count, mesh.Faces.Count, "triangles"));
-        SampleSeamColours(store, project, scene, imageIds, samples, nodes, cancellation, progress, semantics, photographs);
+        SeamRegistration? registration = null;
+        if (SeamRegistrationPolicy.Enabled(project.Settings, work))
+        {
+            registration = new SeamRegistration();
+            registration.Prepare(mesh, nodes, corners, imageIds, project, scene, cancellation);
+        }
+
+        SampleSeamColours(store, project, scene, imageIds, samples, nodes, cancellation, progress, semantics, photographs, registration);
         progress?.Invoke(new OperationProgress("Seam sampling", "Photographic seam colours sampled.", imageIds.Length, imageIds.Length, "photographs"));
         var boundaries = Enumerable.Range(0, nodes.Count).Where(index => nodes[index].Weight > 0).GroupBy(index => nodes[index].Vertex).ToArray();
         var links = LinkBoundaryNodes(boundaries);
@@ -59,7 +66,8 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         progress?.Invoke(new OperationProgress("Local seam correction", "Diffusing local seam corrections…", 0, 32, "iterations"));
         var local = DiffuseLocalOffsets(nodes, boundaries, global, cancellation, progress, project.Settings.ComputeBackend);
         progress?.Invoke(new OperationProgress("Local seam correction", "Local seam corrections solved.", 32, 32, "iterations"));
-        return CreateCorrections(nodes, links, corners, global, local, seamEdges);
+        var shifts = registration?.Solve(nodes, links, corners, cancellation) ?? [];
+        return CreateCorrections(nodes, links, corners, global, local, seamEdges, shifts);
     }
 
     private void IndexSeamCorners(Surface mesh, SurfaceTopology topology, IReadOnlyDictionary<string, int> imageIndices,
@@ -135,8 +143,8 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
                     {
                         var point = a + (b - a) * (sample * .25);
                         var weight = 3 - sample;
-                        samples[nodes[first].Image].Add(new TextureSeamSample(first, point, weight));
-                        samples[nodes[second].Image].Add(new TextureSeamSample(second, point, weight));
+                        samples[nodes[first].Image].Add(new TextureSeamSample(first, point, weight, sample == 0));
+                        samples[nodes[second].Image].Add(new TextureSeamSample(second, point, weight, sample == 0));
                     }
                 }
             }
@@ -164,7 +172,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
     }
 
     private TextureSeamCorrections CreateCorrections(List<TextureSeamNode> nodes, List<TextureSeamLink> links,
-        int[] corners, V3[] global, V3[] local, int seamEdges)
+        int[] corners, V3[] global, V3[] local, int seamEdges, V3[] shifts)
     {
         var offsets = new V3[corners.Length];
         for (var corner = 0; corner < corners.Length; corner++)
@@ -186,6 +194,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
         return new TextureSeamCorrections
         {
             CornerOffsets = offsets,
+            ProjectionShifts = shifts,
             SeamEdges = seamEdges,
             MeanDifferenceBefore = links.Count == 0 ? 0 : before / links.Count,
             MeanDifferenceAfter = links.Count == 0 ? 0 : after / links.Count
@@ -194,7 +203,7 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
 
     private void SampleSeamColours(IProjectPaths store, ProjectData project, ReconstructionScene scene, string[] imageIds,
         List<TextureSeamSample>[] samples, List<TextureSeamNode> nodes, CancellationToken cancellation, Action<OperationProgress>? progress,
-        IReadOnlyDictionary<string, SemanticMap>? semantics, TexturePhotographCache? photographs)
+        IReadOnlyDictionary<string, SemanticMap>? semantics, TexturePhotographCache? photographs, SeamRegistration? registration)
     {
         var photos = project.Images.ToDictionary(photo => photo.Id);
         var cameras = scene.Cameras.ToDictionary(camera => camera.ImageId);
@@ -230,6 +239,11 @@ public sealed class TextureSeamLeveler : ITextureSeamLeveler
                 if (colour.Alpha == 0)
                 {
                     continue;
+                }
+
+                if (sample.IsVertex)
+                {
+                    registration?.Capture(sample.Node, nodes[sample.Node].Vertex, sample.Position, projection, pixels, width, height, skyGuard);
                 }
 
                 var value = new V3(swap ? colour.Blue : colour.Red, colour.Green, swap ? colour.Red : colour.Blue);

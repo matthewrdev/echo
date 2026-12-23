@@ -157,6 +157,11 @@ public sealed class TextureRasterizer : ITextureRasterizer
                 {
                     projected[corner] = projection.Project(geometry.Vertex(face[corner]))
                         ?? throw new EchoException("Texture source lies behind its assigned camera.");
+                    if (texture.Corrections?.ProjectionShifts is { Length: > 0 } shifts)
+                    {
+                        projected[corner] += shifts[index * 3 + corner];
+                    }
+
                     var offsets = texture.Corrections?.CornerOffsets;
                     corrections[corner] = offsets is { Length: > 0 } ? offsets[index * 3 + corner] : default;
                     var coordinate = texture.Uvs[face[corner]];
