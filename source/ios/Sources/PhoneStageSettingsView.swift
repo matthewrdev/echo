@@ -97,6 +97,21 @@ struct PhoneStageSettingsView: View {
                 "Explicit voxel spacing must be at least 0.025. The memory budget applies to fusion, not the entire app."
             ).font(.caption).foregroundStyle(.secondary)
         case .mesh:
+            Picker(
+                "Boundary trimming",
+                selection: Binding(
+                    get: { settings.meshBoundaryTrim ?? 0 },
+                    set: { settings.meshBoundaryTrim = $0 }
+                )
+            ) {
+                ForEach(BoundaryTrimMode.allCases, id: \.self) { mode in
+                    Text(mode.title).tag(mode.mobileCode)
+                }
+            }
+            if let mode = BoundaryTrimMode.allCases.first(where: { $0.mobileCode == (settings.meshBoundaryTrim ?? 0) })
+            {
+                Text(mode.explanation).font(.caption).foregroundStyle(.secondary)
+            }
             Toggle("Complete surface gaps", isOn: $settings.meshCompleteSurface)
                 .accessibilityIdentifier("mesh-complete-surface")
             PhoneIntegerSetting(title: "Triangle budget", value: $settings.faceLimit, range: 1000...250000, step: 5000)

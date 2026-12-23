@@ -35,6 +35,7 @@ public struct PhoneProcessingSettings: Codable, Equatable, Sendable {
     public var fusionDetailMultiplier = 1.0
     public var fusionVoxelSize = 0.0
     public var fusionAllowCoarserResolution = true
+    public var meshBoundaryTrim: Int? = BoundaryTrimMode.balanced.mobileCode
     public var meshCompleteSurface = true
     public var faceLimit = 25000
     public var textureSize = 1024
@@ -57,6 +58,7 @@ public struct PhoneProcessingSettings: Codable, Equatable, Sendable {
     public static func preset(_ name: String) -> Self {
         var value = Self()
         if name == "Medium" || name == "Balanced" {
+            value.meshBoundaryTrim = BoundaryTrimMode.guide.mobileCode
             value.cloudNeighbours = 24
             value.photoLimit = 75
             value.imageDimension = 1440
@@ -73,6 +75,7 @@ public struct PhoneProcessingSettings: Codable, Equatable, Sendable {
             value.maximumSeconds = 900
         }
         if name == "High" {
+            value.meshBoundaryTrim = BoundaryTrimMode.guide.mobileCode
             value.cloudNeighbours = 32
             value.photoLimit = 110
             value.imageDimension = 1920
@@ -90,6 +93,7 @@ public struct PhoneProcessingSettings: Codable, Equatable, Sendable {
             value.maximumSeconds = 1200
         }
         if name == "Ultra" || name == "Detailed" {
+            value.meshBoundaryTrim = BoundaryTrimMode.guide.mobileCode
             value.cloudNeighbours = 48
             value.photoLimit = 150
             value.imageDimension = 1920
@@ -146,6 +150,7 @@ public struct PhoneProcessingSettings: Codable, Equatable, Sendable {
                 fusionVoxelSize = value.fusionVoxelSize
                 fusionAllowCoarserResolution = value.fusionAllowCoarserResolution
             case "mesh":
+                meshBoundaryTrim = value.meshBoundaryTrim
                 faceLimit = value.faceLimit
             case "texture":
                 textureSize = value.textureSize

@@ -2,6 +2,7 @@ namespace Echo.Mobile;
 
 public sealed class MobileProcessingSettings
 {
+    public Echo.Models.BoundaryTrimMode MeshBoundaryTrim { get; set; } = Echo.Models.BoundaryTrimMode.Off;
     public bool MeshCompleteSurface { get; set; } = true;
     public bool LocalReconstruction
     {

@@ -1,3 +1,5 @@
+using Echo.Meshing.Boundary;
+using Echo.Meshing.Repair;
 using System.Security.Cryptography;
 using Echo.DenseCloud;
 using Echo.Depth;
@@ -224,11 +226,17 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
         var crop = new RegionCropFilter(capture.Project.Settings.ExclusionRegions, capture.Project.Settings.GpsPolygons, capture.Scene.Origin);
         mesh = SurfaceExclusionFilter.Filter(mesh, crop, cancellation, work);
         progress(new MobileJobStatus("running", "Reducing mesh detail", Stage: "mesh"));
-        mesh = simplification.Reduce(mesh, capture.Project.Settings.FaceLimit, cancellation, progress: update => progress(new MobileJobStatus("mesh", update)), work: work);
+        var settings = capture.Project.Settings;
+        var trim = settings.MeshBoundaryTrim != BoundaryTrimMode.Off;
+        if (settings.MeshCompleteSurface || !trim)
+        {
+            mesh = simplification.Reduce(mesh, settings.FaceLimit, cancellation, progress: update => progress(new MobileJobStatus("mesh", update)), work: work);
+        }
         progress(new MobileJobStatus("running", "Repairing observed surface holes", Stage: "mesh"));
         meshes.FillHoles(capture.Project, capture.Scene, maps, mesh, volume.VoxelSize, cancellation, work: work);
         mesh = SurfaceVisibilityFilter.Filter(mesh, capture.Project, capture.Scene, maps, cancellation, work: work);
-        if (capture.Project.Settings.MeshCompleteSurface && SurfaceSupportFilter.HasGaps(mesh, cancellation))
+        var complete = settings.MeshCompleteSurface && SurfaceSupportFilter.HasGaps(mesh, cancellation);
+        if (complete)
         {
             var observed = meshes.AssignCameras(capture.Project, capture.Scene, maps, mesh, cancellation, forCompletion: true, work: work);
             mesh = completion.Reconstruct(observed, capture.Scene, volume.VoxelSize, cancellation,
@@ -239,15 +247,33 @@ public sealed class MobileSurfaceProcessor : IMobileProcessor
                 mesh = SurfaceSupportFilter.Filter(mesh, reference, volume.VoxelSize * 24, cancellation, work);
                 mesh = detailRefitter.Refit(mesh, reference, volume.VoxelSize * 6.5, cancellation, work);
             }
+        }
 
-            mesh = simplification.Reduce(mesh, capture.Project.Settings.FaceLimit, cancellation, volume.VoxelSize * .15, work: work);
-            mesh = SurfaceVisibilityFilter.Filter(mesh, capture.Project, capture.Scene, maps, cancellation, work: work);
+        if (trim)
+        {
+            progress(new MobileJobStatus("running", "Checking boundary support", Stage: "mesh"));
+            using var depth = new MeshDepthContext(capture.Project, capture.Scene, maps, work, cancellation);
+            mesh = SurfaceBoundaryTrimmer.Trim(mesh, depth, settings, volume.VoxelSize, cancellation, work);
+        }
+
+        if (complete)
+        {
+            mesh = simplification.Reduce(mesh, settings.FaceLimit, cancellation, volume.VoxelSize * .15, work: work);
+            mesh = settings.MeshBoundaryTrim.UsesSubjectField()
+                ? SurfaceVegetationVisibilityFilter.Filter(mesh, capture.Project, capture.Scene, maps,
+                    new Dictionary<string, SemanticMap>(), volume.VoxelSize, cancellation, work)
+                : SurfaceVisibilityFilter.Filter(mesh, capture.Project, capture.Scene, maps, cancellation, work: work);
             capture.Preview.Warnings.Add("Surface gaps were completed from surrounding observations; completed regions are inferred geometry.");
         }
 
         meshes.RepairFinalHoles(capture.Project, capture.Scene, maps, mesh, volume.VoxelSize, cancellation, work: work);
         mesh = SurfaceExclusionFilter.Filter(mesh, crop, cancellation, work);
         mesh = simplification.Reduce(mesh, capture.Project.Settings.FaceLimit, cancellation, work: work);
+        if (settings.MeshBoundaryTrim.UsesSubjectField())
+        {
+            mesh = SurfaceIslandTrimmer.Trim(mesh, settings.MeshIslandMode, settings.MeshIslandMinimumAreaPercent, cancellation, work).Surface;
+        }
+
         progress(new MobileJobStatus("running", "Selecting photographs for mesh faces", Stage: "mesh"));
         var photos = capture.Project.Images.ToDictionary(photo => photo.Id);
         var focus = new Dictionary<string, PhotographSharpnessMap>();

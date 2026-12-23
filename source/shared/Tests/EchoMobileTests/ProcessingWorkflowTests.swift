@@ -14,6 +14,30 @@ final class ProcessingWorkflowTests: XCTestCase {
         XCTAssertEqual(settings.linkingMode, .smart)
     }
 
+    func testBoundaryTrimSurvivesMobileRunSettings() throws {
+        var settings = PhoneProcessingSettings()
+        XCTAssertEqual(settings.meshBoundaryTrim, 1)
+        for name in ["Low", "Fast", "Medium", "Balanced", "High", "Ultra", "Detailed"] {
+            let expected = ["Low", "Fast"].contains(name) ? 1 : 4
+            XCTAssertEqual(PhoneProcessingSettings.preset(name).meshBoundaryTrim, expected)
+            settings.meshBoundaryTrim = 0
+            settings.applyPreset(name, stage: "mesh")
+            XCTAssertEqual(settings.meshBoundaryTrim, expected)
+        }
+        for mode in 0...4 {
+            settings.meshBoundaryTrim = mode
+            let encoded = try JSONEncoder().encode(settings.boundedForMobileRun())
+            let decoded = try JSONDecoder().decode(PhoneProcessingSettings.self, from: encoded)
+            XCTAssertEqual(decoded.meshBoundaryTrim, mode)
+        }
+        let data = try JSONEncoder().encode(settings.boundedForMobileRun())
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "meshBoundaryTrim")
+        let old = try JSONDecoder().decode(
+            PhoneProcessingSettings.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertNil(old.meshBoundaryTrim)
+    }
+
     func testMobileTextureCapLeavesRequestedSizeUnchanged() throws {
         var settings = PhoneProcessingSettings()
         settings.textureSize = 4096

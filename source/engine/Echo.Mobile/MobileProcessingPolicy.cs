@@ -131,6 +131,7 @@ public sealed class MobileProcessingPolicy
             CloudWorkerThreads = MaximumWorkers,
             DepthSuppressSky = false,
             OptimiseVegetation = false,
+            MeshBoundaryTrim = options.MeshBoundaryTrim,
             MeshCompleteSurface = options.MeshCompleteSurface,
             MeshCloseHull = false,
             TextureSuppressSky = false

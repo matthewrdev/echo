@@ -16,6 +16,17 @@ struct SharedSettingsEditor: View {
                 switch settings[key] {
                 case .flag(let value):
                     Toggle(label(key), isOn: Binding(get: { value }, set: { settings[key] = .flag($0) }))
+                case .number(let value) where key == "meshBoundaryTrim":
+                    Picker(
+                        "Boundary trimming", selection: Binding(get: { value }, set: { settings[key] = .number($0) })
+                    ) {
+                        ForEach(BoundaryTrimMode.allCases, id: \.self) { mode in
+                            Text(mode.title).tag(Double(mode.mobileCode))
+                        }
+                    }
+                    if let mode = BoundaryTrimMode.allCases.first(where: { Double($0.mobileCode) == value }) {
+                        Text(mode.explanation).font(.caption).foregroundStyle(.secondary)
+                    }
                 case .number(let value) where !choices(key).isEmpty:
                     let options = choices(key)
                     Picker(label(key), selection: Binding(get: { value }, set: { settings[key] = .number($0) })) {

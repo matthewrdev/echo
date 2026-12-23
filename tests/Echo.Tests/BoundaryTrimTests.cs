@@ -132,6 +132,16 @@ public sealed class BoundaryTrimTests
             Check(result.SourceImages.Count == result.Faces.Count, "Missing source labels");
             Check(ReferenceEquals(mesh, SurfaceBoundaryTrimmer.Trim(mesh, missing, settings, .05, default)), "Unknown aim");
         });
+        tests.Run("Aggressive boundary trimming is shared with phone processing", () =>
+        {
+            var options = new Echo.Mobile.MobileProcessingSettings { MeshBoundaryTrim = BoundaryTrimMode.Aggressive };
+            var settings = new Echo.Mobile.MobileProcessingPolicy().Settings(options);
+            Check(settings.MeshBoundaryTrim == BoundaryTrimMode.Aggressive, "Phone ignored explicit trim mode");
+            using var context = Observations(88);
+            var mesh = Promontory();
+            var result = SurfaceBoundaryTrimmer.Trim(mesh, context, settings, .05, default);
+            Check(result.Faces.Count < mesh.Faces.Count, "Phone mesh retained the unsupported tip");
+        });
         tests.Run("Boundary modes persist while earlier project snapshots retain their perimeter", () =>
         {
             var codec = new ProjectSnapshotCodec();
