@@ -46,9 +46,29 @@ internal static class ChartDetail
         var support = new double[surface.Count];
         var depth = new float[cameras.Values.Max(camera => checked(camera.Width * camera.Height))];
         var projections = new V3[surface.Count];
+        var subject = project.Settings.MeshBoundaryTrim.UsesSubjectField();
         foreach (var camera in cameras.Values)
         {
-            camera.Accumulate(surface, inferred, support, depth, projections, cancellation);
+            camera.Accumulate(surface, inferred, support, depth, projections, cancellation, subject);
+        }
+
+        if (subject)
+        {
+            // Projected pixel count is an area. Convert it to a linear
+            // sampling rate before allocating a chart's linear scale. A
+            // robust upper bound prevents close-ups monopolising the atlas.
+            var ordered = photographed.OrderBy(face => support[face]).ToArray();
+            var total = ordered.Sum(face => surface.Areas[face]);
+            var upper = Percentile(ordered, support, surface.Areas, total * .87);
+            if (upper > 0)
+            {
+                foreach (var face in photographed)
+                {
+                    var rate = Math.Sqrt(Math.Min(1, support[face] / upper));
+                    weights[face] = .7 + 2.3 * rate;
+                }
+            }
+            return weights;
         }
 
         foreach (var face in photographed)

@@ -87,10 +87,11 @@ public sealed class TextureStage : IPipelineStage
             ["textureSuppressSky"] = project.Settings.TextureSuppressSky,
             ["textureSkyMarginPixels"] = project.Settings.TextureSkyMarginPixels
         };
+        var subject = project.Settings.MeshBoundaryTrim.UsesSubjectField() && project.Settings.ProcessingKind == ProcessingKind.Model;
         var adaptive = AdaptiveTexturePolicy.Enabled(project, context.Work);
         if (adaptive)
         {
-            inputs["adaptiveChartVersion"] = AdaptiveChartVersion;
+            inputs["adaptiveChartVersion"] = subject ? 5 : AdaptiveChartVersion;
         }
 
         TextureJointSolveFingerprint.AddInputs(inputs, project.Settings.TextureJointSolve);
@@ -155,7 +156,7 @@ public sealed class TextureStage : IPipelineStage
                     };
                     if (adaptive)
                     {
-                        layoutInputs["adaptiveChartVersion"] = AdaptiveChartVersion;
+                        layoutInputs["adaptiveChartVersion"] = subject ? 5 : AdaptiveChartVersion;
                     }
 
                     TextureJointSolveFingerprint.AddInputs(layoutInputs, project.Settings.TextureJointSolve);

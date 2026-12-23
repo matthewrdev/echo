@@ -46,7 +46,7 @@ internal sealed class ChartCamera
     // Depth buffers are only used to allocate texels. They never change the
     // photographs, visibility masks or projections used to paint those texels.
     public void Accumulate(ChartSurface surface, bool[] inferred, double[] support, float[] depth,
-        V3[] projections, CancellationToken cancellation)
+        V3[] projections, CancellationToken cancellation, bool subject = false)
     {
         Array.Clear(depth, 0, Width * Height);
         for (var face = 0; face < surface.Count; face++)
@@ -86,7 +86,18 @@ internal sealed class ChartCamera
             // Allow one percent depth error for oblique, downsampled triangles.
             if (depth[row * Width + column] * p.Z <= 1.01)
             {
-                support[face] += Math.Exp(-1.6 * (p.X * p.X + p.Y * p.Y));
+                var centrality = Math.Exp(-1.6 * (p.X * p.X + p.Y * p.Y));
+                if (subject)
+                {
+                    // Integrate effective projected pixels from each visible
+                    // view, rather than multiplying by one winning camera.
+                    var density = Density(surface.Centres[face], surface.Normals[face]);
+                    support[face] += centrality * centrality * density * density;
+                }
+                else
+                {
+                    support[face] += centrality;
+                }
             }
         }
     }

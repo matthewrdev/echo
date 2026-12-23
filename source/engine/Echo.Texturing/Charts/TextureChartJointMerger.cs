@@ -11,7 +11,7 @@ internal static class TextureChartJointMerger
     public static List<TexturePatch> Merge(TextureChartGeometry geometry, List<TexturePatch> patches,
         IReadOnlyList<int>? materials, CancellationToken cancellation, TextureChartDiagnostics diagnostics,
         bool compactAtlas, Action<string>? progress, IComputeService? compute = null,
-        ComputeBackend backend = ComputeBackend.Auto, IPerformanceTrace? trace = null)
+        ComputeBackend backend = ComputeBackend.Auto, IPerformanceTrace? trace = null, double[]? detail = null)
     {
         cancellation.ThrowIfCancellationRequested();
         if (patches.Count < 2)
@@ -31,6 +31,7 @@ internal static class TextureChartJointMerger
         }
 
         var scratch = new TextureLinearSystem(0);
+        var priorities = detail == null ? null : patches.Select(p => p.Faces.Average(i => detail[i])).ToArray();
         var versions = new int[patches.Count];
         var rejected = new HashSet<TextureChartMergeKey>();
         var visits = 0L;
@@ -63,6 +64,13 @@ internal static class TextureChartJointMerger
                     continue;
                 }
 
+                // Only consolidate neighbouring charts with comparable
+                // photographic needs. A successful union shares one scale.
+                if (priorities != null && Math.Abs(priorities[first] - priorities[second]) > .45)
+                {
+                    continue;
+                }
+
                 var key = new TextureChartMergeKey(first, versions[first], second, versions[second]);
                 if (!rejected.Add(key))
                 {
@@ -78,6 +86,11 @@ internal static class TextureChartJointMerger
                 if (union == null)
                 {
                     continue;
+                }
+
+                if (priorities != null)
+                {
+                    priorities[first] = union.Faces.Average(i => detail![i]);
                 }
 
                 active[first] = union;

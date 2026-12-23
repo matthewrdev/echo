@@ -103,10 +103,11 @@ public sealed class TexturePatchBuilder : ITexturePatchBuilder
                 progress, compute, project.Settings.ComputeBackend, trace, compactAtlas, diagnostics);
             patches = TextureChartGrowth.Grow(geometry, patches, project.Settings.TextureChartFaces, groups,
                 cancellation, diagnostics, compactAtlas, progress);
-            if (project.Settings.TextureJointSolve)
+            var consolidate = adaptive && project.Settings.MeshBoundaryTrim.UsesSubjectField();
+            if (project.Settings.TextureJointSolve || consolidate)
             {
                 patches = TextureChartJointMerger.Merge(geometry, patches, groups, cancellation, diagnostics,
-                    compactAtlas, progress, compute, project.Settings.ComputeBackend, trace);
+                    compactAtlas, progress, compute, project.Settings.ComputeBackend, trace, consolidate ? weights : null);
             }
 
             patches = TextureChartBoundarySmoother.Smooth(geometry, patches, groups, cancellation, diagnostics);
