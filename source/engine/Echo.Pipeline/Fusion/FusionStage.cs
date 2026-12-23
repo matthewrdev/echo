@@ -45,6 +45,10 @@ public sealed class FusionStage : IPipelineStage
         if (project.Settings.FusionVoxelSize == 0)
         {
             fusionVersion += 2;
+            if (project.Settings.GpsPolygons is { Count: > 0 })
+            {
+                fusionVersion += 2;
+            }
         }
 
         var inputs = new Dictionary<string, object?>

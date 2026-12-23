@@ -21,6 +21,21 @@ public sealed class FusionSettingsTests
 
     internal void Run(TestSuite tests)
     {
+        tests.Run("Automatic GPS trims preserve grid spacing only for small removals", () =>
+        {
+            var settings = new Settings { GpsPolygons = [new GpsPolygon()] };
+            Check(FusionExclusions.PreserveGrid(settings, 2_000_000_000, 1_800_000_000), "Boundary trim changed spacing");
+            Check(!FusionExclusions.PreserveGrid(settings, 100, 89), "A substantial crop must plan on its own coverage");
+            settings.ExclusionRegions = [new ExclusionRegion { Enabled = true }];
+            Check(!FusionExclusions.PreserveGrid(settings, 100, 99), "Other crop shapes must retain their own planning");
+            settings.ExclusionRegions.Clear();
+            settings.FusionVoxelSize = .1;
+            Check(!FusionExclusions.PreserveGrid(settings, 100, 99), "Explicit spacing must retain the smaller grid");
+            settings.FusionVoxelSize = 0;
+            settings.GpsPolygons = null;
+            Check(!FusionExclusions.PreserveGrid(settings, 100, 99), "Missing GPS polygons must leave planning unchanged");
+        });
+
         tests.Run("Locally supported fusion spends fewer grid cells on uncertain distant rays", () =>
         {
             var fixture = new FusionFixture();

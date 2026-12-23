@@ -9,6 +9,13 @@ namespace Echo.Fusion;
 
 internal static class FusionExclusions
 {
+    internal static bool PreserveGrid(Settings settings, int original, int retained)
+    {
+        var automaticPolygon = settings.FusionVoxelSize == 0 && settings.GpsPolygons is { Count: > 0 };
+        var boundaryTrim = retained < original && retained * 10L >= original * 9L;
+        return automaticPolygon && boundaryTrim && !settings.ExclusionRegions.Any(region => region.Enabled);
+    }
+
     public static DenseCloudData Filter(DenseCloudData cloud, RegionCropFilter crop,
         CancellationToken cancellation, WorkBuffers? work)
     {

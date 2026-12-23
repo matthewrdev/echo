@@ -48,8 +48,16 @@ public sealed class DepthFusion : IDepthFusion
             views[index] = new DepthView(photos[map.ImageId], cameras[map.ImageId], map);
         }
 
+        var original = cloud;
         cloud = FusionExclusions.Filter(cloud, crop, cancellation, work);
-        FusionGrid BuildGrid() => FusionGridBuilder.Build(views, cloud, project.Settings, resources, cancellation,
+        // A boundary trim can remove a sparse fringe while keeping almost
+        // every measured point. Reinvesting the freed cells in a finer grid
+        // then makes the remaining surface much more expensive to mesh.
+        // Keep the original lattice for these trims only. Depth observations
+        // and emitted voxels still pass through the crop independently.
+        var planningCloud = FusionExclusions.PreserveGrid(project.Settings, original.Samples.Count, cloud.Samples.Count)
+            ? original : cloud;
+        FusionGrid BuildGrid() => FusionGridBuilder.Build(views, planningCloud, project.Settings, resources, cancellation,
             progress, work, operationProgress, compute?.Resources, requireLocalSupport);
         var grid = grids?.ReadOrBuild(BuildGrid) ?? BuildGrid();
         progress?.Invoke($"Fusion resolution: requested {grid.RequestedVoxelSize:G6} m; using {grid.VoxelSize:G6} m across {grid.Keys.Count:N0} grid samples.");
